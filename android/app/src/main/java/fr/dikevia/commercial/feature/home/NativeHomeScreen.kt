@@ -396,6 +396,7 @@ fun NativeHomeScreen(
     onRefreshChatHistory: () -> Unit,
     onOpenChatHistory: (DikeviaConversation) -> Unit,
     onDeleteChatHistory: (DikeviaConversation) -> Unit,
+    onNewChat: () -> Unit,
     savingSession: Boolean,
     onSaveSession: (String, String, String, String) -> Unit,
     onRefreshSessions: () -> Unit,
@@ -421,6 +422,7 @@ fun NativeHomeScreen(
     var openedSession by remember { mutableStateOf<DikeviaInstanceSession?>(null) }
     var instancePanelOpen by remember { mutableStateOf(false) }
     var contextPanelOpen by remember { mutableStateOf(false) }
+    var conversationToDelete by remember { mutableStateOf<DikeviaConversation?>(null) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     val chatScrollState = rememberScrollState()
@@ -489,6 +491,23 @@ fun NativeHomeScreen(
         }
     }
 
+    conversationToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { conversationToDelete = null },
+            title = { Text("Supprimer cette discussion ?") },
+            text = { Text("« ${target.title} » sera définitivement supprimée de votre historique.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteChatHistory(target)
+                    conversationToDelete = null
+                }) { Text("Supprimer", color = SteelBlue) }
+            },
+            dismissButton = {
+                TextButton(onClick = { conversationToDelete = null }) { Text("Annuler") }
+            }
+        )
+    }
+
     MaterialTheme {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -502,6 +521,15 @@ fun NativeHomeScreen(
                             color = Navy,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleLarge
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("＋ Nouvelle discussion", fontWeight = FontWeight.SemiBold) },
+                            selected = false,
+                            onClick = {
+                                onNewChat()
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp)
                         )
                         Text(
                             "Historique des discussions",
@@ -557,7 +585,7 @@ fun NativeHomeScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 IconButton(
-                                    onClick = { onDeleteChatHistory(conversation) },
+                                    onClick = { conversationToDelete = conversation },
                                     modifier = Modifier.size(36.dp).semantics { contentDescription = "Supprimer la discussion ${conversation.title}" }
                                 ) { Text("×", color = SteelBlue, fontSize = 20.sp) }
                             }
