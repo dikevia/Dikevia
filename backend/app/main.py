@@ -2358,8 +2358,17 @@ async def document(document_id:str,ctx:TenantContext=Depends(get_tenant_context)
 MAX_DOCUMENT_BYTES = max(1, settings.document_max_size_mb) * 1024 * 1024
 ALLOWED_MIME = {"application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 
-async def scan_uploaded_bytes(data: bytes) -> dict:
-    if settings.trusted_source_documents_enabled and settings.app_env != "production":
+async def scan_uploaded_bytes(data: bytes, trusted_source: bool = False, ctx: TenantContext | None = None) -> dict:
+    if trusted_source:
+        authorized = bool(
+            settings.trusted_source_documents_enabled and settings.app_env != "production"
+            and ctx is not None and ctx.principal.email_verified
+            and await ctx.conn.fetchval(
+                "SELECT EXISTS(SELECT 1 FROM platform_admins WHERE user_id=$1::uuid)", ctx.user_id,
+            )
+        )
+        if not authorized:
+            raise HTTPException(403, "L'import de confiance est réservé au propriétaire authentifié en staging.")
         return {"scan_status": "NOT_SCANNED", "scan_engine": "TRUSTED_SOURCE_UNSCANNED"}
     try:
         result = await asyncio.to_thread(scan_with_clamav, data, settings.clamav_host,
@@ -2429,7 +2438,8 @@ async def upload_document(
     official_number: str | None = Form(default=None), official_url: str | None = Form(default=None),
     adopted_at: date | None = Form(default=None), published_at: date | None = Form(default=None),
     effective_from: date | None = Form(default=None), effective_to: date | None = Form(default=None),
-    file: UploadFile = File(...), ctx: TenantContext = Depends(require_legal_editor_for_external)):
+    file: UploadFile = File(...), trusted_source: bool = Form(default=False),
+    ctx: TenantContext = Depends(require_legal_editor_for_external)):
     if not title.strip() or len(title)>300 or not document_type.strip() or len(document_type)>80:
         raise HTTPException(422,"Titre ou type de document invalide.")
     try:
@@ -2440,7 +2450,7 @@ async def upload_document(
     if not collectivity:
         raise HTTPException(404,"Collectivité introuvable dans cet espace.")
     data,filename,mime=await read_and_validate_document(file)
-    scan = await scan_uploaded_bytes(data)
+    scan = await scan_uploaded_bytes(data, trusted_source=trusted_source, ctx=ctx)
     extracted_text, extraction_status = extract_document_text(data, mime)
     digest=hashlib.sha256(data).hexdigest()
     doc_id=str(uuid4())
@@ -2477,7 +2487,7 @@ async def upload_document(
 
 @app.post("/api/v1/documents/{document_id}/versions",status_code=201, dependencies=[Depends(require_syndicate_subscription)])
 async def upload_document_version(document_id:str,file:UploadFile=File(...),effective_from:date|None=Form(default=None),
-    effective_to:date|None=Form(default=None),ctx:TenantContext=Depends(require_legal_editor)):
+    effective_to:date|None=Form(default=None),trusted_source:bool=Form(default=False),ctx:TenantContext=Depends(require_legal_editor)):
     try:
         UUID(document_id)
     except ValueError:
@@ -2486,7 +2496,7 @@ async def upload_document_version(document_id:str,file:UploadFile=File(...),effe
     if not doc:
         raise HTTPException(404,"Document introuvable.")
     data,filename,mime=await read_and_validate_document(file)
-    scan = await scan_uploaded_bytes(data)
+    scan = await scan_uploaded_bytes(data, trusted_source=trusted_source, ctx=ctx)
     extracted_text, extraction_status = extract_document_text(data, mime)
     digest=hashlib.sha256(data).hexdigest()
     storage_key=None
