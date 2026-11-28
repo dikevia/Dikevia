@@ -46,7 +46,7 @@ def _is_simple_definition_question(question: str) -> bool:
     """Avoid two optional LLM planning calls for short, generic definition requests."""
     normalized = _fold(str(question or ""))
     normalized = re.sub(r"[^a-z0-9 ]+", " ", normalized)
-    normalized = re.sub(r"\\s+", " ", normalized).strip()
+    normalized = re.sub(r"\s+", " ", normalized).strip()
     if not normalized or len(normalized.split()) > 12:
         return False
     if any(marker in normalized for marker in (
@@ -55,7 +55,7 @@ def _is_simple_definition_question(question: str) -> bool:
     )):
         return False
     return bool(re.match(
-        r"^(?:c est quoi|qu est ce que|qu est ce qu|que signifie|definition de|definis|explique(?: moi)?)\\b",
+        r"^(?:c est quoi|qu est ce que|qu est ce qu|que signifie|definition de|definis|explique(?: moi)?)\b",
         normalized,
     ))
 
