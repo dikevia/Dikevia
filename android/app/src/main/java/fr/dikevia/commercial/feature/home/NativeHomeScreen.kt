@@ -483,24 +483,39 @@ fun NativeHomeScreen(
         if (!spoken.isNullOrBlank()) question = listOf(question.trim(), spoken.trim()).filter { it.isNotBlank() }.joinToString(" ")
     }
 
-    LaunchedEffect(sending, chatStatus, preparingInstance, voiceListening, chatTranscript.size) {
-        orbState = when {
-            voiceListening -> JurisOrbState.LISTENING
-            preparingInstance -> JurisOrbState.SEARCHING
-            sending && chatStatus.contains("Recherche juridique", ignoreCase = true) -> JurisOrbState.SEARCHING
-            sending && (chatStatus.contains("rédige", ignoreCase = true) || chatStatus.contains("génération", ignoreCase = true)) -> JurisOrbState.GENERATING
-            sending -> JurisOrbState.ANALYZING
-            chatTranscript.lastOrNull()?.role == "assistant" && chatStatus.startsWith("Statut de vérification") -> {
-                orbState = JurisOrbState.COMPLETED
-                delay(2200)
-                JurisOrbState.READY
+    // Operational states are driven by observable UI/backend signals only.
+    LaunchedEffect(sending, chatStatus, preparingInstance, voiceListening) {
+        when {
+            voiceListening -> orbState = JurisOrbState.LISTENING
+            preparingInstance -> orbState = JurisOrbState.SEARCHING
+            sending && chatStatus.contains("Recherche juridique", ignoreCase = true) ->
+                orbState = JurisOrbState.SEARCHING
+            sending -> orbState = JurisOrbState.ANALYZING
+            else -> if (orbState !in listOf(JurisOrbState.COMPLETED, JurisOrbState.ERROR)) {
+                orbState = JurisOrbState.READY
             }
-            chatTranscript.lastOrNull()?.content?.startsWith("La demande n'a pas pu être traitée") == true -> {
-                orbState = JurisOrbState.ERROR
-                delay(2600)
-                JurisOrbState.READY
+        }
+    }
+
+    // Terminal feedback has its own lifecycle, independent from status refreshes.
+    val latestMessage = chatTranscript.lastOrNull()
+    LaunchedEffect(latestMessage?.content, latestMessage?.role, chatStatus, sending) {
+        if (!sending && latestMessage?.role == "assistant" &&
+            chatStatus.startsWith("Statut de vérification")
+        ) {
+            orbState = JurisOrbState.COMPLETED
+            delay(2200)
+            if (!sending && chatTranscript.lastOrNull()?.content == latestMessage.content) {
+                orbState = JurisOrbState.READY
             }
-            else -> JurisOrbState.READY
+        } else if (!sending &&
+            latestMessage?.content?.startsWith("La demande n'a pas pu être traitée") == true
+        ) {
+            orbState = JurisOrbState.ERROR
+            delay(2600)
+            if (!sending && chatTranscript.lastOrNull()?.content == latestMessage.content) {
+                orbState = JurisOrbState.READY
+            }
         }
     }
 
