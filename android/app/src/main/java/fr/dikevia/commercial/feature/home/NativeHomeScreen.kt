@@ -71,6 +71,7 @@ import fr.dikevia.commercial.designsystem.JurisOrb
 import fr.dikevia.commercial.designsystem.JurisOrbState
 import fr.dikevia.commercial.core.api.DikeviaOrganization
 import fr.dikevia.commercial.core.api.DikeviaInstanceSession
+import fr.dikevia.commercial.core.api.DikeviaConversation
 import org.json.JSONObject
 import org.json.JSONArray
 
@@ -390,6 +391,11 @@ fun NativeHomeScreen(
     instancePreparation: String,
     preparingInstance: Boolean,
     savedSessions: List<DikeviaInstanceSession>,
+    chatHistory: List<DikeviaConversation>,
+    loadingChatHistory: Boolean,
+    onRefreshChatHistory: () -> Unit,
+    onOpenChatHistory: (DikeviaConversation) -> Unit,
+    onDeleteChatHistory: (DikeviaConversation) -> Unit,
     savingSession: Boolean,
     onSaveSession: (String, String, String, String) -> Unit,
     onRefreshSessions: () -> Unit,
@@ -496,6 +502,72 @@ fun NativeHomeScreen(
                             color = Navy,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            "Historique des discussions",
+                            modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
+                            color = Navy,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (loadingChatHistory) "Chargement…" else "${chatHistory.size} discussion(s)",
+                                modifier = Modifier.weight(1f),
+                                color = SteelBlue,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(onClick = onRefreshChatHistory) { Text("Actualiser") }
+                        }
+                        if (chatHistory.isEmpty() && !loadingChatHistory) {
+                            Text(
+                                "Aucune ancienne discussion pour cette organisation.",
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                                color = Color(0xFF62768A),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        chatHistory.forEach { conversation ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                NavigationDrawerItem(
+                                    label = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(conversation.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                            Text(
+                                                "${conversation.messageCount} message(s) · ${conversation.publicService}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF62768A)
+                                            )
+                                            if (conversation.lastMessage.isNotBlank()) {
+                                                Text(conversation.lastMessage, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                            }
+                                        }
+                                    },
+                                    selected = false,
+                                    onClick = {
+                                        onOpenChatHistory(conversation)
+                                        drawerScope.launch { drawerState.close() }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { onDeleteChatHistory(conversation) },
+                                    modifier = Modifier.size(36.dp).semantics { contentDescription = "Supprimer la discussion ${conversation.title}" }
+                                ) { Text("×", color = SteelBlue, fontSize = 20.sp) }
+                            }
+                        }
+                        Text(
+                            "Instances",
+                            modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp),
+                            color = Navy,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium
                         )
                         instances.forEach { instance ->
                             NavigationDrawerItem(
