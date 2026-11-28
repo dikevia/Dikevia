@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -69,7 +70,31 @@ fun JurisOrb(
     val transition = rememberInfiniteTransition(label = "juris-glass-orb")
     val active = state == JurisOrbState.ANALYZING || state == JurisOrbState.SEARCHING || state == JurisOrbState.GENERATING
     val thinking = state == JurisOrbState.ANALYZING || state == JurisOrbState.SEARCHING
+    val listening = state == JurisOrbState.LISTENING
+    val searching = state == JurisOrbState.SEARCHING
+    val generating = state == JurisOrbState.GENERATING
     val error = state == JurisOrbState.ERROR
+
+    // Blend state changes instead of snapping the glass lighting to a new profile.
+    val activityTarget = when (state) {
+        JurisOrbState.READY -> 0.08f
+        JurisOrbState.LISTENING -> 0.38f
+        JurisOrbState.ANALYZING -> 0.72f
+        JurisOrbState.SEARCHING -> 0.86f
+        JurisOrbState.GENERATING -> 1f
+        JurisOrbState.COMPLETED -> 0.24f
+        JurisOrbState.ERROR -> 0.12f
+    }
+    val activityLevel by animateFloatAsState(
+        targetValue = activityTarget,
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "orb-state-crossfade"
+    )
+    val focusLevel by animateFloatAsState(
+        targetValue = if (generating) 1f else if (searching) 0.62f else 0f,
+        animationSpec = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+        label = "orb-core-focus"
+    )
 
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -127,8 +152,9 @@ fun JurisOrb(
             val c = center
             val radius = unit * (0.365f + breathing * if (active) 0.012f else 0.004f)
             val motion = phase
-            val bend = if (active) 1f else if (state == JurisOrbState.LISTENING) 0.35f else if (state == JurisOrbState.COMPLETED) 0.22f else 0.12f
+            val bend = activityLevel
             val warp = distortion * bend
+            val coreRadiusFactor = 0.66f - focusLevel * 0.17f
             val yaw = tilt.x.coerceIn(-1f, 1f) * 0.13f
             val pitch = tilt.y.coerceIn(-1f, 1f) * 0.10f
             val blue = if (error) Color(0xFF91A4B5) else Color(0xFF3988B8)
@@ -137,13 +163,13 @@ fun JurisOrb(
             // Ambient light around the object: deliberately soft, not a neon ring.
             drawCircle(
                 brush = Brush.radialGradient(
-                    0f to blue.copy(alpha = if (active) 0.30f else 0.19f),
+                    0f to blue.copy(alpha = 0.16f + activityLevel * 0.18f),
                     0.48f to Color(0xFF174B70).copy(alpha = 0.16f),
                     1f to Color.Transparent,
                     center = c,
                     radius = unit * 0.53f
                 ),
-                radius = unit * 0.53f,
+                radius = unit * (0.53f + if (listening) 0.035f else 0f),
                 center = c
             )
 
@@ -236,14 +262,14 @@ fun JurisOrb(
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    0f to Color(0xFFD8F7FF).copy(alpha = if (active) 0.82f else 0.48f),
-                    0.22f to Color(0xFF76CFF0).copy(alpha = 0.45f),
+                    0f to Color(0xFFD8F7FF).copy(alpha = 0.48f + activityLevel * 0.38f),
+                    0.22f to Color(0xFF76CFF0).copy(alpha = 0.45f + focusLevel * 0.18f),
                     0.58f to Color(0xFF2586B5).copy(alpha = 0.18f),
                     1f to Color.Transparent,
                     center = c + coreOffset,
-                    radius = radius * (0.66f + breathing * if (active) 0.10f else 0.035f)
+                    radius = radius * (coreRadiusFactor + breathing * (0.035f + activityLevel * 0.07f))
                 ),
-                radius = radius * 0.66f,
+                radius = radius * coreRadiusFactor,
                 center = c + coreOffset
             )
 
