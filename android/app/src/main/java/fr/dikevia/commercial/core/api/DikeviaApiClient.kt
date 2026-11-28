@@ -376,6 +376,7 @@ class DikeviaApiClient {
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (status == 204) return JSONObject()
             if (status !in 200..299) {
                 val detail = try {
                     JSONObject(responseText).optString("detail").takeIf { it.isNotBlank() }
