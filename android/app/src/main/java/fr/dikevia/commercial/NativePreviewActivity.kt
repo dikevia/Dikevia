@@ -192,12 +192,12 @@ class NativePreviewActivity : FragmentActivity() {
                 },
                 confirmLocalDocumentAiTransfer = confirmLocalDocumentAiTransfer,
                 onConfirmLocalDocumentAiTransferChange = { confirmLocalDocumentAiTransfer = it },
-                onSelectOrganization = {
-                    if (selectedOrganizationId != it) {
-                        selectedOrganizationId = it
+                onSelectOrganization = { organizationId ->
+                    if (selectedOrganizationId != organizationId) {
+                        selectedOrganizationId = organizationId
                         savedSessions = emptyList()
-                        refreshInstanceSessions(it)
-                        credentials?.let { session -> refreshChatHistory(it, session) }
+                        refreshInstanceSessions(organizationId)
+                        credentials?.let { session -> refreshChatHistory(organizationId, session) }
                         conversationId = null
                         conversationEpoch += 1
                         chatTranscript.clear()
