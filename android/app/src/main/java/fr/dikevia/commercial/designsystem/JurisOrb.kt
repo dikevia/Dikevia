@@ -50,6 +50,7 @@ enum class JurisOrbState(
     READY("Assistant prêt", 6200),
     LISTENING("Entrée vocale active", 2300),
     ANALYZING("Analyse en cours", 1750),
+    SEARCHING("Recherche documentaire en cours", 2050),
     GENERATING("Réponse en cours de génération", 1350),
     COMPLETED("Réponse terminée", 5000),
     ERROR("Assistant indisponible ou en erreur", 3000)
@@ -65,8 +66,8 @@ fun JurisOrb(
     tilt: Offset = Offset.Zero
 ) {
     val transition = rememberInfiniteTransition(label = "juris-glass-orb")
-    val active = state == JurisOrbState.ANALYZING || state == JurisOrbState.GENERATING
-    val thinking = state == JurisOrbState.ANALYZING
+    val active = state == JurisOrbState.ANALYZING || state == JurisOrbState.SEARCHING || state == JurisOrbState.GENERATING
+    val thinking = state == JurisOrbState.ANALYZING || state == JurisOrbState.SEARCHING
     val error = state == JurisOrbState.ERROR
 
     val phase by transition.animateFloat(
@@ -76,6 +77,7 @@ fun JurisOrb(
             animation = tween(
                 durationMillis = when (state) {
                     JurisOrbState.ANALYZING -> 4200
+                    JurisOrbState.SEARCHING -> 5200
                     JurisOrbState.GENERATING -> 3300
                     JurisOrbState.LISTENING -> 7000
                     else -> 18000
@@ -124,7 +126,7 @@ fun JurisOrb(
             val c = center
             val radius = unit * (0.365f + breathing * if (active) 0.012f else 0.004f)
             val motion = phase
-            val bend = if (active) 1f else if (state == JurisOrbState.LISTENING) 0.35f else 0.12f
+            val bend = if (active) 1f else if (state == JurisOrbState.LISTENING) 0.35f else if (state == JurisOrbState.COMPLETED) 0.22f else 0.12f
             val warp = distortion * bend
             val yaw = tilt.x.coerceIn(-1f, 1f) * 0.13f
             val pitch = tilt.y.coerceIn(-1f, 1f) * 0.10f
