@@ -2359,6 +2359,8 @@ MAX_DOCUMENT_BYTES = max(1, settings.document_max_size_mb) * 1024 * 1024
 ALLOWED_MIME = {"application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 
 async def scan_uploaded_bytes(data: bytes) -> dict:
+    if settings.trusted_source_documents_enabled and settings.app_env != "production":
+        return {"scan_status": "NOT_SCANNED", "scan_engine": "TRUSTED_SOURCE_UNSCANNED"}
     try:
         result = await asyncio.to_thread(scan_with_clamav, data, settings.clamav_host,
             settings.clamav_port, settings.clamav_timeout_seconds)
@@ -2450,13 +2452,13 @@ async def upload_document(
         async with ctx.conn.transaction():
             row=await ctx.conn.fetchrow("""INSERT INTO documents(organization_id,id,collectivity_id,title,document_type,official_number,
               adopted_at,published_at,effective_from,effective_to,official_url,storage_key,sha256,validation_status,
-              uploaded_by,original_filename,mime_type,file_size_bytes,scan_status,scan_engine,scanned_at)
-              VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'COLLECTED_UNVERIFIED',$14::uuid,$15,$16,$17,$18,$19,now())
+              uploaded_by,original_filename,mime_type,file_size_bytes,scan_status,scan_engine,scanned_at,validation_note)
+              VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'COLLECTED_UNVERIFIED',$14::uuid,$15,$16,$17,$18,$19,CASE WHEN $19='CLEAN' THEN now() END,CASE WHEN $19='NOT_SCANNED' THEN 'TRUSTED_SOURCE_UNSCANNED: fourni par le propriétaire de Dikévia ; antivirus différé au déploiement.' ELSE NULL END)
               RETURNING id,created_at""",ctx.organization_id,doc_id,collectivity_id,title.strip(),document_type.strip(),official_number,
               adopted_at,published_at,effective_from,effective_to,official_url,storage_key,digest,ctx.user_id,filename,mime,len(data),scan["scan_status"],scan["scan_engine"])
             await ctx.conn.execute("""INSERT INTO document_versions(organization_id,document_id,version_number,storage_key,sha256,
               effective_from,effective_to,original_filename,mime_type,file_size_bytes,uploaded_by,scan_status,scan_engine,scanned_at)
-              VALUES($1::uuid,$2::uuid,1,$3,$4,$5,$6,$7,$8,$9,$10::uuid,$11,$12,now())""",ctx.organization_id,doc_id,storage_key,digest,
+              VALUES($1::uuid,$2::uuid,1,$3,$4,$5,$6,$7,$8,$9,$10::uuid,$11,$12,CASE WHEN $11='CLEAN' THEN now() END)""",ctx.organization_id,doc_id,storage_key,digest,
               effective_from,effective_to,filename,mime,len(data),ctx.user_id,scan["scan_status"],scan["scan_engine"])
             await ctx.conn.execute("""INSERT INTO document_text(organization_id,document_id,version_number,sha256,extracted_text,extraction_status)
               VALUES($1::uuid,$2::uuid,1,$3,$4,$5)""",ctx.organization_id,doc_id,digest,extracted_text,extraction_status)
