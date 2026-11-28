@@ -220,6 +220,24 @@ fun JurisOrb(
                 )
             }
 
+            // Listening is represented by two restrained pressure waves inside the glass.
+            // Their expansion follows the breathing cycle; no external neon rings are added.
+            if (listening) {
+                val waveAlpha = 0.10f + breathing * 0.10f
+                drawCircle(
+                    color = Color(0xFFBDEEFF).copy(alpha = waveAlpha),
+                    radius = radius * (0.24f + breathing * 0.19f),
+                    center = c,
+                    style = Stroke(width = unit * 0.008f)
+                )
+                drawCircle(
+                    color = Color(0xFF75CDEB).copy(alpha = waveAlpha * 0.62f),
+                    radius = radius * (0.48f + breathing * 0.13f),
+                    center = c,
+                    style = Stroke(width = unit * 0.005f)
+                )
+            }
+
             // A fluid luminous current bends through the inner volume while JURIS thinks.
             repeat(if (active) 5 else 3) { index ->
                 val idx = index.toFloat()
@@ -275,7 +293,13 @@ fun JurisOrb(
 
             // Thin curved caustics add glass-like internal reflections.
             repeat(3) { index ->
-                val angle = motion * (if (active) 0.18f else 0.055f) + index * 2.1f
+                val angularSpeed = when {
+                    searching -> 0.27f
+                    generating -> 0.10f
+                    thinking -> 0.17f
+                    else -> 0.055f
+                }
+                val angle = motion * angularSpeed + index * 2.1f
                 rotate(angle * 57.2958f, pivot = c) {
                     drawArc(
                         brush = Brush.sweepGradient(
