@@ -11,6 +11,8 @@ from datetime import date
 import re
 from typing import Any
 
+from .config import settings
+
 
 def local_document_temporal_status(
     effective_from: date | str | None,
@@ -70,11 +72,12 @@ async def search_local_documents(
         raise ValueError("La limite de recherche locale doit être comprise entre 1 et 10.")
 
     aliases = COLLECTIVITY_FILTERS[employer]
+    trusted_staging = bool(settings.trusted_source_documents_enabled and settings.app_env != "production")
     rows = await conn.fetch(
         """
         SELECT d.id, d.title, d.document_type, d.official_number, d.official_url,
                d.adopted_at, d.published_at, d.effective_from, d.effective_to,
-               d.validation_status, d.sha256,
+               d.validation_status, d.sha256, d.scan_status,
                dt.sha256 AS extracted_sha256, dt.extraction_status,
                c.name AS collectivity_name, c.code AS collectivity_code,
                ts_rank(dt.search_vector, plainto_tsquery('french', $4)) AS relevance,
@@ -96,8 +99,12 @@ async def search_local_documents(
         WHERE dt.organization_id=$1::uuid
           AND dt.search_vector @@ plainto_tsquery('french', $4)
           AND dt.extraction_status='EXTRACTED'
-          AND d.scan_status='CLEAN'
-          AND dv.scan_status='CLEAN'
+          AND (
+            (d.scan_status='CLEAN' AND dv.scan_status='CLEAN')
+            OR ($6::boolean AND d.scan_status='NOT_SCANNED'
+                AND dv.scan_status='NOT_SCANNED'
+                AND d.validation_note LIKE 'TRUSTED_SOURCE_UNSCANNED:%')
+          )
           AND (
             upper(c.code) = ANY($2::text[])
             OR lower(c.name) = ANY($3::text[])
@@ -110,6 +117,7 @@ async def search_local_documents(
         list(aliases["names"]),
         query,
         limit,
+        trusted_staging,
     )
 
     results: list[dict] = []
@@ -150,7 +158,7 @@ async def search_local_documents(
             "relevance": float(row["relevance"]),
             "citation_integrity": {
                 "valid": hash_matches and row["extraction_status"] == "EXTRACTED",
-                "verification_scope": "TENANT_DOCUMENT_SHA256_AND_CLEAN_SCAN",
+                "verification_scope": ("TENANT_DOCUMENT_SHA256_AND_CLEAN_SCAN" if row["scan_status"] == "CLEAN" else "TENANT_DOCUMENT_SHA256_TRUSTED_SOURCE_UNSCANNED_STAGING"),
                 "document_hash_matches_text_record": hash_matches,
             },
         })
