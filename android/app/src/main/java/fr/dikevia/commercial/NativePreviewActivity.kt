@@ -18,6 +18,7 @@ import fr.dikevia.commercial.core.api.DikeviaApiClient
 import fr.dikevia.commercial.core.api.NativeQueryEmbeddingRuntime
 import fr.dikevia.commercial.core.api.DikeviaOrganization
 import fr.dikevia.commercial.core.api.DikeviaInstanceSession
+import fr.dikevia.commercial.core.api.DikeviaConversation
 import fr.dikevia.commercial.core.auth.Auth0NativeAuth
 import fr.dikevia.commercial.feature.home.NativeHomeScreen
 import fr.dikevia.commercial.feature.home.JurisChatMessage
@@ -96,6 +97,8 @@ class NativePreviewActivity : FragmentActivity() {
     private var sending by mutableStateOf(false)
     private var instancePreparation by mutableStateOf("")
     private var savedSessions by mutableStateOf<List<DikeviaInstanceSession>>(emptyList())
+    private var chatHistory by mutableStateOf<List<DikeviaConversation>>(emptyList())
+    private var loadingChatHistory by mutableStateOf(false)
     private var savingSession by mutableStateOf(false)
     private var preparingInstance by mutableStateOf(false)
 
@@ -206,6 +209,11 @@ class NativePreviewActivity : FragmentActivity() {
                 instancePreparation = instancePreparation,
                 preparingInstance = preparingInstance,
                 savedSessions = savedSessions,
+                chatHistory = chatHistory,
+                loadingChatHistory = loadingChatHistory,
+                onRefreshChatHistory = ::refreshChatHistory,
+                onOpenChatHistory = ::openChatHistory,
+                onDeleteChatHistory = ::deleteChatHistory,
                 savingSession = savingSession,
                 onSaveSession = ::saveInstanceSession,
                 onRefreshSessions = { selectedOrganizationId?.let { refreshInstanceSessions(it) } },
@@ -282,7 +290,7 @@ class NativePreviewActivity : FragmentActivity() {
                     organizations = result
                     selectedOrganizationId = result.singleOrNull()?.id
                         ?: selectedOrganizationId?.takeIf { id -> result.any { it.id == id } }
-                    selectedOrganizationId?.let { refreshInstanceSessions(it, session) }
+                    selectedOrganizationId?.let { refreshInstanceSessions(it, session); refreshChatHistory(it, session) }
                     chatStatus = when {
                         result.isEmpty() -> "Aucune organisation active n'est rattachée à ce compte. Contactez l'administrateur."
                         result.size > 1 && selectedOrganizationId == null -> "Sélectionnez l'organisation à utiliser."
@@ -314,6 +322,77 @@ class NativePreviewActivity : FragmentActivity() {
                         chatStatus = error.message ?: "Impossible de charger les dossiers de séance."
                     }
                 }
+            }
+        }
+    }
+
+    private fun refreshChatHistory(organizationId: String, restored: Credentials? = credentials) {
+        val session = restored ?: return
+        loadingChatHistory = true
+        io.execute {
+            try {
+                val rows = api.listChatConversations(session.accessToken, session.idToken, organizationId)
+                runOnUiThread {
+                    if (selectedOrganizationId == organizationId) {
+                        chatHistory = rows
+                        loadingChatHistory = false
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (selectedOrganizationId == organizationId) {
+                        loadingChatHistory = false
+                        chatStatus = error.message ?: "Impossible de charger l'historique des discussions."
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openChatHistory(item: DikeviaConversation) {
+        val session = credentials ?: return
+        val organizationId = selectedOrganizationId ?: return
+        sending = true
+        chatStatus = "Restauration de la discussion…"
+        io.execute {
+            try {
+                val messages = api.getChatMessages(session.accessToken, session.idToken, organizationId, item.id)
+                runOnUiThread {
+                    if (selectedOrganizationId != organizationId) return@runOnUiThread
+                    conversationId = item.id
+                    conversationEpoch += 1
+                    publicService = item.publicService
+                    chatTranscript.clear()
+                    messages.forEach { chatTranscript.add(JurisChatMessage(it.role, it.content)) }
+                    sending = false
+                    chatStatus = "Discussion restaurée. Vous pouvez reprendre."
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    sending = false
+                    chatStatus = error.message ?: "Impossible de restaurer cette discussion."
+                }
+            }
+        }
+    }
+
+    private fun deleteChatHistory(item: DikeviaConversation) {
+        val session = credentials ?: return
+        val organizationId = selectedOrganizationId ?: return
+        io.execute {
+            try {
+                api.deleteChatConversation(session.accessToken, session.idToken, organizationId, item.id)
+                runOnUiThread {
+                    chatHistory = chatHistory.filterNot { it.id == item.id }
+                    if (conversationId == item.id) {
+                        conversationId = null
+                        conversationEpoch += 1
+                        chatTranscript.clear()
+                    }
+                    chatStatus = "Discussion supprimée."
+                }
+            } catch (error: Exception) {
+                runOnUiThread { chatStatus = error.message ?: "La suppression a échoué." }
             }
         }
     }
