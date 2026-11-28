@@ -42,6 +42,24 @@ def _source_metadata(source: dict) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _is_simple_definition_question(question: str) -> bool:
+    """Avoid two optional LLM planning calls for short, generic definition requests."""
+    normalized = _fold(str(question or ""))
+    normalized = re.sub(r"[^a-z0-9 ]+", " ", normalized)
+    normalized = re.sub(r"\\s+", " ", normalized).strip()
+    if not normalized or len(normalized.split()) > 12:
+        return False
+    if any(marker in normalized for marker in (
+        "mon cas", "ma situation", "dans mon", "ai je droit", "suis je",
+        "peut on", "comment", "pourquoi", "quel montant", "combien",
+    )):
+        return False
+    return bool(re.match(
+        r"^(?:c est quoi|qu est ce que|qu est ce qu|que signifie|definition de|definis|explique(?: moi)?)\\b",
+        normalized,
+    ))
+
+
 def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
     """Render source-validated propositions as a coherent answer, not a document catalogue."""
     unique_sources: dict[str, str] = {}
@@ -1176,23 +1194,29 @@ class LegalOrchestrator:
             contextual_question, request.public_service,
         )
         research_plan = None
-        try:
-            research_plan = await asyncio.wait_for(
-                plan_legal_research(
-                    question=contextual_question,
-                    employer=_effective_employer_for_versant(request.public_service, conversation_employer),
-                    facts_period=temporal_context,
-                    legal_context=legal_context,
-                    conversation_history=provider_history,
-                    **_provider_usage_kwargs(plan_legal_research, ai_usage_events),
-                ),
-                timeout=min(10.0, settings.ai_timeout_seconds),
+        if _is_simple_definition_question(contextual_question):
+            logger.info(
+                "Question de définition courte : plan de recherche déterministe, sans appels IA de planification (request_id=%s).",
+                request_id,
             )
-        except (AIProviderUnavailable, asyncio.TimeoutError) as exc:
-            logger.warning(
-                "Planification IA indisponible ou trop lente ; utilisation du plan déterministe (request_id=%s, error_type=%s).",
-                request_id, type(exc).__name__,
-            )
+        else:
+            try:
+                research_plan = await asyncio.wait_for(
+                    plan_legal_research(
+                        question=contextual_question,
+                        employer=_effective_employer_for_versant(request.public_service, conversation_employer),
+                        facts_period=temporal_context,
+                        legal_context=legal_context,
+                        conversation_history=provider_history,
+                        **_provider_usage_kwargs(plan_legal_research, ai_usage_events),
+                    ),
+                    timeout=min(10.0, settings.ai_timeout_seconds),
+                )
+            except (AIProviderUnavailable, asyncio.TimeoutError) as exc:
+                logger.warning(
+                    "Planification IA indisponible ou trop lente ; utilisation du plan déterministe (request_id=%s, error_type=%s).",
+                    request_id, type(exc).__name__,
+                )
         if research_plan is not None and research_plan.clarification_needed:
             clarification = research_plan.clarification_needed
             logger.info("Clarification juridique demandée avant recherche documentaire (request_id=%s).", request_id)
