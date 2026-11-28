@@ -532,7 +532,7 @@ class NativePreviewActivity : FragmentActivity() {
                         "Moteur sémantique indisponible : recherche lexicale de secours…"
                     }
                 }
-                runOnUiThread { chatStatus = "JURIS rédige et structure sa réponse…" }
+                runOnUiThread { chatStatus = "JURIS traite les éléments et vérifie les sources…" }
                 val answer = api.ask(
                     session.accessToken,
                     session.idToken,
