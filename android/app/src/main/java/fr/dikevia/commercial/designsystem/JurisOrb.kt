@@ -2,7 +2,6 @@ package fr.dikevia.commercial.designsystem
 
 import android.graphics.RuntimeShader
 import android.os.Build
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -10,7 +9,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -31,10 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asComposeShader
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,7 +39,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -171,7 +167,8 @@ fun JurisOrb(
     state: JurisOrbState,
     modifier: Modifier = Modifier,
     diameter: Dp = 160.dp,
-    tilt: Offset = Offset.Zero
+    tilt: Offset = Offset.Zero,
+    pulse: Float = 1f
 ) {
     val energy by animateFloatAsState(
         targetValue = energyFor(state),
@@ -239,14 +236,14 @@ fun JurisOrb(
                 runtimeShader.setFloatUniform("resolution", size.width, size.height)
                 runtimeShader.setFloatUniform("time", elapsed)
                 runtimeShader.setFloatUniform("energy", energy)
-                runtimeShader.setFloatUniform("pulse", 1f)
+                runtimeShader.setFloatUniform("pulse", pulse)
                 runtimeShader.setFloatUniform(
                     "touch",
                     tilt.x.coerceIn(-1f, 1f),
                     tilt.y.coerceIn(-1f, 1f)
                 )
                 drawRect(
-                    brush = Brush.shader(runtimeShader.asComposeShader())
+                    brush = ShaderBrush(runtimeShader.asComposeShader())
                 )
             } else {
                 // Android 7–12 fallback: no shader API, but retain depth, glass and motion.
@@ -324,31 +321,26 @@ fun InteractiveJurisOrb(
     modifier: Modifier = Modifier,
     diameter: Dp = 160.dp
 ) {
-    var tilt by remember { mutableStateOf(Offset.Zero) }
-    val touch = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    val pulse = remember { Animatable(1f) }
+    var touchOffset by remember { mutableStateOf(Offset.Zero) }
+    val pulse = remember { androidx.compose.animation.core.Animatable(1f) }
     val scope = rememberCoroutineScope()
 
     JurisOrb(
         state = state,
         diameter = diameter,
-        tilt = touch.value,
+        tilt = touchOffset,
+        pulse = pulse.value,
         modifier = modifier
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragEnd = {
-                        scope.launch { touch.animateTo(Offset.Zero, spring(dampingRatio = 0.62f, stiffness = 90f)) }
-                    },
-                    onDragCancel = {
-                        scope.launch { touch.animateTo(Offset.Zero) }
-                    }
+                    onDragEnd = { touchOffset = Offset.Zero },
+                    onDragCancel = { touchOffset = Offset.Zero }
                 ) { change, dragAmount ->
                     change.consume()
-                    val next = Offset(
-                        (touch.value.x + dragAmount.x / 260f).coerceIn(-1f, 1f),
-                        (touch.value.y - dragAmount.y / 260f).coerceIn(-1f, 1f)
+                    touchOffset = Offset(
+                        (touchOffset.x + dragAmount.x / 260f).coerceIn(-1f, 1f),
+                        (touchOffset.y - dragAmount.y / 260f).coerceIn(-1f, 1f)
                     )
-                    scope.launch { touch.snapTo(next) }
                 }
             }
             .pointerInput(Unit) {
