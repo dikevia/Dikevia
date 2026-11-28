@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
@@ -168,6 +169,11 @@ fun JurisOrb(
                 center = c
             )
 
+            // Keep every internal refraction and current physically contained by the glass volume.
+            val glassClip = Path().apply {
+                addOval(androidx.compose.ui.geometry.Rect(c.x - radius, c.y - radius, c.x + radius, c.y + radius))
+            }
+            clipPath(glassClip) {
             // Inner translucent strata. Their offset and curvature change with the
             // host state, creating the impression of depth inside a solid glass body.
             repeat(4) { layer ->
@@ -266,6 +272,8 @@ fun JurisOrb(
                         style = Stroke(width = unit * (0.009f - index * 0.0015f), cap = StrokeCap.Round)
                     )
                 }
+            }
+
             }
 
             // Outer shell: transparent-looking edge, bright grazing highlight and a
