@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -752,17 +753,33 @@ fun NativeHomeScreen(
                                         }
                                     }
                                 }
-                                Box(
+                                BoxWithConstraints(
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    // Adapt the orb to the real space left by the header and composer.
+                                    // This avoids clipping on compact phones and landscape layouts.
+                                    val orbDiameter = maxOf(
+                                        144.dp,
+                                        minOf(248.dp, maxWidth * 0.72f, maxHeight * 0.52f)
+                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
                                         InteractiveJurisOrb(
                                             state = orbState,
-                                            diameter = 248.dp
+                                            diameter = orbDiameter
                                         )
-                                        Spacer(Modifier.height(16.dp))
-                                        Text("JURIS", color = Navy, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                                        Spacer(Modifier.height(12.dp))
+                                        Text(
+                                            "JURIS",
+                                            color = Navy,
+                                            fontSize = 26.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 3.sp
+                                        )
+                                        Spacer(Modifier.height(3.dp))
                                         Text(
                                             when (orbState) {
                                                 JurisOrbState.LISTENING -> "JURIS vous écoute…"
@@ -774,7 +791,8 @@ fun NativeHomeScreen(
                                                 JurisOrbState.READY -> "Votre assistant juridique territorial"
                                             },
                                             color = Color(0xFF52677C),
-                                            style = MaterialTheme.typography.bodyMedium
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 }
