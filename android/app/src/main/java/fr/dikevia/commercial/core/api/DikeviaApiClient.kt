@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URI
+import java.net.UnknownHostException
 
 data class DikeviaOrganization(
     val id: String,
@@ -347,6 +348,39 @@ class DikeviaApiClient {
     }
 
     private fun request(
+        path: String,
+        method: String,
+        accessToken: String,
+        idToken: String,
+        organizationId: String? = null,
+        body: JSONObject? = null
+    ): Any {
+        // DNS failures occur before an HTTP request reaches the server. Retrying
+        // only UnknownHostException is therefore safe even for POST /chat/ask:
+        // no duplicate request can have been processed by the API.
+        var dnsAttempt = 0
+        while (true) {
+            try {
+                return requestOnce(path, method, accessToken, idToken, organizationId, body)
+            } catch (error: UnknownHostException) {
+                if (dnsAttempt >= 2) {
+                    throw DikeviaApiException(
+                        0,
+                        "Le serveur Dikévia est introuvable sur le réseau (erreur DNS). Vérifiez votre connexion Internet, puis réessayez."
+                    )
+                }
+                try {
+                    Thread.sleep(500L shl dnsAttempt)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw DikeviaApiException(0, "La connexion au serveur Dikévia a été interrompue.")
+                }
+                dnsAttempt += 1
+            }
+        }
+    }
+
+    private fun requestOnce(
         path: String,
         method: String,
         accessToken: String,
