@@ -39,6 +39,7 @@ class NativeQueryEmbeddingRuntime(
     private val pending = ConcurrentHashMap<Long, CompletableFuture<List<Float>?>>()
     private val texts = ConcurrentHashMap<Long, String>()
     @Volatile private var pageReady = false
+    @Volatile private var runtimeDisabled = false
     @Volatile private var disposed = false
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -78,8 +79,8 @@ class NativeQueryEmbeddingRuntime(
             ) {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) {
+                    runtimeDisabled = true
                     failAll()
-                    view?.postDelayed({ if (!disposed && !pageReady) view.reload() }, 1500)
                 }
             }
 
@@ -89,7 +90,10 @@ class NativeQueryEmbeddingRuntime(
                 errorResponse: android.webkit.WebResourceResponse?
             ) {
                 super.onReceivedHttpError(view, request, errorResponse)
-                if (request?.isForMainFrame == true) failAll()
+                if (request?.isForMainFrame == true) {
+                    runtimeDisabled = true
+                    failAll()
+                }
             }
         }
     }
@@ -107,7 +111,7 @@ class NativeQueryEmbeddingRuntime(
     }
 
     fun embedBlocking(text: String): List<Float>? {
-        if (disposed || text.isBlank()) return null
+        if (disposed || runtimeDisabled || text.isBlank()) return null
         val id = sequence.getAndIncrement()
         val future = CompletableFuture<List<Float>?>()
         pending[id] = future
@@ -124,7 +128,7 @@ class NativeQueryEmbeddingRuntime(
     }
 
     private fun dispatch(id: Long) {
-        if (!pageReady || disposed) return
+        if (!pageReady || runtimeDisabled || disposed) return
         val text = texts[id] ?: return
         val script = "window.generateDikeviaEmbedding($id, ${JSONObject.quote(text)});"
         webView.evaluateJavascript(script) { result ->
@@ -182,8 +186,8 @@ class NativeQueryEmbeddingRuntime(
         @JavascriptInterface
         fun onRuntimeError(@Suppress("UNUSED_PARAMETER") message: String) {
             main.post {
+                runtimeDisabled = true
                 failAll()
-                if (!disposed) webView.reload()
             }
         }
     }
