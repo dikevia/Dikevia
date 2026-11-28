@@ -23,8 +23,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -37,79 +37,26 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * JURIS visual identity: glacier, steel and midnight blue.
- * Electric filaments are shown only while the host reports real analysis
- * or generation activity. The component does not infer backend activity.
+ * Native JURIS orb, rendered procedurally in Compose.
+ *
+ * The sphere is built from layered radial lighting, a shaded glass shell,
+ * internal refraction bands and state-driven fluid distortions. Activity
+ * effects are driven only by the state supplied by the host.
  */
 enum class JurisOrbState(
     val accessibilityLabel: String,
     val pulseDurationMs: Int
 ) {
-    READY("Assistant prêt", 3800),
-    LISTENING("Entrée vocale active", 1500),
-    ANALYZING("Analyse en cours", 1700),
-    GENERATING("Réponse en cours de génération", 1150),
-    COMPLETED("Réponse terminée", 3800),
-    ERROR("Assistant indisponible ou en erreur", 2600)
+    READY("Assistant prêt", 6200),
+    LISTENING("Entrée vocale active", 2300),
+    ANALYZING("Analyse en cours", 1750),
+    GENERATING("Réponse en cours de génération", 1350),
+    COMPLETED("Réponse terminée", 5000),
+    ERROR("Assistant indisponible ou en erreur", 3000)
 }
-
-private data class V3(val x: Float, val y: Float, val z: Float)
-
-/**
- * Ring orientation and motion are integer multiples of the main 360° cycle,
- * so their animation loops close without a visible angular discontinuity.
- */
-private data class RingSpec(
-    val radius: Float,
-    val tiltXDeg: Float,
-    val tiltZDeg: Float,
-    val precession: Int,
-    val spin: Int,
-    val nodes: Int,
-    val alpha: Float
-)
-
-private val RING_SPECS = listOf(
-    RingSpec(0.340f, 68f, 10f, 1, 1, 2, 0.80f),
-    RingSpec(0.395f, 52f, -38f, -1, -2, 1, 0.55f),
-    RingSpec(0.440f, 78f, 62f, 2, 1, 2, 0.38f)
-)
 
 private fun Float.rad(): Float = this * PI.toFloat() / 180f
 
-private fun ringPoint(
-    radius: Float,
-    angle: Float,
-    tiltX: Float,
-    tiltZ: Float,
-    yaw: Float,
-    globalYaw: Float,
-    globalPitch: Float
-): V3 {
-    val x0 = radius * cos(angle)
-    val y0 = radius * sin(angle)
-
-    // Rotate around X, then Z.
-    val y1 = y0 * cos(tiltX)
-    val z1 = y0 * sin(tiltX)
-    val x2 = x0 * cos(tiltZ) - y1 * sin(tiltZ)
-    val y2 = x0 * sin(tiltZ) + y1 * cos(tiltZ)
-
-    // Ring precession around Y, combined with user-controlled yaw.
-    val combinedYaw = yaw + globalYaw
-    val x3 = x2 * cos(combinedYaw) + z1 * sin(combinedYaw)
-    val z3 = -x2 * sin(combinedYaw) + z1 * cos(combinedYaw)
-
-    // Global pitch.
-    val y4 = y2 * cos(globalPitch) - z3 * sin(globalPitch)
-    val z4 = y2 * sin(globalPitch) + z3 * cos(globalPitch)
-    return V3(x3, y4, z4)
-}
-
-/**
- * tilt is normalized to -1..1 on each axis. It can be driven by touch or,
- * later, by a device gyroscope without changing the renderer.
- */
 @Composable
 fun JurisOrb(
     state: JurisOrbState,
@@ -117,50 +64,48 @@ fun JurisOrb(
     diameter: Dp = 160.dp,
     tilt: Offset = Offset.Zero
 ) {
-    val transition = rememberInfiniteTransition(label = "juris-orb")
+    val transition = rememberInfiniteTransition(label = "juris-glass-orb")
     val active = state == JurisOrbState.ANALYZING || state == JurisOrbState.GENERATING
+    val thinking = state == JurisOrbState.ANALYZING
+    val error = state == JurisOrbState.ERROR
 
-    val pulse by transition.animateFloat(
-        initialValue = 0.965f,
-        targetValue = if (active) 1.075f else 1.025f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = state.pulseDurationMs,
-                easing = FastOutSlowInEasing
-            ),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "juris-core-pulse"
-    )
-
-    val orbit by transition.animateFloat(
+    val phase by transition.animateFloat(
         initialValue = 0f,
-        targetValue = 360f,
+        targetValue = 2f * PI.toFloat(),
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (state) {
-                    JurisOrbState.ANALYZING -> 6200
-                    JurisOrbState.GENERATING -> 4200
-                    else -> 26000
+                    JurisOrbState.ANALYZING -> 4200
+                    JurisOrbState.GENERATING -> 3300
+                    JurisOrbState.LISTENING -> 7000
+                    else -> 18000
                 },
                 easing = LinearEasing
             ),
             repeatMode = RepeatMode.Restart
         ),
-        label = "juris-orbit"
+        label = "internal-fluid-motion"
     )
-
-    val charge by transition.animateFloat(
+    val breathing by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(state.pulseDurationMs, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glass-breathing"
+    )
+    val distortion by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = if (state == JurisOrbState.GENERATING) 900 else 1450,
-                easing = LinearEasing
+                durationMillis = if (thinking) 1150 else 2100,
+                easing = FastOutSlowInEasing
             ),
-            repeatMode = RepeatMode.Restart
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "juris-electric-charge"
+        label = "thinking-distortion"
     )
 
     Box(
@@ -173,250 +118,213 @@ fun JurisOrb(
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.size(diameter)) {
-            val centerPoint = center
+            val w = size.width
+            val h = size.height
             val unit = size.minDimension
-            val coreRadius = unit * 0.285f * pulse
-            val focalLength = unit * 4f
-            val globalYaw = tilt.x.coerceIn(-1f, 1f) * 0.6f
-            val globalPitch = tilt.y.coerceIn(-1f, 1f) * 0.45f
+            val c = center
+            val radius = unit * (0.365f + breathing * if (active) 0.012f else 0.004f)
+            val motion = phase
+            val bend = if (active) 1f else if (state == JurisOrbState.LISTENING) 0.35f else 0.12f
+            val warp = distortion * bend
+            val yaw = tilt.x.coerceIn(-1f, 1f) * 0.13f
+            val pitch = tilt.y.coerceIn(-1f, 1f) * 0.10f
+            val blue = if (error) Color(0xFF91A4B5) else Color(0xFF3988B8)
+            val emerald = if (error) Color(0xFF718B8B) else Color(0xFF42B99B)
 
-            val activeColor =
-                if (state == JurisOrbState.ERROR) Color(0xFF8A9AAA)
-                else Color(0xFF54B5ED)
-            val electricColor =
-                if (state == JurisOrbState.GENERATING) Color(0xFFBDEBFF)
-                else Color(0xFF68B4DF)
+            // Ambient light around the object: deliberately soft, not a neon ring.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0f to blue.copy(alpha = if (active) 0.30f else 0.19f),
+                    0.48f to Color(0xFF174B70).copy(alpha = 0.16f),
+                    1f to Color.Transparent,
+                    center = c,
+                    radius = unit * 0.53f
+                ),
+                radius = unit * 0.53f,
+                center = c
+            )
 
-            fun project(point: V3): Offset {
-                val perspective = focalLength / (focalLength - point.z)
-                return Offset(
-                    centerPoint.x + point.x * perspective,
-                    centerPoint.y + point.y * perspective
+            // Subtle cast shadow gives the glass body separation from the background.
+            drawCircle(
+                color = Color(0xFF020B17).copy(alpha = 0.24f),
+                radius = radius * 0.99f,
+                center = c + Offset(unit * 0.018f, unit * 0.045f)
+            )
+
+            // Deep body with a dark rim and a cool, volumetric centre.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0f to Color(0xFF1D5A7E),
+                    0.30f to Color(0xFF123D60),
+                    0.67f to Color(0xFF09243D),
+                    0.91f to Color(0xFF06182C),
+                    1f to Color(0xFF020D1B),
+                    center = c + Offset(-radius * 0.12f, -radius * 0.17f),
+                    radius = radius * 1.48f
+                ),
+                radius = radius,
+                center = c
+            )
+
+            // Inner translucent strata. Their offset and curvature change with the
+            // host state, creating the impression of depth inside a solid glass body.
+            repeat(4) { layer ->
+                val t = layer.toFloat()
+                val layerRadius = radius * (0.76f - t * 0.105f)
+                val driftX = sin(motion * (0.65f + t * 0.17f) + t) * radius * (0.045f + warp * 0.025f)
+                val driftY = cos(motion * (0.52f + t * 0.13f) + t * 1.7f) * radius * (0.035f + warp * 0.035f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to Color(0xFF83D5F2).copy(alpha = 0.10f + warp * 0.035f),
+                        0.48f to Color(0xFF287EAA).copy(alpha = 0.10f),
+                        1f to Color.Transparent,
+                        center = c + Offset(driftX - radius * 0.12f, driftY - radius * 0.16f),
+                        radius = layerRadius
+                    ),
+                    radius = layerRadius,
+                    center = c + Offset(driftX, driftY)
                 )
             }
 
-            // Draw the rear or front half of each ring according to depth.
-            fun drawRings(front: Boolean) {
-                val segments = 96
-                RING_SPECS.forEachIndexed { ringIndex, spec ->
-                    val tiltX = spec.tiltXDeg.rad()
-                    val tiltZ = spec.tiltZDeg.rad()
-                    val yaw = (orbit * spec.precession).rad()
-                    val radius = unit * spec.radius
-
-                    var previous = ringPoint(
-                        radius, 0f, tiltX, tiltZ, yaw, globalYaw, globalPitch
-                    )
-
-                    for (index in 1..segments) {
-                        val angle = 2f * PI.toFloat() * index / segments
-                        val point = ringPoint(
-                            radius, angle, tiltX, tiltZ, yaw, globalYaw, globalPitch
-                        )
-                        val meanDepth = (previous.z + point.z) / 2f
-
-                        if ((meanDepth >= 0f) == front) {
-                            val normalizedDepth = (meanDepth / radius).coerceIn(-1f, 1f)
-                            val alpha = (
-                                spec.alpha * (0.55f + 0.45f * normalizedDepth)
-                            ).coerceIn(0.05f, 1f)
-
-                            drawLine(
-                                color = activeColor.copy(alpha = alpha),
-                                start = project(previous),
-                                end = project(point),
-                                strokeWidth = (if (front) 1.4.dp else 0.9.dp).toPx(),
-                                cap = StrokeCap.Round
-                            )
-                        }
-                        previous = point
-                    }
-
-                    repeat(spec.nodes) { nodeIndex ->
-                        val angle = (orbit * spec.spin).rad() +
-                            nodeIndex * 2f * PI.toFloat() / spec.nodes
-                        val point = ringPoint(
-                            radius, angle, tiltX, tiltZ, yaw, globalYaw, globalPitch
-                        )
-
-                        if ((point.z >= 0f) == front) {
-                            val perspective = focalLength / (focalLength - point.z)
-                            val depth = (
-                                0.65f + 0.35f * (point.z / radius)
-                            ).coerceIn(0.4f, 1f)
-                            val position = project(point)
-
-                            drawCircle(
-                                color = activeColor.copy(alpha = 0.28f * depth),
-                                radius = (if (active) 7.dp else 5.dp).toPx() * perspective,
-                                center = position
-                            )
-                            drawCircle(
-                                color = (if (ringIndex == 0) Color.White else activeColor)
-                                    .copy(alpha = depth),
-                                radius = (if (active) 2.8.dp else 2.dp).toPx() * perspective,
-                                center = position
-                            )
-                        }
-                    }
-                }
+            // A fluid luminous current bends through the inner volume while JURIS thinks.
+            repeat(if (active) 5 else 3) { index ->
+                val idx = index.toFloat()
+                val path = Path()
+                val baseY = c.y + (idx - 2f) * radius * 0.19f
+                val startX = c.x - radius * 0.76f
+                val endX = c.x + radius * 0.76f
+                val amplitude = radius * (0.025f + warp * 0.11f)
+                val wave = motion * (0.7f + idx * 0.12f) + idx * 1.35f
+                path.moveTo(startX, baseY + sin(wave) * amplitude)
+                path.cubicTo(
+                    c.x - radius * 0.42f,
+                    baseY - amplitude * (1.3f + sin(wave)),
+                    c.x + radius * 0.32f,
+                    baseY + amplitude * (1.1f + cos(wave)),
+                    endX,
+                    baseY + sin(wave + 1.8f) * amplitude
+                )
+                drawPath(
+                    path = path,
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            if (index % 2 == 0) blue.copy(alpha = 0.13f + warp * 0.13f)
+                            else emerald.copy(alpha = 0.10f + warp * 0.12f),
+                            Color(0xFFB7EFFF).copy(alpha = 0.13f + warp * 0.12f),
+                            Color.Transparent
+                        ),
+                        startX = startX,
+                        endX = endX
+                    ),
+                    style = Stroke(width = unit * (0.012f + warp * 0.008f), cap = StrokeCap.Round)
+                )
             }
 
-            // Atmospheric halo.
+            // Concentrated core light shifts and intensifies during analysis/generation.
+            val coreOffset = Offset(
+                sin(motion * 0.8f) * radius * (0.08f + warp * 0.04f),
+                cos(motion * 0.63f) * radius * (0.06f + warp * 0.05f)
+            )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0x6654B5ED).copy(alpha = if (active) 0.52f else 0.28f),
-                        Color(0x33287FBD).copy(alpha = if (active) 0.42f else 0.20f),
-                        Color.Transparent
-                    ),
-                    center = centerPoint,
-                    radius = unit * if (active) 0.50f else 0.47f
+                    0f to Color(0xFFD8F7FF).copy(alpha = if (active) 0.82f else 0.48f),
+                    0.22f to Color(0xFF76CFF0).copy(alpha = 0.45f),
+                    0.58f to Color(0xFF2586B5).copy(alpha = 0.18f),
+                    1f to Color.Transparent,
+                    center = c + coreOffset,
+                    radius = radius * (0.66f + breathing * if (active) 0.10f else 0.035f)
                 ),
-                radius = unit * 0.49f,
-                center = centerPoint
+                radius = radius * 0.66f,
+                center = c + coreOffset
             )
 
-            // Rear ring segments are painted first and hidden by the sphere.
-            drawRings(front = false)
-
-            // Electrical filaments appear only during real analysis/generation.
-            if (active) {
-                val arcCount = if (state == JurisOrbState.GENERATING) 4 else 3
-                repeat(arcCount) { arcIndex ->
-                    val baseAngle = charge * 360f +
-                        arcIndex * (360f / arcCount) + orbit * 0.22f
-                    val path = Path()
-                    val segments = 9
-                    val startRadius = unit * 0.325f
-
-                    for (step in 0..segments) {
-                        val angle = (baseAngle + step * 4.2f).rad()
-                        val jitter = when (step % 3) {
-                            0 -> -unit * 0.012f
-                            1 -> unit * 0.018f
-                            else -> 0f
-                        }
-                        val radius = startRadius + jitter
-                        val point = Offset(
-                            centerPoint.x + cos(angle) * radius,
-                            centerPoint.y + sin(angle) * radius
-                        )
-                        if (step == 0) path.moveTo(point.x, point.y)
-                        else path.lineTo(point.x, point.y)
-                    }
-
-                    drawPath(
-                        path = path,
-                        color = electricColor.copy(alpha = 0.22f),
-                        style = Stroke(
-                            width = 6.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-                    drawPath(
-                        path = path,
-                        color = electricColor.copy(alpha = 0.92f),
-                        style = Stroke(
-                            width = 1.45.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-
-                    val endAngle = (baseAngle + segments * 4.2f).rad()
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.9f),
-                        radius = 2.dp.toPx(),
-                        center = Offset(
-                            centerPoint.x + cos(endAngle) * startRadius,
-                            centerPoint.y + sin(endAngle) * startRadius
-                        )
+            // Thin curved caustics add glass-like internal reflections.
+            repeat(3) { index ->
+                val angle = motion * (if (active) 0.18f else 0.055f) + index * 2.1f
+                rotate(angle * 57.2958f, pivot = c) {
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color(0xFFBDEEFF).copy(alpha = 0.34f - index * 0.06f),
+                                emerald.copy(alpha = 0.15f),
+                                Color.Transparent
+                            ),
+                            center = c
+                        ),
+                        startAngle = 205f + index * 28f,
+                        sweepAngle = 105f,
+                        useCenter = false,
+                        topLeft = Offset(c.x - radius * (0.72f - index * 0.10f), c.y - radius * 0.54f),
+                        size = androidx.compose.ui.geometry.Size(
+                            radius * (1.44f - index * 0.20f),
+                            radius * (1.08f - index * 0.14f)
+                        ),
+                        style = Stroke(width = unit * (0.009f - index * 0.0015f), cap = StrokeCap.Round)
                     )
                 }
             }
 
-            // Volumetric glass-like outer core.
+            // Outer shell: transparent-looking edge, bright grazing highlight and a
+            // restrained lower emerald reflection.
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFBDEBFF),
-                        Color(0xFF287FBD),
-                        Color(0xFF17283B)
-                    ),
-                    center = centerPoint,
-                    radius = coreRadius * 1.22f
+                    0f to Color.Transparent,
+                    0.72f to Color.Transparent,
+                    0.90f to Color(0xFF8FD9F3).copy(alpha = 0.10f),
+                    0.96f to Color(0xFFBFEFFF).copy(alpha = 0.25f),
+                    1f to Color(0xFF061426).copy(alpha = 0.82f),
+                    center = c - Offset(radius * 0.18f, radius * 0.23f),
+                    radius = radius * 1.23f
                 ),
-                radius = coreRadius * 1.08f,
-                center = centerPoint
+                radius = radius,
+                center = c
+            )
+            drawCircle(
+                color = Color(0xFFA8E7FA).copy(alpha = 0.28f),
+                radius = radius * 0.985f,
+                center = c,
+                style = Stroke(width = unit * 0.006f)
             )
 
-            // Main luminous body.
-            drawCircle(
+            // Specular reflection from an upper-left softbox.
+            drawOval(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White,
-                        Color(0xFFEAF7FF),
-                        Color(0xFF8BD2F5),
-                        Color(0xFF287FBD),
-                        Color(0xFF17283B)
-                    ),
-                    center = centerPoint - Offset(
-                        coreRadius * 0.34f,
-                        coreRadius * 0.38f
-                    ),
-                    radius = coreRadius * 1.52f
+                    0f to Color.White.copy(alpha = 0.48f),
+                    0.35f to Color(0xFFD9F5FF).copy(alpha = 0.16f),
+                    1f to Color.Transparent,
+                    center = c - Offset(radius * 0.43f, radius * 0.56f),
+                    radius = radius * 0.52f
                 ),
-                radius = coreRadius,
-                center = centerPoint
+                topLeft = c - Offset(radius * 0.79f, radius * 0.91f),
+                size = androidx.compose.ui.geometry.Size(radius * 0.72f, radius * 0.43f)
+            )
+            drawArc(
+                color = Color(0xFFD8F5FF).copy(alpha = 0.50f),
+                startAngle = 202f + yaw * 30f,
+                sweepAngle = 42f,
+                useCenter = false,
+                topLeft = c - Offset(radius * 0.84f, radius * 0.91f),
+                size = androidx.compose.ui.geometry.Size(radius * 1.28f, radius * 1.35f),
+                style = Stroke(width = unit * 0.012f, cap = StrokeCap.Round)
             )
 
-            // Bounce light from below adds volume.
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF8BD2F5).copy(alpha = 0.38f),
-                        Color.Transparent
-                    ),
-                    center = centerPoint + Offset(
-                        coreRadius * 0.38f,
-                        coreRadius * 0.62f
-                    ),
-                    radius = coreRadius * 0.7f
-                ),
-                radius = coreRadius,
-                center = centerPoint
+            // A faint emerald bounce light is visible only on the lower-right glass edge.
+            drawArc(
+                color = emerald.copy(alpha = if (active) 0.42f else 0.20f),
+                startAngle = 28f + pitch * 35f,
+                sweepAngle = 54f,
+                useCenter = false,
+                topLeft = c - Offset(radius * 0.96f, radius * 0.96f),
+                size = androidx.compose.ui.geometry.Size(radius * 1.92f, radius * 1.92f),
+                style = Stroke(width = unit * 0.018f, cap = StrokeCap.Round)
             )
-
-            // Specular highlight and inner glass contour.
-            drawCircle(
-                color = Color.White.copy(alpha = 0.72f),
-                radius = coreRadius * 0.16f,
-                center = centerPoint - Offset(
-                    coreRadius * 0.31f,
-                    coreRadius * 0.34f
-                )
-            )
-            drawCircle(
-                color = Color(0xFFBDEBFF).copy(
-                    alpha = if (active) 0.78f else 0.42f
-                ),
-                radius = coreRadius * 0.76f,
-                center = centerPoint,
-                style = Stroke(width = 0.85.dp.toPx())
-            )
-
-            // Front ring segments pass over the core.
-            drawRings(front = true)
         }
     }
 }
 
-/**
- * Native touch interaction: drag to change the orb's viewing angle.
- * The tilt resets when the gesture ends.
- */
+/** Drag gently to change the apparent viewing angle of the glass body. */
 @Composable
 fun InteractiveJurisOrb(
     state: JurisOrbState,
