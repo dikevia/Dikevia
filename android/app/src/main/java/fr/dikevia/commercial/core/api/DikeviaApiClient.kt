@@ -28,6 +28,17 @@ data class DikeviaInstanceSession(
     val actionItems: List<String>
 )
 
+data class DikeviaConversation(
+    val id: String,
+    val title: String,
+    val updatedAt: String,
+    val messageCount: Int,
+    val lastMessage: String,
+    val publicService: String
+)
+
+data class DikeviaStoredMessage(val role: String, val content: String)
+
 data class DikeviaAnswer(
     val conversationId: String?,
     val answer: String,
@@ -46,6 +57,37 @@ class DikeviaApiClient {
             "L'URL API Dikévia doit être une origine HTTPS valide."
         }
         "${uri.scheme}://${uri.host}"
+    }
+
+    fun listChatConversations(accessToken: String, idToken: String, organizationId: String): List<DikeviaConversation> {
+        val json = request("/api/v1/chat/conversations", "GET", accessToken, idToken, organizationId) as JSONArray
+        return buildList {
+            for (i in 0 until json.length()) {
+                val item = json.getJSONObject(i)
+                add(DikeviaConversation(
+                    id = item.getString("id"),
+                    title = item.optString("title", "Discussion sans titre"),
+                    updatedAt = item.optString("updated_at"),
+                    messageCount = item.optInt("message_count"),
+                    lastMessage = item.optString("last_message"),
+                    publicService = item.optString("public_service", "FPT")
+                ))
+            }
+        }
+    }
+
+    fun getChatMessages(accessToken: String, idToken: String, organizationId: String, conversationId: String): List<DikeviaStoredMessage> {
+        val json = request("/api/v1/chat/conversations/$conversationId/messages", "GET", accessToken, idToken, organizationId) as JSONArray
+        return buildList {
+            for (i in 0 until json.length()) {
+                val item = json.getJSONObject(i)
+                add(DikeviaStoredMessage(item.optString("role"), item.optString("content")))
+            }
+        }
+    }
+
+    fun deleteChatConversation(accessToken: String, idToken: String, organizationId: String, conversationId: String) {
+        request("/api/v1/chat/conversations/$conversationId", "DELETE", accessToken, idToken, organizationId)
     }
 
     fun organizations(accessToken: String, idToken: String): List<DikeviaOrganization> {
