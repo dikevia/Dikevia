@@ -214,6 +214,7 @@ class NativePreviewActivity : FragmentActivity() {
                 onRefreshChatHistory = ::refreshChatHistory,
                 onOpenChatHistory = ::openChatHistory,
                 onDeleteChatHistory = ::deleteChatHistory,
+                onNewChat = ::startNewChat,
                 savingSession = savingSession,
                 onSaveSession = ::saveInstanceSession,
                 onRefreshSessions = { selectedOrganizationId?.let { refreshInstanceSessions(it) } },
@@ -347,6 +348,13 @@ class NativePreviewActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    private fun startNewChat() {
+        conversationId = null
+        conversationEpoch += 1
+        chatTranscript.clear()
+        chatStatus = "Nouvelle discussion. Votre historique est conservé."
     }
 
     private fun openChatHistory(item: DikeviaConversation) {
@@ -554,6 +562,7 @@ class NativePreviewActivity : FragmentActivity() {
                     }
                     chatTranscript.add(JurisChatMessage("assistant", renderedAnswer))
                     chatStatus = "Statut de vérification : ${answer.verificationStatus}"
+                    refreshChatHistory(organizationId, session)
                 }
             } catch (error: Exception) {
                 runOnUiThread {
