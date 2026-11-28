@@ -67,7 +67,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import fr.dikevia.commercial.designsystem.JurisOrb
+import fr.dikevia.commercial.designsystem.InteractiveJurisOrb
 import fr.dikevia.commercial.designsystem.JurisOrbState
 import fr.dikevia.commercial.core.api.DikeviaOrganization
 import fr.dikevia.commercial.core.api.DikeviaInstanceSession
@@ -717,7 +717,7 @@ fun NativeHomeScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        JurisOrb(
+                                        InteractiveJurisOrb(
                                             state = if (sending) JurisOrbState.ANALYZING else JurisOrbState.READY,
                                             diameter = 248.dp
                                         )
