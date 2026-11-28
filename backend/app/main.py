@@ -2516,12 +2516,13 @@ async def upload_document_version(document_id:str,file:UploadFile=File(...),effe
             storage_key=await asyncio.to_thread(store_private_file,ctx.organization_id,document_id,version,data,Path(filename).suffix.lower(),mime)
             await ctx.conn.execute("""INSERT INTO document_versions(organization_id,document_id,version_number,storage_key,sha256,
               effective_from,effective_to,original_filename,mime_type,file_size_bytes,uploaded_by,scan_status,scan_engine,scanned_at)
-              VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11::uuid,$12,$13,now())""",ctx.organization_id,document_id,version,
+              VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11::uuid,$12,$13,CASE WHEN $12='CLEAN' THEN now() END)""",ctx.organization_id,document_id,version,
               storage_key,digest,effective_from,effective_to,filename,mime,len(data),ctx.user_id,scan["scan_status"],scan["scan_engine"])
             await ctx.conn.execute("""UPDATE documents SET storage_key=$3,sha256=$4,original_filename=$5,mime_type=$6,
               file_size_bytes=$7,effective_from=COALESCE($8,effective_from),effective_to=$9,
-              validation_status='COLLECTED_UNVERIFIED',validated_by=NULL,validated_at=NULL,validation_note=NULL,
-              scan_status=$10,scan_engine=$11,scanned_at=now()
+              validation_status='COLLECTED_UNVERIFIED',validated_by=NULL,validated_at=NULL,
+              validation_note=CASE WHEN $10='NOT_SCANNED' THEN 'TRUSTED_SOURCE_UNSCANNED: fourni par le propriétaire de Dikévia ; antivirus différé au déploiement.' ELSE NULL END,
+              scan_status=$10,scan_engine=$11,scanned_at=CASE WHEN $10='CLEAN' THEN now() END
               WHERE organization_id=$1::uuid AND id=$2::uuid""",ctx.organization_id,document_id,storage_key,digest,filename,mime,len(data),effective_from,effective_to,scan["scan_status"],scan["scan_engine"])
             await ctx.conn.execute("""INSERT INTO document_text(organization_id,document_id,version_number,sha256,extracted_text,extraction_status)
               VALUES($1::uuid,$2::uuid,$3,$4,$5,$6)""",ctx.organization_id,document_id,version,digest,extracted_text,extraction_status)
