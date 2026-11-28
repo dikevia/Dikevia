@@ -27,6 +27,7 @@ def local_row(**overrides):
         "effective_from": date(2024, 1, 1),
         "effective_to": None,
         "validation_status": "VERIFIED_APPLICABLE",
+        "scan_status": "CLEAN",
         "sha256": "a" * 64,
         "extracted_sha256": "a" * 64,
         "extraction_status": "EXTRACTED",
