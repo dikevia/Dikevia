@@ -205,8 +205,8 @@ fun JurisOrb(
             repeat(4) { layer ->
                 val t = layer.toFloat()
                 val layerRadius = radius * (0.76f - t * 0.105f)
-                val driftX = sin(motion * (0.65f + t * 0.17f) + t) * radius * (0.045f + warp * 0.025f)
-                val driftY = cos(motion * (0.52f + t * 0.13f) + t * 1.7f) * radius * (0.035f + warp * 0.035f)
+                val driftX = sin(motion * (0.65f + t * 0.17f) + t) * radius * (0.045f + warp * 0.025f) + yaw * radius * (0.12f - t * 0.012f)
+                val driftY = cos(motion * (0.52f + t * 0.13f) + t * 1.7f) * radius * (0.035f + warp * 0.035f) + pitch * radius * (0.10f - t * 0.01f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         0f to Color(0xFF83D5F2).copy(alpha = 0.10f + warp * 0.035f),
@@ -332,10 +332,11 @@ fun JurisOrb(
                 brush = Brush.radialGradient(
                     0f to Color.Transparent,
                     0.72f to Color.Transparent,
-                    0.90f to Color(0xFF8FD9F3).copy(alpha = 0.10f),
-                    0.96f to Color(0xFFBFEFFF).copy(alpha = 0.25f),
-                    1f to Color(0xFF061426).copy(alpha = 0.82f),
-                    center = c - Offset(radius * 0.18f, radius * 0.23f),
+                    0.88f to Color(0xFF8FD9F3).copy(alpha = 0.07f),
+                    0.94f to Color(0xFFBFEFFF).copy(alpha = 0.20f),
+                    0.985f to Color(0xFF6EB9D5).copy(alpha = 0.32f),
+                    1f to Color(0xFF061426).copy(alpha = 0.86f),
+                    center = c - Offset(radius * (0.18f + yaw * 0.08f), radius * (0.23f + pitch * 0.08f)),
                     radius = radius * 1.23f
                 ),
                 radius = radius,
@@ -354,10 +355,10 @@ fun JurisOrb(
                     0f to Color.White.copy(alpha = 0.48f),
                     0.35f to Color(0xFFD9F5FF).copy(alpha = 0.16f),
                     1f to Color.Transparent,
-                    center = c - Offset(radius * 0.43f, radius * 0.56f),
+                    center = c - Offset(radius * (0.43f + yaw * 0.16f), radius * (0.56f + pitch * 0.16f)),
                     radius = radius * 0.52f
                 ),
-                topLeft = c - Offset(radius * 0.79f, radius * 0.91f),
+                topLeft = c - Offset(radius * (0.79f + yaw * 0.16f), radius * (0.91f + pitch * 0.16f)),
                 size = androidx.compose.ui.geometry.Size(radius * 0.72f, radius * 0.43f)
             )
             drawArc(
@@ -368,6 +369,17 @@ fun JurisOrb(
                 topLeft = c - Offset(radius * 0.84f, radius * 0.91f),
                 size = androidx.compose.ui.geometry.Size(radius * 1.28f, radius * 1.35f),
                 style = Stroke(width = unit * 0.012f, cap = StrokeCap.Round)
+            )
+            // A narrow, low-energy grazing reflection gives the right flank a second
+            // optical highlight without creating another decorative ring.
+            drawArc(
+                color = Color(0xFFC9F0FF).copy(alpha = 0.13f),
+                startAngle = 318f + yaw * 22f,
+                sweepAngle = 24f,
+                useCenter = false,
+                topLeft = c - Offset(radius * 0.91f, radius * 0.91f),
+                size = androidx.compose.ui.geometry.Size(radius * 1.82f, radius * 1.82f),
+                style = Stroke(width = unit * 0.008f, cap = StrokeCap.Round)
             )
 
             // A faint emerald bounce light is visible only on the lower-right glass edge.
