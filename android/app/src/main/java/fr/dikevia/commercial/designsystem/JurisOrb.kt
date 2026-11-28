@@ -29,9 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.asComposeShader
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -216,9 +216,10 @@ fun JurisOrb(
 
     // RuntimeShader is only instantiated on API 33+, where AGSL is supported.
     val runtimeShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            RuntimeShader(ORB_AGSL)
-        } else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) RuntimeShader(ORB_AGSL) else null
+    }
+    val shaderPaint = remember(runtimeShader) {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { shader = runtimeShader }
     }
 
     Box(
@@ -243,9 +244,9 @@ fun JurisOrb(
                     tilt.x.coerceIn(-1f, 1f),
                     tilt.y.coerceIn(-1f, 1f)
                 )
-                drawRect(
-                    brush = ShaderBrush(runtimeShader.asComposeShader())
-                )
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, shaderPaint)
+                }
             } else {
                 // Android 7–12 fallback: no shader API, but retain depth, glass and motion.
                 val breath = 1f + 0.018f * sin(fallbackPhase) * (0.35f + energy)
