@@ -22,6 +22,17 @@ def test_clean_text_and_hash_are_deterministic():
     assert sha256_text("juris") != sha256_text("JURIS")
 
 
+def test_short_definition_questions_use_deterministic_research_without_llm_planning():
+    from app.orchestrator import _is_simple_definition_question
+
+    assert _is_simple_definition_question("C'est quoi la NBI ?")
+    assert _is_simple_definition_question("Qu'est-ce qu'une NBI ?")
+    assert _is_simple_definition_question("Que signifie la NBI ?")
+    assert not _is_simple_definition_question("Ai-je droit à la NBI dans ma situation ?")
+    assert not _is_simple_definition_question("Comment contester un refus de NBI ?")
+    assert not _is_simple_definition_question("C'est quoi la NBI et comment la faire reconnaître dans mon cas ?")
+
+
 def test_integrated_answer_renderer_weaves_verified_claims_into_prose():
     from app.orchestrator import _render_integrated_claims
 
