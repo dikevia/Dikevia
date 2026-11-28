@@ -556,6 +556,9 @@ fun NativeHomeScreen(
             drawerContent = {
                 if (!administrationEdition) {
                     ModalDrawerSheet {
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        ) {
                         Text(
                             "Dikévia — Instances",
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
@@ -659,6 +662,7 @@ fun NativeHomeScreen(
                                 },
                                 modifier = Modifier.padding(horizontal = 10.dp)
                             )
+                        }
                         }
                     }
                 }
