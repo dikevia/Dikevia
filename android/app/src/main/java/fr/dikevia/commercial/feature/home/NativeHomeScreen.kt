@@ -39,6 +39,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.rememberDrawerState
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -474,9 +475,33 @@ fun NativeHomeScreen(
             }
         }
     }
+    var voiceListening by remember { mutableStateOf(false) }
+    var orbState by remember { mutableStateOf(JurisOrbState.READY) }
     val voiceInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        voiceListening = false
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!spoken.isNullOrBlank()) question = listOf(question.trim(), spoken.trim()).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
+    LaunchedEffect(sending, chatStatus, preparingInstance, voiceListening, chatTranscript.size) {
+        orbState = when {
+            voiceListening -> JurisOrbState.LISTENING
+            preparingInstance -> JurisOrbState.SEARCHING
+            sending && chatStatus.contains("Recherche juridique", ignoreCase = true) -> JurisOrbState.SEARCHING
+            sending && (chatStatus.contains("rédige", ignoreCase = true) || chatStatus.contains("génération", ignoreCase = true)) -> JurisOrbState.GENERATING
+            sending -> JurisOrbState.ANALYZING
+            chatTranscript.lastOrNull()?.role == "assistant" && chatStatus.startsWith("Statut de vérification") -> {
+                orbState = JurisOrbState.COMPLETED
+                delay(2200)
+                JurisOrbState.READY
+            }
+            chatTranscript.lastOrNull()?.content?.startsWith("La demande n'a pas pu être traitée") == true -> {
+                orbState = JurisOrbState.ERROR
+                delay(2600)
+                JurisOrbState.READY
+            }
+            else -> JurisOrbState.READY
+        }
     }
 
     LaunchedEffect(chatTranscript.size, sending) {
@@ -718,13 +743,21 @@ fun NativeHomeScreen(
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         InteractiveJurisOrb(
-                                            state = if (sending) JurisOrbState.ANALYZING else JurisOrbState.READY,
+                                            state = orbState,
                                             diameter = 248.dp
                                         )
                                         Spacer(Modifier.height(16.dp))
                                         Text("JURIS", color = Navy, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                                         Text(
-                                            if (sending) "Analyse de votre demande…" else "Votre assistant juridique territorial",
+                                            when (orbState) {
+                                                JurisOrbState.LISTENING -> "JURIS vous écoute…"
+                                                JurisOrbState.ANALYZING -> "Analyse de votre demande…"
+                                                JurisOrbState.SEARCHING -> "Recherche des sources juridiques…"
+                                                JurisOrbState.GENERATING -> "Préparation de la réponse…"
+                                                JurisOrbState.COMPLETED -> "Réponse terminée"
+                                                JurisOrbState.ERROR -> "Une difficulté est survenue"
+                                                JurisOrbState.READY -> "Votre assistant juridique territorial"
+                                            },
                                             color = Color(0xFF52677C),
                                             style = MaterialTheme.typography.bodyMedium
                                         )
@@ -857,7 +890,8 @@ fun NativeHomeScreen(
                                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
                                             putExtra(RecognizerIntent.EXTRA_PROMPT, "Parlez à JURIS")
                                         }
-                                        runCatching { voiceInput.launch(intent) }
+                                        voiceListening = true
+                                        runCatching { voiceInput.launch(intent) }.onFailure { voiceListening = false }
                                     },
                                     enabled = authenticated && !sending,
                                     modifier = Modifier.size(38.dp).semantics { contentDescription = "Dicter une question à JURIS" },
