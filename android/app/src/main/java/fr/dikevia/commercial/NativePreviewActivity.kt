@@ -197,6 +197,7 @@ class NativePreviewActivity : FragmentActivity() {
                         selectedOrganizationId = it
                         savedSessions = emptyList()
                         refreshInstanceSessions(it)
+                        credentials?.let { session -> refreshChatHistory(it, session) }
                         conversationId = null
                         conversationEpoch += 1
                         chatTranscript.clear()
