@@ -212,7 +212,7 @@ class NativePreviewActivity : FragmentActivity() {
                 savedSessions = savedSessions,
                 chatHistory = chatHistory,
                 loadingChatHistory = loadingChatHistory,
-                onRefreshChatHistory = ::refreshChatHistory,
+                onRefreshChatHistory = { selectedOrganizationId?.let { refreshChatHistory(it) } },
                 onOpenChatHistory = ::openChatHistory,
                 onDeleteChatHistory = ::deleteChatHistory,
                 onNewChat = ::startNewChat,
