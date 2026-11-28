@@ -120,7 +120,7 @@ def test_search_route_is_registered_before_dynamic_document_id_route():
     from pathlib import Path
     main = (Path(__file__).parents[1] / "app/main.py").read_text()
     assert main.index('@app.get("/api/v1/documents/search"') < main.index('@app.get("/api/v1/documents/{document_id}"')
-    assert "scan_uploaded_bytes(data)" in main
+    assert "await scan_uploaded_bytes(data, trusted_source=trusted_source, ctx=ctx)" in main
     assert "Le contrôle antivirus est indisponible" in main
     assert '@app.post("/api/v1/documents/{document_id}/rescan"' in main
     assert '@app.post("/api/v1/documents/{document_id}/reindex"' in main
