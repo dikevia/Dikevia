@@ -1203,9 +1203,10 @@ async def test_source_relevance_evaluator_sends_document_text_and_validates_ids(
         return real_async_client(*args, **kwargs)
 
     monkeypatch.setattr(httpx, "AsyncClient", fake_async_client)
+    axes = [f"axe juridique {index}" for index in range(1, 11)]
     result = await evaluate_source_relevance(
         question="Puis-je percevoir une indemnité pour les fonctions supplémentaires ?",
-        research_axes=["régime indemnitaire et fonctions exercées"],
+        research_axes=axes,
         sources=[
             {"source_id": "DOC-1", "source_type": "LEGIFRANCE_API",
              "title": "Régime indemnitaire",
@@ -1217,7 +1218,9 @@ async def test_source_relevance_evaluator_sends_document_text_and_validates_ids(
         ],
     )
 
-    documents = json.loads(captured["payload"]["messages"][1]["content"])["documents"]
+    payload = json.loads(captured["payload"]["messages"][1]["content"])
+    assert payload["research_axes"] == axes
+    documents = payload["documents"]
     assert [item["source_id"] for item in documents] == ["DOC-1"]
     assert documents[0]["body"] == "Le régime indemnitaire tient compte des fonctions exercées."
     assert "Préambule général" not in documents[0]["body"]
