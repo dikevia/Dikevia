@@ -147,7 +147,7 @@ def search_cgfp(query: str, limit: int = 8) -> dict:
     data = load_index()
     corpus = _search_corpus()
     normalized_query = normalize(query)
-    refs = {re.sub(r"\s+", "", m.group(1)).upper() for m in ARTICLE_REF.finditer(query)}
+    refs = {re.sub(r"\s+", "", m.group(1)).upper().replace(".", "") for m in ARTICLE_REF.finditer(query)}
     terms = tokenize(query)
     unique_terms = set(terms)
     if not refs and not unique_terms:
