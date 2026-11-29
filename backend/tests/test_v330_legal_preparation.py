@@ -49,7 +49,6 @@ def _enable_legifrance(monkeypatch, module):
 
 
 @pytest.mark.asyncio
-@pytest.mark.asyncio
 async def test_general_tpt_framework_skips_redundant_ai_planning(monkeypatch):
     import app.orchestrator as module
 
@@ -87,6 +86,7 @@ async def test_general_tpt_framework_skips_redundant_ai_planning(monkeypatch):
     assert response.verification_status == "NON_VERIFIE"
 
 
+@pytest.mark.asyncio
 async def test_general_sick_leave_question_does_not_request_personal_facts_date(monkeypatch):
     import app.orchestrator as module
 
