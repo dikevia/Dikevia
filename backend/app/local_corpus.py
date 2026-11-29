@@ -60,10 +60,8 @@ async def search_local_documents(
     collectivity_id: str | None = None,
 ) -> list[dict]:
     """Search clean, extracted local documents in exactly one selected tenant collectivity."""
-    if not collectivity_id and employer == "NATIONAL":
+    if not collectivity_id:
         return []
-    if not collectivity_id and employer not in COLLECTIVITY_FILTERS:
-        raise ValueError("La collectivité doit être sélectionnée explicitement avant la recherche locale.")
     query = query.strip()
     if len(query) < 3:
         return []
@@ -106,13 +104,7 @@ async def search_local_documents(
                 AND dv.scan_status='NOT_SCANNED'
                 AND d.validation_note LIKE 'TRUSTED_SOURCE_UNSCANNED:%')
           )
-          AND (
-            ($7::uuid IS NOT NULL AND c.id=$7::uuid)
-            OR ($7::uuid IS NULL AND (
-                upper(c.code) = ANY($2::text[])
-                OR lower(c.name) = ANY($3::text[])
-            ))
-          )
+          AND c.id=$7::uuid
         ORDER BY relevance DESC, d.published_at DESC NULLS LAST
         LIMIT $5
         """,
