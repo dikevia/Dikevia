@@ -60,6 +60,20 @@ def _is_simple_definition_question(question: str) -> bool:
     ))
 
 
+def _is_general_tpt_framework_question(question: str, question_intent: str) -> bool:
+    """Allow a sourced explanation of TPT rules without inventing personal eligibility facts."""
+    if question_intent != "GENERAL_INFORMATION":
+        return False
+    folded = _fold(str(question or ""))
+    return any(marker in folded for marker in (
+        "temps partiel therapeutique",
+        "temps partiel pour raison therapeutique",
+        "mi temps therapeutique",
+        "mi-temps therapeutique",
+        "tpt",
+    ))
+
+
 def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
     """Render source-validated propositions as a coherent answer, not a document catalogue."""
     unique_sources: dict[str, str] = {}
@@ -1209,6 +1223,9 @@ class LegalOrchestrator:
                 raise ValueError("La fin de la période ne peut pas précéder son début.")
             effective_date = _france_today()
             question_intent = classify_question_intent(request.question)
+            general_tpt_framework_question = _is_general_tpt_framework_question(
+                contextual_question, question_intent,
+            )
             parsed_date = period_end or period_start
             facts_reference_date = _case_law_reference_date(
                 period_start, period_end, situation_ongoing, effective_date,
@@ -1267,6 +1284,15 @@ class LegalOrchestrator:
         legal_context["contexte_conversationnel_juridique"] = conversation_state
         if _is_simple_definition_question(contextual_question):
             legal_context["requested_response_mode"] = "GENERAL_DEFINITION"
+        if general_tpt_framework_question:
+            legal_context["requested_response_mode"] = "GENERAL_LEGAL_FRAMEWORK"
+            legal_context["general_framework_limitations"] = (
+                "Question générale sur le temps partiel thérapeutique : expliquer les régimes "
+                "uniquement dans la mesure où les sources officielles récupérées les établissent. "
+                "Distinguer fonctionnaires, agents contractuels et emplois à temps non complet. "
+                "Ne pas déduire le statut ou la quotité de travail de l'utilisateur et ne pas "
+                "conclure à son éligibilité individuelle."
+            )
         mismatch_versant = legal_context.get("explicit_self_versant_mismatch")
         if mismatch_versant:
             labels = {
@@ -1757,6 +1783,7 @@ class LegalOrchestrator:
                         result, target_versant=request.public_service,
                         agent_status=legal_context.get("agent_status"),
                         agent_working_time_status=legal_context.get("agent_working_time_status"),
+                allow_general_framework_claims=general_tpt_framework_question,
                     )
                     result["public_service_scope"] = scope["scope"]
                     result["scope_evidence"] = scope["evidence"]
@@ -2068,6 +2095,7 @@ class LegalOrchestrator:
                 item, target_versant=request.public_service,
                 agent_status=legal_context.get("agent_status"),
                         agent_working_time_status=legal_context.get("agent_working_time_status"),
+                allow_general_framework_claims=general_tpt_framework_question,
             )
             item["public_service_scope"] = scope_check["scope"]
             item["scope_evidence"] = scope_check["evidence"]
@@ -2106,6 +2134,7 @@ class LegalOrchestrator:
                 item, target_versant=request.public_service,
                 agent_status=legal_context.get("agent_status"),
                         agent_working_time_status=legal_context.get("agent_working_time_status"),
+                allow_general_framework_claims=general_tpt_framework_question,
             )
             item["public_service_scope"] = scope_check["scope"]
             item["scope_evidence"] = scope_check["evidence"]
@@ -2268,6 +2297,7 @@ class LegalOrchestrator:
                 decision, target_versant=request.public_service,
                 agent_status=legal_context.get("agent_status"),
                         agent_working_time_status=legal_context.get("agent_working_time_status"),
+                allow_general_framework_claims=general_tpt_framework_question,
             )
             decision["public_service_scope"] = scope_check["scope"]
             decision["scope_evidence"] = scope_check["evidence"]
