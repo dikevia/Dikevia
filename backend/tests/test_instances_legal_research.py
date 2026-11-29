@@ -342,3 +342,17 @@ def test_android_instance_form_separates_context_and_agenda_before_shared_juris_
     assert 'onPrepareInstance(it, preparationInput)' in source
     assert '(instanceObjet.isNotBlank() || instanceAgenda.isNotBlank())' in source
     assert 'instanceAgenda = ""' in source
+
+
+def test_instance_preparation_detects_multiple_topics_from_a_pasted_agenda():
+    from app.instances import prepare_instance
+
+    result = prepare_instance(
+        "CST",
+        "OBJET ET CONTEXTE : évolution de l'organisation des services\\n"
+        "ORDRE DU JOUR : temps de travail et cycles ; plan de formation ; "
+        "lignes directrices de gestion",
+    )
+
+    codes = {point["code"] for point in result["points"]}
+    assert {"organisation_travail", "formation", "ldg"}.issubset(codes)
