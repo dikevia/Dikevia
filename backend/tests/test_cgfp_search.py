@@ -121,6 +121,32 @@ def test_cgfp_explicit_existing_reference_returns_only_that_article():
     assert [item["article"] for item in result["results"]] == ["L4"]
 
 
+def test_cgfp_dotted_article_reference_is_an_exact_lookup():
+    from app.cgfp_relevance import search_cgfp as search_ranked_cgfp
+
+    result = search_ranked_cgfp(
+        "Que prévoit l'article L. 4 du Code général de la fonction publique ?",
+        limit=8,
+    )
+    assert result["search_mode"] == "reference_directe"
+    assert result["requested_reference"] == "L4"
+    assert result["reference_found_in_snapshot"] is True
+    assert [item["article"] for item in result["results"]] == ["L4"]
+
+
+def test_cgfp_dotted_nonexistent_article_does_not_fall_back_to_nearby_hits():
+    from app.cgfp_relevance import search_cgfp as search_ranked_cgfp
+
+    result = search_ranked_cgfp(
+        "Que prévoit l'article L. 999-999 du Code général de la fonction publique ?",
+        limit=8,
+    )
+    assert result["search_mode"] == "reference_directe"
+    assert result["requested_reference"] == "L999-999"
+    assert result["reference_found_in_snapshot"] is False
+    assert result["results"] == []
+
+
 
 def test_snapshot_fallback_is_used_when_live_cgfp_is_unavailable():
     from app.orchestrator import should_use_cgfp_snapshot_fallback
