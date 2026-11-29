@@ -614,14 +614,18 @@ async def get_work_context(ctx: TenantContext = Depends(get_tenant_context)):
 @app.put("/api/v1/profile/work-context")
 async def save_work_context(payload: WorkContextUpdate, ctx: TenantContext = Depends(get_tenant_context)):
     """Persist the user's declared employer; local scope is constrained to this tenant."""
+    employer_name = payload.employer_name
     if payload.collectivity_id is not None:
-        exists = await ctx.conn.fetchval(
-            """SELECT EXISTS(SELECT 1 FROM collectivities
-               WHERE organization_id=$1::uuid AND id=$2::uuid)""",
+        collectivity = await ctx.conn.fetchrow(
+            """SELECT name FROM collectivities
+               WHERE organization_id=$1::uuid AND id=$2::uuid""",
             ctx.organization_id, str(payload.collectivity_id),
         )
-        if not exists:
+        if not collectivity:
             raise HTTPException(422, "Cette collectivité n'appartient pas à votre espace d'organisation.")
+        # The selected tenant collectivity is canonical; a free-text mismatch
+        # must never cause a local corpus to be attributed to another employer.
+        employer_name = collectivity["name"]
     row = await ctx.conn.fetchrow(
         """INSERT INTO user_work_context
              (organization_id,user_id,public_service,employer_name,collectivity_id,updated_at)
@@ -633,7 +637,7 @@ async def save_work_context(payload: WorkContextUpdate, ctx: TenantContext = Dep
              updated_at=now()
            RETURNING public_service,employer_name,collectivity_id,updated_at""",
         ctx.organization_id, ctx.user_id, payload.public_service,
-        payload.employer_name, str(payload.collectivity_id) if payload.collectivity_id else None,
+        employer_name, str(payload.collectivity_id) if payload.collectivity_id else None,
     )
     await ctx.conn.execute(
         """INSERT INTO audit_events(organization_id,actor_user_id,event_type,target_type,metadata)
@@ -1688,15 +1692,16 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                 if selected_collectivity_id is None:
                     selected_collectivity_id = profile["collectivity_id"]
             if selected_collectivity_id is not None:
-                valid_collectivity = await conn.fetchval(
-                    """SELECT EXISTS(SELECT 1 FROM collectivities
-                       WHERE organization_id=$1::uuid AND id=$2::uuid)""",
+                collectivity_name = await conn.fetchval(
+                    """SELECT name FROM collectivities
+                       WHERE organization_id=$1::uuid AND id=$2::uuid""",
                     ctx.organization_id, str(selected_collectivity_id),
                 )
-                if not valid_collectivity:
+                if not collectivity_name:
                     raise HTTPException(422, "La collectivité sélectionnée n'appartient pas à votre organisation.")
                 if selected_public_service != "FPT":
                     raise HTTPException(422, "Le corpus local sélectionné est réservé à la fonction publique territoriale.")
+                selected_employer = collectivity_name
             payload = payload.model_copy(update={
                 "employer": selected_employer,
                 "public_service": selected_public_service,
