@@ -640,3 +640,82 @@ def test_ihts_hard_guard_cannot_be_bypassed_by_a_broad_secondary_query():
     ]
 
     assert _source_relevant_to_any_research_axis(queries, unrelated) is False
+
+
+def test_general_tpt_framework_can_use_live_cgfp_articles_without_personal_status():
+    for number in range(1, 7):
+        source = {
+            "source_type": "LEGIFRANCE_API",
+            "title": f"Code général de la fonction publique — article L823-{number}",
+            "article": f"L823-{number}",
+            "text": "Dispositions relatives au temps partiel pour raison thérapeutique des fonctionnaires.",
+            "document_kind": "CODE",
+        }
+        default = classify_public_service_scope(source, target_versant="FPT")
+        general = classify_public_service_scope(
+            source,
+            target_versant="FPT",
+            allow_general_framework_claims=True,
+        )
+        assert default["claim_eligible"] is False
+        assert general["scope"] == "COMMON_PUBLIC_SERVICE"
+        assert general["analysis_eligible"] is True
+        assert general["claim_eligible"] is True
+
+
+def test_general_tpt_framework_can_use_conditional_fpt_implementing_texts():
+    sources = [
+        {
+            "source_type": "LEGIFRANCE_LODA",
+            "title": "Décret n° 2021-1462 du 8 novembre 2021 relatif au temps partiel pour raison thérapeutique",
+            "full_text": "Le temps partiel pour raison thérapeutique des fonctionnaires territoriaux.",
+        },
+        {
+            "source_type": "LEGIFRANCE_LODA",
+            "title": "Décret n° 88-145 du 15 février 1988 relatif aux agents contractuels de la fonction publique territoriale",
+            "full_text": "Dispositions relatives au temps partiel pour raison thérapeutique des agents contractuels territoriaux.",
+        },
+        {
+            "source_type": "LEGIFRANCE_LODA",
+            "title": "Décret n° 91-298 du 20 mars 1991 relatif aux fonctionnaires territoriaux à temps non complet",
+            "full_text": "Dispositions relatives au temps partiel pour raison thérapeutique des fonctionnaires à temps non complet.",
+        },
+    ]
+    for source in sources:
+        default = classify_public_service_scope(source, target_versant="FPT")
+        general = classify_public_service_scope(
+            source,
+            target_versant="FPT",
+            allow_general_framework_claims=True,
+        )
+        assert default["claim_eligible"] is False
+        assert general["analysis_eligible"] is True
+        assert general["claim_eligible"] is True
+
+
+def test_tpt_topic_guard_rejects_generic_part_time_guides_but_keeps_tpt_sources():
+    from app.fpt_scope import is_topic_relevant_source
+
+    question = "Dans quelles conditions un agent peut-il bénéficier d'un temps partiel thérapeutique ?"
+    assert is_topic_relevant_source(
+        question,
+        {
+            "title": "Guide du temps de travail",
+            "text": "Règles générales relatives au temps partiel et aux cycles de travail.",
+        },
+    ) is False
+    assert is_topic_relevant_source(
+        question,
+        {
+            "title": "Décret relatif au temps partiel pour raison thérapeutique",
+            "text": "Conditions d'autorisation du temps partiel pour raison thérapeutique.",
+        },
+    ) is True
+
+
+def test_general_tpt_mode_does_not_apply_to_personal_cases():
+    from app.orchestrator import _is_general_tpt_framework_question
+
+    question = "Dans quelles conditions un agent peut-il bénéficier d'un temps partiel thérapeutique ?"
+    assert _is_general_tpt_framework_question(question, "GENERAL_INFORMATION") is True
+    assert _is_general_tpt_framework_question(question, "PERSONAL_CASE") is False
