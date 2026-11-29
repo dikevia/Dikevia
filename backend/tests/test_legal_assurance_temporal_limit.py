@@ -22,7 +22,8 @@ def test_exact_piste_date_filter_and_matching_consultation_qualify_the_version()
     source = {
         "source_type": "LEGIFRANCE_API",
         "document_kind": "CODE",
-        "source_id": "LEGIARTI000012345678",
+        "source_id": "LEGIARTI000012345678_V20240101",
+        "source_version_id": "LEGIARTI000012345678",
         "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
         "requested_effective_date": "2024-01-01",
         "version_status": "IN_FORCE_ON_REQUESTED_DATE",
