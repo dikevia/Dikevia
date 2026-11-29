@@ -1668,10 +1668,40 @@ async def load_explicit_session_document_sources(conn, organization_id: str, doc
 @app.post("/api/v1/chat/ask",response_model=AskResponse)
 async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity)):
     pool = get_pool()
-    # Persist and rate-limit the incoming message in one short tenant transaction.
+    # Resolve the saved employer context only inside the authenticated tenant.
+    # An explicitly supplied collectivity must belong to this same organization.
     async with pool.acquire() as conn:
         async with conn.transaction():
             await _set_tenant_rls_context(conn, ctx)
+            profile = await conn.fetchrow(
+                """SELECT public_service,employer_name,collectivity_id
+                   FROM user_work_context
+                   WHERE organization_id=$1::uuid AND user_id=$2::uuid""",
+                ctx.organization_id, ctx.user_id,
+            )
+            selected_collectivity_id = payload.collectivity_id
+            selected_employer = payload.employer
+            selected_public_service = payload.public_service
+            if profile and payload.employer == "NATIONAL":
+                selected_employer = profile["employer_name"]
+                selected_public_service = profile["public_service"]
+                if selected_collectivity_id is None:
+                    selected_collectivity_id = profile["collectivity_id"]
+            if selected_collectivity_id is not None:
+                valid_collectivity = await conn.fetchval(
+                    """SELECT EXISTS(SELECT 1 FROM collectivities
+                       WHERE organization_id=$1::uuid AND id=$2::uuid)""",
+                    ctx.organization_id, str(selected_collectivity_id),
+                )
+                if not valid_collectivity:
+                    raise HTTPException(422, "La collectivité sélectionnée n'appartient pas à votre organisation.")
+                if selected_public_service != "FPT":
+                    raise HTTPException(422, "Le corpus local sélectionné est réservé à la fonction publique territoriale.")
+            payload = payload.model_copy(update={
+                "employer": selected_employer,
+                "public_service": selected_public_service,
+                "collectivity_id": selected_collectivity_id,
+            })
             rate = await consume_chat_request(
                 conn, ctx.organization_id, ctx.user_id, settings.chat_rate_limit_per_minute
             )
@@ -1733,6 +1763,7 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                 VALUES($1::uuid,$2::uuid,$3::uuid,'user',$4,$5::jsonb) RETURNING id""", ctx.organization_id,
                 str(conversation_id), ctx.user_id, payload.question,
                 json.dumps({"employer": payload.employer, "public_service": payload.public_service,
+                    "collectivity_id": str(payload.collectivity_id) if payload.collectivity_id else None,
                     "facts_date": payload.facts_date, "facts_start_date": payload.facts_start_date,
                     "facts_end_date": payload.facts_end_date, "situation_ongoing": payload.situation_ongoing,
                     "confirm_local_document_ai_transfer": payload.confirm_local_document_ai_transfer}, ensure_ascii=False))
