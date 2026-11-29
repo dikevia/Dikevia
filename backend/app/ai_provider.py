@@ -217,7 +217,7 @@ Retourne uniquement un objet JSON valide de la forme :
   "uncovered_axes": []
 }
 - N'ajoute aucune clé, aucun commentaire, aucun Markdown et aucun texte hors JSON.
-- Chaque élément de claims doit formuler une proposition juridique utile à la réponse : règle, interprétation fidèle, condition, exception ou application prudente aux faits déclarés. Le champ text peut expliquer la portée concrète de la source et son incidence possible sur la situation, mais ne doit jamais ajouter un fait ou une condition absents des preuves. Les conclusions doivent rester graduées et signaler les éléments manquants.
+- Produis au maximum 12 éléments dans claims, conformément à la limite du validateur. Si davantage de propositions seraient nécessaires, privilégie les règles déterminantes et signale les axes non couverts dans uncovered_axes plutôt que de dépasser cette limite.\n- Chaque élément de claims doit formuler une proposition juridique utile à la réponse : règle, interprétation fidèle, condition, exception ou application prudente aux faits déclarés. Le champ text peut expliquer la portée concrète de la source et son incidence possible sur la situation, mais ne doit jamais ajouter un fait ou une condition absents des preuves. Les conclusions doivent rester graduées et signaler les éléments manquants.
 - Le champ quote sert au contrôle interne de la preuve ; l'interface utilisateur doit privilégier l'explication, pas afficher une succession de citations brutes.
 - Le champ source_id doit reprendre à l'identique la valeur identifiant_source d'un seul document fourni.
 - Lorsque axes_recherche_documentaire n'est pas vide, le champ axis doit reprendre exactement l'un des axes fournis ; un axe non couvert doit figurer exactement une fois dans uncovered_axes. Aucun axe ne doit être omis. Lorsque la liste est vide, mets axis à une chaîne vide.
@@ -707,7 +707,9 @@ async def evaluate_source_relevance(*, question: str, research_axes: list[str], 
             continue
         if source.get("content_kind") == "METADATA":
             continue
-        body = str(source.get("text") or source.get("full_text") or source.get("excerpt") or "")
+        # Judge the retrieved passage, not the beginning of a potentially much longer legal instrument.
+        # Full text remains a last-resort fallback when no selected excerpt exists.
+        body = str(source.get("analysis_excerpt") or source.get("excerpt") or source.get("text") or source.get("full_text") or "")
         if not body.strip():
             continue
         candidates.append({
@@ -1217,14 +1219,38 @@ def _claim_facts_missing_from_quote(claim_text, quote, allowed_dates=None):
 
 
 def validate_entailment_verdicts(payload, claims, sources):
-    """Strictly validate a second-stage, source-bound entailment decision."""
+    """Validate source-bound verdicts while retaining independently supported claims."""
     if not isinstance(payload, dict) or not isinstance(payload.get("verdicts"), list):
         return {"valid": False, "invalid": ["missing_or_invalid_verdicts"]}
     verdicts = payload["verdicts"]
     if not isinstance(claims, list) or not claims or any(not isinstance(claim, dict) for claim in claims):
         return {"valid": False, "invalid": ["missing_or_invalid_claims"]}
+
+    invalid = []
     if len(verdicts) != len(claims):
-        return {"valid": False, "invalid": ["verdict_count_mismatch"]}
+        invalid.append("verdict_count_mismatch")
+
+    # claim_index is an explicit binding. Use it to preserve independently
+    # verified claims when the model accidentally omits another verdict.
+    # Duplicates, out-of-range indices and malformed records remain rejected.
+    verdict_by_index = {}
+    for position, verdict in enumerate(verdicts):
+        if not isinstance(verdict, dict):
+            invalid.append(f"verdict_{position}:index_mismatch")
+            continue
+        claim_index = verdict.get("claim_index")
+        if isinstance(claim_index, bool) or not isinstance(claim_index, int):
+            invalid.append(f"verdict_{position}:index_mismatch")
+            continue
+        if claim_index < 0 or claim_index >= len(claims):
+            invalid.append(f"verdict_{position}:index_out_of_range")
+            continue
+        if claim_index in verdict_by_index:
+            invalid.append(f"verdict_{claim_index}:duplicate_verdict")
+            verdict_by_index.pop(claim_index, None)
+            continue
+        verdict_by_index[claim_index] = verdict
+
     source_by_id = {}
     for source in sources if isinstance(sources, (list, tuple)) else []:
         if not isinstance(source, dict):
@@ -1232,13 +1258,13 @@ def validate_entailment_verdicts(payload, claims, sources):
         source_id = source.get("source_id")
         if isinstance(source_id, str):
             source_by_id.setdefault(source_id, []).append(source)
-    invalid = []
+
     supported_claim_indices = []
-    for index, (verdict, claim) in enumerate(zip(verdicts, claims)):
+    for index, claim in enumerate(claims):
         invalid_count_before = len(invalid)
-        if (not isinstance(verdict, dict) or isinstance(verdict.get("claim_index"), bool)
-                or not isinstance(verdict.get("claim_index"), int) or verdict.get("claim_index") != index):
-            invalid.append(f"verdict_{index}:index_mismatch")
+        verdict = verdict_by_index.get(index)
+        if verdict is None:
+            invalid.append(f"verdict_{index}:missing_verdict")
             continue
         source_id = claim.get("source_id")
         if not isinstance(source_id, str) or not source_id:
@@ -1266,7 +1292,7 @@ def validate_entailment_verdicts(payload, claims, sources):
         if normalized_quote not in _normalize_entailment_text(source_text):
             invalid.append(f"verdict_{index}:support_quote_not_in_source")
             continue
-        # Reject an exact quote from an unrelated part of the same document.
+        # Reject an exact quote from an unrelated part of the same source.
         claim_tokens = _entailment_tokens(claim.get("text"))
         quote_tokens = _entailment_tokens(normalized_quote)
         overlap = len(claim_tokens & quote_tokens) / max(1, len(claim_tokens))
