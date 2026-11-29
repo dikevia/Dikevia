@@ -1030,21 +1030,23 @@ fun NativeHomeScreen(
                                                 color = Color(0xFF62768A),
                                                 style = MaterialTheme.typography.bodySmall
                                             )
-                                            OutlinedTextField(
-                                                value = sessionDate,
-                                                onValueChange = { sessionDate = it },
-                                                modifier = Modifier.fillMaxWidth(),
-                                                enabled = authenticated && selectedOrganizationId != null && !preparingInstance,
-                                                label = { Text("Date de séance (facultatif)") },
-                                                placeholder = { Text("AAAA-MM-JJ") },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(14.dp)
-                                            )
-                                            Text(
-                                                "La date permet de calculer les délais de réunion applicables.",
-                                                color = Color(0xFF62768A),
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
+                                            if (selectedInstance == "CST" || selectedInstance == "F3SCT") {
+                                                OutlinedTextField(
+                                                    value = sessionDate,
+                                                    onValueChange = { sessionDate = it },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    enabled = authenticated && selectedOrganizationId != null && !preparingInstance,
+                                                    label = { Text("Date de séance (facultatif)") },
+                                                    placeholder = { Text("AAAA-MM-JJ") },
+                                                    singleLine = true,
+                                                    shape = RoundedCornerShape(14.dp)
+                                                )
+                                                Text(
+                                                    "La date permet de calculer les délais réglementaires de réunion du CST ou de la formation spécialisée.",
+                                                    color = Color(0xFF62768A),
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
                                             Spacer(Modifier.height(8.dp))
                                             Button(
                                                 onClick = {
