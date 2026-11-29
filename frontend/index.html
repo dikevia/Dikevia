@@ -557,7 +557,7 @@ document.addEventListener('click', function(event) {
 window.DIKEVIA_VECTOR_SEARCH_ENABLED = true;
 (()=>{'use strict';
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
-let token=null, user=null, orgs=[], activeOrg=null, role='', activeConversationId=null, chatConversations=[], selectedPublicService=null, selectedEmployerName='', selectedCollectivityId=null;
+let token=null, user=null, orgs=[], activeOrg=null, role='', activeConversationId=null, chatConversations=[], selectedPublicService=null, selectedEmployerName='', selectedCollectivityId=null, availableCollectivities=[];
 let hasSyndicateTools=false;
 let pendingSessionDocumentIds=[];
 const auth=window.CFDT_JURIS_AUTH||null;const serverSessions=window.CFDT_JURIS_OIDC?.server_sessions_enabled===true;
@@ -596,6 +596,7 @@ function requestLegalQueryEmbedding(text){
 }
 async function ensurePublicServiceSelection(){
   const profile=await api('/api/v1/profile/work-context');
+  availableCollectivities=Array.isArray(profile.collectivities)?profile.collectivities:[];
   const overlay=document.createElement('div');overlay.id='publicServicePicker';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');
   const choices=(profile.collectivities||[]).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('');
   overlay.innerHTML='<div class="public-service-dialog"><div class="public-service-eyebrow">DIKÉVIA · PROFIL PROFESSIONNEL</div><h2 id="publicServiceTitle">Déclarez votre employeur</h2><p>Cette information adapte les recherches juridiques. Les textes nationaux restent accessibles ; les documents locaux ne seront recherchés que dans la collectivité sélectionnée.</p><form id="workContextForm"><div class="field"><label for="workPublicService">Versant de la fonction publique</label><select id="workPublicService"><option value="FPT">Fonction publique territoriale</option><option value="FPE">Fonction publique de l’État</option><option value="FPH">Fonction publique hospitalière</option></select></div><div class="field"><label for="workEmployerName">Collectivité / administration / établissement employeur</label><input id="workEmployerName" required minlength="2" maxlength="180" placeholder="Ex. Ville de Saint-Étienne, Département du Rhône…"></div><div class="field" id="workCollectivityField"><label for="workCollectivity">Espace documentaire local (si disponible)</label><select id="workCollectivity"><option value="">Aucun corpus local sélectionné</option>'+choices+'</select><p class="muted">Cette sélection rattache la recherche aux documents locaux de cet espace uniquement. Elle ne modifie pas votre employeur déclaré.</p></div><div class="public-service-foot">Vous pourrez modifier ce rattachement depuis le changement de versant dans JURIS. Si votre collectivité n’apparaît pas, son espace documentaire doit d’abord être configuré par son administrateur.</div><div class="row" style="justify-content:flex-end;margin-top:18px"><button type="submit">Enregistrer mon profil</button></div><div id="workContextError" class="message error hidden"></div></form></div>';
@@ -635,8 +636,17 @@ function applyPublicServiceInterface(){
   if(brandSubtitle)brandSubtitle.textContent='Assistant d’information juridique · '+label;
   const homeDescription=document.querySelector('#view-overview .home-hero p');
   if(homeDescription)homeDescription.textContent='Un espace de travail dédié au droit de la '+label+'. Employeur déclaré : '+(selectedEmployerName||'non renseigné')+'.';
-  const employer=$('#askEmployer');if(employer)employer.value='NATIONAL';
+  const employer=$('#askEmployer');
+  if(employer){
+    const options=['<option value="">Employeur habituel : '+esc(selectedEmployerName||'non renseigné')+'</option>','<option value="__none__">Ne pas consulter de documents locaux pour cette question</option>'];
+    if(selectedPublicService==='FPT'){
+      for(const item of availableCollectivities)options.push('<option value="'+esc(item.id)+'">'+esc(item.name)+'</option>');
+      employer.innerHTML=options.join('');
+      employer.value=selectedCollectivityId||'';
+    }else{employer.innerHTML='<option value="">Employeur habituel : '+esc(selectedEmployerName||'non renseigné')+'</option>';employer.value='';}
+  }
   const details=$('#askEmployerDetails');if(details)details.value=selectedEmployerName;
+  const employerField=$('#askEmployer')?.closest('.field');if(employerField)employerField.querySelector('label').textContent='Collectivité concernée pour cette question (facultatif)';
 }
 
 function showAuth(text){$('#authScreen').classList.remove('hidden');$('#appScreen').classList.add('hidden');$('#authMessage').textContent=text;$('#login').classList.remove('hidden');}
@@ -1113,7 +1123,7 @@ $$('[data-prompt]').forEach(b=>b.addEventListener('click',()=>{$('#askQuestion')
 $('#clearChat').addEventListener('click',startNewChat);
 $('#askForm').addEventListener('submit',async e=>{
  e.preventDefault();if(chatBusy)return;const question=$('#askQuestion').value.trim();if(!question){msg('#askMessage','Saisissez une question ou une réponse pour poursuivre la conversation.',true);return;}
- const employer=selectedEmployerName||$('#askEmployerDetails')?.value.trim()||'NATIONAL';const collectivityId=selectedCollectivityId;const factsStartDate=$('#askFactsStartDate').value||null;const factsEndDate=$('#askFactsEndDate').value||null;const situationOngoing=$('#askSituationOngoing').checked;const confirmLocalDocumentAITransfer=$('#confirmLocalDocumentAITransfer').checked;$('#confirmLocalDocumentAITransfer').checked=false;const sessionDocumentIds=confirmLocalDocumentAITransfer?pendingSessionDocumentIds.slice():[];pendingSessionDocumentIds=[];const submit=$('#askSubmit');chatBusy=true;submit.disabled=true;submit.textContent='…';$('#askMessage').classList.add('hidden');
+ const override=$('#askEmployer')?.value||'';const overrideCollectivity=availableCollectivities.find(item=>item.id===override);const collectivityId=override==='__none__'?null:(overrideCollectivity?.id||selectedCollectivityId);const employer=overrideCollectivity?.name||(override==='__none__'?selectedEmployerName:(selectedEmployerName||$('#askEmployerDetails')?.value.trim()||'NATIONAL'));const factsStartDate=$('#askFactsStartDate').value||null;const factsEndDate=$('#askFactsEndDate').value||null;const situationOngoing=$('#askSituationOngoing').checked;const confirmLocalDocumentAITransfer=$('#confirmLocalDocumentAITransfer').checked;$('#confirmLocalDocumentAITransfer').checked=false;const sessionDocumentIds=confirmLocalDocumentAITransfer?pendingSessionDocumentIds.slice():[];pendingSessionDocumentIds=[];const submit=$('#askSubmit');chatBusy=true;submit.disabled=true;submit.textContent='…';$('#askMessage').classList.add('hidden');
  addJurisMessage('user',question,{employer,factsStartDate,factsEndDate,situationOngoing});$('#askQuestion').value='';$('#askCharCount').textContent='0 / 5000';
  const typing=addJurisMessage('assistant','Analyse juridique en cours…');typing.querySelector('.juris-bubble').classList.add('juris-typing');
  try{let queryEmbedding=null;let retrievalNotice=null;if(window.DIKEVIA_VECTOR_SEARCH_ENABLED===true){typing.querySelector('.juris-bubble').textContent='Préparation de la recherche sémantique locale…';queryEmbedding=await requestLegalQueryEmbedding(question);if(!queryEmbedding)retrievalNotice='Recherche vectorielle non exécutée : le modèle sémantique local est indisponible dans cet environnement. La recherche lexicale reste utilisée ; cette réponse ne doit pas être considérée comme issue de pgvector.';}else{retrievalNotice='Recherche vectorielle désactivée dans cet environnement. La recherche lexicale reste utilisée ; pgvector n’a pas été interrogé pour cette question.';}typing.querySelector('.juris-bubble').textContent=queryEmbedding?'Recherche lexicale et vectorielle en cours…':'Recherche lexicale en cours…';const result=await api('/api/v1/chat/ask',{method:'POST',body:JSON.stringify({employer,public_service:selectedPublicService,collectivity_id:collectivityId,facts_start_date:factsStartDate,facts_end_date:factsEndDate,situation_ongoing:situationOngoing,question,query_embedding:queryEmbedding,query_embedding_model:queryEmbedding?'Xenova/paraphrase-multilingual-MiniLM-L12-v2':null,confirm_local_document_ai_transfer:confirmLocalDocumentAITransfer,local_document_ids:sessionDocumentIds,conversation_id:activeConversationId})});activeConversationId=result.conversation_id||activeConversationId;typing.remove();addJurisMessage('assistant',result.answer,{status:result.verification_status,missing:result.missing_information||[],disclaimer:[result.disclaimer,retrievalNotice].filter(Boolean).join('\n\n'),clarificationQuestion:result.clarification_question,sources:result.sources||[]});await loadChatConversations();}
