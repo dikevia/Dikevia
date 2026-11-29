@@ -339,7 +339,7 @@ def test_android_instance_form_separates_context_and_agenda_before_shared_juris_
     assert 'Text("Ordre du jour et points à examiner")' in source
     assert 'append("OBJET ET CONTEXTE :\\n")' in source
     assert 'append("ORDRE DU JOUR :\\n")' in source
-    assert 'onPrepareInstance(it, preparationInput)' in source
+    assert 'onPrepareInstance(it, preparationInput, sessionDate.trim().ifBlank { null })' in source
     assert '(instanceObjet.isNotBlank() || instanceAgenda.isNotBlank())' in source
     assert 'instanceAgenda = ""' in source
 
