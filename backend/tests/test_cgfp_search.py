@@ -3,6 +3,14 @@ from app.orchestrator import LegalOrchestrator
 from app.schemas import AskRequest
 import pytest
 
+def test_cgfp_article_lookup_normalizes_dotted_reference():
+    from app.cgfp import get_cgfp_article
+
+    article = get_cgfp_article("L. 4")
+    assert article is not None
+    assert article["article"] == "L4"
+
+
 def test_cgfp_exact_article_reference_returns_article_and_page():
     result = search_cgfp("Article L4", limit=5)
     assert result["results"]
