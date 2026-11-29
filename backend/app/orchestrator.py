@@ -2589,6 +2589,12 @@ class LegalOrchestrator:
                             facts_period=temporal_context,
                             public_service=request.public_service,
                         )
+                        for reservation in claim_validation.get("temporal_reservations", []):
+                            title = str(reservation.get("source_title") or "Source juridique")
+                            reason = str(reservation.get("reason") or "Applicabilité temporelle non démontrée.")
+                            missing.append(
+                                f"Réserve temporelle — {title} : {reason}"
+                            )
                         for uncovered_axis in claim_validation.get("uncovered_axes", []):
                             missing.append(f"Aucune source suffisamment pertinente n'a permis de répondre à cette sous-question : {uncovered_axis}")
                         if claim_validation.get("invalid_claims"):
