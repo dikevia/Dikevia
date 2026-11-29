@@ -773,6 +773,11 @@ def is_topic_relevant_source(
         and source_article_ref in {f"l822 {number}" for number in range(1, 6)}
     ):
         source_topics.add("ORDINARY_SICK_LEAVE")
+    if (
+        source_title_folded.startswith("code general de la fonction publique")
+        and source_article_ref in {f"l823 {number}" for number in range(1, 7)}
+    ):
+        source_topics.add("THERAPEUTIC_PART_TIME")
     if "loi n 2017 1837" in source_title_folded and "article 115" in _fold(source_text):
         source_topics.add("ORDINARY_SICK_LEAVE")
     source_title_folded = _fold(str(source.get("title") or ""))
