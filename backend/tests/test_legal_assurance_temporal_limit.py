@@ -15,7 +15,7 @@ def test_version_retrieved_without_date_or_version_proof_is_not_conclusion_evide
     assert result["temporal_limit"]
     assert "Date de référence absente" in result["temporal_limit"]
     assert result["usable_for_facts_date_conclusion"] is False
-    assert result["claim_eligible"] is True
+    assert result["claim_eligible"] is False
 
 
 def test_exact_piste_date_filter_and_matching_consultation_qualify_the_version():
@@ -37,6 +37,7 @@ def test_exact_piste_date_filter_and_matching_consultation_qualify_the_version()
 
     assert result["usable_for_facts_date_conclusion"] is True
     assert result["temporal_applicability"]["applicable"] is True
+    assert result["claim_eligible"] is True
 
 
 def test_piste_version_is_rejected_when_consulted_identifier_does_not_match():
