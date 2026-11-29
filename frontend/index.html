@@ -603,7 +603,14 @@ async function ensurePublicServiceSelection(){
   const versant=overlay.querySelector('#workPublicService'), employer=overlay.querySelector('#workEmployerName'), collectivity=overlay.querySelector('#workCollectivity');
   versant.value=profile.public_service||'FPT';employer.value=profile.employer_name||'';
   if(profile.collectivity_id)collectivity.value=profile.collectivity_id;
-  const sync=()=>{overlay.querySelector('#workCollectivityField').classList.toggle('hidden',versant.value!=='FPT');};
+  const sync=()=>{
+    overlay.querySelector('#workCollectivityField').classList.toggle('hidden',versant.value!=='FPT');
+    employer.placeholder={
+      FPT:'Ex. Ville de Saint-Étienne, Département du Rhône…',
+      FPE:'Ex. ministère de l’Intérieur, rectorat, préfecture…',
+      FPH:'Ex. CHU, centre hospitalier, établissement public de santé…'
+    }[versant.value];
+  };
   collectivity.addEventListener('change',()=>{const option=collectivity.selectedOptions[0];if(option&&option.value)employer.value=option.textContent;});
   versant.addEventListener('change',sync);sync();
   overlay.querySelector('#workContextForm').addEventListener('submit',async e=>{
