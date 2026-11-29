@@ -97,3 +97,23 @@ def test_unproven_version_is_returned_as_a_visible_temporal_reservation():
     assert len(result["temporal_reservations"]) == 1
     assert "Code général de la fonction publique" in result["temporal_reservations"][0]["source_title"]
     assert "Date de référence absente" in result["temporal_reservations"][0]["reason"]
+
+
+def test_historically_applicable_corpus_source_passes_the_orchestrator_ai_temporal_gate():
+    from app.orchestrator import _ai_source_temporally_eligible
+
+    assert _ai_source_temporally_eligible({
+        "temporal_status": "IN_FORCE_ON_FACTS_DATE",
+    }) is True
+
+
+def test_incomplete_temporal_scope_is_only_general_information_when_explicitly_allowed():
+    from app.orchestrator import _ai_source_temporally_eligible
+
+    assert _ai_source_temporally_eligible({
+        "temporal_status": "TEMPORAL_SCOPE_INCOMPLETE",
+    }) is False
+    assert _ai_source_temporally_eligible({
+        "temporal_status": "TEMPORAL_SCOPE_INCOMPLETE",
+        "general_info_eligible": True,
+    }) is True
