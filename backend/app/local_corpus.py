@@ -79,8 +79,8 @@ async def search_local_documents(
                d.validation_status, d.sha256, d.scan_status,
                dt.sha256 AS extracted_sha256, dt.extraction_status,
                c.name AS collectivity_name, c.code AS collectivity_code,
-               ts_rank(dt.search_vector, plainto_tsquery('french', $4)) AS relevance,
-               ts_headline('french', dt.extracted_text, plainto_tsquery('french', $4),
+               ts_rank(dt.search_vector, plainto_tsquery('french', $2)) AS relevance,
+               ts_headline('french', dt.extracted_text, plainto_tsquery('french', $2),
                  'MaxWords=45,MinWords=12,ShortWord=2,HighlightAll=false') AS excerpt
         FROM document_text dt
         JOIN documents d
@@ -96,21 +96,19 @@ async def search_local_documents(
           ON c.organization_id=d.organization_id
          AND c.id=d.collectivity_id
         WHERE dt.organization_id=$1::uuid
-          AND dt.search_vector @@ plainto_tsquery('french', $4)
+          AND dt.search_vector @@ plainto_tsquery('french', $2)
           AND dt.extraction_status='EXTRACTED'
           AND (
             (d.scan_status='CLEAN' AND dv.scan_status='CLEAN')
-            OR ($6::boolean AND d.scan_status='NOT_SCANNED'
+            OR ($4::boolean AND d.scan_status='NOT_SCANNED'
                 AND dv.scan_status='NOT_SCANNED'
                 AND d.validation_note LIKE 'TRUSTED_SOURCE_UNSCANNED:%')
           )
-          AND c.id=$7::uuid
+          AND c.id=$5::uuid
         ORDER BY relevance DESC, d.published_at DESC NULLS LAST
-        LIMIT $5
+        LIMIT $3
         """,
         organization_id,
-        list(aliases["codes"]),
-        list(aliases["names"]),
         query,
         limit,
         trusted_staging,
