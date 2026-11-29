@@ -2594,6 +2594,7 @@ class LegalOrchestrator:
                 try:
                     eligible_temporal_statuses = {
                         "IN_FORCE_ON_REQUESTED_DATE",
+                        "IN_FORCE_ON_FACTS_DATE",
                         "DECISION_AVAILABLE_BY_REQUESTED_DATE",
                         "VERSION_RETRIEVED_AT_REQUESTED_DATE",
                         "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
