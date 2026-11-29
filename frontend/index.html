@@ -708,7 +708,7 @@ async function prepareInstance(){
  const instance=$('#instanceType').value;
  const objetDescription=$('#instanceObject').value.trim();
  const ordreDuJour=$('#instanceAgenda').value.trim();
- const objet=[objetDescription?('OBJET ET CONTEXTE :\\n'+objetDescription):'',ordreDuJour?('ORDRE DU JOUR :\\n'+ordreDuJour):''].filter(Boolean).join('\\n\\n');
+ const objet=[objetDescription?('OBJET ET CONTEXTE :\n'+objetDescription):'',ordreDuJour?('ORDRE DU JOUR :\n'+ordreDuJour):''].filter(Boolean).join('\n\n');
  const fsValue=$('#formationSpecialiseeStatus').value;
  const formationSpecialiseeExists=instance==='CST'?(fsValue==='yes'?true:fsValue==='no'?false:null):null;
  const cstAgendaRequest=instance==='CST'&&($('#cstTitularCount').value!==''||$('#cstRequestingCount').value!==''||$('#cstTopicCompetence').value!=='');
