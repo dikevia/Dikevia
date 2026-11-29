@@ -41,7 +41,7 @@ _CLARIFICATION_REPLY = re.compile(
 
 
 _CONTEXTUAL_SCOPE_MODIFIER = re.compile(
-    r"^(?:et pour|même question pour) (?:les? |la )?(?:agent(?:e)?s? )?(?:contractuel(?:le)?s?|stagiaires?|"
+    r"^(?:et pour|meme question pour) (?:les? |la )?(?:agent(?:e)?s? )?(?:contractuel(?:le)?s?|stagiaires?|"
     r"titulaires?|fonctionnaires?|fpt|fpe|fph|moi|nous|"
     r"temps partiel|temps complet|temps non complet)\b",
     re.IGNORECASE,
@@ -68,7 +68,7 @@ _CONTEXTUAL_FOLLOWUP = re.compile(
     r"pour\s+les?\s+(?:agent(?:e)?s?\s+)?(?:contractuel(?:le)?s?|stagiaires?|"
     r"titulaires?|fonctionnaires?)\s*\??$|"
     r"dans ce cas\b|"
-    r"qu['’]en est-il\b|quid\b|même chose\b|même question(?:\s+(?:pour|sur|concernant)\b)?|cela\b|ça\b)",
+    r"qu['’]en est-il\b|quid\b|même chose\b|m[eê]me question(?:\s+(?:pour|sur|concernant)\b)?|cela\b|ça\b)",
     re.IGNORECASE,
 )
 
@@ -242,7 +242,7 @@ def build_contextual_research_context(
         # A new legal subject named after "même question pour" is independent;
         # only explicit population/status modifiers inherit the prior legal issue.
         if (
-            re.match(r"^même question\\s+(?:pour|sur|concernant)\\b", _fold(current))
+            re.match(r"^meme question\s+(?:pour|sur|concernant)\b", _fold(current))
             and not _CONTEXTUAL_SCOPE_MODIFIER.match(_fold(current))
         ):
             return ContextualResearchContext(question=current[:5000], is_followup=False)
@@ -251,6 +251,7 @@ def build_contextual_research_context(
             (
                 item for item in reversed(prior_questions)
                 if not _CONTEXTUAL_FOLLOWUP.match(item)
+                and not _is_context_dependent_short_question(item)
             ),
             prior_questions[-1],
         )
