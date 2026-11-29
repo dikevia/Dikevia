@@ -1,15 +1,14 @@
 from pydantic import BaseModel, Field, EmailStr
-from typing import Literal, get_args
+from typing import Literal
 from uuid import UUID
 from datetime import date
 import math
 from pydantic import field_validator, model_validator
 
-Employer = Literal["NATIONAL", "VILLE_SAINT_ETIENNE", "SAINT_ETIENNE_METROPOLE"]
-
 class AskRequest(BaseModel):
     employer: str = Field(default="NATIONAL", min_length=1, max_length=180)
     public_service: Literal["FPT", "FPE", "FPH"] = "FPT"
+    collectivity_id: UUID | None = None
     # Legacy exact date remains supported for existing clients.
     facts_date: str | None = None
     facts_start_date: str | None = None
@@ -52,15 +51,32 @@ class AskRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_embedding_contract(self):
-        if self.public_service == "FPT" and self.employer not in get_args(Employer):
-            raise ValueError("Pour la FPT, choisissez un employeur territorial reconnu.")
-        if self.public_service in {"FPE", "FPH"} and self.employer in {
-            "VILLE_SAINT_ETIENNE", "SAINT_ETIENNE_METROPOLE",
-        }:
-            raise ValueError("Un employeur territorial ne peut pas être associé à la FPE ou à la FPH.")
+        if self.public_service in {"FPE", "FPH"} and self.collectivity_id is not None:
+            raise ValueError("Une collectivité territoriale ne peut pas être associée à la FPE ou à la FPH.")
         if (self.query_embedding is None) != (self.query_embedding_model is None):
             raise ValueError("Le vecteur et son identifiant de modèle doivent être fournis ensemble.")
         return self
+
+
+class WorkContextUpdate(BaseModel):
+    public_service: Literal["FPT", "FPE", "FPH"] = "FPT"
+    employer_name: str = Field(min_length=2, max_length=180)
+    collectivity_id: UUID | None = None
+
+    @field_validator("employer_name")
+    @classmethod
+    def normalize_employer_name(cls, value):
+        normalized = " ".join(str(value or "").split())
+        if len(normalized) < 2:
+            raise ValueError("Indiquez le nom de votre collectivité ou établissement employeur.")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_collectivity_scope(self):
+        if self.public_service != "FPT" and self.collectivity_id is not None:
+            raise ValueError("La sélection d'une collectivité est réservée à la FPT.")
+        return self
+
 
 class AskResponse(BaseModel):
     request_id: str
