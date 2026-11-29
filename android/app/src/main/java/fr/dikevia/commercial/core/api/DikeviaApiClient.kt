@@ -198,7 +198,8 @@ class DikeviaApiClient {
         idToken: String,
         organizationId: String,
         instance: String,
-        objet: String
+        objet: String,
+        meetingDate: String? = null
     ): String {
         val endpointInstance = when (instance.uppercase()) {
             "CST" -> "CST"
@@ -214,7 +215,9 @@ class DikeviaApiClient {
             accessToken,
             idToken,
             organizationId,
-            JSONObject().put("objet", objet.trim())
+            JSONObject().put("objet", objet.trim()).apply {
+                if (!meetingDate.isNullOrBlank()) put("meeting_date", meetingDate.trim())
+            }
         ) as JSONObject
         return response.toString(2)
     }
