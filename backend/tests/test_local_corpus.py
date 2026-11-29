@@ -122,3 +122,21 @@ async def test_local_search_strips_ts_headline_markup_from_evidence_excerpt():
     )
     assert results[0]["excerpt"] == "Extrait contrôlé de la délibération."
     assert results[0]["text"] == results[0]["excerpt"]
+
+
+@pytest.mark.asyncio
+async def test_local_search_uses_exact_selected_collectivity_for_any_fpt_employer():
+    conn = FakeConn([local_row(collectivity_name="Ville de Lyon", collectivity_code="VILLE_LYON")])
+    selected_id = "00000000-0000-0000-0000-000000000456"
+    results = await search_local_documents(
+        conn, "00000000-0000-0000-0000-000000000001",
+        "Ville de Lyon", "temps de travail", date(2024, 6, 1),
+        collectivity_id=selected_id,
+    )
+    assert len(results) == 1
+    sql, args = conn.calls[0]
+    assert "c.id=$7::uuid" in sql
+    assert args[0] == "00000000-0000-0000-0000-000000000001"
+    assert args[6] == selected_id
+    assert args[1] == []
+    assert args[2] == []
