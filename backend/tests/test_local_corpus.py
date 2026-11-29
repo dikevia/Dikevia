@@ -45,7 +45,8 @@ async def test_local_search_is_tenant_scoped_clean_and_validated():
     conn = FakeConn([local_row()])
     results = await search_local_documents(
         conn, "00000000-0000-0000-0000-000000000001",
-        "VILLE_SAINT_ETIENNE", "temps de travail", date(2024, 6, 1)
+        "Ville de Saint-Étienne", "temps de travail", date(2024, 6, 1),
+        collectivity_id="00000000-0000-0000-0000-000000000456",
     )
     assert len(results) == 1
     assert results[0]["source_type"] == "LOCAL_DOCUMENT"
@@ -67,10 +68,22 @@ async def test_local_search_marks_unverified_and_out_of_date_documents_unusable(
     ])
     results = await search_local_documents(
         conn, "00000000-0000-0000-0000-000000000001",
-        "VILLE_SAINT_ETIENNE", "temps de travail", date(2024, 6, 1)
+        "Ville de Saint-Étienne", "temps de travail", date(2024, 6, 1),
+        collectivity_id="00000000-0000-0000-0000-000000000456",
     )
     assert results[0]["temporal_status"] == "LOCAL_VALIDATION_INCOMPLETE"
     assert results[1]["temporal_status"] == "NOT_APPLICABLE_ON_REQUESTED_DATE"
+
+
+@pytest.mark.asyncio
+async def test_local_search_refuses_employer_name_without_selected_collectivity_id():
+    conn = FakeConn([local_row()])
+    results = await search_local_documents(
+        conn, "00000000-0000-0000-0000-000000000001",
+        "Ville de Saint-Étienne", "temps de travail", date(2024, 6, 1)
+    )
+    assert results == []
+    assert conn.calls == []
 
 
 @pytest.mark.asyncio
@@ -89,7 +102,8 @@ async def test_local_search_refuses_hash_mismatch():
     conn = FakeConn([local_row(extracted_sha256="b" * 64)])
     results = await search_local_documents(
         conn, "00000000-0000-0000-0000-000000000001",
-        "VILLE_SAINT_ETIENNE", "temps de travail", date(2024, 6, 1)
+        "Ville de Saint-Étienne", "temps de travail", date(2024, 6, 1),
+        collectivity_id="00000000-0000-0000-0000-000000000456",
     )
     assert results[0]["citation_integrity"]["valid"] is False
 
@@ -118,7 +132,8 @@ async def test_local_search_strips_ts_headline_markup_from_evidence_excerpt():
     ])
     results = await search_local_documents(
         conn, "00000000-0000-0000-0000-000000000001",
-        "VILLE_SAINT_ETIENNE", "temps de travail", date(2024, 6, 1)
+        "Ville de Saint-Étienne", "temps de travail", date(2024, 6, 1),
+        collectivity_id="00000000-0000-0000-0000-000000000456",
     )
     assert results[0]["excerpt"] == "Extrait contrôlé de la délibération."
     assert results[0]["text"] == results[0]["excerpt"]
