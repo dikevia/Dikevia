@@ -33,9 +33,10 @@ def test_fpt_keeps_existing_employer_values(employer):
     assert request.employer == employer
 
 
-def test_fpt_rejects_non_territorial_employer_value():
-    with pytest.raises(ValidationError):
-        AskRequest(**payload("FPT", "Ministère de l'Intérieur"))
+@pytest.mark.parametrize("employer", ["Ville de Lyon", "Département du Rhône", "Région Auvergne-Rhône-Alpes", "Centre de gestion de la fonction publique territoriale"])
+def test_fpt_accepts_any_declared_territorial_employer_name(employer):
+    request = AskRequest(**payload("FPT", employer))
+    assert request.employer == employer
 
 
 @pytest.mark.parametrize("employer", ["", "   ", "x" * 181])
