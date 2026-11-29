@@ -428,10 +428,15 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 response = await client.post(url, headers=headers, json=request_payload)
                 last_timeout = None
             except httpx.TimeoutException as exc:
+                # A timeout is a per-model failure, not a transient response:
+                # retrying the same slow model consumes the deadline needed by
+                # the explicitly configured fallback model.
                 last_timeout = exc
-                if attempt + 1 < max_attempts:
-                    await asyncio.sleep(0.6)
-                    continue
+                logger.warning(
+                    "AI_PROVIDER_MODEL_TIMEOUT provider=%s model=%s attempt=%s",
+                    "gemini" if _is_gemini_provider() else "openai_compatible",
+                    model or "unknown", attempt + 1,
+                )
                 break
             if _is_gemini_provider() and _is_gemini_model_not_found_response(response):
                 model_not_found = True
