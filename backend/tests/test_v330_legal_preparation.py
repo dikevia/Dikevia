@@ -49,6 +49,41 @@ def _enable_legifrance(monkeypatch, module):
 
 
 @pytest.mark.asyncio
+@pytest.mark.asyncio
+async def test_general_tpt_framework_skips_redundant_ai_planning(monkeypatch):
+    import app.orchestrator as module
+
+    captured = {}
+
+    async def forbidden_planner(**kwargs):
+        raise AssertionError("A general TPT framework question must use deterministic planning.")
+
+    async def bounded_snapshot_ai(**kwargs):
+        captured.update(kwargs)
+        axes = (kwargs.get("legal_context") or {}).get("axes_recherche_documentaire") or []
+        return json.dumps({"claims": [], "uncovered_axes": axes}, ensure_ascii=False)
+
+    monkeypatch.setattr(module, "plan_legal_research", forbidden_planner)
+    monkeypatch.setattr(module, "analyze_question", bounded_snapshot_ai)
+    monkeypatch.setattr(module, "evaluate_source_relevance", lambda **kwargs: {})
+    monkeypatch.setattr(type(module.legifrance), "configured", property(lambda self: False))
+
+    response = await LegalOrchestrator().ask(
+        AskRequest(
+            employer="NATIONAL",
+            question=(
+                "Quelles sont les conditions pour bénéficier d'un temps partiel "
+                "thérapeutique dans la fonction publique territoriale ?"
+            ),
+        ),
+        "00000000-0000-0000-0000-000000000001",
+    )
+
+    assert captured["legal_context"]["requested_response_mode"] == "GENERAL_LEGAL_FRAMEWORK"
+    assert captured["legal_context"]["general_framework_limitations"]
+    assert response.verification_status == "NON_VERIFIE"
+
+
 async def test_general_sick_leave_question_does_not_request_personal_facts_date(monkeypatch):
     import app.orchestrator as module
 
