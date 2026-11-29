@@ -23,7 +23,7 @@ from .config import settings, validate_runtime_configuration
 from .db import open_pool, close_pool, get_pool, get_corpus_ingest_pool, get_platform_admin_pool, assert_runtime_role_is_safe
 from .dependencies import get_principal, get_tenant_context, get_tenant_identity, get_tenant_context_for_chat, require_org_admin, require_legal_editor, require_org_admin_for_external, require_legal_editor_for_external, require_platform_admin, require_syndicate_subscription, TenantContext
 from .security import Principal
-from .schemas import AskRequest, AskResponse, InvitationCreate, InvitationAccept, OrganizationCreate, CollectivityCreate, DocumentValidationUpdate, DocumentMetadataUpdate, MemberRoleUpdate
+from .schemas import AskRequest, AskResponse, InvitationCreate, InvitationAccept, OrganizationCreate, CollectivityCreate, DocumentValidationUpdate, DocumentMetadataUpdate, MemberRoleUpdate, WorkContextUpdate
 from .orchestrator import LegalOrchestrator
 from .cgfp import search_cgfp, get_cgfp_article
 from .document_processing import scan_with_clamav, ScannerUnavailable, MalwareDetected, extract_document_text, document_sha256_matches
@@ -583,6 +583,72 @@ async def organizations(principal: Principal = Depends(get_principal)):
                   AND m.status='ACTIVE' AND o.status='ACTIVE' ORDER BY o.display_name
             """,principal.issuer,principal.subject)
     return [{"id":str(r["id"]),"slug":r["slug"],"display_name":r["display_name"],"role":r["role"]} for r in rows]
+
+@app.get("/api/v1/profile/work-context")
+async def get_work_context(ctx: TenantContext = Depends(get_tenant_context)):
+    """Return the authenticated member's employer context and tenant-local collectivity choices."""
+    row = await ctx.conn.fetchrow(
+        """SELECT public_service, employer_name, collectivity_id, updated_at
+           FROM user_work_context
+           WHERE organization_id=$1::uuid AND user_id=$2::uuid""",
+        ctx.organization_id, ctx.user_id,
+    )
+    collectivities = await ctx.conn.fetch(
+        """SELECT id, code, name FROM collectivities
+           WHERE organization_id=$1::uuid ORDER BY name""",
+        ctx.organization_id,
+    )
+    return {
+        "configured": bool(row),
+        "public_service": row["public_service"] if row else None,
+        "employer_name": row["employer_name"] if row else None,
+        "collectivity_id": str(row["collectivity_id"]) if row and row["collectivity_id"] else None,
+        "updated_at": row["updated_at"] if row else None,
+        "collectivities": [
+            {"id": str(item["id"]), "code": item["code"], "name": item["name"]}
+            for item in collectivities
+        ],
+    }
+
+
+@app.put("/api/v1/profile/work-context")
+async def save_work_context(payload: WorkContextUpdate, ctx: TenantContext = Depends(get_tenant_context)):
+    """Persist the user's declared employer; local scope is constrained to this tenant."""
+    if payload.collectivity_id is not None:
+        exists = await ctx.conn.fetchval(
+            """SELECT EXISTS(SELECT 1 FROM collectivities
+               WHERE organization_id=$1::uuid AND id=$2::uuid)""",
+            ctx.organization_id, str(payload.collectivity_id),
+        )
+        if not exists:
+            raise HTTPException(422, "Cette collectivité n'appartient pas à votre espace d'organisation.")
+    row = await ctx.conn.fetchrow(
+        """INSERT INTO user_work_context
+             (organization_id,user_id,public_service,employer_name,collectivity_id,updated_at)
+           VALUES($1::uuid,$2::uuid,$3,$4,$5::uuid,now())
+           ON CONFLICT (organization_id,user_id) DO UPDATE SET
+             public_service=EXCLUDED.public_service,
+             employer_name=EXCLUDED.employer_name,
+             collectivity_id=EXCLUDED.collectivity_id,
+             updated_at=now()
+           RETURNING public_service,employer_name,collectivity_id,updated_at""",
+        ctx.organization_id, ctx.user_id, payload.public_service,
+        payload.employer_name, str(payload.collectivity_id) if payload.collectivity_id else None,
+    )
+    await ctx.conn.execute(
+        """INSERT INTO audit_events(organization_id,actor_user_id,event_type,target_type,metadata)
+           VALUES($1::uuid,$2::uuid,'USER_WORK_CONTEXT_UPDATED','user_work_context',
+                  jsonb_build_object('public_service',$3,'has_collectivity',$4))""",
+        ctx.organization_id, ctx.user_id, payload.public_service, bool(payload.collectivity_id),
+    )
+    return {
+        "configured": True,
+        "public_service": row["public_service"],
+        "employer_name": row["employer_name"],
+        "collectivity_id": str(row["collectivity_id"]) if row["collectivity_id"] else None,
+        "updated_at": row["updated_at"],
+    }
+
 
 @app.get("/api/v1/billing/plans")
 async def billing_plans():
