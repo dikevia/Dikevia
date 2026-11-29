@@ -66,6 +66,18 @@ def assess_temporal_applicability(source: dict[str, Any]) -> dict[str, Any]:
     raw_payload = source.get("raw_version_payload")
     if not isinstance(raw_payload, dict):
         raw_payload = {}
+    temporal_status = str(source.get("temporal_status") or source.get("validation_status") or "").upper()
+    has_dated_version_evidence = (
+        temporal_status == "VERSION_RETRIEVED_AT_REQUESTED_DATE"
+        or bool(source.get("requested_effective_date") or source.get("effective_date_requested"))
+        or source.get("version_endpoint") in {"START", "END"}
+        or bool(raw_payload)
+    )
+    if not has_dated_version_evidence:
+        # Legacy verified records without dated-version metadata keep their
+        # existing validation path; this guard targets explicit dated retrieval.
+        return {"required": False, "applicable": None, "reason": None}
+
     requested = (
         _source_iso_date(source.get("requested_effective_date"))
         or _source_iso_date(source.get("effective_date_requested"))
