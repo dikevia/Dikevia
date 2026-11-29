@@ -378,6 +378,7 @@ def test_android_instance_preparation_sends_meeting_date_for_deadline_checks():
     ).read_text(encoding="utf-8")
 
     assert "onPrepareInstance: (String, String, String?) -> Unit" in home
+    assert 'if (selectedInstance == "CST" || selectedInstance == "F3SCT")' in home
     assert 'Text("Date de séance (facultatif)")' in home
     assert "onPrepareInstance(it, preparationInput, sessionDate.trim().ifBlank { null })" in home
     assert "private fun prepareInstance(instance: String, objet: String, meetingDate: String?)" in activity
