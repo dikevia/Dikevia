@@ -949,3 +949,22 @@ def test_admin_case_law_ingestion_preserves_unambiguous_fpe_and_fph_scope(
     assert result is not None
     assert result["scope"] == expected_scope
     assert result["analysis_eligible"] is True
+
+
+def test_displayed_sources_match_inline_source_citations():
+    from app.orchestrator import _sources_cited_in_answer
+
+    sources = [
+        {"source_id": "code-v1", "title": "CGFP — article L712-12"},
+        {"source_id": "decree-v1", "title": "Décret n° 2006-779"},
+        {"source_id": "unreferenced-v1", "title": "Source récupérée mais non citée"},
+    ]
+    answer = (
+        "La règle générale est posée par le code [source:code-v1]. "
+        "Le décret précise les fonctions éligibles [source:decree-v1]."
+    )
+
+    visible = _sources_cited_in_answer(answer, sources)
+
+    assert [source["source_id"] for source in visible] == ["code-v1", "decree-v1"]
+    assert _sources_cited_in_answer("Aucune citation explicite.", sources) == []
