@@ -84,6 +84,17 @@ def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
     return "\n\n".join(paragraphs).strip(), unique_sources
 
 
+def _sources_cited_in_answer(answer: str, sources: list[dict]) -> list[dict]:
+    """Return only source records explicitly cited by the validated answer."""
+    cited_ids = set(re.findall(r"\\[source:([^\\]\\s]+)\\]", str(answer or "")))
+    if not cited_ids:
+        return []
+    return [
+        source for source in sources
+        if isinstance(source, dict) and str(source.get("source_id") or "") in cited_ids
+    ]
+
+
 def _citation_is_valid(source: dict) -> bool:
     if not isinstance(source, dict):
         return False
@@ -2928,6 +2939,10 @@ class LegalOrchestrator:
         # earlier relevance guard already excluded explicitly unrelated sources
         # from the AI evidence set; this final pass controls returned source cards.
         sources = filter_irrelevant_sources_for_display(sources)
+        if ai_answer:
+            # Keep the source panel aligned with the inline [source:...] markers:
+            # retrieval context not cited by a validated claim is not presented as a used source.
+            sources = _sources_cited_in_answer(ai_answer, sources)
 
         # Keep full texts server-side for checks/analysis, but return only bounded
         # excerpts to the browser and conversation history.
