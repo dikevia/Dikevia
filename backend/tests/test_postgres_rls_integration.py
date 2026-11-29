@@ -55,6 +55,11 @@ async def _run_isolation_scenario():
             await admin.execute("INSERT INTO chat_messages(organization_id,conversation_id,user_id,role,content) VALUES($1,$2,$3,'user','Question privée A'),($1,$4,$5,'user','Question privée A2')", org_a,conversation_a,user_a,conversation_a2,user_a2)
             await admin.execute("INSERT INTO legal_dossiers(organization_id,conversation_id,user_id,content) VALUES($1,$2,$3,'{\"title\":\"Dossier A\"}'::jsonb),($1,$4,$5,'{\"title\":\"Dossier A2\"}'::jsonb)", org_a,conversation_a,user_a,conversation_a2,user_a2)
             await admin.execute("INSERT INTO collectivities(id,organization_id,code,name) VALUES($1,$2,'TEST','Test A'),($3,$4,'TEST','Test B')", coll_a,org_a,coll_b,org_b)
+            await admin.execute(
+                """INSERT INTO user_work_context(organization_id,user_id,public_service,employer_name,collectivity_id)
+                   VALUES($1,$2,'FPT','Collectivité A',$3),($4,$5,'FPT','Collectivité B',$6)""",
+                org_a, user_a, coll_a, org_b, user_b, coll_b,
+            )
             await admin.execute("INSERT INTO documents(id,organization_id,collectivity_id,title,document_type,validation_status) VALUES($1,$2,$3,'Doc A','REGULATION','COLLECTED_UNVERIFIED'),($4,$5,$6,'Doc B','REGULATION','COLLECTED_UNVERIFIED')", doc_a,org_a,coll_a,doc_b,org_b,coll_b)
             await admin.execute("INSERT INTO document_versions(organization_id,document_id,version_number,sha256) VALUES($1,$2,1,$3),($4,$5,1,$6)", org_a,doc_a,"a"*64,org_b,doc_b,"b"*64)
             await admin.execute("INSERT INTO document_text(organization_id,document_id,version_number,sha256,extracted_text,extraction_status) VALUES($1,$2,1,$3,'texte confidentiel organisation A','EXTRACTED'),($4,$5,1,$6,'texte confidentiel organisation B','EXTRACTED')", org_a,doc_a,"a"*64,org_b,doc_b,"b"*64)
@@ -89,6 +94,10 @@ async def _run_isolation_scenario():
             with pytest.raises(asyncpg.InsufficientPrivilegeError):
                 async with runtime.transaction():
                     await runtime.fetch("SELECT request_id FROM ai_usage_events")
+            own_work_context = await runtime.fetch(
+                "SELECT employer_name,collectivity_id FROM user_work_context"
+            )
+            assert [(r["employer_name"], r["collectivity_id"]) for r in own_work_context] == [("Collectivité A", coll_a)]
             conversations = await runtime.fetch("SELECT id,title FROM chat_conversations")
             assert {r["id"] for r in conversations} == {conversation_a}
             own_messages = await runtime.fetch("SELECT content FROM chat_messages")
@@ -108,6 +117,7 @@ async def _run_isolation_scenario():
                 async with runtime.transaction():
                     await runtime.execute("INSERT INTO chat_messages(organization_id,conversation_id,user_id,role,content) VALUES($1,$2,$3,'user','tentative de falsification')", org_a,conversation_a2,user_a)
             await runtime.execute("SELECT set_config('app.current_user_id',$1,true)", str(user_a2))
+            assert await runtime.fetch("SELECT employer_name FROM user_work_context") == []
             second_user_conversations = await runtime.fetch("SELECT id FROM chat_conversations")
             assert {r["id"] for r in second_user_conversations} == {conversation_a2}
             second_user_dossiers = await runtime.fetch("SELECT content->>'title' AS title FROM legal_dossiers")
