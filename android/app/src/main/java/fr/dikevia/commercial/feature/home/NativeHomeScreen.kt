@@ -1034,10 +1034,10 @@ fun NativeHomeScreen(
                                             Button(
                                                 onClick = {
                                                     val preparationInput = buildString {
-                                                        if (instanceObjet.isNotBlank()) append("OBJET ET CONTEXTE :\\n").append(instanceObjet.trim())
+                                                        if (instanceObjet.isNotBlank()) append("OBJET ET CONTEXTE :\n").append(instanceObjet.trim())
                                                         if (instanceAgenda.isNotBlank()) {
-                                                            if (isNotEmpty()) append("\\n\\n")
-                                                            append("ORDRE DU JOUR :\\n").append(instanceAgenda.trim())
+                                                            if (isNotEmpty()) append("\n\n")
+                                                            append("ORDRE DU JOUR :\n").append(instanceAgenda.trim())
                                                         }
                                                     }
                                                     selectedInstance?.let { onPrepareInstance(it, preparationInput) }
