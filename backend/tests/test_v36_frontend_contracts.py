@@ -160,9 +160,10 @@ def test_public_service_picker_routes_each_chat_and_keeps_conversation_history_s
     html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
     main = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
     schemas = (ROOT / "backend/app/schemas.py").read_text(encoding="utf-8")
-    assert 'data-public-service="FPT"' in html
-    assert 'data-public-service="FPE"' in html
-    assert 'data-public-service="FPH"' in html
+    assert 'id="workPublicService"' in html
+    assert '<option value="FPT">Fonction publique territoriale</option>' in html
+    assert '<option value="FPE">Fonction publique de l’État</option>' in html
+    assert '<option value="FPH">Fonction publique hospitalière</option>' in html
     assert "await ensurePublicServiceSelection()" in html
     assert "public_service:selectedPublicService" in html
     assert "conversationScope!==selectedPublicService" in html
