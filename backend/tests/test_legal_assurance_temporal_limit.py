@@ -1,4 +1,4 @@
-from app.legal_assurance import assess_temporal_applicability, classify_legal_source
+from app.legal_assurance import assess_temporal_applicability, classify_legal_source, validate_claim_evidence
 
 
 def test_version_retrieved_without_date_or_version_proof_is_not_conclusion_evidence():
@@ -72,3 +72,26 @@ def test_explicit_validity_interval_must_contain_requested_date():
 
     assert result["applicable"] is False
     assert "extérieure" in result["reason"]
+
+
+def test_unproven_version_is_returned_as_a_visible_temporal_reservation():
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "document_kind": "CODE",
+        "source_id": "LEGIARTI000012345678",
+        "title": "Code général de la fonction publique — article L. 1",
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "official_source": True,
+        "analysis_eligible": True,
+        "public_service_scope": "FPT",
+        "citation_integrity": {"valid": True},
+        "content_kind": "FULL_TEXT",
+        "text": "Disposition légale suffisamment longue pour être analysée.",
+        "excerpt": "Disposition légale suffisamment longue pour être analysée.",
+    }
+
+    result = validate_claim_evidence({"claims": []}, [source])
+
+    assert len(result["temporal_reservations"]) == 1
+    assert "Code général de la fonction publique" in result["temporal_reservations"][0]["source_title"]
+    assert "Date de référence absente" in result["temporal_reservations"][0]["reason"]
