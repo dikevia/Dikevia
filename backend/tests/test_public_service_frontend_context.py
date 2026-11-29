@@ -23,4 +23,6 @@ def test_juris_allows_per_question_collectivity_override_without_changing_saved_
     assert "availableCollectivities=Array.isArray(profile.collectivities)?profile.collectivities:[]" in html
     assert "Ne pas consulter de documents locaux pour cette question" in html
     assert "const override=$('#askEmployer')?.value||''" in html
+    assert "detailsField.classList.toggle('hidden',selectedPublicService==='FPT')" in html
+    assert "$('#askEmployerDetails')?.value.trim()||selectedEmployerName" in html
     assert "collectivity_id:collectivityId" in html
