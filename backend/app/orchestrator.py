@@ -546,11 +546,13 @@ def _question_mentions_saint_etienne(question: str) -> bool:
     return bool(re.search(r"\b(?:saint|st)\s+etienne\b", folded))
 
 
-def _should_search_local_employer_documents(public_service: str, employer: str) -> bool:
-    """Local employer acts currently belong only to the supported FPT employers."""
+def _should_search_local_employer_documents(
+    public_service: str, employer: str, collectivity_id: str | None = None,
+) -> bool:
+    """Local employer acts are searched only for the explicitly selected FPT collectivity."""
     return (
         str(public_service or "").upper() == "FPT"
-        and str(employer or "").upper() in {"VILLE_SAINT_ETIENNE", "SAINT_ETIENNE_METROPOLE"}
+        and (bool(collectivity_id) or str(employer or "").upper() in {"VILLE_SAINT_ETIENNE", "SAINT_ETIENNE_METROPOLE"})
     )
 
 
@@ -1818,8 +1820,10 @@ class LegalOrchestrator:
         local_issue = None
         explicitly_selected_local_sources = list(additional_local_sources or [])
         if (
-            _should_search_local_employer_documents(request.public_service, request.employer)
-            and _question_mentions_saint_etienne(request.question)
+            _should_search_local_employer_documents(
+                request.public_service, request.employer, str(request.collectivity_id) if request.collectivity_id else None,
+            )
+            and (request.collectivity_id is not None or _question_mentions_saint_etienne(request.question))
         ):
             if conn is None:
                 local_issue = "Les documents propres à l'employeur ne sont pas accessibles dans ce contexte."
@@ -1836,6 +1840,7 @@ class LegalOrchestrator:
                             query_hits = await search_local_documents(
                                 conn, organization_id, request.employer,
                                 local_query[:500], effective_date, limit=5,
+                                collectivity_id=str(request.collectivity_id) if request.collectivity_id else None,
                             )
                         except Exception as exc:
                             logger.warning(
@@ -2443,8 +2448,10 @@ class LegalOrchestrator:
             if local_issue:
                 missing.insert(0, local_issue)
             elif (
-                _should_search_local_employer_documents(request.public_service, request.employer)
-                and _question_mentions_saint_etienne(request.question)
+                _should_search_local_employer_documents(
+                    request.public_service, request.employer, str(request.collectivity_id) if request.collectivity_id else None,
+                )
+                and (request.collectivity_id is not None or _question_mentions_saint_etienne(request.question))
                 and not local_sources
             ):
                 missing.insert(0, "Aucun document local correspondant n'a été trouvé pour cet employeur ; vérifier le code de collectivité et les pièces déposées.")
