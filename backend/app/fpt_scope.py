@@ -151,6 +151,9 @@ def classify_public_service_scope(
     }
     contractual_status_confirmed = normalized_agent_status == "CONTRACTUEL_EXPLICIT"
     live_legifrance_source = source.get("source_type") == "LEGIFRANCE_API"
+    live_legal_text_source = source.get("source_type") in {
+        "LEGIFRANCE_API", "LEGIFRANCE_LODA",
+    }
 
     # Implementing decrees are not interchangeable between territorial
     # functionaries and contract agents. Keep them as contextual leads when
@@ -170,7 +173,7 @@ def classify_public_service_scope(
             ],
             "analysis_eligible": target_versant == "FPT",
             "claim_eligible": (
-                target_versant == "FPT" and live_legifrance_source
+                target_versant == "FPT" and live_legal_text_source
                 and (functionary_status_confirmed or allow_general_framework_claims)
             ),
         }
@@ -189,7 +192,7 @@ def classify_public_service_scope(
             "analysis_eligible": target_versant == "FPT",
             "claim_eligible": (
                 target_versant == "FPT"
-                and live_legifrance_source
+                and live_legal_text_source
                 and (
                     (
                         functionary_status_confirmed
@@ -213,7 +216,7 @@ def classify_public_service_scope(
             ],
             "analysis_eligible": target_versant == "FPT",
             "claim_eligible": (
-                target_versant == "FPT" and live_legifrance_source
+                target_versant == "FPT" and live_legal_text_source
                 and (contractual_status_confirmed or allow_general_framework_claims)
             ),
         }
