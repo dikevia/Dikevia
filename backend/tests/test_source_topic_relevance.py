@@ -675,6 +675,11 @@ async def test_semantic_relevance_cannot_resurrect_unrelated_sources_for_nbi(mon
         "title": "Arrêté relatif à la NBI dans la gendarmerie nationale",
         "text": "Nouvelle bonification indiciaire attribuée aux personnels concernés.",
     }
+    unrelated_incidental_mention = {
+        "source_id": "unrelated-electronic-file",
+        "title": "Arrêté relatif à la composition du dossier individuel électronique",
+        "text": "Le dossier individuel peut contenir les décisions relatives à la nouvelle bonification indiciaire.",
+    }
     relevant = {
         "source_id": "territorial-nbi",
         "title": "Décret n° 2006-779 — nouvelle bonification indiciaire territoriale",
@@ -685,11 +690,12 @@ async def test_semantic_relevance_cannot_resurrect_unrelated_sources_for_nbi(mon
         return {
             "unrelated-remuneration": "DIRECT",
             "national-police-nbi": "DIRECT",
+            "unrelated-electronic-file": "DIRECT",
             "territorial-nbi": "DIRECT",
         }
 
     monkeypatch.setattr(orchestrator, "evaluate_source_relevance", direct_semantic_verdicts)
-    sources = [unrelated, national_police, relevant]
+    sources = [unrelated, national_police, unrelated_incidental_mention, relevant]
     await apply_semantic_source_relevance(
         question=question,
         research_axes=[question],
@@ -701,5 +707,20 @@ async def test_semantic_relevance_cannot_resurrect_unrelated_sources_for_nbi(mon
     assert unrelated["semantic_relevance"] == "BLOCKED_BY_TOPIC_GUARD"
     assert national_police["research_axis_relevant"] is False
     assert national_police["semantic_relevance"] == "BLOCKED_BY_TOPIC_GUARD"
+    assert unrelated_incidental_mention["research_axis_relevant"] is False
+    assert unrelated_incidental_mention["semantic_relevance"] == "BLOCKED_BY_TOPIC_GUARD"
     assert relevant["research_axis_relevant"] is True
     assert relevant["semantic_relevance"] == "DIRECT"
+
+
+
+def test_nbi_general_definition_does_not_search_sensitive_area_decree_unless_requested():
+    general = _build_targeted_regulatory_queries("C'est quoi la NBI ?", "FPT")
+    assert any("93-863" in query for query in general)
+    assert any("2006-779" in query for query in general)
+    assert not any("2006-780" in query for query in general)
+
+    sensitive_area = _build_targeted_regulatory_queries(
+        "Quelles conditions de NBI pour un emploi en zone urbaine sensible ?", "FPT"
+    )
+    assert any("2006-780" in query for query in sensitive_area)
