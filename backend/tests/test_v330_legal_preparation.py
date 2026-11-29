@@ -65,7 +65,10 @@ async def test_general_tpt_framework_skips_redundant_ai_planning(monkeypatch):
 
     monkeypatch.setattr(module, "plan_legal_research", forbidden_planner)
     monkeypatch.setattr(module, "analyze_question", bounded_snapshot_ai)
-    monkeypatch.setattr(module, "evaluate_source_relevance", lambda **kwargs: {})
+    async def no_semantic_relevance(**kwargs):
+        return {}
+
+    monkeypatch.setattr(module, "evaluate_source_relevance", no_semantic_relevance)
     monkeypatch.setattr(type(module.legifrance), "configured", property(lambda self: False))
 
     response = await LegalOrchestrator().ask(
