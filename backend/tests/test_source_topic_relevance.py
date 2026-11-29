@@ -582,6 +582,10 @@ def test_nbi_question_rejects_unrelated_remuneration_and_national_police_sources
             "text": "Le coût de la rémunération nette d'un agent territorial est déterminé selon un indice médian.",
         },
         {
+            "title": "Arrêté relatif à la composition du dossier individuel électronique",
+            "text": "Le dossier individuel peut contenir les décisions relatives à la nouvelle bonification indiciaire.",
+        },
+        {
             "title": "Arrêté fixant la liste des emplois éligibles à la NBI dans la gendarmerie nationale",
             "text": "Nouvelle bonification indiciaire attribuée aux personnels de la gendarmerie nationale.",
         },
@@ -594,6 +598,12 @@ def test_nbi_question_rejects_unrelated_remuneration_and_national_police_sources
     assert "NBI" in _matched_topic_families(question)
     assert all(is_topic_relevant_source(question, source) is False for source in unrelated)
     assert is_topic_relevant_source(question, relevant) is True
+    assert is_topic_relevant_source(question, {
+        "source_type": "LEGIFRANCE_LEGI",
+        "title": "Code général de la fonction publique — article L712-12",
+        "article": "L712-12",
+        "text": "Disposition relative à la nouvelle bonification indiciaire.",
+    }) is True
 
 
 def test_nbi_queries_target_fpt_cgfp_and_implementing_decrees_only():
