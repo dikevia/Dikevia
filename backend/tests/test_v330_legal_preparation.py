@@ -178,6 +178,12 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(mo
             "official_number": "2024-100",
             "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000001",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+            "requested_effective_date": effective_date.isoformat(),
+            "raw_version_payload": {
+                "requested_date": effective_date.isoformat(),
+                "date_filter": "DATE_VERSION",
+                "matching_consulted_id": "LEGITEXT000000000001",
+            },
             "full_text": "Texte officiel du décret relatif aux agents territoriaux. " * 100,
         }]
 
@@ -747,6 +753,12 @@ async def test_ihts_query_retrieves_decree_91_875_and_filters_irrelevant_cgfp_hi
                 "official_number": "91-875",
                 "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000875",
                 "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+                "requested_effective_date": effective_date.isoformat(),
+                "raw_version_payload": {
+                    "requested_date": effective_date.isoformat(),
+                    "date_filter": "DATE_VERSION",
+                    "matching_consulted_id": "LEGITEXT000000000875",
+                },
                 "full_text": text,
                 "excerpt": text,
             }]
@@ -758,6 +770,12 @@ async def test_ihts_query_retrieves_decree_91_875_and_filters_irrelevant_cgfp_hi
             "official_number": "2002-60",
             "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000260",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+            "requested_effective_date": effective_date.isoformat(),
+            "raw_version_payload": {
+                "requested_date": effective_date.isoformat(),
+                "date_filter": "DATE_VERSION",
+                "matching_consulted_id": "LEGITEXT000000000260",
+            },
             "full_text": (
                 "Le décret concerne les indemnités horaires pour travaux supplémentaires. "
                 "Il doit être rapproché du régime indemnitaire territorial."
