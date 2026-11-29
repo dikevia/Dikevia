@@ -402,7 +402,7 @@ fun NativeHomeScreen(
     savingSession: Boolean,
     onSaveSession: (String, String, String, String) -> Unit,
     onRefreshSessions: () -> Unit,
-    onPrepareInstance: (String, String) -> Unit,
+    onPrepareInstance: (String, String, String?) -> Unit,
     onSendQuestion: (String, List<JurisChatAttachment>) -> Unit,
     onReadAloud: (String) -> Unit,
     onStopReading: () -> Unit,
@@ -1030,6 +1030,21 @@ fun NativeHomeScreen(
                                                 color = Color(0xFF62768A),
                                                 style = MaterialTheme.typography.bodySmall
                                             )
+                                            OutlinedTextField(
+                                                value = sessionDate,
+                                                onValueChange = { sessionDate = it },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                enabled = authenticated && selectedOrganizationId != null && !preparingInstance,
+                                                label = { Text("Date de séance (facultatif)") },
+                                                placeholder = { Text("AAAA-MM-JJ") },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            Text(
+                                                "La date permet de calculer les délais de réunion applicables.",
+                                                color = Color(0xFF62768A),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
                                             Spacer(Modifier.height(8.dp))
                                             Button(
                                                 onClick = {
@@ -1040,7 +1055,7 @@ fun NativeHomeScreen(
                                                             append("ORDRE DU JOUR :\n").append(instanceAgenda.trim())
                                                         }
                                                     }
-                                                    selectedInstance?.let { onPrepareInstance(it, preparationInput) }
+                                                    selectedInstance?.let { onPrepareInstance(it, preparationInput, sessionDate.trim().ifBlank { null }) }
                                                 },
                                                 enabled = authenticated && selectedOrganizationId != null &&
                                                     (instanceObjet.isNotBlank() || instanceAgenda.isNotBlank()) && !preparingInstance,
@@ -1058,15 +1073,6 @@ fun NativeHomeScreen(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 label = { Text("Intitulé du dossier") },
                                                 placeholder = { Text("Ex. : séance CST – organisation du temps de travail") },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(14.dp)
-                                            )
-                                            OutlinedTextField(
-                                                value = sessionDate,
-                                                onValueChange = { sessionDate = it },
-                                                modifier = Modifier.fillMaxWidth(),
-                                                label = { Text("Date de séance (facultatif)") },
-                                                placeholder = { Text("AAAA-MM-JJ") },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp)
                                             )
