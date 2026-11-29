@@ -119,6 +119,7 @@ async def test_http_503_retries_primary_then_uses_one_configured_fallback():
     assert response.status_code == 200
     assert client.models == [
         "gemini-2.5-flash",
+        "gemini-2.5-flash",
         "gemini-3.5-flash-lite",
     ]
 
@@ -153,7 +154,6 @@ async def test_gemini_read_timeout_uses_configured_fallback_without_repeating_pr
 
     assert response.status_code == 200
     assert client.models == [
-        "gemini-2.5-flash",
         "gemini-2.5-flash",
         "gemini-3.5-flash-lite",
     ]
