@@ -1783,7 +1783,7 @@ class LegalOrchestrator:
                         result, target_versant=request.public_service,
                         agent_status=legal_context.get("agent_status"),
                         agent_working_time_status=legal_context.get("agent_working_time_status"),
-                allow_general_framework_claims=general_tpt_framework_question,
+                        allow_general_framework_claims=general_tpt_framework_question,
                     )
                     result["public_service_scope"] = scope["scope"]
                     result["scope_evidence"] = scope["evidence"]
