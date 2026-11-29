@@ -1234,6 +1234,7 @@ def validate_entailment_verdicts(payload, claims, sources):
     # verified claims when the model accidentally omits another verdict.
     # Duplicates, out-of-range indices and malformed records remain rejected.
     verdict_by_index = {}
+    seen_claim_indices = set()
     for position, verdict in enumerate(verdicts):
         if not isinstance(verdict, dict):
             invalid.append(f"verdict_{position}:index_mismatch")
@@ -1245,10 +1246,11 @@ def validate_entailment_verdicts(payload, claims, sources):
         if claim_index < 0 or claim_index >= len(claims):
             invalid.append(f"verdict_{position}:index_out_of_range")
             continue
-        if claim_index in verdict_by_index:
+        if claim_index in seen_claim_indices:
             invalid.append(f"verdict_{claim_index}:duplicate_verdict")
             verdict_by_index.pop(claim_index, None)
             continue
+        seen_claim_indices.add(claim_index)
         verdict_by_index[claim_index] = verdict
 
     source_by_id = {}
