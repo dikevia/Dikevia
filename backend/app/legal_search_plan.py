@@ -1225,7 +1225,11 @@ def merge_ai_and_fallback_research_queries(
     elif len(fallback) == 1:
         reserved = fallback[:1]
     else:
-        reserve_count = max(1, min(len(fallback_axes or []), len(fallback) - 1, limit - 1))
+        # Mandatory deterministic axes take precedence over additional AI queries.
+        # If their count reaches the query budget, use the full budget for them:
+        # otherwise a fifth independent issue can disappear behind the AI plan.
+        reserve_target = max(1, len(fallback_axes or []))
+        reserve_count = min(reserve_target, len(fallback) - 1, limit)
         reserved = fallback[1:1 + reserve_count]
     primary_budget = max(0, limit - len(reserved))
     ordered = [*primary[:primary_budget], *reserved, *primary[primary_budget:], *fallback]
