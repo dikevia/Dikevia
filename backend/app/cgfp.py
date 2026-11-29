@@ -15,7 +15,7 @@ from collections import Counter
 
 DEFAULT_INDEX = Path(os.getenv("CGFP_INDEX_PATH") or (Path(__file__).resolve().parents[2] / "corpus_national/index/CGFP_articles_2026-10-31.json"))
 STOPWORDS = {"dans", "avec", "pour", "par", "sur", "une", "des", "les", "aux", "est", "sont", "que", "qui", "quoi", "quel", "quelle", "quels", "quelles", "comment", "quand", "doit", "peut", "faire", "fait", "agent", "agents", "fonction", "fonctionnaire", "fonctionnaires", "territorial", "territoriaux", "territoriale", "territoriales", "collectivite", "collectivites", "public", "publique", "publiques", "publics", "article", "code"}
-ARTICLE_REF = re.compile(r"\b([LDR]\s*\d+(?:-\d+)*)\b", re.I)
+ARTICLE_REF = re.compile(r"\b([LDR]\s*\.?\s*\d+(?:-\d+)*)\b", re.I)
 TOKEN = re.compile(r"[a-z0-9]{2,}")
 
 _PAGE_BANNER_RE = re.compile(
@@ -129,7 +129,7 @@ def _excerpt(text: str, query_terms: set[str], max_chars: int = 1800) -> str:
 
 
 def get_cgfp_article(article_ref: str) -> dict | None:
-    ref = re.sub(r"\s+", "", article_ref).upper()
+    ref = re.sub(r"\s+", "", article_ref).upper().replace(".", "")
     if not re.fullmatch(r"[LDR]\d+(?:-\d+)*", ref):
         return None
     data = load_index()
