@@ -8,8 +8,8 @@ def test_fpe_fph_chat_can_capture_specific_employer_context():
     assert 'id="askEmployerDetails"' in html
     assert "versant.value!=='FPT'" in html
     assert "selectedPublicService=saved.public_service" in html
-    assert "Ministère, rectorat, préfecture, administration" in html
-    assert "Centre hospitalier, CHU, établissement public de santé" in html
+    assert "Ex. ministère de l’Intérieur, rectorat, préfecture" in html
+    assert "Ex. CHU, centre hospitalier, établissement public de santé" in html
     assert "const employer=selectedEmployerName||$('#askEmployerDetails')?.value.trim()||'NATIONAL'" in html
 
 
