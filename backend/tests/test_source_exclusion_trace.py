@@ -33,3 +33,70 @@ def test_local_documents_are_not_included_in_official_source_exclusion_logs(capl
 
     assert "DIKEVIA_SOURCE_EXCLUSION" not in caplog.text
     assert "private-document-identifier" not in caplog.text
+
+
+def test_all_supported_official_exclusion_reasons_are_recorded_as_codes(caplog):
+    source = {
+        "source_type": "LEGIFRANCE_LODA",
+        "source_id": "LEGITEXT000000000001",
+        "research_axis_relevant": False,
+        "analysis_eligible": False,
+        "claim_eligible": False,
+        "citation_integrity": {"valid": False},
+        "legal_assurance": {
+            "temporal_applicability": {
+                "required": True,
+                "applicable": False,
+                "reason": "Cette explication ne doit pas être copiée dans les logs.",
+            }
+        },
+        "text": "CONTENU DOCUMENTAIRE CONFIDENTIEL",
+        "user_question": "DONNEE PERSONNELLE CONFIDENTIELLE",
+    }
+
+    with caplog.at_level(logging.INFO):
+        _log_source_exclusions([source], "pre_display_filter")
+
+    for reason in (
+        "research_axis_irrelevant",
+        "public_service_scope_ineligible",
+        "claim_evidence_ineligible",
+        "citation_integrity_invalid",
+        "temporal_applicability_unproven",
+    ):
+        assert reason in caplog.text
+    assert "CONTENU DOCUMENTAIRE CONFIDENTIEL" not in caplog.text
+    assert "DONNEE PERSONNELLE CONFIDENTIELLE" not in caplog.text
+    assert "Cette explication ne doit pas être copiée" not in caplog.text
+
+
+def test_source_exclusion_logging_is_bounded_to_forty_official_sources(caplog):
+    sources = [
+        {
+            "source_type": "LEGIFRANCE_API",
+            "source_id": f"LEGIARTI{i:012d}",
+            "research_axis_relevant": False,
+        }
+        for i in range(55)
+    ]
+
+    with caplog.at_level(logging.INFO):
+        _log_source_exclusions(sources, "bounded_test")
+
+    assert caplog.text.count("DIKEVIA_SOURCE_EXCLUSION") == 40
+
+
+def test_eligible_official_source_does_not_generate_an_exclusion_log(caplog):
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "source_id": "LEGIARTI000012345678",
+        "research_axis_relevant": True,
+        "analysis_eligible": True,
+        "claim_eligible": True,
+        "citation_integrity": {"valid": True},
+    }
+
+    with caplog.at_level(logging.INFO):
+        _log_source_exclusions([source], "eligible_test")
+
+    assert "DIKEVIA_SOURCE_EXCLUSION" not in caplog.text
