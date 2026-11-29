@@ -550,10 +550,7 @@ def _should_search_local_employer_documents(
     public_service: str, employer: str, collectivity_id: str | None = None,
 ) -> bool:
     """Local employer acts are searched only for the explicitly selected FPT collectivity."""
-    return (
-        str(public_service or "").upper() == "FPT"
-        and (bool(collectivity_id) or str(employer or "").upper() in {"VILLE_SAINT_ETIENNE", "SAINT_ETIENNE_METROPOLE"})
-    )
+    return str(public_service or "").upper() == "FPT" and bool(collectivity_id)
 
 
 def _effective_employer_for_versant(public_service: str, employer: str) -> str:
@@ -1823,7 +1820,6 @@ class LegalOrchestrator:
             _should_search_local_employer_documents(
                 request.public_service, request.employer, str(request.collectivity_id) if request.collectivity_id else None,
             )
-            and (request.collectivity_id is not None or _question_mentions_saint_etienne(request.question))
         ):
             if conn is None:
                 local_issue = "Les documents propres à l'employeur ne sont pas accessibles dans ce contexte."
