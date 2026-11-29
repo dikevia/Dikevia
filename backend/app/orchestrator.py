@@ -2501,10 +2501,12 @@ class LegalOrchestrator:
         if local_issue:
             missing.insert(0, local_issue)
         elif (
-                _should_search_local_employer_documents(request.public_service, request.employer)
-                and _question_mentions_saint_etienne(request.question)
-                and not local_sources
-            ):
+            _should_search_local_employer_documents(
+                request.public_service, request.employer, str(request.collectivity_id) if request.collectivity_id else None,
+            )
+            and (request.collectivity_id is not None or _question_mentions_saint_etienne(request.question))
+            and not local_sources
+        ):
             missing.insert(0, "Aucun document local correspondant n'a été trouvé pour cet employeur ; vérifier le code de collectivité et les pièces déposées.")
         if any(s.get("source_type") == "LOCAL_DOCUMENT" and s.get("temporal_status") != "VERIFIED_APPLICABLE"
                for s in local_sources):
