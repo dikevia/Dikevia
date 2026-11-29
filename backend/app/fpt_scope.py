@@ -131,6 +131,7 @@ def classify_public_service_scope(
     source: dict[str, Any], target_versant: str = "FPT",
     agent_status: str | None = None,
     agent_working_time_status: str | None = None,
+    allow_general_framework_claims: bool = False,
 ) -> dict[str, Any]:
     """Return a conservative scope label and eligibility for the selected versant."""
     target_versant = str(target_versant or "FPT").upper()
@@ -168,7 +169,10 @@ def classify_public_service_scope(
                 "Ne pas transposer aux agents contractuels ; statut de l'agent à vérifier",
             ],
             "analysis_eligible": target_versant == "FPT",
-            "claim_eligible": target_versant == "FPT" and live_legifrance_source and functionary_status_confirmed,
+            "claim_eligible": (
+                target_versant == "FPT" and live_legifrance_source
+                and (functionary_status_confirmed or allow_general_framework_claims)
+            ),
         }
 
     if (
@@ -186,8 +190,13 @@ def classify_public_service_scope(
             "claim_eligible": (
                 target_versant == "FPT"
                 and live_legifrance_source
-                and functionary_status_confirmed
-                and str(agent_working_time_status or "").upper() == "NON_COMPLETE_EXPLICIT"
+                and (
+                    (
+                        functionary_status_confirmed
+                        and str(agent_working_time_status or "").upper() == "NON_COMPLETE_EXPLICIT"
+                    )
+                    or allow_general_framework_claims
+                )
             ),
         }
 
@@ -203,7 +212,10 @@ def classify_public_service_scope(
                 "Ne pas transposer aux fonctionnaires titulaires ou stagiaires",
             ],
             "analysis_eligible": target_versant == "FPT",
-            "claim_eligible": target_versant == "FPT" and live_legifrance_source and contractual_status_confirmed,
+            "claim_eligible": (
+                target_versant == "FPT" and live_legifrance_source
+                and (contractual_status_confirmed or allow_general_framework_claims)
+            ),
         }
 
     # These CGFP provisions expressly establish rights for all public agents.
@@ -268,8 +280,13 @@ def classify_public_service_scope(
             "analysis_eligible": True,
             "claim_eligible": (
                 source.get("source_type") == "LEGIFRANCE_API"
-                and functionary_status_confirmed
-                and str(agent_working_time_status or "").upper() == "FULL_TIME_EXPLICIT"
+                and (
+                    (
+                        functionary_status_confirmed
+                        and str(agent_working_time_status or "").upper() == "FULL_TIME_EXPLICIT"
+                    )
+                    or allow_general_framework_claims
+                )
             ),
         }
     # CGFP L. 822-1 to L. 822-5 establish the ordinary sick-leave framework
@@ -595,6 +612,10 @@ _TOPIC_FAMILIES = {
     "PART_TIME": (
         "temps partiel", "decret 2004 777",
     ),
+    "THERAPEUTIC_PART_TIME": (
+        "temps partiel pour raison therapeutique", "temps partiel therapeutique",
+        "mi temps therapeutique", "mi-temps therapeutique", "tpt",
+    ),
     "NON_COMPLETE_TIME": (
         "temps non complet", "heures complementaires", "decret 2020 592",
     ),
@@ -768,6 +789,15 @@ def is_topic_relevant_source(
     )
     if cmo_pay_evidence:
         source_topics.add("ORDINARY_SICK_LEAVE")
+    # A therapeutic part-time question is narrower than ordinary part-time
+    # work. Generic time-work guides and ordinary part-time provisions are not
+    # evidence for the therapeutic scheme unless the source itself addresses TPT.
+    if (
+        "THERAPEUTIC_PART_TIME" in question_topics
+        and "THERAPEUTIC_PART_TIME" not in source_topics
+    ):
+        return False
+
     # Do not let the similar wording "extra hours" merge two distinct FPT
     # regimes: decree 2004-777 concerns part-time IHTS conditions, while
     # decree 2020-592 governs complementary hours for permanent non-complete
