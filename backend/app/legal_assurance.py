@@ -33,6 +33,91 @@ _SOURCE_CLASS = {
 }
 
 
+_VERSIONED_RULE_SOURCE_TYPES = {"LEGIFRANCE_API", "LEGIFRANCE_LODA"}
+_VERSIONED_RULE_KINDS = {
+    "CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE",
+    "ORDONNANCE", "DECREE", "ORDER",
+}
+
+
+def _source_iso_date(value: Any) -> date | None:
+    if isinstance(value, date):
+        return value
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return date.fromisoformat(value.strip()[:10])
+    except ValueError:
+        return None
+
+
+def assess_temporal_applicability(source: dict[str, Any]) -> dict[str, Any]:
+    """Assess dated PISTE versions without confusing retrieval with legal applicability.
+
+    A version is date-qualified only by an explicit bounded interval or by the
+    connector's exact DATE_VERSION round-trip (requested date + matching text ID).
+    Missing dates and a bare retrieval status remain unproven.
+    """
+    source_type = str(source.get("source_type") or "").upper()
+    kind = str(source.get("document_kind") or ("CODE" if source_type == "LEGIFRANCE_API" else "")).upper()
+    if source_type not in _VERSIONED_RULE_SOURCE_TYPES or kind not in _VERSIONED_RULE_KINDS:
+        return {"required": False, "applicable": None, "reason": None}
+
+    raw_payload = source.get("raw_version_payload")
+    if not isinstance(raw_payload, dict):
+        raw_payload = {}
+    requested = (
+        _source_iso_date(source.get("requested_effective_date"))
+        or _source_iso_date(source.get("effective_date_requested"))
+        or _source_iso_date(raw_payload.get("requested_date"))
+    )
+    valid_from = _source_iso_date(source.get("valid_from") or source.get("effective_from"))
+    valid_to = _source_iso_date(source.get("valid_to") or source.get("effective_to"))
+
+    if requested is None:
+        return {
+            "required": True, "applicable": False,
+            "reason": "Date de référence absente : la version du texte ne peut pas être rattachée à la période examinée.",
+        }
+
+    if valid_from is not None and valid_to is not None:
+        if valid_from <= requested <= valid_to:
+            return {
+                "required": True, "applicable": True,
+                "reason": "La date de référence est comprise dans l'intervalle de validité renseigné.",
+                "requested_date": requested.isoformat(),
+            }
+        return {
+            "required": True, "applicable": False,
+            "reason": "La date de référence est extérieure à l'intervalle de validité renseigné.",
+            "requested_date": requested.isoformat(),
+        }
+
+    # PISTE date-filtered searches are authoritative for selecting the version
+    # only when the subsequent consultation returns the exact same identifier.
+    date_filter = str(raw_payload.get("date_filter") or "").upper()
+    expected_id = str(source.get("source_id") or source.get("article_id") or "")
+    consulted_id = str(raw_payload.get("matching_consulted_id") or "")
+    payload_date = _source_iso_date(raw_payload.get("requested_date"))
+    if (
+        date_filter in {"DATE_VERSION", "CODE_DATE/DATE_VERSION"}
+        and expected_id
+        and consulted_id == expected_id
+        and payload_date == requested
+    ):
+        return {
+            "required": True, "applicable": True,
+            "reason": "Version sélectionnée par le filtre temporel PISTE et consultation du même identifiant officiel.",
+            "requested_date": requested.isoformat(),
+        }
+
+    return {
+        "required": True, "applicable": False,
+        "reason": "La récupération d'une version est signalée, mais les dates de validité ou la concordance du filtre temporel PISTE ne permettent pas d'établir son applicabilité.",
+        "requested_date": requested.isoformat(),
+    }
+
+
 def classify_legal_source(source: dict[str, Any]) -> dict[str, Any]:
     kind = str(source.get("document_kind") or source.get("source_type") or "OTHER").upper()
     source_type = str(source.get("source_type") or "").upper()
@@ -149,13 +234,16 @@ def classify_legal_source(source: dict[str, Any]) -> dict[str, Any]:
         label = "Ressource institutionnelle ou professionnelle — non normative"
     non_normative = kind in {"ADMIN_GUIDANCE", "PROFESSIONAL_GUIDANCE"}
     status = str(source.get("temporal_status") or source.get("validation_status") or "UNKNOWN")
+    temporal_applicability = assess_temporal_applicability(source)
     usable = status in {
         "IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE", "DECISION_AVAILABLE_BY_REQUESTED_DATE",
-        "VERSION_RETRIEVED_AT_REQUESTED_DATE",
         "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
         "DECISION_DATE_VERIFIED_NO_FACTS_DATE",
         "VERIFIED_APPLICABLE",
-    }
+    } or (
+        status == "VERSION_RETRIEVED_AT_REQUESTED_DATE"
+        and temporal_applicability.get("applicable") is True
+    )
     # Missing validity dates no longer block current-law general information
     # when the caller explicitly marks the source eligible and no repeal is known.
     # This is deliberately distinct from a verified, date-specific conclusion.
@@ -170,10 +258,7 @@ def classify_legal_source(source: dict[str, Any]) -> dict[str, Any]:
     post_facts_decision = status == "DECISION_POSTERIOR_TO_FACTS" and kind == "ADMIN_CASELAW"
     temporal_limit = None
     if status == "VERSION_RETRIEVED_AT_REQUESTED_DATE":
-        temporal_limit = (
-            "Version officielle retrouvée par le filtre temporel Légifrance et concordance "
-            "de l'identifiant ; le statut distinct d'entrée en vigueur n'est pas renseigné."
-        )
+        temporal_limit = temporal_applicability.get("reason")
     elif post_facts_decision:
         temporal_limit = (
             "Décision postérieure aux faits : utilisable comme éclairage interprétatif, "
@@ -208,6 +293,7 @@ def classify_legal_source(source: dict[str, Any]) -> dict[str, Any]:
         "usable_for_interpretation": non_normative or ((usable or post_facts_decision) and kind == "ADMIN_CASELAW"),
         "usable_for_facts_date_conclusion": usable and not post_facts_decision and not non_normative,
         "temporal_limit": temporal_limit,
+        "temporal_applicability": temporal_applicability,
         "limitation": "Classement indicatif pour organiser la vérification ; ne tranche ni la hiérarchie complète ni la légalité du document.",
     }
 
@@ -705,10 +791,16 @@ def validate_claim_evidence(
             temporal_status == "TEMPORAL_SCOPE_INCOMPLETE"
             and source.get("general_info_eligible") is True
         )
+        temporal_applicability = assess_temporal_applicability(source)
         if (
             temporal_status not in eligible_statuses
             and not general_information_only
             and not snapshot_fallback_evidence
+        ):
+            continue
+        if (
+            temporal_status == "VERSION_RETRIEVED_AT_REQUESTED_DATE"
+            and temporal_applicability.get("applicable") is not True
         ):
             continue
         if source_type in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"}:
