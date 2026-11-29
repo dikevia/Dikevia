@@ -221,7 +221,22 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(mo
         facts_period={"facts_date": "2024-06-01"},
         public_service="FPT",
     )
-    assert debug_validation["valid"] is True, debug_validation
+    source_diagnostics = [
+        {
+            key: source.get(key)
+            for key in (
+                "source_type", "source_id", "document_kind", "claim_eligible",
+                "analysis_eligible", "public_service_scope", "temporal_status",
+                "requested_effective_date", "raw_version_payload", "citation_integrity",
+                "legal_assurance",
+            )
+        }
+        for source in captured["sources"]
+    ]
+    assert debug_validation["valid"] is True, {
+        "validation": debug_validation,
+        "sources": source_diagnostics,
+    }
     assert response.verification_status == "PARTIELLEMENT_VERIFIE", response.missing_information
     assert response.answer.startswith("Le décret n° 2024-100")
     assert "Voici ce que les textes permettent de comprendre" not in response.answer
