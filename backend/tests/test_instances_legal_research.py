@@ -385,3 +385,6 @@ def test_android_instance_preparation_sends_meeting_date_for_deadline_checks():
     assert "                    meetingDate\n                )" in activity
     assert "meetingDate: String? = null" in api
     assert 'put("meeting_date", meetingDate.trim())' in api
+    assert 'data.optJSONObject("instance_meeting_deadlines")' in home
+    assert 'meetingDeadlines.optString("convocation_target_date")' in home
+    assert 'meetingDeadlines.optString("documents_target_date")' in home
