@@ -816,9 +816,12 @@ async def apply_semantic_source_relevance(
 ) -> None:
     """Apply Gemini relevance verdicts while preserving lexical fallback on provider failure."""
     for source in sources:
-        source["research_axis_relevant"] = _source_relevant_for_target(
-            research_axes, source, target_versant,
-        )
+        # Preserve the source-family-specific lexical baseline computed by the
+        # caller. Standalone uses still receive the deterministic fallback.
+        if "research_axis_relevant" not in source:
+            source["research_axis_relevant"] = _source_relevant_for_target(
+                research_axes, source, target_versant,
+            )
     try:
         semantic_sources = [
             source for source in sources
@@ -847,7 +850,7 @@ async def apply_semantic_source_relevance(
             elif verdict == "IRRELEVANT":
                 source["research_axis_relevant"] = False
                 source["semantic_relevance"] = verdict
-    except AIProviderUnavailable as exc:
+    except (AIProviderUnavailable, asyncio.TimeoutError) as exc:
         # The semantic pass is optional; retain the deterministic lexical assessment.
         logger.warning("Semantic source relevance unavailable; using lexical fallback (error_type=%s).", type(exc).__name__)
 
@@ -2245,11 +2248,9 @@ class LegalOrchestrator:
             decision["research_axis_relevant"] = _source_relevant_for_target(research_queries, decision, request.public_service)
             sources.append({**decision, "page_start": None, "page_end": None})
 
-        # Gemini assesses document content after the lexical fallback. This is relevance
-        # triage only; source, citation, temporal and FPT-scope controls remain authoritative.
-        # Semantic source ranking is optional and previously caused an extra Gemini
-        # request on every chat turn. Keep the deterministic topic/versant filter as
-        # the baseline; reserve model calls for research planning and evidence analysis.
+        # First establish a deterministic, source-family-aware relevance baseline.
+        # The semantic evaluator may refine relevance, but never legal admissibility,
+        # citation integrity, temporal applicability or public-service scope.
         for source in sources:
             source_type = source.get("source_type")
             source_queries = (
@@ -2273,6 +2274,20 @@ class LegalOrchestrator:
                 source["research_axis_relevant"] = _source_relevant_for_target(
                     source_queries, source, request.public_service,
                 )
+
+        # Activate semantic relevance triage after deterministic topic/versant
+        # checks. It can restore a semantically relevant source or reject a
+        # lexically misleading hit; downstream legal, temporal, citation and
+        # claim-eligibility gates remain authoritative. Local documents are never
+        # sent to the external evaluator by this pass.
+        await apply_semantic_source_relevance(
+            question=contextual_question,
+            research_axes=research_axes or research_queries,
+            sources=sources,
+            target_versant=request.public_service,
+            allow_local_documents=False,
+            usage_events=ai_usage_events,
+        )
 
 
         # A direct request for the text/content of a numbered CGFP article is an
