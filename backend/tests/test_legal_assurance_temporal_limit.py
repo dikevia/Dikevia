@@ -1,7 +1,7 @@
-from app.legal_assurance import classify_legal_source
+from app.legal_assurance import assess_temporal_applicability, classify_legal_source
 
 
-def test_version_retrieved_at_requested_date_discloses_missing_entry_into_force_status():
+def test_version_retrieved_without_date_or_version_proof_is_not_conclusion_evidence():
     source = {
         "source_type": "LEGIFRANCE_API",
         "document_kind": "CODE",
@@ -13,5 +13,62 @@ def test_version_retrieved_at_requested_date_discloses_missing_entry_into_force_
     result = classify_legal_source(source)
 
     assert result["temporal_limit"]
-    assert "entrée en vigueur" in result["temporal_limit"]
+    assert "Date de référence absente" in result["temporal_limit"]
+    assert result["usable_for_facts_date_conclusion"] is False
+    assert result["claim_eligible"] is True
+
+
+def test_exact_piste_date_filter_and_matching_consultation_qualify_the_version():
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "document_kind": "CODE",
+        "source_id": "LEGIARTI000012345678",
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "requested_effective_date": "2024-01-01",
+        "version_status": "IN_FORCE_ON_REQUESTED_DATE",
+        "raw_version_payload": {
+            "requested_date": "2024-01-01",
+            "date_filter": "CODE_DATE/DATE_VERSION",
+            "matching_consulted_id": "LEGIARTI000012345678",
+        },
+    }
+
+    result = classify_legal_source(source)
+
     assert result["usable_for_facts_date_conclusion"] is True
+    assert result["temporal_applicability"]["applicable"] is True
+
+
+def test_piste_version_is_rejected_when_consulted_identifier_does_not_match():
+    source = {
+        "source_type": "LEGIFRANCE_LODA",
+        "document_kind": "DECREE",
+        "source_id": "LEGITEXT000012345678",
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "requested_effective_date": "2024-01-01",
+        "raw_version_payload": {
+            "requested_date": "2024-01-01",
+            "date_filter": "DATE_VERSION",
+            "matching_consulted_id": "LEGITEXT000087654321",
+        },
+    }
+
+    result = assess_temporal_applicability(source)
+
+    assert result["applicable"] is False
+    assert "concordance" in result["reason"]
+
+
+def test_explicit_validity_interval_must_contain_requested_date():
+    source = {
+        "source_type": "LEGIFRANCE_LODA",
+        "document_kind": "DECREE",
+        "requested_effective_date": "2024-01-01",
+        "valid_from": "2023-01-01",
+        "valid_to": "2023-12-31",
+    }
+
+    result = assess_temporal_applicability(source)
+
+    assert result["applicable"] is False
+    assert "extérieure" in result["reason"]
