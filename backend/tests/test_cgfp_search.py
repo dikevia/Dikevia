@@ -277,6 +277,25 @@ def test_code_research_budget_preserves_priority_without_exceeding_limit():
         *axes[:3], "article L1", "article L2"
     ]
 
+ 
+def test_cmo_exact_article_reservation_does_not_drop_later_research_axes():
+    from app.orchestrator import _build_code_research_queries
+
+    axes = [f"axe juridique {number}" for number in range(1, 6)]
+    targeted_cmo_articles = ["article L822-1", "article L822-2"]
+    discovery_articles = ["article L823-1", "article L823-2"]
+
+    result = _build_code_research_queries(
+        axes,
+        [*targeted_cmo_articles, *discovery_articles],
+        max_queries=8,
+    )
+
+    assert result[:5] == axes
+    assert result[5:8] == targeted_cmo_articles + discovery_articles[:1]
+    assert len(result) == 8
+
+
 
 def test_cgfp_topic_anchors_rank_but_do_not_suppress_lexical_candidates(monkeypatch):
     from app.cgfp_relevance import search_cgfp as search_ranked_cgfp
