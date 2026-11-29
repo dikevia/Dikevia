@@ -1431,7 +1431,7 @@ class LegalOrchestrator:
             )
             # Reserve the exact statutory CMO articles instead of allowing broad
             # snapshot discovery to consume the bounded CGFP query budget.
-            code_query_inputs = research_queries[:3] if targeted_cmo_articles else research_queries
+            code_query_inputs = research_queries
             code_research_queries = _build_code_research_queries(
                 code_query_inputs,
                 [*targeted_cmo_articles, *(cgfp_article_queries or [])],
