@@ -711,6 +711,15 @@ def test_tpt_topic_guard_rejects_generic_part_time_guides_but_keeps_tpt_sources(
             "text": "Conditions d'autorisation du temps partiel pour raison thérapeutique.",
         },
     ) is True
+    assert is_topic_relevant_source(
+        question,
+        {
+            "source_type": "LEGIFRANCE_API",
+            "title": "Code général de la fonction publique — article L823-6",
+            "article": "L823-6",
+            "text": "Le fonctionnaire bénéficie du dispositif prévu au présent chapitre.",
+        },
+    ) is True
 
 
 def test_general_tpt_mode_does_not_apply_to_personal_cases():
