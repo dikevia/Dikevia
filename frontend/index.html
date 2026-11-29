@@ -604,13 +604,14 @@ async function ensurePublicServiceSelection(){
   versant.value=profile.public_service||'FPT';employer.value=profile.employer_name||'';
   if(profile.collectivity_id)collectivity.value=profile.collectivity_id;
   const sync=()=>{overlay.querySelector('#workCollectivityField').classList.toggle('hidden',versant.value!=='FPT');};
+  collectivity.addEventListener('change',()=>{const option=collectivity.selectedOptions[0];if(option&&option.value)employer.value=option.textContent;});
   versant.addEventListener('change',sync);sync();
   overlay.querySelector('#workContextForm').addEventListener('submit',async e=>{
     e.preventDefault();const button=e.submitter;button.disabled=true;
     try{
       const data={public_service:versant.value,employer_name:employer.value.trim(),collectivity_id:versant.value==='FPT'?(collectivity.value||null):null};
-      await api('/api/v1/profile/work-context',{method:'PUT',body:JSON.stringify(data)});
-      selectedPublicService=data.public_service;selectedEmployerName=data.employer_name;selectedCollectivityId=data.collectivity_id;
+      const saved=await api('/api/v1/profile/work-context',{method:'PUT',body:JSON.stringify(data)});
+      selectedPublicService=saved.public_service;selectedEmployerName=saved.employer_name;selectedCollectivityId=saved.collectivity_id;
       overlay.remove();applyPublicServiceInterface();
       const label={FPT:'fonction publique territoriale',FPE:'fonction publique de l’État',FPH:'fonction publique hospitalière'}[selectedPublicService];
       const sub=document.querySelector('.juris-chat-head .muted');if(sub)sub.textContent=label+' · '+selectedEmployerName;
