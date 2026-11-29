@@ -91,6 +91,59 @@ def _citation_is_valid(source: dict) -> bool:
     return isinstance(integrity, dict) and integrity.get("valid") is True
 
 
+_TRACEABLE_SOURCE_TYPES = {
+    "LEGIFRANCE_API", "LEGIFRANCE_LODA",
+    "LEGIFRANCE_CETAT_SEARCH", "LEGIFRANCE_CETAT_FULL_TEXT",
+    "CGFP_SNAPSHOT", "DILA_CIRCULAIRES", "OTHER_OFFICIAL",
+}
+_SOURCE_EXCLUSION_LOG_LIMIT = 40
+
+
+def _verified_source_exclusion_reason(source: dict) -> str | None:
+    """Return only explicit pipeline exclusion reasons; never inspect document text."""
+    if not isinstance(source, dict):
+        return None
+    reasons: list[str] = []
+    if source.get("research_axis_relevant") is False:
+        reasons.append("research_axis_irrelevant")
+    if source.get("analysis_eligible") is False:
+        reasons.append("public_service_scope_ineligible")
+    if source.get("claim_eligible") is False:
+        reasons.append("claim_evidence_ineligible")
+    integrity = source.get("citation_integrity")
+    if isinstance(integrity, dict) and integrity.get("valid") is False:
+        reasons.append("citation_integrity_invalid")
+    assurance = source.get("legal_assurance")
+    if isinstance(assurance, dict):
+        temporal = assurance.get("temporal_applicability")
+        if isinstance(temporal, dict) and temporal.get("required") is True and temporal.get("applicable") is False:
+            reasons.append("temporal_applicability_unproven")
+    return ",".join(dict.fromkeys(reasons)) or None
+
+
+def _log_source_exclusions(sources: list[dict], phase: str) -> None:
+    """Trace bounded exclusions for official sources without logging legal content or user data."""
+    logged = 0
+    for source in sources if isinstance(sources, list) else []:
+        if not isinstance(source, dict):
+            continue
+        source_type = str(source.get("source_type") or "").upper()
+        if source_type not in _TRACEABLE_SOURCE_TYPES:
+            continue
+        reason = _verified_source_exclusion_reason(source)
+        if not reason:
+            continue
+        source_ref = str(source.get("source_id") or source.get("official_source_id") or "")
+        source_ref = re.sub(r"[^A-Za-z0-9._:-]", "", source_ref)[:128]
+        logger.info(
+            "DIKEVIA_SOURCE_EXCLUSION phase=%s source_type=%s source_ref=%s reason=%s",
+            str(phase)[:40], source_type, source_ref or "unavailable", reason[:240],
+        )
+        logged += 1
+        if logged >= _SOURCE_EXCLUSION_LOG_LIMIT:
+            break
+
+
 def _cgfp_article_fpt_eligible(article_ref: str, target_versant: str = "FPT") -> bool:
     """Check the article body before treating a CGFP hit as a selected-branch research lead."""
     normalized_ref = re.sub(r"\s+", "", str(article_ref or "")).upper()
@@ -2235,6 +2288,9 @@ class LegalOrchestrator:
         # Classification is computed before the model call so the prompt receives
         # the legal-source family and the limitations attached to each document.
         sources = assess_source_set(sources)["sources"]
+        # Record why official candidates are excluded before the display filter
+        # removes them. Logs contain IDs and reason codes only, never source text.
+        _log_source_exclusions(sources, "pre_display_filter")
         # Hide topic-mismatched hits before early returns and user-facing rendering.
         sources = filter_irrelevant_sources_for_display(sources)
         permanent_source_ids = {s.get("source_id") for s in permanent_sources if s.get("source_id")}
