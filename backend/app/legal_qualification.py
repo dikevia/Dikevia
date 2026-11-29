@@ -41,7 +41,7 @@ _CLARIFICATION_REPLY = re.compile(
 
 
 _CONTEXTUAL_SCOPE_MODIFIER = re.compile(
-    r"^et pour (?:les? |la )?(?:agent(?:e)?s? )?(?:contractuel(?:le)?s?|stagiaires?|"
+    r"^(?:et pour|même question pour) (?:les? |la )?(?:agent(?:e)?s? )?(?:contractuel(?:le)?s?|stagiaires?|"
     r"titulaires?|fonctionnaires?|fpt|fpe|fph|moi|nous|"
     r"temps partiel|temps complet|temps non complet)\b",
     re.IGNORECASE,
@@ -68,7 +68,7 @@ _CONTEXTUAL_FOLLOWUP = re.compile(
     r"pour\s+les?\s+(?:agent(?:e)?s?\s+)?(?:contractuel(?:le)?s?|stagiaires?|"
     r"titulaires?|fonctionnaires?)\s*\??$|"
     r"dans ce cas\b|"
-    r"qu['’]en est-il\b|quid\b|même chose\b|cela\b|ça\b)",
+    r"qu['’]en est-il\b|quid\b|même chose\b|même question(?:\s+(?:pour|sur|concernant)\b)?|cela\b|ça\b)",
     re.IGNORECASE,
 )
 
@@ -114,6 +114,28 @@ def _explicit_working_time_declaration(question: str) -> str | None:
     return None
 
 
+_SUBJECTLESS_WORDS = {
+    "combien", "de", "du", "des", "la", "le", "les", "un", "une",
+    "jour", "jours", "mois", "an", "ans", "annee", "annees",
+    "alors", "donc", "ensuite", "apres", "exactement", "encore",
+    "quel", "quelle", "quels", "quelles", "duree", "delai", "delais",
+    "montant", "conditions", "procedure", "pourquoi", "comment",
+    "est", "ce", "que", "et", "dans", "ce", "cas", "cela", "ca",
+    "possible", "applicable", "concernant", "meme", "idem", "pareil",
+}
+
+
+def _is_context_dependent_short_question(question: str) -> bool:
+    folded = _fold(str(question or ""))
+    words = re.findall(r"[a-z0-9]+", folded)
+    return (
+        bool(words)
+        and len(str(question or "")) <= 90
+        and len(words) <= 12
+        and all(word in _SUBJECTLESS_WORDS for word in words)
+    )
+
+
 def build_contextual_research_context(
     current_question: str,
     prior_user_questions: list[str] | None = None,
@@ -134,6 +156,7 @@ def build_contextual_research_context(
                 (
                     item for item in reversed(prior_questions)
                     if not _CONTEXTUAL_FOLLOWUP.match(item)
+                    and not _is_context_dependent_short_question(item)
                 ),
                 prior_questions[-1],
             )
@@ -180,6 +203,7 @@ def build_contextual_research_context(
             (
                 item for item in reversed(prior_questions)
                 if not _CONTEXTUAL_FOLLOWUP.match(item)
+                and not _is_context_dependent_short_question(item)
             ),
             prior_questions[-1],
         )
@@ -212,9 +236,16 @@ def build_contextual_research_context(
             assistant_context=assistants[-1][-1800:],
         )
 
-    if _CONTEXTUAL_FOLLOWUP.match(current):
+    if _CONTEXTUAL_FOLLOWUP.match(current) or _is_context_dependent_short_question(current):
         if not prior_questions:
             return ContextualResearchContext(question=current[:5000], is_followup=True)
+        # A new legal subject named after "même question pour" is independent;
+        # only explicit population/status modifiers inherit the prior legal issue.
+        if (
+            re.match(r"^même question\\s+(?:pour|sur|concernant)\\b", _fold(current))
+            and not _CONTEXTUAL_SCOPE_MODIFIER.match(_fold(current))
+        ):
+            return ContextualResearchContext(question=current[:5000], is_followup=False)
         # A chain of short follow-ups keeps the last substantive user subject.
         prior = next(
             (
