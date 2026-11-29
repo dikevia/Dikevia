@@ -210,7 +210,7 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(mo
     )
     assert date(2024, 6, 1) in searched_dates
     assert date(2026, 11, 21) in searched_dates
-    assert response.verification_status == "PARTIELLEMENT_VERIFIE"
+    assert response.verification_status == "PARTIELLEMENT_VERIFIE", response.missing_information
     assert response.answer.startswith("Le décret n° 2024-100")
     assert "Voici ce que les textes permettent de comprendre" not in response.answer
     loda_response = next(s for s in response.sources if s["source_type"] == "LEGIFRANCE_LODA")
@@ -528,7 +528,7 @@ async def test_orchestrator_uses_only_verified_local_documents_for_local_employe
         "00000000-0000-0000-0000-000000000001",
         conn=object(),
     )
-    assert response.verification_status == "PARTIELLEMENT_VERIFIE"
+    assert response.verification_status == "PARTIELLEMENT_VERIFIE", response.missing_information
     assert any(s["source_type"] == "LOCAL_DOCUMENT" for s in response.sources)
     assert any(s["source_type"] == "LOCAL_DOCUMENT" for s in captured["sources"])
 
@@ -811,7 +811,7 @@ async def test_ihts_query_retrieves_decree_91_875_and_filters_irrelevant_cgfp_hi
     assert all(source.get("article") != "R431-3" for source in response.sources)
     assert any(source.get("official_number") == "91-875" for source in captured["sources"])
     assert all(source.get("article") != "R431-3" for source in captured["sources"])
-    assert response.verification_status == "PARTIELLEMENT_VERIFIE"
+    assert response.verification_status == "PARTIELLEMENT_VERIFIE", response.missing_information
 
 
 
