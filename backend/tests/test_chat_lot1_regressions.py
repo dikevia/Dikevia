@@ -308,24 +308,23 @@ def test_provider_history_includes_previous_assistant_answer_only_when_explicitl
 
 
 @pytest.mark.parametrize(
-    ("versant", "employer", "expected"),
+    ("versant", "employer", "collectivity_id", "expected"),
     [
-        ("FPT", "VILLE_SAINT_ETIENNE", True),
-        ("FPT", "SAINT_ETIENNE_METROPOLE", True),
-        ("FPT", "NATIONAL", False),
-        ("FPE", "VILLE_SAINT_ETIENNE", False),
-        ("FPE", "SAINT_ETIENNE_METROPOLE", False),
-        ("FPH", "VILLE_SAINT_ETIENNE", False),
-        ("FPH", "SAINT_ETIENNE_METROPOLE", False),
-        ("FPH", "NATIONAL", False),
+        ("FPT", "Ville de Saint-Étienne", "00000000-0000-0000-0000-000000000123", True),
+        ("FPT", "Saint-Étienne Métropole", "00000000-0000-0000-0000-000000000124", True),
+        ("FPT", "Ville de Saint-Étienne", None, False),
+        ("FPT", "NATIONAL", None, False),
+        ("FPE", "Administration", "00000000-0000-0000-0000-000000000123", False),
+        ("FPH", "Hôpital public", "00000000-0000-0000-0000-000000000123", False),
+        ("FPH", "NATIONAL", None, False),
     ],
 )
-def test_local_collectivity_documents_are_retrieved_only_for_fpt_employers(
-    versant, employer, expected,
+def test_local_collectivity_documents_require_exact_selected_fpt_collectivity(
+    versant, employer, collectivity_id, expected,
 ):
     from app.orchestrator import _should_search_local_employer_documents
 
-    assert _should_search_local_employer_documents(versant, employer) is expected
+    assert _should_search_local_employer_documents(versant, employer, collectivity_id) is expected
 
 
 @pytest.mark.parametrize(
