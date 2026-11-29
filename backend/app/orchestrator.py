@@ -1322,9 +1322,9 @@ class LegalOrchestrator:
             contextual_question, request.public_service,
         )
         research_plan = None
-        if _is_simple_definition_question(contextual_question):
+        if _is_simple_definition_question(contextual_question) or general_tpt_framework_question:
             logger.info(
-                "Question de définition courte : plan de recherche déterministe, sans appels IA de planification (request_id=%s).",
+                "Question générale cadrée : plan de recherche déterministe, sans planification IA ni affinage redondant (request_id=%s).",
                 request_id,
             )
         else:
@@ -1634,7 +1634,7 @@ class LegalOrchestrator:
         # official searches actually returned, identifies uncovered legal issues,
         # and may request a small number of genuinely new searches. It cannot
         # promote a result to evidence; the same official verification path runs again.
-        if research_plan is not None:
+        if research_plan is not None and not general_tpt_framework_question:
             first_pass_evidence = [
                 *live_sources, *regulatory_sources, *case_law_sources,
                 *(
