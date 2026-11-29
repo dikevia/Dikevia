@@ -476,7 +476,9 @@ def test_entailment_verifier_rejects_missing_extra_or_reordered_verdicts():
     ]
     one = {"verdicts": [{"claim_index": 0, "source_id": "SRC000001", "verdict": "SUPPORTED",
                          "support_quote": sources[0]["text"]}]}
-    assert validate_entailment_verdicts(one, claims, sources)["valid"] is False
+    partial_result = validate_entailment_verdicts(one, claims, sources)
+    assert partial_result["valid"] is False
+    assert partial_result["supported_claim_indices"] == [0]
     reversed_verdicts = {"verdicts": [
         {"claim_index": 1, "source_id": "SRC000001", "verdict": "SUPPORTED", "support_quote": sources[0]["text"]},
         {"claim_index": 0, "source_id": "SRC000002", "verdict": "SUPPORTED", "support_quote": sources[1]["text"]},
@@ -1206,7 +1208,10 @@ async def test_source_relevance_evaluator_sends_document_text_and_validates_ids(
         research_axes=["régime indemnitaire et fonctions exercées"],
         sources=[
             {"source_id": "DOC-1", "source_type": "LEGIFRANCE_API",
-             "title": "Régime indemnitaire", "excerpt": "Le régime indemnitaire tient compte des fonctions exercées."},
+             "title": "Régime indemnitaire",
+             "text": "Préambule général du décret sans rapport direct avec la question. " * 20,
+             "excerpt": "Extrait secondaire relatif au régime indemnitaire.",
+             "analysis_excerpt": "Le régime indemnitaire tient compte des fonctions exercées."},
             {"source_id": "META-1", "content_kind": "METADATA",
              "excerpt": "Simple résultat de recherche sans texte intégral."},
         ],
@@ -1214,7 +1219,8 @@ async def test_source_relevance_evaluator_sends_document_text_and_validates_ids(
 
     documents = json.loads(captured["payload"]["messages"][1]["content"])["documents"]
     assert [item["source_id"] for item in documents] == ["DOC-1"]
-    assert "fonctions exercées" in documents[0]["body"]
+    assert documents[0]["body"] == "Le régime indemnitaire tient compte des fonctions exercées."
+    assert "Préambule général" not in documents[0]["body"]
     assert result == {"DOC-1": "DIRECT"}
 
 
