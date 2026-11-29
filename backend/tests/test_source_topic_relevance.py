@@ -615,7 +615,11 @@ def test_nbi_queries_target_fpt_cgfp_and_implementing_decrees_only():
     queries = _build_targeted_regulatory_queries(question, "FPT")
     assert any("93-863" in query for query in queries)
     assert any("2006-779" in query for query in queries)
-    assert any("2006-780" in query for query in queries)
+    assert not any("2006-780" in query for query in queries)
+    sensitive_area_queries = _build_targeted_regulatory_queries(
+        "NBI dans les zones urbaines sensibles", "FPT",
+    )
+    assert any("2006-780" in query for query in sensitive_area_queries)
     assert _build_targeted_regulatory_queries(question, "FPE") == []
     assert _build_targeted_regulatory_queries(question, "FPH") == []
 
