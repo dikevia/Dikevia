@@ -418,6 +418,7 @@ fun NativeHomeScreen(
     val clipboard = LocalClipboardManager.current
     var selectedInstance by remember { mutableStateOf<String?>(null) }
     var instanceObjet by remember { mutableStateOf("") }
+    var instanceAgenda by remember { mutableStateOf("") }
     var sessionTitle by remember { mutableStateOf("") }
     var sessionDate by remember { mutableStateOf("") }
     var sessionMinutes by remember { mutableStateOf("") }
@@ -654,6 +655,7 @@ fun NativeHomeScreen(
                                 onClick = {
                                     selectedInstance = instance.acronym
                                     instanceObjet = ""
+                                    instanceAgenda = ""
                                     sessionTitle = ""
                                     sessionDate = ""
                                     sessionMinutes = ""
@@ -1004,21 +1006,44 @@ fun NativeHomeScreen(
                                             )
                                             OutlinedTextField(
                                                 value = instanceObjet,
-                                                onValueChange = { instanceObjet = it },
+                                                onValueChange = { instanceObjet = it.take(5900) },
                                                 modifier = Modifier.fillMaxWidth(),
                                                 enabled = authenticated && selectedOrganizationId != null && !preparingInstance,
-                                                label = { Text("Objet ou point de l'ordre du jour") },
-                                                placeholder = { Text("Décrivez le sujet à examiner…") },
+                                                label = { Text("Objet et contexte de la séance") },
+                                                placeholder = { Text("Décrivez le projet, la situation, les faits connus et les dates utiles…") },
                                                 minLines = 2,
                                                 shape = RoundedCornerShape(14.dp)
                                             )
                                             Spacer(Modifier.height(8.dp))
+                                            OutlinedTextField(
+                                                value = instanceAgenda,
+                                                onValueChange = { instanceAgenda = it.take(5900) },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                enabled = authenticated && selectedOrganizationId != null && !preparingInstance,
+                                                label = { Text("Ordre du jour et points à examiner") },
+                                                placeholder = { Text("Collez les points de l'ordre du jour, les questions soumises au vote et les documents annoncés…") },
+                                                minLines = 3,
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            Text(
+                                                "Les deux champs sont transmis ensemble à la préparation juridique.",
+                                                color = Color(0xFF62768A),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Spacer(Modifier.height(8.dp))
                                             Button(
                                                 onClick = {
-                                                    selectedInstance?.let { onPrepareInstance(it, instanceObjet.trim()) }
+                                                    val preparationInput = buildString {
+                                                        if (instanceObjet.isNotBlank()) append("OBJET ET CONTEXTE :\\n").append(instanceObjet.trim())
+                                                        if (instanceAgenda.isNotBlank()) {
+                                                            if (isNotEmpty()) append("\\n\\n")
+                                                            append("ORDRE DU JOUR :\\n").append(instanceAgenda.trim())
+                                                        }
+                                                    }
+                                                    selectedInstance?.let { onPrepareInstance(it, preparationInput) }
                                                 },
                                                 enabled = authenticated && selectedOrganizationId != null &&
-                                                    instanceObjet.isNotBlank() && !preparingInstance,
+                                                    (instanceObjet.isNotBlank() || instanceAgenda.isNotBlank()) && !preparingInstance,
                                                 modifier = Modifier.fillMaxWidth(),
                                                 colors = ButtonDefaults.buttonColors(containerColor = SteelBlue),
                                                 shape = RoundedCornerShape(14.dp)
