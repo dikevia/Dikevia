@@ -714,6 +714,7 @@ def validate_claim_evidence(
         "VERIFIED_APPLICABLE",
     }
     eligible_by_id: dict[str, list[dict[str, Any]]] = {}
+    temporal_reservations: list[dict[str, str]] = []
     for source in source_records:
         if not isinstance(source, dict):
             continue
@@ -795,6 +796,15 @@ def validate_claim_evidence(
             and source.get("general_info_eligible") is True
         )
         temporal_applicability = assess_temporal_applicability(source)
+        if (
+            temporal_applicability.get("required") is True
+            and temporal_applicability.get("applicable") is not True
+        ):
+            temporal_reservations.append({
+                "source_title": str(source.get("title") or source_id)[:240],
+                "reason": str(temporal_applicability.get("reason") or "Applicabilité temporelle non démontrée.")[:500],
+            })
+            continue
         if (
             temporal_status not in eligible_statuses
             and not general_information_only
@@ -966,5 +976,6 @@ def validate_claim_evidence(
         "invalid_claims": invalid,
         "claim_count": len(validated),
         "uncovered_axes": uncovered_axes,
+        "temporal_reservations": temporal_reservations,
         "verification_scope": "PER_CLAIM_EXACT_QUOTE_SOURCE_DATE_SCOPE_NUMERIC_AND_LEXICAL_RELEVANCE_CHECKS_NOT_SEMANTIC_ENTAILMENT",
     }
