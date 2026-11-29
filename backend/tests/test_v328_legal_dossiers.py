@@ -123,3 +123,35 @@ def test_dossier_pdf_route_is_authenticated_and_private():
     assert "organization_id=$2::uuid AND user_id=$3::uuid" in source
     assert "application/pdf" in source
     assert "Cache-Control" in source
+
+
+def test_temporal_reservations_survive_dossier_assembly_and_pdf_export():
+    from io import BytesIO
+    from pypdf import PdfReader
+    from app.dossier_pdf import render_legal_dossier_pdf
+
+    temporal_reservation = (
+        "Réserve temporelle — Décret relatif aux agents : "
+        "La version applicable à la date des faits n'est pas établie."
+    )
+    content = build_dossier_content(
+        {"title": "Dossier avec réserve temporelle"},
+        [
+            {"role": "user", "content": "Ma situation date de 2024."},
+            {"role": "assistant", "content": "Analyse partielle.",
+             "metadata": {
+                 "verification_status": "PARTIELLEMENT_VERIFIE",
+                 "missing_information": [temporal_reservation],
+                 "sources": [{"title": "Décret relatif aux agents",
+                              "source_id": "LEGITEXT000000000001"}],
+             }},
+        ],
+    )
+
+    assert temporal_reservation in content["points_to_verify"]
+    pdf = render_legal_dossier_pdf(content, "temporal-test")
+    extracted = "\\n".join(
+        page.extract_text() or ""
+        for page in PdfReader(BytesIO(pdf)).pages
+    )
+    assert temporal_reservation in extracted
