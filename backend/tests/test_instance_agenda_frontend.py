@@ -8,6 +8,6 @@ def test_instance_preparation_separates_context_and_agenda_and_sends_both():
     assert 'id="instanceAgenda"' in html
     assert "OBJET ET CONTEXTE :" in html
     assert "ORDRE DU JOUR :" in html
-    assert r".join('\\n\\n')" in html
+    assert ".join('\\n\\n')" in html
     assert "objet.length>12000" in html
     assert "Préparer la fiche" in html
