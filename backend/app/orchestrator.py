@@ -1242,6 +1242,8 @@ class LegalOrchestrator:
         )
         legal_context["versant_fonction_publique"] = request.public_service
         legal_context["contexte_conversationnel_juridique"] = conversation_state
+        if _is_simple_definition_question(contextual_question):
+            legal_context["requested_response_mode"] = "GENERAL_DEFINITION"
         mismatch_versant = legal_context.get("explicit_self_versant_mismatch")
         if mismatch_versant:
             labels = {
