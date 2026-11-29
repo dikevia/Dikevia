@@ -1306,11 +1306,14 @@ class LegalOrchestrator:
                 missing_information=[],
                 ai_usage_events=ai_usage_events,
             )
+        # Required deterministic axes exist whether AI planning succeeds or
+        # falls back. The semantic relevance pass later needs the same baseline
+        # in both paths.
+        research_axes = select_required_research_axes(fallback_axes)
         if research_plan is not None:
             research_queries = merge_ai_and_fallback_research_queries(
                 research_plan.queries, fallback_queries, fallback_axes, max_queries=5,
             )
-            research_axes = select_required_research_axes(fallback_axes)
             legal_context["strategie_recherche"] = "PLANIFIEE_PAR_IA_AVANT_CONSULTATION"
             legal_context["axes_recherche_documentaire"] = research_axes
             legal_context["clarification_recherche"] = research_plan.clarification_needed
