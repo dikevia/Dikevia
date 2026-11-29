@@ -86,7 +86,7 @@ def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
 
 def _sources_cited_in_answer(answer: str, sources: list[dict]) -> list[dict]:
     """Return only source records explicitly cited by the validated answer."""
-    cited_ids = set(re.findall(r"\\[source:([^\\]\\s]+)\\]", str(answer or "")))
+    cited_ids = set(re.findall(r"\[source:([^\]\s]+)\]", str(answer or "")))
     if not cited_ids:
         return []
     return [
