@@ -349,7 +349,7 @@ def test_instance_preparation_detects_multiple_topics_from_a_pasted_agenda():
 
     result = prepare_instance(
         "CST",
-        "OBJET ET CONTEXTE : évolution de l'organisation des services\\n"
+        "OBJET ET CONTEXTE : évolution de l'organisation des services\n"
         "ORDRE DU JOUR : temps de travail et cycles ; plan de formation ; "
         "lignes directrices de gestion",
     )
