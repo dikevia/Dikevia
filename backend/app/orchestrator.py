@@ -91,6 +91,27 @@ def _citation_is_valid(source: dict) -> bool:
     return isinstance(integrity, dict) and integrity.get("valid") is True
 
 
+def _temporal_reservation_messages(sources: list[dict]) -> list[str]:
+    """Build user-facing limits for dated official sources whose version is unproven."""
+    messages: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    for source in sources if isinstance(sources, list) else []:
+        if not isinstance(source, dict):
+            continue
+        assurance = source.get("legal_assurance")
+        temporal = assurance.get("temporal_applicability") if isinstance(assurance, dict) else None
+        if not isinstance(temporal, dict) or temporal.get("required") is not True or temporal.get("applicable") is not False:
+            continue
+        title = " ".join(str(source.get("title") or "Source juridique").split())[:240]
+        reason = " ".join(str(temporal.get("reason") or "Applicabilité temporelle non démontrée.").split())[:500]
+        key = (title, reason)
+        if key in seen:
+            continue
+        seen.add(key)
+        messages.append(f"Réserve temporelle — {title} : {reason}")
+    return messages
+
+
 _TRACEABLE_SOURCE_TYPES = {
     "LEGIFRANCE_API", "LEGIFRANCE_LODA",
     "LEGIFRANCE_CETAT_SEARCH", "LEGIFRANCE_CETAT_FULL_TEXT",
@@ -2333,6 +2354,7 @@ class LegalOrchestrator:
             missing = ["Aucune disposition législative ou réglementaire exploitable n'a été récupérée.",
                 "Recherche officielle Légifrance/PISTE et vérification des textes réglementaires complémentaires.",
                 "Recherche de jurisprudence pertinente et vérification des sources locales applicables."]
+            missing.extend(_temporal_reservation_messages(sources))
             if parsed_date is not None:
                 missing.insert(0, f"Date des faits déclarée : {parsed_date.isoformat()}.")
             else:
@@ -2388,6 +2410,7 @@ class LegalOrchestrator:
             "Vérifier les dispositions réglementaires, décrets et textes spéciaux liés à la question.",
             "Rechercher et vérifier la jurisprudence pertinente si elle peut modifier l'analyse.",
             "Vérifier les actes locaux, délibérations et accords applicables à l'employeur concerné."]
+        missing.extend(_temporal_reservation_messages(sources))
         if permanent_issue:
             missing.insert(0, permanent_issue)
         if cgfp_issue:
