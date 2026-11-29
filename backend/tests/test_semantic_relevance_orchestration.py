@@ -160,3 +160,55 @@ def test_targeted_fpt_health_queries_do_not_inherit_fpe_or_fph_decrees():
     )
     assert any("87-602" in query and "13-2" in query for query in fpt_tpt)
     assert not any("86-442" in query or "88-386" in query for query in fpt_tpt)
+
+
+@pytest.mark.asyncio
+async def test_semantic_verdicts_refine_existing_source_family_lexical_baseline(monkeypatch):
+    captured = {}
+
+    async def fake_evaluator(**kwargs):
+        captured["sources"] = kwargs["sources"]
+        return {
+            "lexically-missed-official": "DIRECT",
+            "lexically-misleading-official": "IRRELEVANT",
+        }
+
+    monkeypatch.setattr(orchestrator_module, "evaluate_source_relevance", fake_evaluator)
+    sources = [
+        {
+            "source_id": "lexically-missed-official",
+            "source_type": "LEGIFRANCE_LODA",
+            "research_axis_relevant": False,
+            "text": "Texte officiel utile sur le mécanisme demandé.",
+        },
+        {
+            "source_id": "lexically-misleading-official",
+            "source_type": "LEGIFRANCE_API",
+            "research_axis_relevant": True,
+            "text": "Texte officiel sans rapport avec le mécanisme demandé.",
+        },
+        {
+            "source_id": "private-local",
+            "source_type": "LOCAL_COLLECTIVITY_DOCUMENT",
+            "research_axis_relevant": True,
+            "text": "Document local confidentiel.",
+        },
+    ]
+
+    await apply_semantic_source_relevance(
+        question="Question juridique",
+        research_axes=["axe juridique"],
+        sources=sources,
+        allow_local_documents=False,
+    )
+
+    assert [item["source_id"] for item in captured["sources"]] == [
+        "lexically-missed-official",
+        "lexically-misleading-official",
+    ]
+    assert sources[0]["research_axis_relevant"] is True
+    assert sources[0]["semantic_relevance"] == "DIRECT"
+    assert sources[1]["research_axis_relevant"] is False
+    assert sources[1]["semantic_relevance"] == "IRRELEVANT"
+    assert sources[2]["research_axis_relevant"] is True
+    assert "semantic_relevance" not in sources[2]
