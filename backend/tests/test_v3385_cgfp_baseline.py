@@ -103,7 +103,7 @@ async def test_live_legifrance_success_uses_snapshot_as_article_discovery_only(m
         "00000000-0000-0000-0000-000000000001",
     )
 
-    assert response.verification_status == "PARTIELLEMENT_VERIFIE"
+    assert response.verification_status == "PARTIELLEMENT_VERIFIE", response.missing_information
     assert captured["sources"][0]["source_type"] == "LEGIFRANCE_LODA"
     assert not any(source["source_type"] == "CGFP_SNAPSHOT" for source in captured["sources"])
     assert "article L123-4" in code_queries
