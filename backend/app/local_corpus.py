@@ -57,12 +57,13 @@ async def search_local_documents(
     query: str,
     effective_date: date,
     limit: int = 5,
+    collectivity_id: str | None = None,
 ) -> list[dict]:
-    """Search only clean, extracted documents belonging to the current tenant."""
-    if employer == "NATIONAL":
+    """Search clean, extracted local documents in exactly one selected tenant collectivity."""
+    if not collectivity_id and employer == "NATIONAL":
         return []
-    if employer not in COLLECTIVITY_FILTERS:
-        raise ValueError("Employeur local non pris en charge.")
+    if not collectivity_id and employer not in COLLECTIVITY_FILTERS:
+        raise ValueError("La collectivité doit être sélectionnée explicitement avant la recherche locale.")
     query = query.strip()
     if len(query) < 3:
         return []
@@ -71,7 +72,7 @@ async def search_local_documents(
     if not 1 <= limit <= 10:
         raise ValueError("La limite de recherche locale doit être comprise entre 1 et 10.")
 
-    aliases = COLLECTIVITY_FILTERS[employer]
+    aliases = COLLECTIVITY_FILTERS.get(employer, {"codes": (), "names": ()})
     trusted_staging = bool(settings.trusted_source_documents_enabled and settings.app_env != "production")
     rows = await conn.fetch(
         """
@@ -106,8 +107,11 @@ async def search_local_documents(
                 AND d.validation_note LIKE 'TRUSTED_SOURCE_UNSCANNED:%')
           )
           AND (
-            upper(c.code) = ANY($2::text[])
-            OR lower(c.name) = ANY($3::text[])
+            ($7::uuid IS NOT NULL AND c.id=$7::uuid)
+            OR ($7::uuid IS NULL AND (
+                upper(c.code) = ANY($2::text[])
+                OR lower(c.name) = ANY($3::text[])
+            ))
           )
         ORDER BY relevance DESC, d.published_at DESC NULLS LAST
         LIMIT $5
@@ -118,6 +122,7 @@ async def search_local_documents(
         query,
         limit,
         trusted_staging,
+        collectivity_id,
     )
 
     results: list[dict] = []
