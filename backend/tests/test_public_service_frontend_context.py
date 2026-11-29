@@ -21,6 +21,9 @@ def test_chat_history_preserves_custom_employer_label():
 def test_juris_allows_per_question_collectivity_override_without_changing_saved_profile():
     html = (Path(__file__).resolve().parents[2] / "frontend/index.html").read_text(encoding="utf-8")
     assert "availableCollectivities=Array.isArray(profile.collectivities)?profile.collectivities:[]" in html
+    assert "async function ensurePublicServiceSelection(force=false)" in html
+    assert "if(profile.configured&&!force)" in html
+    assert "await ensurePublicServiceSelection(true)" in html
     assert "Ne pas consulter de documents locaux pour cette question" in html
     assert "const override=$('#askEmployer')?.value||''" in html
     assert "detailsField.classList.toggle('hidden',selectedPublicService==='FPT')" in html
