@@ -750,6 +750,32 @@ def _is_usable_permanent_source(source: dict, permanent_source_ids: set) -> bool
     )
 
 
+_AI_ELIGIBLE_TEMPORAL_STATUSES = frozenset({
+    "IN_FORCE_ON_REQUESTED_DATE",
+    "IN_FORCE_ON_FACTS_DATE",
+    "DECISION_AVAILABLE_BY_REQUESTED_DATE",
+    "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+    "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
+    "DECISION_POSTERIOR_TO_FACTS",
+    "DECISION_DATE_VERIFIED_NO_FACTS_DATE",
+    "VERIFIED_APPLICABLE",
+})
+
+
+def _ai_source_temporally_eligible(source: dict) -> bool:
+    """Keep corpus versions proven applicable on the facts date in the AI evidence set."""
+    if not isinstance(source, dict):
+        return False
+    status = source.get("temporal_status")
+    return (
+        status in _AI_ELIGIBLE_TEMPORAL_STATUSES
+        or (
+            status == "TEMPORAL_SCOPE_INCOMPLETE"
+            and source.get("general_info_eligible") is True
+        )
+    )
+
+
 def classify_question_intent(question: str) -> str:
     """Classify whether the current turn describes an individual event or asks for general rules.
 
@@ -2592,16 +2618,6 @@ class LegalOrchestrator:
                     )
             else:
                 try:
-                    eligible_temporal_statuses = {
-                        "IN_FORCE_ON_REQUESTED_DATE",
-                        "IN_FORCE_ON_FACTS_DATE",
-                        "DECISION_AVAILABLE_BY_REQUESTED_DATE",
-                        "VERSION_RETRIEVED_AT_REQUESTED_DATE",
-                        "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
-                        "DECISION_POSTERIOR_TO_FACTS",
-                        "DECISION_DATE_VERIFIED_NO_FACTS_DATE",
-                        "VERIFIED_APPLICABLE",
-                    }
                     # A dated CGFP snapshot may support a bounded fallback explanation
                     # when PISTE cannot return a relevant article. It is never promoted
                     # to proof of current or historical applicability.
@@ -2627,13 +2643,7 @@ class LegalOrchestrator:
                         and s.get("research_axis_relevant", True) is not False
                         and s.get("content_kind") != "METADATA"
                         and _citation_is_valid(s)
-                        and (
-                            s.get("temporal_status") in eligible_temporal_statuses
-                            or (
-                                s.get("temporal_status") == "TEMPORAL_SCOPE_INCOMPLETE"
-                                and s.get("general_info_eligible") is True
-                            )
-                        )
+                        and _ai_source_temporally_eligible(s)
                         # FPT and explicitly common sources can support claims.
                         # Generic public-service sources may accompany the prompt
                         # as context, but are marked context-only and cannot ground claims.
