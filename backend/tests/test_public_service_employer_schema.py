@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.schemas import AskRequest
+from app.schemas import AskRequest, WorkContextUpdate
 
 
 def payload(public_service: str, employer: str):
@@ -50,3 +50,24 @@ def test_employer_context_is_nonempty_and_bounded(employer):
 def test_territorial_employers_cannot_be_mixed_with_fpe_or_fph(versant, employer):
     with pytest.raises(ValidationError):
         AskRequest(**payload(versant, employer))
+
+
+def test_work_context_accepts_generic_territorial_employer_and_local_collectivity():
+    collectivity_id = "00000000-0000-0000-0000-000000000123"
+    context = WorkContextUpdate(
+        public_service="FPT",
+        employer_name="Ville de Lyon",
+        collectivity_id=collectivity_id,
+    )
+    assert context.employer_name == "Ville de Lyon"
+    assert str(context.collectivity_id) == collectivity_id
+
+
+@pytest.mark.parametrize("versant", ["FPE", "FPH"])
+def test_work_context_rejects_territorial_collectivity_for_other_versants(versant):
+    with pytest.raises(ValidationError):
+        WorkContextUpdate(
+            public_service=versant,
+            employer_name="Administration publique",
+            collectivity_id="00000000-0000-0000-0000-000000000123",
+        )
