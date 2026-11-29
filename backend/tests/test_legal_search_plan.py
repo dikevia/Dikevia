@@ -806,3 +806,29 @@ def test_grandparent_death_still_triggers_bereavement_and_kinship_proof_axes():
     assert any("deces grand parent" in query or "deces grand pere" in query for query in queries)
     assert any("livret de famille" in query for query in queries)
     assert any("justificatif" in axis for axis in axes)
+
+
+def test_five_independent_axes_take_priority_over_extra_ai_queries():
+    fallback_queries = [
+        "question globale enrichie",
+        "axe déterministe 1",
+        "axe déterministe 2",
+        "axe déterministe 3",
+        "axe déterministe 4",
+        "axe déterministe 5",
+    ]
+    fallback_axes = [
+        "axe obligatoire 1",
+        "axe obligatoire 2",
+        "axe obligatoire 3",
+        "axe obligatoire 4",
+        "axe obligatoire 5",
+    ]
+    ai_queries = ["plan IA général", "plan IA complémentaire"]
+
+    merged = merge_ai_and_fallback_research_queries(
+        ai_queries, fallback_queries, fallback_axes, max_queries=5,
+    )
+
+    assert merged == fallback_queries[1:]
+    assert all(query in merged for query in fallback_queries[1:])
