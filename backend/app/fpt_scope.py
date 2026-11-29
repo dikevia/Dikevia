@@ -875,7 +875,7 @@ def is_topic_relevant_source(
     if "NBI" in question_topics:
         nbi_specific_title = (
             "nouvelle bonification indiciaire" in source_title_folded
-            or re.search(r"\\bnbi\\b", source_title_folded) is not None
+            or re.search(r"\bnbi\b", source_title_folded) is not None
         )
         article_ref_folded = re.sub(
             r"[^a-z0-9]", "",
