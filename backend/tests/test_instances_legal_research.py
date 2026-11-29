@@ -356,3 +356,31 @@ def test_instance_preparation_detects_multiple_topics_from_a_pasted_agenda():
 
     codes = {point["code"] for point in result["points"]}
     assert {"organisation_travail", "formation", "ldg"}.issubset(codes)
+
+
+def test_android_instance_preparation_sends_meeting_date_for_deadline_checks():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    home = (
+        root / "android" / "app" / "src" / "main" / "java"
+        / "fr" / "dikevia" / "commercial" / "feature" / "home"
+        / "NativeHomeScreen.kt"
+    ).read_text(encoding="utf-8")
+    activity = (
+        root / "android" / "app" / "src" / "main" / "java"
+        / "fr" / "dikevia" / "commercial" / "NativePreviewActivity.kt"
+    ).read_text(encoding="utf-8")
+    api = (
+        root / "android" / "app" / "src" / "main" / "java"
+        / "fr" / "dikevia" / "commercial" / "core" / "api"
+        / "DikeviaApiClient.kt"
+    ).read_text(encoding="utf-8")
+
+    assert "onPrepareInstance: (String, String, String?) -> Unit" in home
+    assert 'Text("Date de séance (facultatif)")' in home
+    assert "onPrepareInstance(it, preparationInput, sessionDate.trim().ifBlank { null })" in home
+    assert "private fun prepareInstance(instance: String, objet: String, meetingDate: String?)" in activity
+    assert "                    meetingDate\n                )" in activity
+    assert "meetingDate: String? = null" in api
+    assert 'put("meeting_date", meetingDate.trim())' in api
