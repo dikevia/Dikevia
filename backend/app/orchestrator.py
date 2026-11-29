@@ -294,8 +294,16 @@ def _build_targeted_regulatory_queries(
         queries.extend([
             "décret n° 93-863 du 18 juin 1993 conditions de mise en œuvre nouvelle bonification indiciaire fonction publique territoriale",
             "décret n° 2006-779 du 3 juillet 2006 annexe fonctions territoriales ouvrant droit nouvelle bonification indiciaire nombre de points indice majoré",
-            "décret n° 2006-780 du 3 juillet 2006 nouvelle bonification indiciaire fonctions territoriales zones urbaines sensibles",
         ])
+        nbi_sensitive_area = any(marker in folded for marker in (
+            "zone urbaine sensible", "zones urbaines sensibles",
+            "zone sensible", "zones sensibles",
+            "quartier prioritaire", "quartiers prioritaires",
+        ))
+        if nbi_sensitive_area:
+            queries.append(
+                "décret n° 2006-780 du 3 juillet 2006 nouvelle bonification indiciaire fonctions territoriales zones urbaines sensibles"
+            )
 
     ordinary_sick_leave = any(marker in folded for marker in (
         "congé de maladie ordinaire", "conge de maladie ordinaire",
@@ -782,7 +790,9 @@ def filter_irrelevant_sources_for_display(sources: list[dict]) -> list[dict]:
 
 
 
-def _semantic_hard_topic_exclusion(question: str, source: dict) -> bool:
+def _semantic_hard_topic_exclusion(
+    question: str, source: dict, target_versant: str = "FPT",
+) -> bool:
     """Prevent a model relevance verdict from crossing explicit legal-mechanism boundaries."""
     question_topics = _matched_topic_families(str(question or ""))
     source_text = " ".join(
@@ -793,12 +803,12 @@ def _semantic_hard_topic_exclusion(question: str, source: dict) -> bool:
     # NBI is a distinct pay mechanism: generic remuneration provisions and
     # documents for national police/gendarmerie cannot ground an FPT NBI answer.
     if "NBI" in question_topics:
-        source_title = _fold(str(source.get("title") or ""))
-        national_police_source = any(
-            marker in source_title
-            for marker in ("police nationale", "gendarmerie nationale")
-        )
-        if "NBI" not in source_topics or national_police_source:
+        # The semantic model must not restore a document merely because its
+        # body incidentally mentions NBI. Reuse the strict NBI instrument
+        # allowlist (NBI-titled texts or exact CGFP L712-12/L712-13 articles).
+        if not is_topic_relevant_source(
+            question, source, target_versant=target_versant,
+        ):
             return True
 
     # CITIS (service-related incapacity) is not evidence for ordinary sick leave.
@@ -838,7 +848,9 @@ async def apply_semantic_source_relevance(
         for source in sources:
             verdict = semantic_verdicts.get(source.get("source_id"))
             if verdict in {"DIRECT", "CONTEXTUAL"}:
-                if _semantic_hard_topic_exclusion(question, source):
+                if _semantic_hard_topic_exclusion(
+                    question, source, target_versant=target_versant,
+                ):
                     source["research_axis_relevant"] = False
                     source["semantic_relevance"] = "BLOCKED_BY_TOPIC_GUARD"
                 else:
