@@ -320,3 +320,25 @@ def test_unmatched_instance_topic_returns_a_safe_qualification_workflow(instance
     assert len(point["documents"]) >= 4
     assert result["documents_a_demander"] == point["documents"]
     assert "ne confirme ni la compétence" in result["notice"]
+
+
+def test_android_instance_form_separates_context_and_agenda_before_shared_juris_handoff():
+    from pathlib import Path
+
+    native = (
+        Path(__file__).resolve().parents[2]
+        / "android" / "app" / "src" / "main" / "java"
+        / "fr" / "dikevia" / "commercial" / "feature" / "home"
+        / "NativeHomeScreen.kt"
+    )
+    source = native.read_text(encoding="utf-8")
+
+    assert 'var instanceObjet by remember { mutableStateOf("") }' in source
+    assert 'var instanceAgenda by remember { mutableStateOf("") }' in source
+    assert 'Text("Objet et contexte de la séance")' in source
+    assert 'Text("Ordre du jour et points à examiner")' in source
+    assert 'append("OBJET ET CONTEXTE :\\n")' in source
+    assert 'append("ORDRE DU JOUR :\\n")' in source
+    assert 'onPrepareInstance(it, preparationInput)' in source
+    assert '(instanceObjet.isNotBlank() || instanceAgenda.isNotBlank())' in source
+    assert 'instanceAgenda = ""' in source
