@@ -195,7 +195,12 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(mo
     async def fake_ai(**kwargs):
         captured["sources"] = kwargs["sources"]
         source = next(s for s in kwargs["sources"] if s["source_type"] == "LEGIFRANCE_LODA")
-        return _structured_claim(source, "Le décret n° 2024-100 doit être vérifié au regard de la situation exposée.", kwargs.get("legal_context"))
+        captured["raw"] = _structured_claim(
+            source,
+            "Le décret n° 2024-100 doit être vérifié au regard de la situation exposée.",
+            kwargs.get("legal_context"),
+        )
+        return captured["raw"]
 
     monkeypatch.setattr(module.legifrance, "search_code_articles", no_code_articles)
     monkeypatch.setattr(module.legifrance, "search_regulatory_texts", regulatory_texts)
@@ -210,6 +215,13 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(mo
     )
     assert date(2024, 6, 1) in searched_dates
     assert date(2026, 11, 21) in searched_dates
+    from app.legal_assurance import validate_claim_evidence
+    debug_validation = validate_claim_evidence(
+        json.loads(captured["raw"]), captured["sources"],
+        facts_period={"facts_date": "2024-06-01"},
+        public_service="FPT",
+    )
+    assert debug_validation["valid"] is True, debug_validation
     assert response.verification_status == "PARTIELLEMENT_VERIFIE", response.missing_information
     assert response.answer.startswith("Le décret n° 2024-100")
     assert "Voici ce que les textes permettent de comprendre" not in response.answer
