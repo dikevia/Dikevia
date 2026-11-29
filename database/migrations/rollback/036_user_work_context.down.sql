@@ -1,0 +1,3 @@
+BEGIN;
+DROP TABLE IF EXISTS user_work_context;
+COMMIT;
