@@ -119,7 +119,6 @@ async def test_http_503_retries_primary_then_uses_one_configured_fallback():
     assert response.status_code == 200
     assert client.models == [
         "gemini-2.5-flash",
-        "gemini-2.5-flash",
         "gemini-3.5-flash-lite",
     ]
 
@@ -141,8 +140,8 @@ class TimeoutSequenceClient:
 
 
 @pytest.mark.asyncio
-async def test_gemini_read_timeout_retries_primary_then_uses_configured_fallback():
-    client = TimeoutSequenceClient(["timeout", "timeout", 200])
+async def test_gemini_read_timeout_uses_configured_fallback_without_repeating_primary():
+    client = TimeoutSequenceClient(["timeout", 200])
     payload = {"model": "gemini-2.5-flash"}
 
     response = await ai_provider._post_chat_completion(
@@ -161,9 +160,9 @@ async def test_gemini_read_timeout_retries_primary_then_uses_configured_fallback
 
 
 @pytest.mark.asyncio
-async def test_non_gemini_read_timeout_retries_primary_without_model_fallback(monkeypatch):
+async def test_non_gemini_read_timeout_does_not_repeat_primary_without_model_fallback(monkeypatch):
     monkeypatch.setattr(settings, "ai_api_base_url", "https://provider.example/v1")
-    client = TimeoutSequenceClient(["timeout", "timeout"])
+    client = TimeoutSequenceClient(["timeout"])
     payload = {"model": "primary-model"}
 
     with pytest.raises(httpx.ReadTimeout):
@@ -174,7 +173,7 @@ async def test_non_gemini_read_timeout_retries_primary_without_model_fallback(mo
             payload=payload,
         )
 
-    assert client.models == ["primary-model", "primary-model"]
+    assert client.models == ["primary-model"]
 
 
 def test_catalog_confirmed_model_configuration_keeps_success_cache_ttl():
