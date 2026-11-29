@@ -741,7 +741,7 @@ async def evaluate_source_relevance(*, question: str, research_axes: list[str], 
             {"role": "system", "content": system},
             {"role": "user", "content": json.dumps(redact_provider_payload({
                 "question": redact_direct_identifiers(str(question or ""))[:5000],
-                "research_axes": [str(axis)[:500] for axis in axes_records[:8] if isinstance(axis, str)],
+                "research_axes": [str(axis)[:500] for axis in axes_records[:10] if isinstance(axis, str)],
                 "documents": candidates,
             }), ensure_ascii=False)},
         ],
