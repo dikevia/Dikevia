@@ -839,12 +839,13 @@ def is_topic_relevant_source(
             "nouvelle bonification indiciaire" in source_title_folded
             or re.search(r"\\bnbi\\b", source_title_folded) is not None
         )
-        article_ref_folded = _fold(str(
-            source.get("article") or source.get("article_id") or source.get("article_number") or ""
-        )).replace(".", " ")
+        article_ref_folded = re.sub(
+            r"[^a-z0-9]", "",
+            _fold(str(source.get("article") or source.get("article_id") or source.get("article_number") or "")),
+        )
         nbi_cgfp_article = (
             source.get("source_type") in {"LEGIFRANCE_LEGI", "CGFP", "CODE"}
-            and article_ref_folded in {"l712 12", "l712 13"}
+            and article_ref_folded in {"l71212", "l71213"}
         )
         nbi_specific_decree = any(
             marker in source_title_folded
