@@ -2650,6 +2650,7 @@ class LegalOrchestrator:
                     # remain explicitly ineligible as legal claim evidence.
                     ai_sources = base_ai_sources + personal_context_sources if base_ai_sources else []
                     if ai_sources:
+                        ai_stage = "answer_generation"
                         answer_started_at = time.perf_counter()
                         ai_result = await asyncio.wait_for(
                             analyze_question(
@@ -2662,7 +2663,8 @@ class LegalOrchestrator:
                                 legal_context=legal_context,
                                 allow_local_documents=allow_local_documents,
                             ),
-                            timeout=min(35.0, settings.ai_timeout_seconds * 1.4),
+                            # Allow one primary-model timeout plus one configured Gemini fallback.
+                            timeout=min(245.0, settings.ai_timeout_seconds * 2.2),
                         )
                         if isinstance(ai_result, AIAnalysisResult):
                             raw_ai_content = ai_result.content
@@ -2715,6 +2717,7 @@ class LegalOrchestrator:
                                 "Le moteur IA n'a produit aucune affirmation pouvant être reliée à un extrait documentaire exact. Aucune conclusion n'est formulée.",
                             )
                         else:
+                            ai_stage = "claim_entailment"
                             entailment_validation = await asyncio.wait_for(
                                 verify_claim_entailment(
                                     question=contextual_question,
@@ -2724,7 +2727,8 @@ class LegalOrchestrator:
                                     facts_period=temporal_context,
                                     **_provider_usage_kwargs(verify_claim_entailment, ai_usage_events),
                                 ),
-                                timeout=min(35.0, settings.ai_timeout_seconds * 1.4),
+                                # Same bounded primary-plus-fallback allowance as answer generation.
+                                timeout=min(245.0, settings.ai_timeout_seconds * 2.2),
                             )
                             supported_indices = entailment_validation.get("supported_claim_indices", [])
                             if not entailment_validation.get("valid") and not supported_indices:
@@ -2807,8 +2811,8 @@ class LegalOrchestrator:
                 except (AIProviderUnavailable, asyncio.TimeoutError) as provider_error:
                     ai_answer = None
                     logger.warning(
-                        "Génération ou vérification IA indisponible ou trop lente ; aucune conclusion non vérifiée ne sera publiée (request_id=%s, error_type=%s).",
-                        request_id, type(provider_error).__name__,
+                        "Génération ou vérification IA indisponible ou trop lente ; aucune conclusion non vérifiée ne sera publiée (request_id=%s, operation=%s, error_type=%s).",
+                        request_id, locals().get("ai_stage", "unknown"), type(provider_error).__name__,
                     )
                     # Record a provider attempt even when it fails; token usage remains unknown.
                     if ai_usage is None and settings.ai_api_base_url and settings.ai_model:
