@@ -439,7 +439,7 @@ class NativePreviewActivity : FragmentActivity() {
         }
     }
 
-    private fun prepareInstance(instance: String, objet: String) {
+    private fun prepareInstance(instance: String, objet: String, meetingDate: String?) {
         if (BuildConfig.FLAVOR == "admin") return
         val session = credentials
         val organizationId = selectedOrganizationId
@@ -459,7 +459,8 @@ class NativePreviewActivity : FragmentActivity() {
                     session.idToken,
                     organizationId,
                     backendInstance,
-                    objet
+                    objet,
+                    meetingDate
                 )
                 runOnUiThread {
                     preparingInstance = false
