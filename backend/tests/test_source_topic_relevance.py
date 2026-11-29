@@ -606,6 +606,16 @@ def test_nbi_question_rejects_unrelated_remuneration_and_national_police_sources
     }) is True
 
 
+def test_nbi_acronym_in_official_title_is_recognized_by_topic_guard():
+    question = "C'est quoi la NBI ?"
+    source = {
+        "source_type": "LEGIFRANCE_LODA",
+        "title": "Arrêté relatif à la NBI de certains emplois territoriaux",
+        "text": "La nouvelle bonification indiciaire est attribuée selon les fonctions exercées.",
+    }
+    assert is_topic_relevant_source(question, source) is True
+
+
 def test_nbi_queries_target_fpt_cgfp_and_implementing_decrees_only():
     question = "C est quoi une NBI et comment son montant est-il calculé ?"
     assert _build_targeted_cgfp_article_queries(question, "FPT") == [
