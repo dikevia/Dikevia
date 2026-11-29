@@ -289,6 +289,10 @@ def classify_legal_source(source: dict[str, Any]) -> dict[str, Any]:
             not non_normative
             and authority_level != "UNCLASSIFIED"
             and source.get("claim_eligible", True) is not False
+            and (
+                temporal_applicability.get("required") is not True
+                or temporal_applicability.get("applicable") is True
+            )
         ),
         "reference_role": "NON_NORMATIVE_CONTEXT_ONLY" if non_normative else source.get("reference_role"),
         "usable_for_conclusion": usable and not post_facts_decision and not non_normative,
