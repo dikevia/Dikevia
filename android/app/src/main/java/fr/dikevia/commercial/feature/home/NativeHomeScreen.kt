@@ -12,6 +12,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -705,7 +709,15 @@ fun NativeHomeScreen(
                 }
             }
         ) {
-            Surface(modifier = modifier.fillMaxSize(), color = Glacier) {
+            Surface(
+                modifier = modifier
+                    .fillMaxSize()
+                    // Respect Android status/navigation bars and display cutouts on every device.
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    // Keep the composer visible when the software keyboard is open.
+                    .imePadding(),
+                color = Glacier
+            ) {
                 if (administrationEdition) {
                     Column(
                         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp)
