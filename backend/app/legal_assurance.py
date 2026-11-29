@@ -235,14 +235,17 @@ def classify_legal_source(source: dict[str, Any]) -> dict[str, Any]:
     non_normative = kind in {"ADMIN_GUIDANCE", "PROFESSIONAL_GUIDANCE"}
     status = str(source.get("temporal_status") or source.get("validation_status") or "UNKNOWN")
     temporal_applicability = assess_temporal_applicability(source)
-    usable = status in {
+    usable_status = status in {
         "IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE", "DECISION_AVAILABLE_BY_REQUESTED_DATE",
+        "VERSION_RETRIEVED_AT_REQUESTED_DATE",
         "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
         "DECISION_DATE_VERIFIED_NO_FACTS_DATE",
         "VERIFIED_APPLICABLE",
-    } or (
-        status == "VERSION_RETRIEVED_AT_REQUESTED_DATE"
-        and temporal_applicability.get("applicable") is True
+    }
+    usable = usable_status and (
+        temporal_applicability.get("applicable") is True
+        if temporal_applicability.get("required") is True
+        else True
     )
     # Missing validity dates no longer block current-law general information
     # when the caller explicitly marks the source eligible and no repeal is known.
@@ -799,7 +802,7 @@ def validate_claim_evidence(
         ):
             continue
         if (
-            temporal_status == "VERSION_RETRIEVED_AT_REQUESTED_DATE"
+            temporal_applicability.get("required") is True
             and temporal_applicability.get("applicable") is not True
         ):
             continue
