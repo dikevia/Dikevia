@@ -831,15 +831,31 @@ def is_topic_relevant_source(
     ):
         return False
 
-    # NBI is a distinct statutory mechanism: generic remuneration hits are not evidence.
-    # Require an explicit NBI match before a source can support an NBI question.
-    if "NBI" in question_topics and "NBI" not in source_topics:
-        return False
-    # Exclude NBI instruments explicitly limited to national police/gendarmerie from FPT answers.
-    if "NBI" in question_topics and any(
-        marker in source_title_folded for marker in ("gendarmerie nationale", "police nationale")
-    ):
-        return False
+    # NBI is a distinct statutory mechanism. A stray mention of the acronym in
+    # a broad CGFP provision or unrelated administrative instrument is not enough:
+    # retain only NBI-titled instruments and the two directly targeted CGFP articles.
+    if "NBI" in question_topics:
+        nbi_specific_title = (
+            "nouvelle bonification indiciaire" in source_title_folded
+            or re.search(r"\\bnbi\\b", source_title_folded) is not None
+        )
+        article_ref_folded = _fold(str(
+            source.get("article") or source.get("article_id") or source.get("article_number") or ""
+        )).replace(".", " ")
+        nbi_cgfp_article = (
+            source.get("source_type") in {"LEGIFRANCE_LEGI", "CGFP", "CODE"}
+            and article_ref_folded in {"l712 12", "l712 13"}
+        )
+        nbi_specific_decree = any(
+            marker in source_title_folded
+            for marker in ("decret n 93 863", "decret 93 863", "decret n 2006 779",
+                           "decret 2006 779", "decret n 2006 780", "decret 2006 780")
+        )
+        if not (nbi_specific_title or nbi_cgfp_article or nbi_specific_decree):
+            return False
+        # Exclude NBI instruments explicitly limited to national police/gendarmerie from FPT answers.
+        if any(marker in source_title_folded for marker in ("gendarmerie nationale", "police nationale")):
+            return False
 
     if question_topics & source_topics:
         return True
