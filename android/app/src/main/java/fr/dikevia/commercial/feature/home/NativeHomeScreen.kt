@@ -213,6 +213,41 @@ private fun InstancePreparationContent(raw: String) {
             Text("Liste récapitulative des documents", color = Navy, fontWeight = FontWeight.SemiBold)
             for (i in 0 until documents.length()) Text("• " + documents.optString(i), color = Navy, style = MaterialTheme.typography.bodySmall)
         }
+        val meetingDeadlines = data.optJSONObject("instance_meeting_deadlines")
+        if (meetingDeadlines != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Délais de réunion", color = Navy, fontWeight = FontWeight.SemiBold)
+                    Text("Date de séance : " + meetingDeadlines.optString("meeting_date"), color = Navy)
+                    val convocationDays = meetingDeadlines.optInt("convocation_minimum_days_before", 15)
+                    Text(
+                        "Convocation au plus tard le " + meetingDeadlines.optString("convocation_target_date") +
+                            " ($convocationDays jours avant)",
+                        color = Navy,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Documents nécessaires au plus tard le " + meetingDeadlines.optString("documents_target_date") +
+                            " (8 jours avant)",
+                        color = Navy,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Références : " + meetingDeadlines.optJSONArray("references")?.let { refs ->
+                            (0 until refs.length()).joinToString(", ") { refs.optString(it) }
+                        }.orEmpty(),
+                        color = SteelBlue,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    val deadlineNotice = meetingDeadlines.optString("notice")
+                    if (deadlineNotice.isNotBlank()) Text(deadlineNotice, color = Color(0xFF62768A), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         val research = data.optJSONObject("legal_research")
         if (research != null) {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = androidx.compose.foundation.BorderStroke(1.dp, Border), shape = RoundedCornerShape(12.dp)) {
