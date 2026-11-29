@@ -565,3 +565,33 @@ def test_snapshot_citation_integrity_handles_non_mapping_payloads():
     assert result["valid"] is False
     assert result["checks"]["source_identity"] is False
     assert result["checks"]["pdf_page_range"] is False
+
+
+def test_cgfp_concept_reranking_preserves_three_original_lexical_leaders(monkeypatch):
+    from app.cgfp_relevance import search_cgfp as search_ranked_cgfp
+
+    lexical_results = [
+        {"article": "L1", "score": 3.0, "excerpt": "Disposition générale première."},
+        {"article": "L2", "score": 2.8, "excerpt": "Disposition générale deuxième."},
+        {"article": "L3", "score": 2.6, "excerpt": "Disposition générale troisième."},
+        {"article": "L4", "score": 0.5, "excerpt": "Harcèlement moral et agissements répétés."},
+    ]
+    monkeypatch.setattr(
+        "app.cgfp_relevance.lexical_search",
+        lambda _query, limit=20: {"source": {"source_id": "test"}, "results": lexical_results},
+    )
+    monkeypatch.setattr(
+        "app.cgfp_relevance.get_cgfp_article",
+        lambda ref: {
+            "text": (
+                "Harcèlement moral et agissements répétés dégradent les conditions de travail."
+                if ref == "L4" else f"Disposition générale numéro {ref}."
+            )
+        },
+    )
+
+    result = search_ranked_cgfp("Harcèlement moral", limit=8)
+
+    assert [item["article"] for item in result["results"][:3]] == ["L1", "L2", "L3"]
+    assert all(item["lexical_leader_retained"] is True for item in result["results"][:3])
+    assert any(item["article"] == "L4" for item in result["results"])
