@@ -38,18 +38,6 @@ def local_document_temporal_status(
     return "LOCAL_VALIDATION_INCOMPLETE"
 
 
-COLLECTIVITY_FILTERS = {
-    "VILLE_SAINT_ETIENNE": {
-        "codes": ("VILLE_SAINT_ETIENNE", "VILLE_ST_ETIENNE", "VILLE_DE_SAINT_ETIENNE"),
-        "names": ("ville de saint-étienne", "ville de saint-etienne", "saint-étienne", "saint-etienne"),
-    },
-    "SAINT_ETIENNE_METROPOLE": {
-        "codes": ("SAINT_ETIENNE_METROPOLE", "ST_ETIENNE_METROPOLE", "STE_METROPOLE"),
-        "names": ("saint-étienne métropole", "saint-etienne métropole"),
-    },
-}
-
-
 async def search_local_documents(
     conn: Any,
     organization_id: str,
@@ -70,7 +58,6 @@ async def search_local_documents(
     if not 1 <= limit <= 10:
         raise ValueError("La limite de recherche locale doit être comprise entre 1 et 10.")
 
-    aliases = COLLECTIVITY_FILTERS.get(employer, {"codes": (), "names": ()})
     trusted_staging = bool(settings.trusted_source_documents_enabled and settings.app_env != "production")
     rows = await conn.fetch(
         """
