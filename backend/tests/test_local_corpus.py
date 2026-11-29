@@ -150,8 +150,8 @@ async def test_local_search_uses_exact_selected_collectivity_for_any_fpt_employe
     )
     assert len(results) == 1
     sql, args = conn.calls[0]
-    assert "c.id=$7::uuid" in sql
+    assert "c.id=$5::uuid" in sql
     assert args[0] == "00000000-0000-0000-0000-000000000001"
-    assert args[6] == selected_id
-    assert args[1] == []
-    assert args[2] == []
+    assert args[4] == selected_id
+    assert args[1] == "temps de travail"
+    assert len(args) == 5
