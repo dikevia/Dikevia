@@ -108,7 +108,7 @@ def assess_temporal_applicability(source: dict[str, Any]) -> dict[str, Any]:
     # PISTE date-filtered searches are authoritative for selecting the version
     # only when the subsequent consultation returns the exact same identifier.
     date_filter = str(raw_payload.get("date_filter") or "").upper()
-    expected_id = str(source.get("source_id") or source.get("article_id") or "")
+    expected_id = str(source.get("source_version_id") or source.get("article_id") or source.get("source_id") or "")
     consulted_id = str(raw_payload.get("matching_consulted_id") or "")
     payload_date = _source_iso_date(raw_payload.get("requested_date"))
     if (
