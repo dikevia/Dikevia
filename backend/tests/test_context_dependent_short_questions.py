@@ -32,3 +32,35 @@ def test_same_question_for_contractual_agents_keeps_the_previous_legal_topic():
 
     assert result.is_followup is True
     assert "mutation" in result.question
+
+
+
+def test_short_nominal_followup_keeps_the_context_when_it_repeats_a_prior_referent():
+    result = build_contextual_research_context(
+        "Et le rapport ?",
+        prior_user_questions=[
+            "Mon chef m'a fait un rapport, puis-je le contester ?",
+        ],
+        prior_assistant_messages=[
+            "La contestation dépend de la nature et de l'utilisation du rapport.",
+        ],
+    )
+
+    assert result.is_followup is True
+    assert "Mon chef m'a fait un rapport" in result.question
+
+
+def test_short_nominal_question_does_not_inherit_an_unrelated_topic():
+    question = "Et le rapport ?"
+    result = build_contextual_research_context(
+        question,
+        prior_user_questions=[
+            "Quelles sont les règles relatives aux congés annuels ?",
+        ],
+        prior_assistant_messages=[
+            "Les congés annuels sont encadrés par les textes applicables.",
+        ],
+    )
+
+    assert result.is_followup is False
+    assert result.question == question
