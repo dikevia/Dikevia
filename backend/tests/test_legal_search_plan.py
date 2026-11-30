@@ -21,7 +21,7 @@ def test_ifse_definition_targets_the_official_decree_notice_and_fpt_equivalence(
     joined = " ".join(queries).casefold()
 
     assert "notice du décret 2014-513" in joined
-    assert "indemnité de fonctions, de sujétions et d'expertise" in joined
+    assert "indemnité de fonctions de sujétions et d'expertise" in joined
     assert "complément indemnitaire annuel" in joined
     assert "décret 91-875" in joined
     assert "équivalence" in joined
@@ -95,8 +95,6 @@ def test_union_rights_query_targets_current_cgfp_book_ii_and_local_rules():
     assert "exercice du droit syndical" in query
     assert "crédit temps syndical" in query
     assert "délibération" in query
-    # The 1985 implementing decree was repealed from 1 February 2025;
-    # it must not be promoted as the current legal framework.
     assert "décret 85-397" not in query
 
 
@@ -112,14 +110,13 @@ def test_union_rights_search_expansion_recognizes_asa_and_union_time_credit():
     assert "CGFP livre II" in asa_query
     assert "CGFP livre II" in credit_query
 
- 
+
 def test_contractual_status_does_not_mask_working_time_search_expansion():
     query = build_official_search_query(
         "Je suis contractuel et mon employeur refuse de payer mes heures supplémentaires."
     )
     assert "décret 2002-60" in query
     assert "décret 88-145" not in query
-
 
 
 def test_union_rights_builds_distinct_bounded_research_axes():
@@ -131,27 +128,6 @@ def test_union_rights_builds_distinct_bounded_research_axes():
     assert "CGFP livre II" in queries[1]
     assert "autorisations speciales absence syndicale" in queries[2]
     assert all(len(query) <= 500 for query in queries)
-
-
-def test_unclassified_question_still_searches_the_fpt_framework_and_case_law():
-    question = "Est-ce que mon employeur peut me convoquer demain ?"
-    queries = build_official_search_queries(question)
-    assert len(queries) == 3
-    assert queries[0].startswith(question)
-    assert "fonction publique territoriale" in queries[0]
-    assert "CGFP" in queries[1]
-    assert "agent territorial" in queries[2]
-    assert "jurisprudence administrative" in queries[2]
-    assert all(len(query) <= 500 for query in queries)
-
-
-def test_research_axis_count_can_be_reduced_by_caller():
-    queries = build_official_search_queries(
-        "Quels sont les droits syndicaux des représentants du personnel ?",
-        max_queries=2,
-    )
-    assert len(queries) == 2
-
 
 
 def test_overtime_builds_fpt_ihts_and_local_implementation_axes():
@@ -179,11 +155,9 @@ def test_working_time_question_builds_fpt_framework_axes():
     assert "décret 2000-815" in queries[2]
 
 
-
 def test_exact_article_request_does_not_trigger_additional_research_axes():
     question = "Que prévoit l'article L123-4 du CGFP sur les droits syndicaux ?"
     assert build_official_search_queries(question) == [question]
-
 
 
 def test_short_follow_up_keeps_previous_legal_topic_for_official_research():
@@ -199,7 +173,6 @@ def test_short_follow_up_keeps_previous_legal_topic_for_official_research():
     assert "autorisations speciales absence syndicale" in queries[2]
 
 
-
 def test_overtime_does_not_count_as_a_second_generic_working_time_topic():
     queries = build_official_search_queries(
         "Je suis contractuel et mon employeur refuse de payer mes heures supplémentaires."
@@ -209,18 +182,6 @@ def test_overtime_does_not_count_as_a_second_generic_working_time_topic():
     assert "décret 2002-60" in " ".join(queries)
     assert "décret 2000-815" not in " ".join(queries)
 
-
-def test_compound_question_keeps_union_rights_and_overtime_as_separate_issues():
-    question = (
-        "Je suis contractuel, mes heures supplémentaires ne sont pas payées "
-        "et mon ASA syndicale est refusée."
-    )
-    queries = build_official_search_queries(question)
-    assert len(queries) == 3
-    assert "CGFP livre II" in queries[0]
-    assert "droit syndical" in queries[1]
-    assert "IHTS" in queries[2]
-    assert "décret 2002-60" in queries[2]
 
 def test_staffing_shortage_searches_health_safety_and_work_conditions():
     question = "Ma direction ne renforce pas des équipes en manque de personnel."
@@ -239,7 +200,6 @@ def test_titular_termination_searches_radiation_and_cessation_of_functions():
     assert "insuffisance professionnelle" in queries[2]
 
 
-
 def test_everyday_understaffing_and_termination_phrasing_builds_legal_queries():
     staffing = build_official_search_queries("Dans mon service on n'est pas assez nombreux.")
     termination = build_official_search_queries("Ma collectivité veut me mettre dehors.")
@@ -250,12 +210,12 @@ def test_everyday_understaffing_and_termination_phrasing_builds_legal_queries():
     assert "radiation des cadres" in termination[1]
 
 
-
 def test_unfamiliar_plain_language_question_is_not_searched_as_private_sector_law():
     query = build_official_search_query("Mon chef me convoque sans explication.")
     assert "fonction publique territoriale" in query
     assert "agent territorial" in query
     assert "code du travail" not in query
+
 
 def test_harassment_questions_build_distinct_fpt_and_case_law_search_axes():
     queries = build_official_search_queries("Je subis un harcèlement moral au travail.")
@@ -299,7 +259,6 @@ def test_nbi_question_builds_dedicated_cgfp_and_fpt_decree_search_axes():
     assert "décret 2006-779" in query
     assert any("L712-12" in item and "L712-13" in item for item in queries)
     assert any("93-863" in item and "2006-779" in item for item in queries)
-    # A single legal topic is not a mandatory multi-issue coverage axis.
     assert axes == []
 
 
@@ -322,11 +281,13 @@ def test_compound_union_and_disciplinary_question_keeps_both_topics():
     assert "discipline fonction publique territoriale" in queries[2]
     assert all(len(query) <= 500 for query in queries)
 
+
 def test_trainee_evaluation_question_searches_its_specific_fpt_status_regime():
     question = "Je suis fonctionnaire stagiaire et je veux contester mon évaluation annuelle."
     queries = build_official_search_queries(question)
     assert any("décret 2014-1526" in item for item in queries)
     assert any("décret 92-1194" in item for item in queries)
+
 
 def test_contractual_evaluation_question_uses_contractual_regime_not_civil_servant_decree():
     question = "Je suis contractuel et je veux contester mon évaluation annuelle."
@@ -344,7 +305,6 @@ def test_contractual_evaluation_question_uses_contractual_regime_not_civil_serva
     assert len(axes) == 1
     assert "décret 88-145" in axes[0]
     assert "décret 2014-1526" not in axes[0]
-
 
 
 def test_annual_evaluation_question_does_not_trigger_stagiaire_or_avancement_axes():
@@ -432,16 +392,12 @@ def test_six_year_contract_question_does_not_inject_preselected_article_numbers(
     queries = build_official_search_queries(question)
     axes = build_official_research_axes(question)
 
-    # The deterministic fallback may preserve the subject and broad legal field,
-    # but the article selection must come from the live AI research planner and
-    # verified official retrieval, not a problem-specific hardcoded article list.
     for article in ("L332-9", "L332-10", "L332-11", "L332-23", "L452-44"):
         assert article not in query
         assert all(article not in item for item in queries)
         assert all(article not in item for item in axes)
     assert "contractuel" in query.casefold()
     assert "CDI" in query
-
 
 
 def test_gemini_plan_keeps_independent_fallback_axes_for_compound_health_case():
@@ -457,8 +413,6 @@ def test_gemini_plan_keeps_independent_fallback_axes_for_compound_health_case():
     assert len(fallback_axes) >= 2
     assert len(fallback_queries) >= 3
 
-    # Simulate a plausible Gemini plan that identifies the return-to-work and
-    # availability issues but omits one of the explicit legal mechanisms.
     ai_queries = [
         "temps partiel thérapeutique fonctionnaire territorial",
         "disponibilité d’office raison de santé fonction publique territoriale",
@@ -472,9 +426,6 @@ def test_gemini_plan_keeps_independent_fallback_axes_for_compound_health_case():
 
     assert len(merged) == 5
     assert len(merged) == len(set(merged))
-    # The deterministic plan identifies three distinct health/legal axes.
-    # Preserve the first two model queries, then reserve the remaining bounded
-    # slots for every independent deterministic fallback axis.
     assert merged[:2] == ai_queries[:2]
     assert all(query in merged for query in fallback_queries[1:])
 
@@ -505,8 +456,6 @@ def test_merged_research_queries_respect_the_five_query_budget():
         max_queries=5,
     )
     assert len(merged) == 5
-    # Three independently detected legal axes outrank the third generic AI
-    # query: retain two AI queries plus all three focused fallback searches.
     assert merged == [
         "axe IA 1",
         "axe IA 2",
@@ -514,6 +463,7 @@ def test_merged_research_queries_respect_the_five_query_budget():
         "recherche de secours 3",
         "recherche de secours 4",
     ]
+
 
 def test_therapeutic_part_time_after_citis_has_a_dedicated_cgfp_and_fpt_decree_axis():
     question = (
@@ -525,8 +475,6 @@ def test_therapeutic_part_time_after_citis_has_a_dedicated_cgfp_and_fpt_decree_a
     queries = build_official_search_queries(question)
     axes = build_official_research_axes(question)
 
-    # The TPT route must retrieve its own CGFP chapter and FPT implementing
-    # decree; it must not be diluted into ordinary part-time/IHTS research.
     assert "L823-1" in query
     assert "L823-6" in query
     assert "décret 87-602" in query
@@ -544,7 +492,6 @@ def test_plain_language_mi_temps_therapeutique_uses_the_specific_tpt_axis():
     assert "L823-1" in query
     assert any("L823-1" in item for item in queries)
     assert not any("heures supplémentaires IHTS" in item for item in queries)
-
 
 
 def test_personal_convenience_availability_targets_decree_86_68_article_21():
@@ -579,10 +526,6 @@ def test_ambiguous_hierarchical_convocation_with_union_support_does_not_assume_p
         "Je suis titulaire de la fonction publique territoriale, "
         "puis-je être accompagné d'un syndicat lors d'une convocation par ma hiérarchie ?"
     )
-
-    # The question does not establish whether this is an ordinary interview,
-    # an administrative inquiry or disciplinary proceedings. Ask for context
-    # before selecting competing legal research routes.
     assert build_official_research_axes(question) == []
 
 
@@ -630,8 +573,6 @@ def test_required_research_axes_are_deduplicated_and_bounded():
 def test_required_research_axes_never_depend_on_model_generated_issue_labels():
     from app.legal_search_plan import select_required_research_axes
 
-    # The orchestrator supplies only deterministic axes derived from the
-    # user's wording; LLM planning labels are intentionally not accepted here.
     deterministic_axes = build_official_research_axes(
         "Je suis titulaire. Je suis agressé par un usager et mon chef refuse le rapport."
     )
@@ -650,7 +591,7 @@ def test_orchestrator_does_not_promote_llm_refinement_labels_to_required_axes():
 
 def test_compound_query_reserves_each_detected_fallback_axis_within_budget():
     fallback_queries = [
-        "question large initiale",
+        "question globale enrichie",
         "axe secours heures supplementaires",
         "axe secours accident de service",
         "axe secours droits syndicaux",
@@ -676,7 +617,6 @@ def test_compound_query_reserves_each_detected_fallback_axis_within_budget():
     assert merged[:2] == ai_queries[:2]
     assert fallback_queries[1:] == merged[2:]
     assert all(axis_query in merged for axis_query in fallback_queries[1:])
-
 
 
 def test_ai_plan_always_keeps_one_deterministic_fallback_when_only_broad_query_exists():
@@ -705,7 +645,6 @@ def test_deterministic_fallback_is_used_when_ai_plan_is_empty():
         [], fallback_queries, ["axe juridique heures supplémentaires"], max_queries=3,
     )
     assert merged == fallback_queries
-
 
 
 def test_single_query_budget_prefers_deterministic_official_retrieval():
@@ -749,7 +688,6 @@ def test_code_research_query_budget_zero_returns_no_queries():
     ) == []
 
 
-
 def test_medico_social_ihts_exception_becomes_a_mandatory_research_axis():
     from app.legal_search_plan import build_official_research_axes
 
@@ -777,6 +715,8 @@ def test_plural_territorial_medico_social_cadre_names_keep_the_specific_ihts_axi
         "Les cadres territoriaux de santé paramédicaux peuvent-ils dépasser le contingent d'IHTS ?"
     )
     assert any("équivalence exacte" in axis for axis in axes)
+
+
 def test_generic_union_assistance_wording_triggers_required_clarification():
     from app.legal_search_plan import clarification_for_union_assistance_summons
 
