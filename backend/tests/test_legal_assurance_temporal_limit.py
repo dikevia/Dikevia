@@ -18,7 +18,7 @@ def test_version_retrieved_without_date_or_version_proof_is_not_conclusion_evide
     assert result["claim_eligible"] is False
 
 
-def test_exact_piste_date_filter_and_matching_consultation_qualify_the_version():
+def test_piste_date_filter_and_matching_identifier_prove_retrieval_not_applicability():
     source = {
         "source_type": "LEGIFRANCE_API",
         "document_kind": "CODE",
@@ -26,7 +26,33 @@ def test_exact_piste_date_filter_and_matching_consultation_qualify_the_version()
         "source_version_id": "LEGIARTI000012345678",
         "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
         "requested_effective_date": "2024-01-01",
-        "version_status": "IN_FORCE_ON_REQUESTED_DATE",
+        "version_status": "UNKNOWN",
+        "raw_version_payload": {
+            "requested_date": "2024-01-01",
+            "date_filter": "CODE_DATE/DATE_VERSION",
+            "matching_consulted_id": "LEGIARTI000012345678",
+        },
+    }
+
+    result = classify_legal_source(source)
+
+    assert result["usable_for_facts_date_conclusion"] is False
+    assert result["temporal_applicability"]["applicable"] is False
+    assert result["claim_eligible"] is False
+    assert "dispositions transitoires" in result["temporal_applicability"]["reason"]
+
+
+def test_independently_verified_in_force_status_and_validity_interval_qualify_date():
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "document_kind": "CODE",
+        "source_id": "LEGIARTI000012345678",
+        "source_version_id": "LEGIARTI000012345678",
+        "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
+        "requested_effective_date": "2024-01-01",
+        "version_status": "IN_FORCE",
+        "valid_from": "2023-01-01",
+        "valid_to": "2025-12-31",
         "raw_version_payload": {
             "requested_date": "2024-01-01",
             "date_filter": "CODE_DATE/DATE_VERSION",
