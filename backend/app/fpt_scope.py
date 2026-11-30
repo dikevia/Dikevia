@@ -749,7 +749,7 @@ _TOPIC_FAMILIES = {
     ),
     "REPORT_HIERARCHICAL_CONTESTATION": (
         "rapport hierarchique", "rapport contre moi", "rapport fait contre moi",
-        "mon chef a fait un rapport", "mon superieur a fait un rapport",
+        "mon chef m a fait un rapport", "mon chef m as fait un rapport", "mon superieur m a fait un rapport", "mon superieur m as fait un rapport", "mon chef m a redige un rapport", "mon chef m as redige un rapport", "mon chef m a transmis un rapport", "mon chef m as transmis un rapport", "mon chef a fait un rapport", "mon superieur a fait un rapport",
         "rapport a charge", "rapport defavorable", "rapport circonstancie",
         "rapport precisant les faits reproches",
         "contester un rapport de mon chef", "contester le rapport de mon superieur",
