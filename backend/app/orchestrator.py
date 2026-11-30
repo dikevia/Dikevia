@@ -1786,6 +1786,16 @@ class LegalOrchestrator:
                     request_id, PISTE_SEARCH_TIMEOUT_SECONDS,
                 )
                 return [], [], [], issue, issue, issue, None, [issue]
+            except Exception as exc:
+                issue = (
+                    "La recherche PISTE a rencontré une erreur ; "
+                    "Juris poursuit avec le corpus juridique permanent."
+                )
+                logger.warning(
+                    "PISTE_SEARCH_FAILED request_id=%s error_type=%s",
+                    request_id, type(exc).__name__,
+                )
+                return [], [], [], issue, issue, issue, None, [issue]
 
         # Search the complete bundled CGFP article index for discovery on
         # every request, then verify its best article leads against the live
