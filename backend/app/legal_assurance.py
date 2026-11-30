@@ -92,40 +92,37 @@ def assess_temporal_applicability(source: dict[str, Any]) -> dict[str, Any]:
             "reason": "Date de référence absente : la version du texte ne peut pas être rattachée à la période examinée.",
         }
 
+    independently_verified_status = temporal_status in {
+        "IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE",
+        "VERIFIED_APPLICABLE",
+    }
     if valid_from is not None and valid_to is not None:
-        if valid_from <= requested <= valid_to:
+        if not (valid_from <= requested <= valid_to):
             return {
-                "required": True, "applicable": True,
-                "reason": "La date de référence est comprise dans l'intervalle de validité renseigné.",
+                "required": True, "applicable": False,
+                "reason": "La date de référence est extérieure à l'intervalle de validité renseigné.",
                 "requested_date": requested.isoformat(),
             }
-        return {
-            "required": True, "applicable": False,
-            "reason": "La date de référence est extérieure à l'intervalle de validité renseigné.",
-            "requested_date": requested.isoformat(),
-        }
+        if independently_verified_status:
+            return {
+                "required": True, "applicable": True,
+                "reason": "La période de validité officielle couvre la date de référence et le statut d'entrée en vigueur est vérifié indépendamment de la seule sélection de version.",
+                "requested_date": requested.isoformat(),
+            }
 
-    # PISTE date-filtered searches are authoritative for selecting the version
-    # only when the subsequent consultation returns the exact same identifier.
-    date_filter = str(raw_payload.get("date_filter") or "").upper()
-    expected_id = str(source.get("source_version_id") or source.get("article_id") or source.get("source_id") or "")
-    consulted_id = str(raw_payload.get("matching_consulted_id") or "")
-    payload_date = _source_iso_date(raw_payload.get("requested_date"))
-    if (
-        date_filter in {"DATE_VERSION", "CODE_DATE/DATE_VERSION"}
-        and expected_id
-        and consulted_id == expected_id
-        and payload_date == requested
-    ):
+    # DATE_VERSION plus an identical consulted identifier proves only which
+    # version PISTE returned. It does not independently establish legal effect,
+    # transitional provisions, territorial/personal scope or applicability.
+    if independently_verified_status:
         return {
             "required": True, "applicable": True,
-            "reason": "Version sélectionnée par le filtre temporel PISTE et consultation du même identifiant officiel.",
+            "reason": "Le statut d'entrée en vigueur à la date de référence a été vérifié indépendamment de la seule récupération de version.",
             "requested_date": requested.isoformat(),
         }
 
     return {
         "required": True, "applicable": False,
-        "reason": "La récupération d'une version est signalée, mais les dates de validité ou la concordance du filtre temporel PISTE ne permettent pas d'établir son applicabilité.",
+        "reason": "La version a été retrouvée, mais la sélection DATE_VERSION et la concordance de l'identifiant ne prouvent pas à elles seules son entrée en vigueur ni son applicabilité. Le statut juridique et les éventuelles dispositions transitoires ou de champ d'application restent à vérifier.",
         "requested_date": requested.isoformat(),
     }
 
