@@ -1296,6 +1296,7 @@ class LegalOrchestrator:
         allow_local_documents: bool = False, personal_user_id: str | None = None,
         founder_cross_encoder_access: bool = False,
         additional_local_sources: list[dict] | None = None,
+        *,
         request_id: str,
     ) -> AskResponse:
         ai_usage_events: list[dict] = []
