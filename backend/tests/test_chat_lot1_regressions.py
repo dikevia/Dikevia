@@ -96,7 +96,7 @@ async def test_non_territorial_scope_clarification_stops_retrieval(monkeypatch, 
 
 
 def test_vector_search_uses_ask_request_not_undefined_payload():
-    source = inspect.getsource(LegalOrchestrator.ask)
+    source = inspect.getsource(LegalOrchestrator._ask_with_deadline)
     tree = ast.parse(textwrap.dedent(source))
     names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
     assert "payload" not in names
