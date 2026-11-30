@@ -98,6 +98,7 @@ def assess_temporal_applicability(source: dict[str, Any]) -> dict[str, Any]:
             "VERIFIED_APPLICABLE",
         }
         or source.get("applicability_verified_for_date") is True
+        or source.get("version_status") == "IN_FORCE"
     )
     if valid_from is not None and valid_to is not None:
         if not (valid_from <= requested <= valid_to):
@@ -849,6 +850,13 @@ def validate_claim_evidence(
             continue
         if (
             temporal_status not in eligible_statuses
+            and not (
+                temporal_status == "VERSION_RETRIEVED_AT_REQUESTED_DATE"
+                and (
+                    source.get("applicability_verified_for_date") is True
+                    or source.get("version_status") == "IN_FORCE"
+                )
+            )
             and not general_information_only
             and not snapshot_fallback_evidence
         ):
