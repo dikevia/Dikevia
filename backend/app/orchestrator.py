@@ -1246,8 +1246,8 @@ class LegalOrchestrator:
                 period_end = legacy_date
             if situation_ongoing and period_end:
                 raise ValueError("Une situation déclarée toujours en cours ne peut pas avoir de date de fin.")
-            if situation_ongoing and not period_start:
-                raise ValueError("Indiquez la date de début de la situation, même si elle est toujours en cours.")
+            # Dates are optional context only. A missing start date must never
+            # block a legal answer; current-law analysis remains available.
             if period_start and period_end and period_end < period_start:
                 raise ValueError("La fin de la période ne peut pas précéder son début.")
             effective_date = _france_today()
