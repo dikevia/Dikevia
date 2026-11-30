@@ -1351,7 +1351,13 @@ class LegalOrchestrator:
                 answer="La période de la situation n'a pas pu être interprétée. Aucune analyse juridique n'est produite.",
                 missing_information=[str(exc)])
 
-        targeted_clarification = clarification_for_union_assistance_summons(contextual_question)
+        # Resolve essential personal-case ambiguity before retrieval or provider calls.
+        # A hierarchical report's legal consequences depend on how the document is used;
+        # do not spend a research/LLM cycle before asking this deterministic question.
+        targeted_clarification = (
+            clarification_for_union_assistance_summons(contextual_question)
+            or clarification_for_hierarchical_report(contextual_question)
+        )
         if targeted_clarification:
             return AskResponse(
                 request_id=request_id,
