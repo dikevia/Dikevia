@@ -33,6 +33,8 @@ async def test_live_legifrance_success_uses_snapshot_as_article_discovery_only(m
             "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000001",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
             "requested_effective_date": effective_date.isoformat(),
+            "valid_from": "1990-01-01",
+            "valid_to": "2030-01-01",
             "raw_version_payload": {
                 "requested_date": effective_date.isoformat(),
                 "date_filter": "DATE_VERSION",
@@ -138,6 +140,8 @@ async def test_cgfp_snapshot_article_leads_are_verified_live_and_used_as_fallbac
             "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000001",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
             "requested_effective_date": effective_date.isoformat(),
+            "valid_from": "1990-01-01",
+            "valid_to": "2030-01-01",
             "raw_version_payload": {
                 "requested_date": effective_date.isoformat(),
                 "date_filter": "DATE_VERSION",

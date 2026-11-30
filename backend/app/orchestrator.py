@@ -2424,6 +2424,7 @@ class LegalOrchestrator:
         _log_source_exclusions(sources, "pre_display_filter")
         # Hide topic-mismatched hits before early returns and user-facing rendering.
         sources = filter_irrelevant_sources_for_display(sources)
+        temporal_reservations = _temporal_reservation_messages(sources)
         permanent_source_ids = {s.get("source_id") for s in permanent_sources if s.get("source_id")}
         usable_permanent = [
             s for s in sources if _is_usable_permanent_source(s, permanent_source_ids)
@@ -2464,7 +2465,7 @@ class LegalOrchestrator:
             missing = ["Aucune disposition législative ou réglementaire exploitable n'a été récupérée.",
                 "Recherche officielle Légifrance/PISTE et vérification des textes réglementaires complémentaires.",
                 "Recherche de jurisprudence pertinente et vérification des sources locales applicables."]
-            missing.extend(_temporal_reservation_messages(sources))
+            missing.extend(temporal_reservations)
             if parsed_date is not None:
                 missing.insert(0, f"Date des faits déclarée : {parsed_date.isoformat()}.")
             else:
@@ -2509,10 +2510,19 @@ class LegalOrchestrator:
                 missing.insert(0, temporal_issue)
             if (not found or not found.get("results")) and not cgfp_issue:
                 missing.insert(0, "L'index CGFP a été interrogé mais aucun article pertinent n'a été retrouvé.")
+            early_answer = (
+                "Les textes officiels récupérés ne permettent pas de répondre avec certitude "
+                "sur ce point précis. Aucune conclusion juridique n'est formulée."
+            )
+            if temporal_reservations:
+                early_answer += (
+                    "\n\nRéserves temporelles à prendre en compte :\n"
+                    + "\n".join(f"• {message}" for message in temporal_reservations)
+                )
             return AskResponse(
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
-                answer="Les textes officiels récupérés ne permettent pas de répondre avec certitude sur ce point précis. Aucune conclusion juridique n'est formulée.",
+                answer=early_answer,
                 sources=sources,
                 missing_information=missing,
                 clarification_question=None,
@@ -2522,7 +2532,7 @@ class LegalOrchestrator:
             "Vérifier les dispositions réglementaires, décrets et textes spéciaux liés à la question.",
             "Rechercher et vérifier la jurisprudence pertinente si elle peut modifier l'analyse.",
             "Vérifier les actes locaux, délibérations et accords applicables à l'employeur concerné."]
-        missing.extend(_temporal_reservation_messages(sources))
+        missing.extend(temporal_reservations)
         if permanent_issue:
             missing.insert(0, permanent_issue)
         if cgfp_issue:
@@ -2990,6 +3000,14 @@ class LegalOrchestrator:
                 "de leur champ d'application et, si nécessaire, des règles locales."
             )
             answer = "\n".join(lines)
+
+        # Temporal limits must be visible in the answer itself as well as in the
+        # structured missing_information field; clients may not surface that field.
+        if temporal_reservations:
+            answer += (
+                "\n\nRéserves temporelles à prendre en compte :\n"
+                + "\n".join(f"• {message}" for message in temporal_reservations)
+            )
 
         # Apply the display filter after legal analysis and validation. The
         # earlier relevance guard already excluded explicitly unrelated sources
