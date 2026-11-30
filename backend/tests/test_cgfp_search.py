@@ -741,6 +741,12 @@ def test_cgfp_topic_matching_and_anchor_ranking_normalize_plural_phrases(monkeyp
     assert cgfp_relevance._contains_normalized_phrase(
         "droit individuel", "Les droits individuels de l'agent."
     )
+    assert "conges_absences_familiales" in {
+        topic["key"] for topic in cgfp_relevance._matching_topics("Quelles sont les règles du congé annuel ?")
+    }
+    assert "conges_absences_familiales" in {
+        topic["key"] for topic in cgfp_relevance._matching_topics("Quelles sont les règles des congés annuels ?")
+    }
 
     lexical_results = [
         {"article": "L1", "score": 5.0, "excerpt": "Disposition générale."},
