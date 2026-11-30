@@ -642,7 +642,7 @@ async def save_work_context(payload: WorkContextUpdate, ctx: TenantContext = Dep
     await ctx.conn.execute(
         """INSERT INTO audit_events(organization_id,actor_user_id,event_type,target_type,metadata)
            VALUES($1::uuid,$2::uuid,'USER_WORK_CONTEXT_UPDATED','user_work_context',
-                  jsonb_build_object('public_service',$3,'has_collectivity',$4))""",
+                  jsonb_build_object('public_service',$3::text,'has_collectivity',$4::boolean))""",
         ctx.organization_id, ctx.user_id, payload.public_service, bool(payload.collectivity_id),
     )
     return {
