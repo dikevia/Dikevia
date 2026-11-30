@@ -417,12 +417,6 @@ fun NativeHomeScreen(
     onEmployerChange: (String) -> Unit,
     employerDetails: String,
     onEmployerDetailsChange: (String) -> Unit,
-    factsStartDate: String,
-    onFactsStartDateChange: (String) -> Unit,
-    factsEndDate: String,
-    onFactsEndDateChange: (String) -> Unit,
-    situationOngoing: Boolean,
-    onSituationOngoingChange: (Boolean) -> Unit,
     confirmLocalDocumentAiTransfer: Boolean,
     onConfirmLocalDocumentAiTransferChange: (Boolean) -> Unit,
     onSelectOrganization: (String) -> Unit,
@@ -1262,32 +1256,6 @@ fun NativeHomeScreen(
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp)
                                             )
-                                        }
-                                        Text("Période de la situation (facultatif)", modifier = Modifier.fillMaxWidth(), color = Navy, fontWeight = FontWeight.SemiBold)
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedTextField(
-                                                value = factsStartDate,
-                                                onValueChange = onFactsStartDateChange,
-                                                modifier = Modifier.weight(1f),
-                                                label = { Text("Début") },
-                                                placeholder = { Text("AAAA-MM-JJ") },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(12.dp)
-                                            )
-                                            OutlinedTextField(
-                                                value = factsEndDate,
-                                                onValueChange = onFactsEndDateChange,
-                                                modifier = Modifier.weight(1f),
-                                                label = { Text("Fin") },
-                                                placeholder = { Text("AAAA-MM-JJ") },
-                                                enabled = !situationOngoing,
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(12.dp)
-                                            )
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                            Checkbox(checked = situationOngoing, onCheckedChange = onSituationOngoingChange)
-                                            Text("La situation est toujours en cours", color = Navy, style = MaterialTheme.typography.bodySmall)
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                             Checkbox(checked = confirmLocalDocumentAiTransfer, onCheckedChange = onConfirmLocalDocumentAiTransferChange)
