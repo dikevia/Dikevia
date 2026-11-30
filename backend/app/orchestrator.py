@@ -836,6 +836,13 @@ def _ai_source_temporally_eligible(source: dict) -> bool:
     return (
         status in _AI_ELIGIBLE_TEMPORAL_STATUSES
         or (
+            status == "VERSION_RETRIEVED_AT_REQUESTED_DATE"
+            and (
+                source.get("applicability_verified_for_date") is True
+                or source.get("version_status") == "IN_FORCE"
+            )
+        )
+        or (
             status == "TEMPORAL_SCOPE_INCOMPLETE"
             and source.get("general_info_eligible") is True
         )
