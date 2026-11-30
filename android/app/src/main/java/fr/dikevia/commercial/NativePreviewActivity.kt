@@ -86,9 +86,6 @@ class NativePreviewActivity : FragmentActivity() {
     private var publicService by mutableStateOf("FPT")
     private var employer by mutableStateOf("NATIONAL")
     private var employerDetails by mutableStateOf("")
-    private var factsStartDate by mutableStateOf("")
-    private var factsEndDate by mutableStateOf("")
-    private var situationOngoing by mutableStateOf(false)
     private var confirmLocalDocumentAiTransfer by mutableStateOf(false)
     private var conversationId: String? = null
     private var conversationEpoch: Long = 0L
@@ -167,28 +164,6 @@ class NativePreviewActivity : FragmentActivity() {
                     conversationId = null
                     conversationEpoch += 1
                     chatTranscript.clear()
-                },
-                factsStartDate = factsStartDate,
-                onFactsStartDateChange = {
-                    if (factsStartDate != it) {
-                        factsStartDate = it
-                        resetConversationForContextChange()
-                    }
-                },
-                factsEndDate = factsEndDate,
-                onFactsEndDateChange = {
-                    if (factsEndDate != it) {
-                        factsEndDate = it
-                        resetConversationForContextChange()
-                    }
-                },
-                situationOngoing = situationOngoing,
-                onSituationOngoingChange = {
-                    if (situationOngoing != it) {
-                        situationOngoing = it
-                        if (it) factsEndDate = ""
-                        resetConversationForContextChange()
-                    }
                 },
                 confirmLocalDocumentAiTransfer = confirmLocalDocumentAiTransfer,
                 onConfirmLocalDocumentAiTransferChange = { confirmLocalDocumentAiTransfer = it },
@@ -486,9 +461,6 @@ class NativePreviewActivity : FragmentActivity() {
         val organizationId = selectedOrganizationId
         val selectedVersant = publicService
         val selectedEmployer = if (selectedVersant == "FPT") employer else employerDetails.trim().ifBlank { "NATIONAL" }
-        val startDate = factsStartDate.trim().ifBlank { null }
-        val endDate = factsEndDate.trim().ifBlank { null }
-        val ongoing = situationOngoing
         val allowLocalAiTransfer = confirmLocalDocumentAiTransfer
         val conversationAtSend = conversationId
         val conversationEpochAtSend = conversationEpoch
@@ -541,9 +513,6 @@ class NativePreviewActivity : FragmentActivity() {
                     enrichedQuestion,
                     selectedVersant,
                     selectedEmployer,
-                    startDate,
-                    endDate,
-                    ongoing,
                     allowLocalAiTransfer,
                     conversationAtSend,
                     queryEmbedding = queryEmbedding
