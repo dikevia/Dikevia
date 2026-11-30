@@ -2419,12 +2419,12 @@ class LegalOrchestrator:
         # Classification is computed before the model call so the prompt receives
         # the legal-source family and the limitations attached to each document.
         sources = assess_source_set(sources)["sources"]
-        temporal_reservations = _temporal_reservation_messages(sources)
         # Record why official candidates are excluded before the display filter
         # removes them. Logs contain IDs and reason codes only, never source text.
         _log_source_exclusions(sources, "pre_display_filter")
         # Hide topic-mismatched hits before early returns and user-facing rendering.
         sources = filter_irrelevant_sources_for_display(sources)
+        temporal_reservations = _temporal_reservation_messages(sources)
         permanent_source_ids = {s.get("source_id") for s in permanent_sources if s.get("source_id")}
         usable_permanent = [
             s for s in sources if _is_usable_permanent_source(s, permanent_source_ids)
