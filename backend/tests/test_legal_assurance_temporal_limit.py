@@ -143,3 +143,24 @@ def test_incomplete_temporal_scope_is_only_general_information_when_explicitly_a
         "temporal_status": "TEMPORAL_SCOPE_INCOMPLETE",
         "general_info_eligible": True,
     }) is True
+
+
+
+def test_temporal_reservations_are_rendered_in_the_final_answer_body():
+    from app.orchestrator import _append_temporal_reservations_to_answer
+
+    missing = [
+        "Réserve temporelle — Décret relatif aux agents : la version a été retrouvée, mais son entrée en vigueur reste à vérifier.",
+        "Réserve temporelle — Décret relatif aux agents : la version a été retrouvée, mais son entrée en vigueur reste à vérifier.",
+        "Une autre information manquante.",
+    ]
+
+    answer = _append_temporal_reservations_to_answer(
+        "La règle générale est présentée ici. [source:LEGIARTI000012345678]",
+        missing,
+    )
+
+    assert "Réserves temporelles — vérification incomplète :" in answer
+    assert "Décret relatif aux agents" in answer
+    assert answer.count("Décret relatif aux agents") == 1
+    assert "Une autre information manquante" not in answer
