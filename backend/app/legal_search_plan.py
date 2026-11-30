@@ -635,7 +635,7 @@ _TOPIC_RESEARCH_AXES = (
     (
         ("ifse", "rifseep", "regime indemnitaire", "régime indemnitaire", "remuneration", "rémunération", "traitement indiciaire", "baisse de primes", "suppression de primes"),
         (
-            "Notice du décret 2014-513 indemnité de fonctions, de sujétions et d'expertise IFSE indemnité principale versement mensuel complément indemnitaire annuel CIA",
+            "IFSE indemnité de fonctions de sujétions et d'expertise notice du décret 2014-513 indemnité principale versement mensuel complément indemnitaire annuel CIA",
             "fonction publique territoriale décret 91-875 régime indemnitaire équivalence corps délibération assemblée IFSE",
         ),
     ),
