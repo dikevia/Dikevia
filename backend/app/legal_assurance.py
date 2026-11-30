@@ -54,9 +54,9 @@ def _source_iso_date(value: Any) -> date | None:
 def assess_temporal_applicability(source: dict[str, Any]) -> dict[str, Any]:
     """Assess dated PISTE versions without confusing retrieval with legal applicability.
 
-    A version is date-qualified only by an explicit bounded interval or by the
-    connector's exact DATE_VERSION round-trip (requested date + matching text ID).
-    Missing dates and a bare retrieval status remain unproven.
+    Retrieval by a PISTE date filter identifies a candidate version, not proof
+    that the text was legally in force. A dated conclusion requires an explicit
+    validity interval containing the requested date.
     """
     source_type = str(source.get("source_type") or "").upper()
     kind = str(source.get("document_kind") or ("CODE" if source_type == "LEGIFRANCE_API" else "")).upper()
@@ -105,28 +105,35 @@ def assess_temporal_applicability(source: dict[str, Any]) -> dict[str, Any]:
             "requested_date": requested.isoformat(),
         }
 
-    # PISTE date-filtered searches are authoritative for selecting the version
-    # only when the subsequent consultation returns the exact same identifier.
+    # A DATE_VERSION round-trip proves which document version was retrieved.
+    # It does not independently establish the text's legal effective interval.
     date_filter = str(raw_payload.get("date_filter") or "").upper()
     expected_id = str(source.get("source_version_id") or source.get("article_id") or source.get("source_id") or "")
     consulted_id = str(raw_payload.get("matching_consulted_id") or "")
     payload_date = _source_iso_date(raw_payload.get("requested_date"))
-    if (
+    exact_version_retrieved = (
         date_filter in {"DATE_VERSION", "CODE_DATE/DATE_VERSION"}
-        and expected_id
+        and bool(expected_id)
         and consulted_id == expected_id
         and payload_date == requested
-    ):
-        return {
-            "required": True, "applicable": True,
-            "reason": "Version sélectionnée par le filtre temporel PISTE et consultation du même identifiant officiel.",
-            "requested_date": requested.isoformat(),
-        }
-
+    )
+    if exact_version_retrieved:
+        reason = (
+            "La version exacte a bien été récupérée par PISTE, mais cette récupération "
+            "ne prouve pas sa date d'entrée en vigueur ni son maintien en vigueur. "
+            "Un intervalle de validité explicite est nécessaire."
+        )
+    else:
+        reason = (
+            "La récupération d'une version est signalée, mais les dates de validité "
+            "ou la concordance du filtre temporel PISTE ne permettent pas d'établir "
+            "son applicabilité."
+        )
     return {
         "required": True, "applicable": False,
-        "reason": "La récupération d'une version est signalée, mais les dates de validité ou la concordance du filtre temporel PISTE ne permettent pas d'établir son applicabilité.",
+        "reason": reason,
         "requested_date": requested.isoformat(),
+        "version_retrieved": exact_version_retrieved,
     }
 
 
