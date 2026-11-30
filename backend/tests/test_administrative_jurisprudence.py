@@ -190,6 +190,9 @@ async def test_orchestrator_uses_only_consulted_cetat_full_text_when_feature_ena
             "article": "L123-4",
             "title": "Code général de la fonction publique — heures supplémentaires",
             "text": text,
+            "applicability_verified_for_date": True,
+            "valid_from": "2020-01-01",
+            "valid_to": "2027-12-31",
         }]
 
     regulatory_text = (
@@ -205,6 +208,7 @@ async def test_orchestrator_uses_only_consulted_cetat_full_text_when_feature_ena
             "title": "Décret n° 2002-60 relatif aux indemnités horaires pour travaux supplémentaires",
             "document_kind": "DECREE",
             "official_number": "2002-60",
+            "version_status": "IN_FORCE",
             "full_text": regulatory_text,
         }]
 
