@@ -6,6 +6,24 @@ from app.legal_search_plan import (
 )
 
 
+def test_hierarchical_report_without_known_use_gets_targeted_clarification():
+    from app.legal_search_plan import clarification_for_hierarchical_report
+
+    assert clarification_for_hierarchical_report(
+        "Mon chef m as fait un rapport, puis-je le contester ?"
+    ) == (
+        "Pour vous répondre correctement, savez-vous si ce rapport est simplement "
+        "un document interne, s'il a été versé à votre dossier individuel, ou s'il "
+        "s'inscrit dans une enquête administrative ou une procédure disciplinaire ?"
+    )
+    assert clarification_for_hierarchical_report(
+        "Mon supérieur m'a transmis un rapport dans une procédure disciplinaire."
+    ) is None
+    assert clarification_for_hierarchical_report(
+        "Comment contester un rapport interne de mon chef ?"
+    ) is None
+
+
 def test_nbi_question_targets_official_fpt_implementing_decrees():
     queries = build_official_search_queries("Qu'est-ce qu'une NBI ?")
     joined = " ".join(queries).casefold()
