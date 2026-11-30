@@ -781,6 +781,8 @@ async def test_current_date_repere_sources_are_not_labelled_applicable_without_f
     assert all(source.get("version_role") == "CURRENT_LAW_VERSION"
                and source.get("general_info_eligible") is True
                for source in official_sources)
+    assert "Réserves temporelles à prendre en compte" in response.answer
+    assert any("Réserve temporelle" in item for item in response.missing_information)
 
 
 @pytest.mark.asyncio
