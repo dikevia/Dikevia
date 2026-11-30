@@ -532,6 +532,7 @@ def _period_source(endpoint="START"):
         "public_service_scope": "FPT",
         "analysis_eligible": True,
         "claim_eligible": True,
+        "applicability_verified_for_date": True,
         "version_endpoint": endpoint,
         "valid_from": "2024-01-01",
         "valid_to": "2024-12-31",
