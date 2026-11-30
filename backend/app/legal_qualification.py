@@ -62,7 +62,11 @@ _EXPLICIT_STATUS_DECLARATION = re.compile(
 
 
 _CONTEXTUAL_FOLLOWUP = re.compile(
-    r"^(?:et\s+(?:pour|si|dans|concernant)\b|"
+    r"^(?:"
+    r"(?:est[- ]ce que\s+)?(?:ça|cela|ceci|cette règle|ce principe|cette disposition)\s+(?:s['’]applique|vaut|concerne|fonctionne)\b|"
+    r"(?:est[- ]ce que\s+)?(?:c['’]est|ce serait)\s+(?:pareil|la même chose)\b|"
+    r"(?:et\s+)?(?:dans mon cas|pour moi|pour ma situation)\b|"
+    r"et\s+(?:pour|si|dans|concernant)\b|"
     r"et\s+(?:les|la|le)\s+(?:agent(?:e)?s?\s+)?(?:contractuel(?:le)?s?|stagiaires?|"
     r"titulaires?|fonctionnaires?)\b|"
     r"pour\s+les?\s+(?:agent(?:e)?s?\s+)?(?:contractuel(?:le)?s?|stagiaires?|"
