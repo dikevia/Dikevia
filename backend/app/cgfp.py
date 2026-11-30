@@ -19,7 +19,7 @@ ARTICLE_REF = re.compile(r"\b([LDR]\s*\.?\s*\d+(?:-\d+)*)\b", re.I)
 TOKEN = re.compile(r"[a-z0-9]{2,}")
 
 _PAGE_BANNER_RE = re.compile(
-    r"^Code général de la fonction publique\s*[-–—]\s*Dernière modification\b.*\bDocument généré\b.*$",
+    r"^Code général de la fonction publique\s*[-–—]\s*Dernière modification\b.*\bDocument généré(?:\s|$).*$",
     re.IGNORECASE,
 )
 _STRUCTURAL_HEADING_RE = re.compile(
@@ -40,10 +40,30 @@ def clean_cgfp_article_text(value: str) -> str:
         and line.casefold() != "code général de la fonction publique"
     ]
     # The PDF extractor carries the next chapter/section heading into the
-    # preceding article. Remove only terminal structural headings; retain
-    # headings that introduce substantive text inside an article.
-    while lines and _STRUCTURAL_HEADING_RE.match(lines[-1]):
-        lines.pop()
+    # preceding article. Headings can wrap over multiple lines, so remove a
+    # short terminal heading block as well as single-line headings. Never
+    # remove headings followed by substantive article text.
+    while lines:
+        if _STRUCTURAL_HEADING_RE.match(lines[-1]):
+            lines.pop()
+            continue
+        heading_start = next(
+            (
+                index for index in range(len(lines) - 2, max(-1, len(lines) - 5), -1)
+                if _STRUCTURAL_HEADING_RE.match(lines[index])
+            ),
+            None,
+        )
+        if heading_start is None:
+            break
+        trailing_heading = lines[heading_start:]
+        if (
+            len(trailing_heading) <= 4
+            and all(len(line) <= 180 and not re.search(r"[.!?;]$", line) for line in trailing_heading)
+        ):
+            del lines[heading_start:]
+            continue
+        break
     return "\n".join(lines).strip()
 
 
