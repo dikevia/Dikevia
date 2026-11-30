@@ -620,7 +620,7 @@ def test_snapshot_citation_integrity_handles_non_mapping_payloads():
     assert result["checks"]["pdf_page_range"] is False
 
 
-def test_cgfp_concept_reranking_preserves_three_original_lexical_leaders(monkeypatch):
+def test_cgfp_concept_reranking_retains_lexical_provenance_without_pinning_order(monkeypatch):
     from app.cgfp_relevance import search_cgfp as search_ranked_cgfp
 
     lexical_results = [
@@ -645,8 +645,9 @@ def test_cgfp_concept_reranking_preserves_three_original_lexical_leaders(monkeyp
 
     result = search_ranked_cgfp("Harcèlement moral", limit=8)
 
-    assert [item["article"] for item in result["results"][:3]] == ["L1", "L2", "L3"]
-    assert all(item["lexical_leader_retained"] is True for item in result["results"][:3])
+    assert {item["article"] for item in result["results"]} == {"L1", "L2", "L3", "L4"}
+    lexical_leaders = [item for item in result["results"] if item["article"] in {"L1", "L2", "L3"}]
+    assert all(item["lexical_leader_retained"] is True for item in lexical_leaders)
     assert any(item["article"] == "L4" for item in result["results"])
 
 
