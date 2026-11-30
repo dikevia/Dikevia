@@ -783,7 +783,7 @@ def search_cgfp(query: str, limit: int = 8) -> dict[str, Any]:
             topic_anchors = [anchor for anchor in topic["anchors"] if _contains_normalized_phrase(anchor, body)]
             matched_anchors.extend(topic_anchors)
             if topic["exclude_unless_anchor"] and any(
-                normalize(term) in body for term in topic["exclude_unless_anchor"]
+                _contains_normalized_phrase(term, body) for term in topic["exclude_unless_anchor"]
             ) and not topic_anchors:
                 excluded = True
             for phrase, boost in topic["boosts"].items():
