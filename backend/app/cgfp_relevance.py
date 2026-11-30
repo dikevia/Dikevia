@@ -731,7 +731,7 @@ def search_cgfp(query: str, limit: int = 8) -> dict[str, Any]:
             "reference_found_in_snapshot": bool(exact_results),
         }
 
-    topics = _matching_topics(search_query)
+    topics = _matching_topics(query)
     if not topics:
         # A generic word such as "travail" must not make dozens of unrelated
         # CGFP articles look relevant. Keep only meaningful lexical matches;
