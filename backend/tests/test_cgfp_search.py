@@ -221,13 +221,21 @@ def test_cgfp_concept_router_covers_major_fpt_code_subjects():
         assert expected_topic in {topic["key"] for topic in _matching_topics(question)}
 
 
-def test_cgfp_retrieval_keeps_overtime_as_a_specific_topic():
-    from app.cgfp_relevance import _matching_topics
+def test_cgfp_retrieval_keeps_overtime_as_a_specific_topic(monkeypatch):
+    from app.cgfp_relevance import _matching_topics, search_cgfp as search_ranked_cgfp
 
-    topics = {topic["key"] for topic in _matching_topics(
-        "Je suis contractuel et mes heures supplémentaires ne sont pas payées."
-    )}
+    question = "Je suis contractuel et mes heures supplémentaires ne sont pas payées."
+    topics = {topic["key"] for topic in _matching_topics(question)}
     assert topics == {"heures_supplementaires_ihts"}
+
+    # The search function expands lexical terms before BM25, but topic routing
+    # must still use the original question rather than those broad expansions.
+    monkeypatch.setattr(
+        "app.cgfp_relevance.lexical_search",
+        lambda _query, limit=20: {"source": {"source_id": "test"}, "results": []},
+    )
+    result = search_ranked_cgfp(question)
+    assert result["detected_topics"] == ["heures_supplementaires_ihts"]
 
 
 
