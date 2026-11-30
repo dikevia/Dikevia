@@ -713,10 +713,23 @@ def _permanent_source_temporal_metadata(
                     f"La période de validité enregistrée pour cette version était terminée au {facts_reference_date.isoformat()}."
                 )
             elif valid_from and valid_to:
-                status = "IN_FORCE_ON_FACTS_DATE"
-                explanation = (
-                    f"Les bornes de validité enregistrées pour cette version couvrent le {facts_reference_date.isoformat()}."
+                independently_verified = (
+                    item.get("applicability_verified_for_date") is True
+                    or item.get("version_status_for_facts_date") == "IN_FORCE"
                 )
+                if independently_verified:
+                    status = "IN_FORCE_ON_FACTS_DATE"
+                    explanation = (
+                        f"Les bornes de validité couvrent le {facts_reference_date.isoformat()} "
+                        "et le statut d'applicabilité à cette date est vérifié indépendamment."
+                    )
+                else:
+                    status = "TEMPORAL_SCOPE_INCOMPLETE"
+                    explanation = (
+                        f"Les bornes identifient une version couvrant le {facts_reference_date.isoformat()}, "
+                        "mais ne suffisent pas à établir son applicabilité juridique. Le statut à cette date, "
+                        "le champ d'application et les éventuelles dispositions transitoires restent à vérifier."
+                    )
             else:
                 status = "TEMPORAL_SCOPE_INCOMPLETE"
                 explanation = (
@@ -808,7 +821,6 @@ _AI_ELIGIBLE_TEMPORAL_STATUSES = frozenset({
     "IN_FORCE_ON_REQUESTED_DATE",
     "IN_FORCE_ON_FACTS_DATE",
     "DECISION_AVAILABLE_BY_REQUESTED_DATE",
-    "VERSION_RETRIEVED_AT_REQUESTED_DATE",
     "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
     "DECISION_POSTERIOR_TO_FACTS",
     "DECISION_DATE_VERIFIED_NO_FACTS_DATE",
