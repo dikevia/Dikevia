@@ -799,6 +799,7 @@ def classify_question_intent(question: str) -> str:
         # A named hierarchical colleague may be the person who conducted the
         # individual evaluation; this remains a personal case even without its date.
         r"\bmon\s+(?:agent|responsable|chef|supérieur hiérarchique|superieur hierarchique)\b.{0,100}\bm['’]a(?:s)? fait\b.{0,100}\b(?:évaluation|evaluation|entretien professionnel|compte rendu)\b",
+        r"\bmon\s+(?:chef|responsable|supérieur hiérarchique|superieur hierarchique)\b.{0,100}\b(?:a fait|a rédigé|a redige|a établi|a etabli|a transmis)\b.{0,100}\b(?:rapport|signalement|compte rendu)\b.{0,80}\bcontre moi\b",
         r"\bmon\s+(?:chef|responsable|supérieur hiérarchique|superieur hierarchique)\b.{0,100}\bm['’]?\s*a(?:s)?\s+(?:fait|rédigé|redige|établi|etabli|transmis)\b.{0,100}\b(?:rapport|signalement|compte rendu)\b",
         r"\bj['’]ai (?:été sanctionné|été licencié|été convoqué|été refusé|reçu|déposé|contesté|effectué)\b",
         r"\b(?:mon employeur|ma collectivité) (?:refuse|ne me paie|ne me paye|m['’]a refusé|m['’]a sanctionné|a refusé|a rejeté)\b.{0,100}\b(?:ma demande|mon congé|ma rémunération|ma protection fonctionnelle|mon recours)\b",
