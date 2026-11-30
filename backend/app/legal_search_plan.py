@@ -635,8 +635,8 @@ _TOPIC_RESEARCH_AXES = (
     (
         ("ifse", "rifseep", "regime indemnitaire", "régime indemnitaire", "remuneration", "rémunération", "traitement indiciaire", "baisse de primes", "suppression de primes"),
         (
-            "rémunération agents territoriaux CGFP régime indemnitaire RIFSEEP IFSE délibération locale",
-            "fonction publique territoriale décret 91-875 régime indemnitaire équivalence corps délibération assemblée",
+            "IFSE indemnité de fonctions de sujétions et d'expertise RIFSEEP décret 2014-513 CIA groupes de fonctions",
+            "fonction publique territoriale décret 91-875 régime indemnitaire équivalence corps délibération assemblée IFSE",
         ),
     ),
     (
