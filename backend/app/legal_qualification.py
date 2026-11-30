@@ -136,6 +136,52 @@ def _is_context_dependent_short_question(question: str) -> bool:
     )
 
 
+_REFERENTIAL_TOKEN_STOPWORDS = {
+    "avec", "dans", "pour", "sans", "sous", "entre", "chez", "elle", "elles",
+    "vous", "nous", "cela", "cette", "leur", "leurs", "etre", "avoir",
+    "fait", "faire", "agent", "agents", "fonction", "publique", "territoriale",
+    "territorial", "question", "droit", "droits", "article", "articles",
+    "code", "general", "quelle", "quelles", "comment", "pourquoi", "quand",
+    "mon", "ma", "mes", "son", "sa", "ses", "un", "une", "des", "les",
+    "aux", "du", "de", "la", "le", "et", "ou", "en", "au", "cas",
+}
+
+
+def _is_short_referential_followup(question: str, prior_user_questions: list[str] | None) -> bool:
+    """Recognize short 'Et le/la/les X ?' follow-ups only when X was mentioned."""
+    current = " ".join(str(question or "").split())
+    folded_current = _fold(current)
+    prefixes = ("et le ", "et la ", "et les ", "et ce ", "et cette ", "et ces ")
+    if len(current) > 90 or not folded_current.startswith(prefixes):
+        return False
+    current_tokens = {
+        token for token in re.findall(r"[a-z0-9]{4,}", folded_current)
+        if token not in _REFERENTIAL_TOKEN_STOPWORDS
+    }
+    if not current_tokens:
+        return False
+    prior_questions = [
+        str(item).strip()
+        for item in (prior_user_questions or [])
+        if str(item).strip()
+    ]
+    if not prior_questions:
+        return False
+    prior = next(
+        (
+            item for item in reversed(prior_questions)
+            if not _CONTEXTUAL_FOLLOWUP.match(item)
+            and not _is_context_dependent_short_question(item)
+        ),
+        prior_questions[-1],
+    )
+    prior_tokens = {
+        token for token in re.findall(r"[a-z0-9]{4,}", _fold(prior))
+        if token not in _REFERENTIAL_TOKEN_STOPWORDS
+    }
+    return bool(current_tokens & prior_tokens)
+
+
 def build_contextual_research_context(
     current_question: str,
     prior_user_questions: list[str] | None = None,
@@ -236,7 +282,11 @@ def build_contextual_research_context(
             assistant_context=assistants[-1][-1800:],
         )
 
-    if _CONTEXTUAL_FOLLOWUP.match(current) or _is_context_dependent_short_question(current):
+    if (
+        _CONTEXTUAL_FOLLOWUP.match(current)
+        or _is_context_dependent_short_question(current)
+        or _is_short_referential_followup(current, prior_questions)
+    ):
         if not prior_questions:
             return ContextualResearchContext(question=current[:5000], is_followup=True)
         # A new legal subject named after "même question pour" is independent;
