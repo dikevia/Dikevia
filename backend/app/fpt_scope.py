@@ -820,6 +820,18 @@ def is_topic_relevant_source(
         "title", "article", "official_number", "excerpt", "text", "full_text"
     ))
     source_topics = _matched_topic_families(source_text[:500_000])
+    source_text_folded = _fold(source_text[:500_000])
+    report_context_markers = (
+        "communication des documents", "communication des pieces",
+        "acces aux documents administratifs", "droit d acces aux documents",
+        "observations ecrites", "presenter des observations",
+        "respect du contradictoire", "procedure contradictoire",
+        "droit d etre entendu", "consultation des pieces",
+    )
+    unclassified_report_context = (
+        not source_topics
+        and any(_fold(marker) in source_text_folded for marker in report_context_markers)
+    )
     source_article_ref = _fold(str(source.get("article") or source.get("article_id") or ""))
     source_article_number_raw = " ".join(
         str(source.get(key) or "") for key in ("article", "article_id", "article_number")
@@ -919,7 +931,7 @@ def is_topic_relevant_source(
         {"FUNCTIONAL_PROTECTION", "SICK_LEAVE", "STAFFING_AND_WORK_CONDITIONS"} & source_topics
     ):
         return False
-    if "REPORT_HIERARCHICAL_CONTESTATION" in question_topics and source_topics and not (
+    if "REPORT_HIERARCHICAL_CONTESTATION" in question_topics and not unclassified_report_context and not (
         {"REPORT_HIERARCHICAL_CONTESTATION", "INDIVIDUAL_FILE", "DISCIPLINE", "PROFESSIONAL_EVALUATION"}
         & source_topics
     ):
@@ -997,10 +1009,6 @@ def is_topic_relevant_source(
         )
         # Annual-appraisal questions retain a narrow unclassified procedural
         # exception. The other strict families need an explicit related source.
-        unclassified_report_context = (
-            "REPORT_HIERARCHICAL_CONTESTATION" in question_topics
-            and not source_topics
-        )
         if not related_strict_source and not unclassified_report_context and (
             "PROFESSIONAL_EVALUATION" not in question_topics or source_topics
         ):
