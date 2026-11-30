@@ -8,46 +8,46 @@ from app.legal_ingestion import parse_circulaires_xml
 from app.legifrance import LegifranceConnector
 
 
-def test_unverified_fallback_displays_only_three_verified_relevant_primary_sources():
+def test_unverified_fallback_displays_relevant_leads_without_claiming_validation():
     from app.orchestrator import _fallback_sources_for_display
 
     sources = [
         {
-            "source_id": f"official-{index}",
+            "source_id": "official-current",
             "source_type": "LEGIFRANCE_LODA",
             "research_axis_relevant": True,
             "analysis_eligible": True,
             "citation_integrity": {"valid": True},
-        }
-        for index in range(5)
+        },
+        {
+            "source_id": "cgfp-snapshot",
+            "source_type": "CGFP_SNAPSHOT",
+            "research_axis_relevant": True,
+            "analysis_eligible": False,
+            "citation_integrity": {"valid": False},
+            "verification_status": "SNAPSHOT_NOT_LIVE_VERIFIED",
+        },
+        {
+            "source_id": "repealed-version",
+            "source_type": "LEGIFRANCE_LEGI",
+            "research_axis_relevant": True,
+            "analysis_eligible": False,
+            "version_status": "REPEALED",
+        },
+        {
+            "source_id": "unrelated",
+            "source_type": "LEGIFRANCE_LODA",
+            "research_axis_relevant": False,
+        },
     ]
-    sources.append({
-        "source_id": "unrelated",
-        "source_type": "LEGIFRANCE_LODA",
-        "research_axis_relevant": False,
-        "analysis_eligible": True,
-        "citation_integrity": {"valid": True},
-    })
-    sources.append({
-        "source_id": "unverified",
-        "source_type": "LEGIFRANCE_API",
-        "research_axis_relevant": True,
-        "analysis_eligible": True,
-        "citation_integrity": {"valid": False},
-    })
-    sources.append({
-        "source_id": "guidance",
-        "source_type": "INSTITUTIONAL_GUIDANCE",
-        "research_axis_relevant": True,
-        "analysis_eligible": True,
-        "citation_integrity": {"valid": True},
-    })
 
     selected = _fallback_sources_for_display(sources)
 
     assert [source["source_id"] for source in selected] == [
-        "official-0", "official-1", "official-2",
+        "official-current", "cgfp-snapshot", "repealed-version",
     ]
+    assert selected[1]["verification_status"] == "SNAPSHOT_NOT_LIVE_VERIFIED"
+    assert selected[2]["version_status"] == "REPEALED"
 
 
 def test_split_text_keeps_all_text_and_overlap():
