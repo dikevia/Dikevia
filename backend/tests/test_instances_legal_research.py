@@ -291,9 +291,12 @@ def test_native_juris_chat_keeps_a_visible_multi_turn_transcript():
     assert "conversationEpochAtSend" in activity
     assert "conversationEpoch != conversationEpochAtSend" in activity
     assert "resetConversationForContextChange()" in activity
-    assert "onFactsStartDateChange" in activity
-    assert "onFactsEndDateChange" in activity
-    assert "onSituationOngoingChange" in activity
+    assert "factsStartDate" not in activity
+    assert "factsEndDate" not in activity
+    assert "situationOngoing" not in activity
+    assert "factsStartDate" not in native_ui
+    assert "factsEndDate" not in native_ui
+    assert "Période de la situation" not in native_ui
     assert "conversationId = answer.conversationId" in activity
     assert "chatTranscript.add(JurisChatMessage(\"assistant\", \"La demande n'a pas pu être traitée : $message\"))" in activity
 
