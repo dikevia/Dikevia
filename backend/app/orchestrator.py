@@ -1526,7 +1526,7 @@ class LegalOrchestrator:
             code_query_inputs = research_queries
             code_research_queries = _build_code_research_queries(
                 code_query_inputs,
-                [*targeted_cmo_articles, *(cgfp_article_queries or [])],
+                [*targeted_cgfp_articles, *(cgfp_article_queries or [])],
                 max_queries=8,
             )
             # These targeted, exact-number queries are sent only to the LODA
