@@ -256,7 +256,7 @@ def _build_versant_fallback_research(
 
 
 def _build_targeted_cgfp_article_queries(question: str, public_service: str = "FPT") -> list[str]:
-    """Return exact CGFP CMO provisions for explicit ordinary sick-leave questions."""
+    """Return exact CGFP provisions for narrowly recognized FPT legal topics."""
     if str(public_service or "").upper() != "FPT":
         return []
     folded = _fold(str(question or ""))
@@ -1518,10 +1518,10 @@ class LegalOrchestrator:
             # additional budget for up to three exact CGFP article lookups.
             # Exact article calls are essential when lexical discovery identifies
             # a provision whose title/body does not repeat the user's wording.
-            targeted_cmo_articles = _build_targeted_cgfp_article_queries(
+            targeted_cgfp_articles = _build_targeted_cgfp_article_queries(
                 contextual_question, request.public_service,
             )
-            # Reserve the exact statutory CMO articles instead of allowing broad
+            # Reserve exact CGFP provisions instead of allowing broad
             # snapshot discovery to consume the bounded CGFP query budget.
             code_query_inputs = research_queries
             code_research_queries = _build_code_research_queries(
