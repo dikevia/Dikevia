@@ -169,6 +169,23 @@ def _temporal_reservation_messages(sources: list[dict]) -> list[str]:
     return messages
 
 
+def _append_temporal_reservations_to_answer(answer: str, missing_information: list[str]) -> str:
+    """Expose material temporal reservations in the answer body, not only in metadata."""
+    reservations = list(dict.fromkeys(
+        " ".join(str(item).split())
+        for item in (missing_information if isinstance(missing_information, list) else [])
+        if isinstance(item, str) and item.strip().startswith("Réserve temporelle — ")
+    ))
+    if not reservations:
+        return answer
+    details = "\n".join(f"• {item.removeprefix('Réserve temporelle — ')}" for item in reservations)
+    return (
+        str(answer or "").rstrip()
+        + "\n\nRéserves temporelles — vérification incomplète :\n"
+        + details
+    )
+
+
 _TRACEABLE_SOURCE_TYPES = {
     "LEGIFRANCE_API", "LEGIFRANCE_LODA",
     "LEGIFRANCE_CETAT_SEARCH", "LEGIFRANCE_CETAT_FULL_TEXT",
@@ -2985,6 +3002,7 @@ class LegalOrchestrator:
                 )
             answer = (ai_answer + "\n\n---\nStatut : analyse assistée à partir des sources affichées. "
                 "Le snapshot du CGFP est une consolidation documentaire datée du 31 octobre 2026, non une consultation en direct de Légifrance ; il sert aux questions générales et ne reconstitue pas une version historique. Les ressources Service-Public, institutionnelles et professionnelles sont uniquement informatives et ne fondent pas les affirmations juridiques. Les actes locaux restent à vérifier. Le contrôle automatique vérifie l'identifiant de source, la citation et la présence exacte de l'extrait ; il ne certifie pas à lui seul la justesse de l'interprétation juridique. Une validation juridique humaine reste nécessaire.")
+            answer = _append_temporal_reservations_to_answer(answer, missing)
         else:
             lines = [
                 "Je n'ai pas pu établir une réponse suffisamment fiable à la question précise à partir des éléments retrouvés.",
