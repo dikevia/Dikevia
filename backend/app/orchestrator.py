@@ -1249,9 +1249,55 @@ def _provider_context_history(
     return history
 
 
+CHAT_REQUEST_DEADLINE_SECONDS = 65.0
+
+
 class LegalOrchestrator:
     async def ask(self, request: AskRequest, organization_id: str, conn=None, conversation_history: list[dict] | None = None, allow_local_documents: bool = False, personal_user_id: str | None = None, founder_cross_encoder_access: bool = False, additional_local_sources: list[dict] | None = None) -> AskResponse:
+        # Bound the complete synchronous chat turn, not only individual Gemini
+        # calls. Cancellation propagates to awaited retrieval/provider tasks.
         request_id = str(uuid4())
+        try:
+            return await asyncio.wait_for(
+                self._ask_with_deadline(
+                    request, organization_id, conn=conn,
+                    conversation_history=conversation_history,
+                    allow_local_documents=allow_local_documents,
+                    personal_user_id=personal_user_id,
+                    founder_cross_encoder_access=founder_cross_encoder_access,
+                    additional_local_sources=additional_local_sources,
+                    request_id=request_id,
+                ),
+                timeout=CHAT_REQUEST_DEADLINE_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            logger.warning(
+                "CHAT_REQUEST_DEADLINE_EXCEEDED request_id=%s deadline_seconds=%s",
+                request_id, CHAT_REQUEST_DEADLINE_SECONDS,
+            )
+            return AskResponse(
+                request_id=request_id,
+                verification_status="NON_VERIFIE",
+                answer=(
+                    "La recherche juridique a dépassé le délai maximal de traitement. "
+                    "Je préfère ne pas produire de conclusion incomplète ou insuffisamment vérifiée. "
+                    "Vous pouvez réessayer ; aucune conclusion juridique n'est formulée."
+                ),
+                sources=[],
+                missing_information=[
+                    "Le traitement a été interrompu par la limite de durée de la requête ; "
+                    "les vérifications juridiques n'ont pas toutes pu être achevées."
+                ],
+            )
+
+    async def _ask_with_deadline(
+        self, request: AskRequest, organization_id: str, conn=None,
+        conversation_history: list[dict] | None = None,
+        allow_local_documents: bool = False, personal_user_id: str | None = None,
+        founder_cross_encoder_access: bool = False,
+        additional_local_sources: list[dict] | None = None,
+        request_id: str,
+    ) -> AskResponse:
         ai_usage_events: list[dict] = []
         answer_started_at = None
 
