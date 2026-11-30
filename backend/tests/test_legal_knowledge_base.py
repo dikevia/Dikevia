@@ -35,6 +35,15 @@ def test_short_definition_questions_use_deterministic_research_without_llm_plann
     assert not _is_simple_definition_question("C'est quoi la NBI et comment la faire reconnaître dans mon cas ?")
 
 
+def test_ifse_definition_prompt_requires_territorial_scope_and_explanation():
+    from app.ai_provider import SYSTEM_PROMPT
+
+    assert "Pour l'IFSE" in SYSTEM_PROMPT
+    assert "décret n° 91-875" in SYSTEM_PROMPT
+    assert "délibération locale" in SYSTEM_PROMPT
+    assert "ne te contente pas d'énumérer des références" in SYSTEM_PROMPT
+
+
 def test_integrated_answer_renderer_weaves_verified_claims_into_prose():
     from app.orchestrator import _render_integrated_claims
 
