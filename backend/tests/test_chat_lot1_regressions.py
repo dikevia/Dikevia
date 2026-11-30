@@ -352,7 +352,7 @@ def test_all_ai_research_and_answer_stages_receive_versant_consistent_employer()
 
     from app.orchestrator import LegalOrchestrator
 
-    source = inspect.getsource(LegalOrchestrator.ask)
+    source = inspect.getsource(LegalOrchestrator._ask_with_deadline)
     assert source.count(
         "_effective_employer_for_versant(request.public_service, conversation_employer)"
     ) == 4
