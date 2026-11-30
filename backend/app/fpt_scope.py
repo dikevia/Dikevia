@@ -919,7 +919,7 @@ def is_topic_relevant_source(
         {"FUNCTIONAL_PROTECTION", "SICK_LEAVE", "STAFFING_AND_WORK_CONDITIONS"} & source_topics
     ):
         return False
-    if "REPORT_HIERARCHICAL_CONTESTATION" in question_topics and not (
+    if "REPORT_HIERARCHICAL_CONTESTATION" in question_topics and source_topics and not (
         {"REPORT_HIERARCHICAL_CONTESTATION", "INDIVIDUAL_FILE", "DISCIPLINE", "PROFESSIONAL_EVALUATION"}
         & source_topics
     ):
@@ -997,7 +997,11 @@ def is_topic_relevant_source(
         )
         # Annual-appraisal questions retain a narrow unclassified procedural
         # exception. The other strict families need an explicit related source.
-        if not related_strict_source and (
+        unclassified_report_context = (
+            "REPORT_HIERARCHICAL_CONTESTATION" in question_topics
+            and not source_topics
+        )
+        if not related_strict_source and not unclassified_report_context and (
             "PROFESSIONAL_EVALUATION" not in question_topics or source_topics
         ):
             return False
