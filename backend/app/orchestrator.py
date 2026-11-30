@@ -30,6 +30,7 @@ from .legal_search_plan import (
     select_required_research_axes,
     merge_ai_and_fallback_research_queries,
     clarification_for_union_assistance_summons,
+    clarification_for_hierarchical_report,
 )
 from .legal_qualification import (
     qualify_legal_question, build_contextual_research_context,
@@ -114,6 +115,36 @@ def _citation_is_valid(source: dict) -> bool:
         return False
     integrity = source.get("citation_integrity")
     return isinstance(integrity, dict) and integrity.get("valid") is True
+
+
+def _fallback_sources_for_display(sources: list[dict], limit: int = 3) -> list[dict]:
+    """Show only a few verified, on-topic primary sources when no answer is validated."""
+    if not isinstance(sources, list) or limit < 1:
+        return []
+    allowed_types = {
+        "LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT",
+        "CGFP_SNAPSHOT",
+    }
+    selected = []
+    seen = set()
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        source_id = str(source.get("source_id") or "")
+        if (
+            source.get("source_type") not in allowed_types
+            or source.get("research_axis_relevant") is not True
+            or source.get("analysis_eligible") is not True
+            or not _citation_is_valid(source)
+            or (source_id and source_id in seen)
+        ):
+            continue
+        if source_id:
+            seen.add(source_id)
+        selected.append(source)
+        if len(selected) >= limit:
+            break
+    return selected
 
 
 def _temporal_reservation_messages(sources: list[dict]) -> list[str]:
@@ -2968,28 +2999,26 @@ class LegalOrchestrator:
                         "Une date personnelle n'est pas nécessaire pour cette question générale. "
                         "La recherche porte sur les règles actuelles ; une version historique ne sera vérifiée que si elle devient déterminante."
                     )
-            if sources:
-                lines.append("\nSources retrouvées, à examiner (elles ne constituent pas à elles seules une réponse) :")
-                seen_source_ids = set()
-                for source in sources[:8]:
-                    source_id = str(source.get("source_id") or "")
-                    if source_id and source_id in seen_source_ids:
-                        continue
-                    if source_id:
-                        seen_source_ids.add(source_id)
+            fallback_sources = _fallback_sources_for_display(sources)
+            if fallback_sources:
+                lines.append("\nQuelques sources officielles pertinentes ont été retrouvées, mais elles ne suffisent pas à valider une réponse :")
+                for source in fallback_sources:
                     title = " ".join(str(source.get("title") or "Source juridique").split())[:250]
                     reference = source.get("article") or source.get("official_number")
                     if reference and str(reference) not in title:
                         title += f" — réf. {reference}"
                     lines.append(f"• {title}")
             else:
-                lines.append("Aucune source exploitable n'a été retrouvée pour cette recherche.")
+                lines.append("Aucune source officielle suffisamment pertinente et vérifiable n'a permis de répondre.")
             lines.append(
                 "\nAucune conclusion juridique n'est formulée. Vous pouvez préciser le mécanisme ou le point exact "
                 "qui vous intéresse ; les sources doivent ensuite être vérifiées au regard de leur version, "
                 "de leur champ d'application et, si nécessaire, des règles locales."
             )
             answer = "\n".join(lines)
+            clarification_question = clarification_for_hierarchical_report(contextual_question)
+            if clarification_question:
+                answer = clarification_question
 
         # Apply the display filter after legal analysis and validation. The
         # earlier relevance guard already excluded explicitly unrelated sources
@@ -2999,6 +3028,8 @@ class LegalOrchestrator:
             # Keep the source panel aligned with the inline [source:...] markers:
             # retrieval context not cited by a validated claim is not presented as a used source.
             sources = _sources_cited_in_answer(ai_answer, sources)
+        else:
+            sources = _fallback_sources_for_display(sources)
 
         # Keep full texts server-side for checks/analysis, but return only bounded
         # excerpts to the browser and conversation history.
@@ -3013,5 +3044,5 @@ class LegalOrchestrator:
             verification_status="PARTIELLEMENT_VERIFIE" if ai_answer else "NON_VERIFIE",
             answer=answer, sources=sources, missing_information=missing, ai_usage=ai_usage,
             ai_usage_events=ai_usage_events,
-            clarification_question=None,
+            clarification_question=clarification_question if not ai_answer else None,
         )
