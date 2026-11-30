@@ -85,7 +85,7 @@ def test_personal_documents_are_retrieved_only_with_verified_owner_scope():
     from app.main import _ai_safe_conversation_history
     import inspect
 
-    source = inspect.getsource(LegalOrchestrator.ask)
+    source = inspect.getsource(LegalOrchestrator._ask_with_deadline)
     assert "personal_user_id" in source
     assert "owner_user_id=$1::uuid" in source
     assert "PERSONAL_DOCUMENT" in source
