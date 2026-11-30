@@ -701,7 +701,7 @@ def test_ifse_retrieval_uses_dedicated_cgfp_topic_and_outranks_generic_pay_artic
         cgfp_relevance, "lexical_search",
         lambda query, limit=20: (
             {"results": enriched_results}
-            if "indemnité de fonctions" in query
+            if "CGFP articles L714-4" in query
             else {"results": base_results}
         ),
     )
