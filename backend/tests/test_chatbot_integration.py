@@ -155,6 +155,31 @@ async def test_hierarchical_report_asks_clarification_before_gemini_or_retrieval
     assert response.ai_usage_events == []
 
 
+@pytest.mark.asyncio
+async def test_chat_request_deadline_returns_explicit_non_verified_response(monkeypatch):
+    from app import orchestrator as orchestrator_module
+    from app.orchestrator import LegalOrchestrator
+    from app.schemas import AskRequest
+
+    async def slow_pipeline(self, request, organization_id, **kwargs):
+        await orchestrator_module.asyncio.sleep(0.05)
+
+    monkeypatch.setattr(
+        orchestrator_module, "CHAT_REQUEST_DEADLINE_SECONDS", 0.001,
+    )
+    monkeypatch.setattr(LegalOrchestrator, "_ask_with_deadline", slow_pipeline)
+
+    response = await LegalOrchestrator().ask(
+        AskRequest(employer="NATIONAL", question="C'est quoi la NBI ?"),
+        organization_id="00000000-0000-0000-0000-000000000001",
+    )
+
+    assert response.verification_status == "NON_VERIFIE"
+    assert response.sources == []
+    assert "dépassé le délai maximal" in response.answer
+    assert "aucune conclusion juridique" in response.answer.lower()
+    assert response.missing_information
+
 
 def test_municipal_employment_case_law_is_in_scope():
     result = classify_public_service_scope({
