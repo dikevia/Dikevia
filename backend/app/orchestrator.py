@@ -1250,6 +1250,7 @@ def _provider_context_history(
 
 
 CHAT_REQUEST_DEADLINE_SECONDS = 65.0
+PISTE_SEARCH_TIMEOUT_SECONDS = 18.0
 
 
 class LegalOrchestrator:
@@ -1768,6 +1769,24 @@ class LegalOrchestrator:
                 search_warnings,
             )
 
+        async def search_official_pillars_with_deadline(cgfp_article_queries: list[str] | None = None):
+            """Prioritize live PISTE, but never let it block the permanent corpus indefinitely."""
+            try:
+                return await asyncio.wait_for(
+                    search_official_pillars(cgfp_article_queries),
+                    timeout=PISTE_SEARCH_TIMEOUT_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                issue = (
+                    f"Recherche PISTE interrompue après {PISTE_SEARCH_TIMEOUT_SECONDS:.0f} secondes ; "
+                    "Juris poursuit avec le corpus juridique permanent."
+                )
+                logger.warning(
+                    "PISTE_SEARCH_DEADLINE_EXCEEDED request_id=%s deadline_seconds=%s",
+                    request_id, PISTE_SEARCH_TIMEOUT_SECONDS,
+                )
+                return [], [], [], issue, issue, issue, None, [issue]
+
         # Search the complete bundled CGFP article index for discovery on
         # every request, then verify its best article leads against the live
         # date-scoped Légifrance API. Snapshot text remains unverified and is
@@ -1781,7 +1800,7 @@ class LegalOrchestrator:
 
         # Official legal texts and administrative case law remain the
         # authoritative verification path.
-        official_result = await search_official_pillars(cgfp_article_queries)
+        official_result = await search_official_pillars_with_deadline(cgfp_article_queries)
         (
             live_sources, regulatory_sources, case_law_sources,
             live_issue, regulatory_issue, case_law_issue, temporal_issue, search_warnings,
@@ -1850,7 +1869,7 @@ class LegalOrchestrator:
                         cgfp_issue = second_cgfp_issue or cgfp_issue
                     cgfp_partial_issue = found.get("partial_issue") if isinstance(found, dict) else cgfp_partial_issue
                     second_article_queries = _cgfp_article_discovery_queries(second_found, request.public_service)
-                    second_result = await search_official_pillars(second_article_queries)
+                    second_result = await search_official_pillars_with_deadline(second_article_queries)
                     (
                         live_sources_2, regulatory_sources_2, case_law_sources_2,
                         live_issue_2, regulatory_issue_2, case_law_issue_2, temporal_issue_2, warnings_2,
