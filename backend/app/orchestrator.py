@@ -2510,10 +2510,19 @@ class LegalOrchestrator:
                 missing.insert(0, temporal_issue)
             if (not found or not found.get("results")) and not cgfp_issue:
                 missing.insert(0, "L'index CGFP a été interrogé mais aucun article pertinent n'a été retrouvé.")
+            early_answer = (
+                "Les textes officiels récupérés ne permettent pas de répondre avec certitude "
+                "sur ce point précis. Aucune conclusion juridique n'est formulée."
+            )
+            if temporal_reservations:
+                early_answer += (
+                    "\\n\\nRéserves temporelles à prendre en compte :\\n"
+                    + "\\n".join(f"• {message}" for message in temporal_reservations)
+                )
             return AskResponse(
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
-                answer="Les textes officiels récupérés ne permettent pas de répondre avec certitude sur ce point précis. Aucune conclusion juridique n'est formulée.",
+                answer=early_answer,
                 sources=sources,
                 missing_information=missing,
                 clarification_question=None,
