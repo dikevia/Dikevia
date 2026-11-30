@@ -910,7 +910,11 @@ async def apply_semantic_source_relevance(
                 # Uncertainty is not positive relevance evidence: keep the lexical result.
                 source["semantic_relevance"] = verdict
             elif verdict == "IRRELEVANT":
-                source["research_axis_relevant"] = False
+                # A probabilistic negative verdict must not erase a positive
+                # deterministic lexical/topic match. It may annotate the source,
+                # but only deterministic guards can make that baseline ineligible.
+                if source.get("research_axis_relevant") is not True:
+                    source["research_axis_relevant"] = False
                 source["semantic_relevance"] = verdict
     except (AIProviderUnavailable, asyncio.TimeoutError) as exc:
         # The semantic pass is optional; retain the deterministic lexical assessment.
