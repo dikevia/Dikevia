@@ -342,8 +342,25 @@ def test_permanent_legal_version_is_checked_against_historical_facts_date():
         "temporal_status": "NO_LONGER_IN_FORCE",
     }
     status, explanation = _permanent_source_temporal_metadata(item, date(2024, 6, 1))
+    assert status == "TEMPORAL_SCOPE_INCOMPLETE"
+    assert explanation and "dispositions transitoires" in explanation
+
+
+def test_historical_version_requires_separate_applicability_verification():
+    from app.orchestrator import _permanent_source_temporal_metadata
+
+    item = {
+        "document_kind": "CODE",
+        "requested_date": date(2026, 11, 24),
+        "valid_from": date(2020, 1, 1),
+        "valid_to": date(2024, 12, 31),
+        "version_status": "REPEALED",
+        "temporal_status": "NO_LONGER_IN_FORCE",
+        "applicability_verified_for_date": True,
+    }
+    status, explanation = _permanent_source_temporal_metadata(item, date(2024, 6, 1))
     assert status == "IN_FORCE_ON_FACTS_DATE"
-    assert explanation and "couvrent le 2024-06-01" in explanation
+    assert explanation and "vérifié indépendamment" in explanation
 
 
 def test_permanent_legal_version_is_rejected_outside_its_validity_period():
