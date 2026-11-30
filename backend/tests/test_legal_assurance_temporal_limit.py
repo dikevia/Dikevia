@@ -18,7 +18,7 @@ def test_version_retrieved_without_date_or_version_proof_is_not_conclusion_evide
     assert result["claim_eligible"] is False
 
 
-def test_exact_piste_date_filter_and_matching_consultation_qualify_the_version():
+def test_exact_piste_date_filter_and_matching_consultation_do_not_prove_legal_applicability():
     source = {
         "source_type": "LEGIFRANCE_API",
         "document_kind": "CODE",
@@ -36,8 +36,34 @@ def test_exact_piste_date_filter_and_matching_consultation_qualify_the_version()
 
     result = classify_legal_source(source)
 
-    assert result["usable_for_facts_date_conclusion"] is True
+    assert result["temporal_applicability"]["applicable"] is False
+    assert result["temporal_applicability"]["version_retrieved"] is True
+    assert "ne prouve pas" in result["temporal_limit"]
+    assert result["usable_for_facts_date_conclusion"] is False
+    assert result["claim_eligible"] is False
+
+
+def test_explicit_validity_interval_and_matching_requested_date_support_temporal_applicability():
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "document_kind": "CODE",
+        "source_id": "LEGIARTI000012345678_V20240101",
+        "source_version_id": "LEGIARTI000012345678",
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "requested_effective_date": "2024-01-01",
+        "valid_from": "2023-07-01",
+        "valid_to": "2024-12-31",
+        "raw_version_payload": {
+            "requested_date": "2024-01-01",
+            "date_filter": "CODE_DATE/DATE_VERSION",
+            "matching_consulted_id": "LEGIARTI000012345678",
+        },
+    }
+
+    result = classify_legal_source(source)
+
     assert result["temporal_applicability"]["applicable"] is True
+    assert result["usable_for_facts_date_conclusion"] is True
     assert result["claim_eligible"] is True
 
 
