@@ -842,6 +842,7 @@ async def test_ihts_query_retrieves_decree_91_875_and_filters_irrelevant_cgfp_hi
             "official_number": "2002-60",
             "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000260",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+            "version_status": "IN_FORCE",
             "requested_effective_date": effective_date.isoformat(),
             "raw_version_payload": {
                 "requested_date": effective_date.isoformat(),
