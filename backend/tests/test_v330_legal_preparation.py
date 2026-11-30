@@ -216,6 +216,7 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(mo
             "official_number": "2024-100",
             "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000001",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+            "version_status": "IN_FORCE",
             "requested_effective_date": effective_date.isoformat(),
             "raw_version_payload": {
                 "requested_date": effective_date.isoformat(),
@@ -498,6 +499,7 @@ async def test_ai_receives_cgfp_as_baseline_context_not_temporal_proof(monkeypat
             "jurisdiction": "France",
             "official_number": "2024-100",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+            "version_status": "IN_FORCE",
             "full_text": "Texte officiel suffisamment long pour être exploitable. " * 10,
         }]
 
@@ -571,6 +573,9 @@ async def test_orchestrator_uses_only_verified_local_documents_for_local_employe
             "article": "L123-4", "title": "Code général de la fonction publique — article L. 123-4",
             "text": "Article L. 123-4 : dispositions applicables aux agents publics territoriaux. " * 8,
             "excerpt": "Article L. 123-4 : dispositions applicables aux agents publics territoriaux.",
+            "applicability_verified_for_date": True,
+            "valid_from": "2020-01-01",
+            "valid_to": "2027-12-31",
         }]
 
     async def no_regulatory(*args, **kwargs):
@@ -689,6 +694,7 @@ async def test_unverified_permanent_corpus_source_is_excluded_from_ai_even_with_
             "jurisdiction": "France",
             "official_number": "2024-100",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+            "version_status": "IN_FORCE",
             "full_text": "Texte officiel complet du décret. " * 10,
             "excerpt": "Texte officiel complet du décret.",
         }]
@@ -946,6 +952,7 @@ async def test_permanent_corpus_version_status_survives_orchestration_for_genera
             "document_kind": "DECREE",
             "official_number": "2024-100",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+            "version_status": "IN_FORCE",
             "full_text": "Les agents de la fonction publique territoriale bénéficient des garanties prévues par le présent décret. " * 5,
             "excerpt": "Les agents de la fonction publique territoriale bénéficient des garanties prévues par le présent décret. " * 5,
         }]
