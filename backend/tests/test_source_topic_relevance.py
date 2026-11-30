@@ -738,3 +738,31 @@ def test_nbi_general_definition_does_not_search_sensitive_area_decree_unless_req
         "Quelles conditions de NBI pour un emploi en zone urbaine sensible ?", "FPT"
     )
     assert any("2006-780" in query for query in sensitive_area)
+
+
+
+@pytest.mark.asyncio
+async def test_negative_semantic_verdict_cannot_discard_a_deterministic_topic_match(monkeypatch):
+    import app.orchestrator as orchestrator
+
+    async def negative_verdict(**kwargs):
+        return {"annual-leave": "IRRELEVANT"}
+
+    monkeypatch.setattr(orchestrator, "evaluate_source_relevance", negative_verdict)
+    question = "Quelles sont les règles des congés annuels des agents territoriaux ?"
+    source = {
+        "source_id": "annual-leave",
+        "source_type": "LEGIFRANCE_LODA",
+        "title": "Décret relatif au congé annuel des fonctionnaires territoriaux",
+        "text": "Les fonctionnaires territoriaux bénéficient d'un congé annuel dans les conditions prévues par le décret.",
+    }
+
+    await apply_semantic_source_relevance(
+        question=question,
+        research_axes=[question],
+        sources=[source],
+        target_versant="FPT",
+    )
+
+    assert source["research_axis_relevant"] is True
+    assert source["semantic_relevance"] == "IRRELEVANT"
