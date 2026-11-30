@@ -392,7 +392,9 @@ class DikeviaApiClient {
         try {
             connection.requestMethod = method
             connection.connectTimeout = 15_000
-            connection.readTimeout = 120_000
+            // Chat has a 65 s server-side deadline; leave a small transport
+            // margin while keeping long-running document uploads unchanged.
+            connection.readTimeout = if (path == "/api/v1/chat/ask") 75_000 else 120_000
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Authorization", "Bearer $accessToken")
             connection.setRequestProperty("X-OIDC-ID-Token", idToken)
