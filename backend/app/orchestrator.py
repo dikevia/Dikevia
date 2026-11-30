@@ -1769,12 +1769,26 @@ class LegalOrchestrator:
                 search_warnings,
             )
 
+        piste_search_deadline: float | None = None
+
         async def search_official_pillars_with_deadline(cgfp_article_queries: list[str] | None = None):
-            """Prioritize live PISTE, but never let it block the permanent corpus indefinitely."""
+            """Prioritize live PISTE within one shared budget for the complete request."""
+            nonlocal piste_search_deadline
+            loop = asyncio.get_running_loop()
+            if piste_search_deadline is None:
+                piste_search_deadline = loop.time() + PISTE_SEARCH_TIMEOUT_SECONDS
+            remaining = piste_search_deadline - loop.time()
+            if remaining <= 0:
+                issue = (
+                    "Budget de recherche PISTE épuisé ; "
+                    "Juris poursuit avec le corpus juridique permanent."
+                )
+                logger.warning("PISTE_SEARCH_BUDGET_EXHAUSTED request_id=%s", request_id)
+                return [], [], [], issue, issue, issue, None, [issue]
             try:
                 return await asyncio.wait_for(
                     search_official_pillars(cgfp_article_queries),
-                    timeout=PISTE_SEARCH_TIMEOUT_SECONDS,
+                    timeout=remaining,
                 )
             except asyncio.TimeoutError:
                 issue = (
