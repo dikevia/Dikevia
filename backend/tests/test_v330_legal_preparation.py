@@ -217,6 +217,8 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(mo
             "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000001",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
             "requested_effective_date": effective_date.isoformat(),
+            "valid_from": effective_date.replace(year=effective_date.year - 1).isoformat(),
+            "valid_to": effective_date.replace(year=effective_date.year + 1).isoformat(),
             "raw_version_payload": {
                 "requested_date": effective_date.isoformat(),
                 "date_filter": "DATE_VERSION",
@@ -821,6 +823,8 @@ async def test_ihts_query_retrieves_decree_91_875_and_filters_irrelevant_cgfp_hi
                 "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000875",
                 "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
                 "requested_effective_date": effective_date.isoformat(),
+                "valid_from": "1990-01-01",
+                "valid_to": "2030-01-01",
                 "raw_version_payload": {
                     "requested_date": effective_date.isoformat(),
                     "date_filter": "DATE_VERSION",
@@ -838,6 +842,8 @@ async def test_ihts_query_retrieves_decree_91_875_and_filters_irrelevant_cgfp_hi
             "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000260",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
             "requested_effective_date": effective_date.isoformat(),
+            "valid_from": "1990-01-01",
+            "valid_to": "2030-01-01",
             "raw_version_payload": {
                 "requested_date": effective_date.isoformat(),
                 "date_filter": "DATE_VERSION",
