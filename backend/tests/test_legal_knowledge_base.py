@@ -8,6 +8,48 @@ from app.legal_ingestion import parse_circulaires_xml
 from app.legifrance import LegifranceConnector
 
 
+def test_unverified_fallback_displays_only_three_verified_relevant_primary_sources():
+    from app.orchestrator import _fallback_sources_for_display
+
+    sources = [
+        {
+            "source_id": f"official-{index}",
+            "source_type": "LEGIFRANCE_LODA",
+            "research_axis_relevant": True,
+            "analysis_eligible": True,
+            "citation_integrity": {"valid": True},
+        }
+        for index in range(5)
+    ]
+    sources.append({
+        "source_id": "unrelated",
+        "source_type": "LEGIFRANCE_LODA",
+        "research_axis_relevant": False,
+        "analysis_eligible": True,
+        "citation_integrity": {"valid": True},
+    })
+    sources.append({
+        "source_id": "unverified",
+        "source_type": "LEGIFRANCE_API",
+        "research_axis_relevant": True,
+        "analysis_eligible": True,
+        "citation_integrity": {"valid": False},
+    })
+    sources.append({
+        "source_id": "guidance",
+        "source_type": "INSTITUTIONAL_GUIDANCE",
+        "research_axis_relevant": True,
+        "analysis_eligible": True,
+        "citation_integrity": {"valid": True},
+    })
+
+    selected = _fallback_sources_for_display(sources)
+
+    assert [source["source_id"] for source in selected] == [
+        "official-0", "official-1", "official-2",
+    ]
+
+
 def test_split_text_keeps_all_text_and_overlap():
     text = ("A paragraph.\n" * 900).strip()
     chunks = split_text(text, size=1000, overlap=100)
