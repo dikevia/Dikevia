@@ -729,3 +729,47 @@ def test_ifse_targeted_cgfp_lookup_stays_in_the_territorial_indemnity_section():
         "article L714-7", "article L714-8",
     ]
     assert _build_targeted_cgfp_article_queries("C'est quoi l'IFSE ?", "FPE") == []
+
+
+
+def test_cgfp_topic_matching_and_anchor_ranking_normalize_plural_phrases(monkeypatch):
+    from app import cgfp_relevance
+
+    assert cgfp_relevance._contains_normalized_phrase(
+        "congé annuel", "Les congés annuels des agents territoriaux."
+    )
+    assert cgfp_relevance._contains_normalized_phrase(
+        "droit individuel", "Les droits individuels de l'agent."
+    )
+
+    lexical_results = [
+        {"article": "L1", "score": 5.0, "excerpt": "Disposition générale."},
+        {"article": "L2", "score": 2.0, "excerpt": "Congés annuels des agents territoriaux."},
+    ]
+    monkeypatch.setattr(
+        cgfp_relevance, "lexical_search",
+        lambda _query, limit=20: {"results": lexical_results},
+    )
+    monkeypatch.setattr(
+        cgfp_relevance, "get_cgfp_article",
+        lambda ref: {
+            "text": (
+                "Les congés annuels des agents territoriaux sont accordés selon les règles applicables."
+                if ref == "L2" else "Disposition générale."
+            )
+        },
+    )
+    monkeypatch.setattr(
+        cgfp_relevance, "_matching_topics",
+        lambda _query: [{
+            "key": "test_conge_annuel",
+            "anchors": ("congé annuel",),
+            "boosts": {"congé annuel": 12.0},
+            "exclude_unless_anchor": (),
+            "expansion": "congé annuel",
+            "triggers": ("congé annuel",),
+        }],
+    )
+
+    result = cgfp_relevance.search_cgfp("Quelles sont les règles du congé annuel ?", limit=2)
+    assert result["results"][0]["article"] == "L2"
