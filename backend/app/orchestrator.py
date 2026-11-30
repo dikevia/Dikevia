@@ -123,7 +123,6 @@ def _fallback_sources_for_display(sources: list[dict], limit: int = 3) -> list[d
         return []
     allowed_types = {
         "LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT",
-        "CGFP_SNAPSHOT",
     }
     selected = []
     seen = set()
