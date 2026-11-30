@@ -119,3 +119,13 @@ def test_annual_evaluation_contestation_is_personal_without_blocking_current_law
     question = "Mon agent de maîtrise m'as fait une évaluation annuelle à charge puis-je la contester ?"
     assert classify_question_intent(question) == "PERSONAL_CASE"
     assert question_needs_case_date(question) is True
+
+
+def test_personal_hierarchical_report_after_refusal_to_perform_task_is_personal_without_date():
+    question = (
+        "Mon chef a fait un rapport contre moi suite au refus de faire une mission "
+        "qui n'est pas dans ma fiche de poste. A-t-il le droit ?"
+    )
+    assert classify_question_intent(question) == "PERSONAL_CASE"
+    assert question_needs_case_date(question) is True
+    assert _analysis_mode(classify_question_intent(question), False) == "PERSONAL_CASE_WITHOUT_FACTS_DATE"
