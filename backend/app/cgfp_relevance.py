@@ -14,9 +14,6 @@ from pathlib import Path
 from .cgfp import get_cgfp_article, normalize, search_cgfp as lexical_search
 
 
-LEXICAL_LEADERS_PROTECTED = 3
-
-
 _TOPICS: tuple[dict[str, Any], ...] = (
     {
         "key": "protection_fonctionnelle",
@@ -775,27 +772,16 @@ def search_cgfp(query: str, limit: int = 8) -> dict[str, Any]:
         ranked = [item for item in ranked if item.get("article") != "L134-10"]
 
     ranked.sort(key=lambda item: (-float(item["score"]), item["article"]))
-    # Keep a small number of the original BM25 leaders visible even when
-    # concept boosts reorder the list. They remain documentary leads only:
-    # downstream scope, temporal, citation and claim checks are unchanged.
-    lexical_leader_order = [
+    # Preserve BM25 provenance for diagnostics, but never pin lexical leaders
+    # above stronger concept-matched provisions. The score order is authoritative
+    # for discovery; legal eligibility remains governed by downstream guards.
+    lexical_leader_refs = {
         str(item.get("article") or "")
-        for item in base.get("results", [])[:LEXICAL_LEADERS_PROTECTED]
-    ]
-    ranked_by_ref = {str(item.get("article") or ""): item for item in ranked}
-    lexical_leaders = []
-    for article_ref in lexical_leader_order:
-        leader = ranked_by_ref.get(article_ref)
-        if leader is not None:
-            leader["lexical_leader_retained"] = True
-            if leader.get("relevance_label") != "Fondement à examiner en priorité":
-                leader["relevance_label"] = "Correspondance lexicale — pertinence à vérifier"
-            lexical_leaders.append(leader)
-    lexical_leader_refs = {str(item.get("article") or "") for item in lexical_leaders}
-    ranked = lexical_leaders + [
-        item for item in ranked
-        if str(item.get("article") or "") not in lexical_leader_refs
-    ]
+        for item in base.get("results", [])[:3]
+    }
+    for item in ranked:
+        if str(item.get("article") or "") in lexical_leader_refs:
+            item["lexical_leader_retained"] = True
     for index, item in enumerate(ranked):
         if index == 0 and item.get("relevance_label") not in {
             "Correspondance lexicale — pertinence à vérifier",

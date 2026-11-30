@@ -239,6 +239,33 @@ def classify_public_service_scope(
             "claim_eligible": official_live_article,
         }
 
+    # CGFP chapter IV separates State indemnity provisions (L714-2 to
+    # L714-3) from the territorial regime (Section 3, L714-4 to L714-13).
+    # Article bodies such as L714-5 refer to State comparator services without
+    # repeating the territorial scope, so classify them from their official
+    # code location rather than incidental wording in the article text.
+    if title_folded.startswith("code general de la fonction publique"):
+        if article_ref in {"l714 2", "l714 3"}:
+            official_live_article = source.get("source_type") == "LEGIFRANCE_API"
+            return {
+                "scope": "FPE",
+                "evidence": [
+                    f"Article {str(source.get('article') or article_ref).upper()} rattaché à la section 2 relative aux régimes indemnitaires de la fonction publique de l'État"
+                ],
+                "analysis_eligible": target_versant == "FPE",
+                "claim_eligible": target_versant == "FPE" and official_live_article,
+            }
+        if article_ref in {f"l714 {number}" for number in range(4, 14)}:
+            official_live_article = source.get("source_type") == "LEGIFRANCE_API"
+            return {
+                "scope": "FPT",
+                "evidence": [
+                    f"Article {str(source.get('article') or article_ref).upper()} rattaché à la section 3 relative aux régimes indemnitaires de la fonction publique territoriale"
+                ],
+                "analysis_eligible": target_versant == "FPT",
+                "claim_eligible": target_versant == "FPT" and official_live_article,
+            }
+
     # These disciplinary guarantees concern fonctionnaires, not contract
     # agents. They become claim evidence only when the user's status is explicit.
     if title_folded.startswith("code general de la fonction publique") and article_ref == "l532 4":

@@ -151,3 +151,42 @@ def test_l532_9_live_claim_requires_explicit_functionary_status():
     }
     result = classify_public_service_scope(source, target_versant="FPT", agent_status="FONCTIONNAIRE_STATUS_UNSPECIFIED")
     assert result["claim_eligible"] is True
+
+
+
+@pytest.mark.parametrize("number", range(4, 14))
+def test_territorial_indemnity_section_articles_are_fpt_claim_evidence_only_from_live_legifrance(number):
+    article = f"L714-{number}"
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "title": f"Code général de la fonction publique — article {article}",
+        "article": article,
+        "text": "Disposition relative au régime indemnitaire et aux plafonds des agents.",
+    }
+    result = classify_public_service_scope(source, target_versant="FPT")
+    assert result["scope"] == "FPT"
+    assert result["analysis_eligible"] is True
+    assert result["claim_eligible"] is True
+
+    snapshot = {**source, "source_type": "CGFP_SNAPSHOT"}
+    snapshot_result = classify_public_service_scope(snapshot, target_versant="FPT")
+    assert snapshot_result["analysis_eligible"] is True
+    assert snapshot_result["claim_eligible"] is False
+
+
+@pytest.mark.parametrize("number", [2, 3])
+def test_state_indemnity_section_articles_are_not_fpt_evidence(number):
+    article = f"L714-{number}"
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "title": f"Code général de la fonction publique — article {article}",
+        "article": article,
+        "text": "Disposition relative au régime indemnitaire des agents.",
+    }
+    fpt_result = classify_public_service_scope(source, target_versant="FPT")
+    fpe_result = classify_public_service_scope(source, target_versant="FPE")
+    assert fpt_result["scope"] == "FPE"
+    assert fpt_result["analysis_eligible"] is False
+    assert fpt_result["claim_eligible"] is False
+    assert fpe_result["analysis_eligible"] is True
+    assert fpe_result["claim_eligible"] is True

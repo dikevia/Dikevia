@@ -620,7 +620,8 @@ def test_snapshot_citation_integrity_handles_non_mapping_payloads():
     assert result["checks"]["pdf_page_range"] is False
 
 
-def test_cgfp_concept_reranking_preserves_three_original_lexical_leaders(monkeypatch):
+def test_cgfp_concept_reranking_retains_lexical_provenance_without_pinning_order(monkeypatch):
+    """Lexical leaders remain traceable but are not pinned above concept matches."""
     from app.cgfp_relevance import search_cgfp as search_ranked_cgfp
 
     lexical_results = [
@@ -645,6 +646,38 @@ def test_cgfp_concept_reranking_preserves_three_original_lexical_leaders(monkeyp
 
     result = search_ranked_cgfp("Harcèlement moral", limit=8)
 
-    assert [item["article"] for item in result["results"][:3]] == ["L1", "L2", "L3"]
-    assert all(item["lexical_leader_retained"] is True for item in result["results"][:3])
+    assert {item["article"] for item in result["results"]} == {"L1", "L2", "L3", "L4"}
+    lexical_leaders = [item for item in result["results"] if item["article"] in {"L1", "L2", "L3"}]
+    assert all(item["lexical_leader_retained"] is True for item in lexical_leaders)
     assert any(item["article"] == "L4" for item in result["results"])
+
+
+
+def test_cgfp_cleaner_removes_wrapped_terminal_section_heading_and_pdf_banner():
+    from app.cgfp import get_cgfp_article
+
+    article = get_cgfp_article("L714-1")
+    assert article is not None
+    assert "Document généré" not in article["text"]
+    assert "Section 2 : Régimes indemnitaires au sein de la fonction" not in article["text"]
+    assert "fonction publique de l'Etat" not in article["text"]
+
+
+def test_cgfp_cleaner_preserves_article_body_before_wrapped_heading():
+    from app.cgfp import get_cgfp_article
+
+    article = get_cgfp_article("L714-4")
+    assert article is not None
+    assert "Les organes délibérants des collectivités territoriales" in article["text"]
+    assert "dans la limite de ceux dont bénéficient les différents services de l'Etat" in article["text"]
+
+
+def test_cgfp_cleaner_preserves_structural_heading_followed_by_substantive_text():
+    from app.cgfp import clean_cgfp_article_text
+
+    cleaned = clean_cgfp_article_text(
+        "Section 1 : Conditions d'application\n"
+        "Les dispositions du présent article s'appliquent aux agents concernés."
+    )
+    assert "Section 1 : Conditions d'application" in cleaned
+    assert "Les dispositions du présent article" in cleaned
