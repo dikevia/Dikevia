@@ -129,6 +129,33 @@ def test_decree_91_875_with_territorial_scope_is_eligible_for_fpt():
     assert result["analysis_eligible"] is True
 
 
+def test_decree_2014_513_is_only_a_contextual_rifseep_reference_for_fpt():
+    result = classify_public_service_scope({
+        "source_type": "LEGIFRANCE_LODA",
+        "title": (
+            "Décret n° 2014-513 portant création d'un régime indemnitaire tenant compte "
+            "des fonctions, des sujétions, de l'expertise et de l'engagement professionnel "
+            "dans la fonction publique de l'État"
+        ),
+        "full_text": (
+            "Les fonctionnaires de l'État peuvent bénéficier d'une indemnité de fonctions, "
+            "de sujétions et d'expertise et d'un complément indemnitaire annuel."
+        ),
+    })
+    assert result["scope"] == "FPT_REFERENCE"
+    assert result["analysis_eligible"] is True
+    assert result["claim_eligible"] is True
+    assert "ne prouve pas une application directe" in result["evidence"][0]
+
+    unrelated_fpe = classify_public_service_scope({
+        "source_type": "LEGIFRANCE_LODA",
+        "title": "Décret n° 2014-513",
+        "full_text": "Les fonctionnaires de l'État sont concernés par ce texte.",
+    })
+    assert unrelated_fpe["scope"] == "FPE"
+    assert unrelated_fpe["analysis_eligible"] is False
+
+
 def test_ihts_filter_rejects_unrelated_article_mentioning_decree_2001_623():
     from app.fpt_scope import is_ihts_relevant_source
 
