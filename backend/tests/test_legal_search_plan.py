@@ -294,8 +294,10 @@ def test_nbi_question_builds_dedicated_cgfp_and_fpt_decree_search_axes():
 def test_remuneration_question_builds_fpt_and_local_deliberation_axes():
     queries = build_official_search_queries("Ma collectivité refuse de verser mon IFSE.")
     assert len(queries) == 3
-    assert "régime indemnitaire" in queries[1]
-    assert "délibération locale" in queries[1]
+    assert "IFSE indemnité de fonctions" in queries[1]
+    assert "décret 2014-513" in queries[1]
+    assert "régime indemnitaire" in queries[2]
+    assert "délibération assemblée" in queries[2]
     assert "décret 91-875" in queries[2]
 
 
