@@ -164,3 +164,15 @@ def test_temporal_reservations_are_rendered_in_the_final_answer_body():
     assert "Décret relatif aux agents" in answer
     assert answer.count("Décret relatif aux agents") == 1
     assert "Une autre information manquante" not in answer
+
+
+
+def test_retrieved_version_alone_is_not_eligible_as_ai_legal_evidence():
+    from app.orchestrator import _ai_source_temporally_eligible
+
+    assert _ai_source_temporally_eligible({
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+    }) is False
+    assert _ai_source_temporally_eligible({
+        "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
+    }) is True
