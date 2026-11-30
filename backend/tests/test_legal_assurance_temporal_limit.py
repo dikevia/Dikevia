@@ -84,7 +84,7 @@ def test_piste_version_is_rejected_when_consulted_identifier_does_not_match():
     result = assess_temporal_applicability(source)
 
     assert result["applicable"] is False
-    assert "concordance" in result["reason"]
+    assert "ne prouvent pas à elles seules" in result["reason"]
 
 
 def test_explicit_validity_interval_must_contain_requested_date():
