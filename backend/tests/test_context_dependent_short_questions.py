@@ -1,3 +1,5 @@
+import pytest
+
 from app.legal_qualification import build_contextual_research_context
 
 
@@ -32,3 +34,27 @@ def test_same_question_for_contractual_agents_keeps_the_previous_legal_topic():
 
     assert result.is_followup is True
     assert "mutation" in result.question
+
+
+
+@pytest.mark.parametrize(
+    "followup",
+    [
+        "Est-ce que cela s'applique aussi ?",
+        "Est-ce que ça vaut aussi pour moi ?",
+        "Et dans mon cas ?",
+    ],
+)
+def test_referential_short_followups_keep_the_last_legal_topic(followup):
+    result = build_contextual_research_context(
+        followup,
+        prior_user_questions=[
+            "Quelles sont les règles du congé de maladie ordinaire dans la fonction publique territoriale ?"
+        ],
+        prior_assistant_messages=[
+            "Le congé de maladie ordinaire obéit à des règles spécifiques selon la situation de l'agent."
+        ],
+    )
+
+    assert result.is_followup is True
+    assert "congé de maladie ordinaire" in result.question
