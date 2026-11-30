@@ -369,12 +369,39 @@ _RERANK_STOPWORDS = {
 }
 
 
+_RERANK_INVARIANT_WORDS = {
+    "apres", "assez", "aussi", "bas", "bois", "bras", "cas", "corps",
+    "cours", "dehors", "dessous", "dessus", "faux", "fois", "frais",
+    "gros", "jus", "moins", "plus", "prix", "propos", "sens", "temps",
+    "tous", "taux", "vers", "choix", "voix", "croix", "paix", "virus",
+}
+
+
+def _normalize_french_rerank_token(token: str) -> str:
+    """Normalize common French plural inflections without stemming invariants."""
+    if token in _RERANK_INVARIANT_WORDS:
+        return token
+    if token == "travaux":
+        return "travail"
+    if len(token) > 5 and token.endswith("eaux"):
+        return token[:-1]
+    if len(token) > 4 and token.endswith("aux"):
+        return token[:-3] + "al"
+    if len(token) > 4 and token.endswith("s"):
+        return token[:-1]
+    return token
+
+
 def _rerank_tokens(value: object) -> set[str]:
     folded = unicodedata.normalize("NFKD", str(value or "").casefold())
     folded = "".join(char for char in folded if not unicodedata.combining(char))
+    tokens = re.findall(r"[a-z0-9]{3,}", folded)
     return {
-        token for token in re.findall(r"[a-z0-9]{3,}", folded)
+        normalized
+        for token in tokens
         if token not in _RERANK_STOPWORDS
+        for normalized in [_normalize_french_rerank_token(token)]
+        if normalized and normalized not in _RERANK_STOPWORDS
     }
 
 
