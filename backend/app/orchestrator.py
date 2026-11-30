@@ -265,6 +265,11 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     )
     if any(marker in folded for marker in nbi_markers):
         return ["article L712-12", "article L712-13"]
+    if any(marker in folded for marker in (
+        "ifse", "rifseep", "regime indemnitaire",
+        "indemnite de fonctions",
+    )):
+        return [f"article L714-{number}" for number in range(4, 9)]
     if not any(marker in folded for marker in (
         "conge de maladie ordinaire", "maladie ordinaire",
         "conge maladie", "conge de maladie",
