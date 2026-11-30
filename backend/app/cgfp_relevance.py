@@ -631,7 +631,19 @@ def _trigger_matches(query: str, trigger: str) -> bool:
             r"(?<![a-z0-9])" + re.escape(folded_trigger) + r"(?![a-z0-9])",
             query,
         ))
-    return _contains_normalized_phrase(trigger, query)
+    if _contains_normalized_phrase(trigger, query):
+        return True
+    # Preserve the legacy recognition of single-word inflections such as
+    # "démissionner" for the topic trigger "démission". Plural normalization
+    # remains the primary matcher; this bounded prefix fallback is only for
+    # single-token triggers and cannot bridge unrelated words.
+    trigger_tokens = tokenize(trigger)
+    if len(trigger_tokens) == 1 and len(trigger_tokens[0]) >= 5:
+        return any(
+            token.startswith(trigger_tokens[0])
+            for token in tokenize(query)
+        )
+    return False
 
 
 def _expand_from_public_service_referentiel(query: str) -> list[str]:
@@ -658,11 +670,19 @@ def _expand_legal_query(query: str) -> str:
 
 
 def _matching_topics(query: str) -> list[dict[str, Any]]:
-    query = _expand_legal_query(query)
+    # Route topics from the user's wording and explicit curated aliases only.
+    # Broad lexical-referential expansions belong to retrieval, not topic
+    # classification: otherwise an expansion such as "indemnités horaires"
+    # can accidentally activate an unrelated indemnity topic.
     folded = normalize(query)
+    topic_query = folded
+    for colloquial, legal in _LEGAL_QUERY_ALIASES:
+        if _contains_normalized_phrase(colloquial, folded):
+            topic_query += " " + normalize(legal)
     matched = [
         topic for topic in _TOPICS
-        if any(_contains_normalized_phrase(trigger, folded) for trigger in topic["triggers"])
+        if any(_contains_normalized_phrase(trigger, topic_query) for trigger in topic["triggers"])
+        or any(_trigger_matches(topic_query, trigger) for trigger in topic["triggers"])
     ]
     # Health-related routes are intentionally specific. If the question
     # explicitly names CITIS or therapeutic part-time, do not dilute retrieval
