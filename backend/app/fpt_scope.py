@@ -397,6 +397,35 @@ def classify_public_service_scope(
             "analysis_eligible": True,
             "claim_eligible": True,
         }
+
+    # Narrow FPT reference bridge: decree n° 2014-513 defines the State
+    # RIFSEEP framework (including IFSE/CIA), which is a reference for the
+    # territorial equivalence mechanism. It is not directly applicable to
+    # territorial agents; the decree n° 91-875 and the local deliberation
+    # remain necessary to establish the FPT framework.
+    rifseep_reference_text = _fold(" ".join((title, text)))
+    is_rifseep_reference = (
+        target_versant == "FPT"
+        and live_legal_text_source
+        and "2014 513" in title_folded
+        and any(marker in rifseep_reference_text for marker in (
+            "regime indemnitaire tenant compte des fonctions",
+            "indemnite de fonctions de sujetions et d expertise",
+            "indemnite de fonctions de sujეტions et d expertise",
+            "rifseep",
+        ))
+    )
+    if is_rifseep_reference:
+        return {
+            "scope": "FPT_REFERENCE",
+            "evidence": [
+                "Décret n° 2014-513 : cadre RIFSEEP de l'État utilisé comme référence ; "
+                "ne prouve pas une application directe aux agents territoriaux"
+            ],
+            "analysis_eligible": True,
+            "claim_eligible": True,
+        }
+
     if title_fpe_hits and title_fph_hits and not title_fpt_hits:
         return {
             "scope": "MIXED_OR_CONFLICTING_PUBLIC_SERVICE_SCOPE",
