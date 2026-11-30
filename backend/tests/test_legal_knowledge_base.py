@@ -26,6 +26,8 @@ def test_short_definition_questions_use_deterministic_research_without_llm_plann
     from app.orchestrator import _is_simple_definition_question
 
     assert _is_simple_definition_question("C'est quoi la NBI ?")
+    assert _is_simple_definition_question("C'est quoi l'IFSE ?")
+    assert _is_simple_definition_question("Qu'est-ce que le RIFSEEP ?")
     assert _is_simple_definition_question("Qu'est-ce qu'une NBI ?")
     assert _is_simple_definition_question("Que signifie la NBI ?")
     assert not _is_simple_definition_question("Ai-je droit à la NBI dans ma situation ?")
