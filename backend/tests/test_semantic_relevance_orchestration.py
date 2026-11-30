@@ -24,7 +24,9 @@ async def test_semantic_verdicts_exclude_irrelevant_and_keep_contextual_sources(
         question="Question juridique", research_axes=["axe juridique"], sources=sources,
     )
 
-    assert sources[0]["research_axis_relevant"] is False
+    # A model's negative semantic opinion cannot erase a positive
+    # deterministic lexical match.
+    assert sources[0]["research_axis_relevant"] is True
     assert sources[0]["semantic_relevance"] == "IRRELEVANT"
     assert sources[1]["research_axis_relevant"] is True
     assert sources[1]["semantic_relevance"] == "CONTEXTUAL"
@@ -212,3 +214,29 @@ async def test_semantic_verdicts_refine_existing_source_family_lexical_baseline(
     assert sources[1]["semantic_relevance"] == "IRRELEVANT"
     assert sources[2]["research_axis_relevant"] is True
     assert "semantic_relevance" not in sources[2]
+
+
+@pytest.mark.asyncio
+async def test_irrelevant_verdict_keeps_negative_lexical_baseline_and_unknown_verdict(monkeypatch):
+    async def fake_evaluator(**kwargs):
+        return {
+            "lexically-unrelated": "IRRELEVANT",
+            "unknown-verdict": "UNRECOGNIZED",
+        }
+
+    monkeypatch.setattr(orchestrator_module, "_source_relevant_to_any_research_axis",
+                        lambda axes, source: source["lexical"])
+    monkeypatch.setattr(orchestrator_module, "evaluate_source_relevance", fake_evaluator)
+    sources = [
+        {"source_id": "lexically-unrelated", "lexical": False},
+        {"source_id": "unknown-verdict", "lexical": False},
+    ]
+
+    await apply_semantic_source_relevance(
+        question="Question juridique", research_axes=["axe juridique"], sources=sources,
+    )
+
+    assert sources[0]["research_axis_relevant"] is False
+    assert sources[0]["semantic_relevance"] == "IRRELEVANT"
+    assert sources[1]["research_axis_relevant"] is False
+    assert "semantic_relevance" not in sources[1]
