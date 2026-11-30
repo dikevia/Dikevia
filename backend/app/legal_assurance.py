@@ -92,10 +92,13 @@ def assess_temporal_applicability(source: dict[str, Any]) -> dict[str, Any]:
             "reason": "Date de référence absente : la version du texte ne peut pas être rattachée à la période examinée.",
         }
 
-    independently_verified_status = temporal_status in {
-        "IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE",
-        "VERIFIED_APPLICABLE",
-    }
+    independently_verified_status = (
+        temporal_status in {
+            "IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE",
+            "VERIFIED_APPLICABLE",
+        }
+        or source.get("applicability_verified_for_date") is True
+    )
     if valid_from is not None and valid_to is not None:
         if not (valid_from <= requested <= valid_to):
             return {
@@ -748,7 +751,6 @@ def validate_claim_evidence(
     eligible_statuses = {
         "IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE",
         "DECISION_AVAILABLE_BY_REQUESTED_DATE",
-        "VERSION_RETRIEVED_AT_REQUESTED_DATE",
         "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
         "DECISION_DATE_VERIFIED_NO_FACTS_DATE",
         "VERIFIED_APPLICABLE",
