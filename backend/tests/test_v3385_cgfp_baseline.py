@@ -32,6 +32,7 @@ async def test_live_legifrance_success_uses_snapshot_as_article_discovery_only(m
             "official_number": "2024-100",
             "official_url": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000000000001",
             "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+            "version_status": "IN_FORCE",
             "requested_effective_date": effective_date.isoformat(),
             "raw_version_payload": {
                 "requested_date": effective_date.isoformat(),
