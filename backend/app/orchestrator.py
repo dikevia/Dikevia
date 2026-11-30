@@ -186,6 +186,25 @@ def _append_temporal_reservations_to_answer(answer: str, missing_information: li
     )
 
 
+def _build_answer_status_note(cited_sources: list[dict]) -> str:
+    """Keep the user-facing verification note concise and specific to cited evidence."""
+    note = (
+        "Statut : réponse construite à partir des sources citées. "
+        "Le contrôle automatique vérifie la traçabilité des citations et des extraits, "
+        "mais ne certifie pas à lui seul l'interprétation juridique ; une validation humaine reste nécessaire."
+    )
+    if any(
+        isinstance(source, dict)
+        and str(source.get("source_type") or "").upper() == "CGFP_SNAPSHOT"
+        for source in (cited_sources if isinstance(cited_sources, list) else [])
+    ):
+        note += (
+            " Le snapshot du CGFP est une consolidation documentaire datée du 31 octobre 2026 ; "
+            "il ne constitue pas une consultation en direct de Légifrance et ne reconstitue pas une version historique."
+        )
+    return note
+
+
 _TRACEABLE_SOURCE_TYPES = {
     "LEGIFRANCE_API", "LEGIFRANCE_LODA",
     "LEGIFRANCE_CETAT_SEARCH", "LEGIFRANCE_CETAT_FULL_TEXT",
@@ -3115,8 +3134,8 @@ class LegalOrchestrator:
                     "\n• Demandez à votre service RH quel dispositif de compensation s'applique (indemnisation ou repos) et quelle délibération locale le prévoit."
                     "\n• Si la réponse ne correspond pas aux textes ou aux pièces de votre situation, faites examiner le dossier par un référent juridique ou un représentant syndical."
                 )
-            answer = (ai_answer + "\n\n---\nStatut : analyse assistée à partir des sources affichées. "
-                "Le snapshot du CGFP est une consolidation documentaire datée du 31 octobre 2026, non une consultation en direct de Légifrance ; il sert aux questions générales et ne reconstitue pas une version historique. Les ressources Service-Public, institutionnelles et professionnelles sont uniquement informatives et ne fondent pas les affirmations juridiques. Les actes locaux restent à vérifier. Le contrôle automatique vérifie l'identifiant de source, la citation et la présence exacte de l'extrait ; il ne certifie pas à lui seul la justesse de l'interprétation juridique. Une validation juridique humaine reste nécessaire.")
+            cited_sources_for_status = _sources_cited_in_answer(ai_answer, claim_sources)
+            answer = ai_answer + "\n\n---\n" + _build_answer_status_note(cited_sources_for_status)
             answer = _append_temporal_reservations_to_answer(answer, missing)
         else:
             lines = [
