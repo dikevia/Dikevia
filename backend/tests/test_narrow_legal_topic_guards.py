@@ -11,6 +11,13 @@ def test_hierarchical_report_question_keeps_file_and_disciplinary_sources_only()
         "title": "Garanties de la procédure disciplinaire",
         "text": "Le fonctionnaire poursuivi a droit à la communication intégrale de son dossier.",
     }
+    procedural_context = {
+        "title": "Communication des documents administratifs",
+        "text": (
+            "Le droit à communication des documents détenus par l'administration "
+            "et la possibilité de présenter des observations écrites."
+        ),
+    }
     unrelated = {
         "title": "Organisation du Conseil supérieur de la fonction publique territoriale",
         "text": "Le conseil se réunit quatre fois par an.",
@@ -18,6 +25,9 @@ def test_hierarchical_report_question_keeps_file_and_disciplinary_sources_only()
     assert "REPORT_HIERARCHICAL_CONTESTATION" in _matched_topic_families(question)
     assert is_topic_relevant_source(question, file_source) is True
     assert is_topic_relevant_source(question, discipline_source) is True
+    # An unclassified but procedurally connected source remains a research lead;
+    # it is not thereby promoted to admissible legal evidence.
+    assert is_topic_relevant_source(question, procedural_context) is True
     assert is_topic_relevant_source(question, unrelated) is False
 
 
