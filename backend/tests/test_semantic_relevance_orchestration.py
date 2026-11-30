@@ -165,7 +165,7 @@ def test_targeted_fpt_health_queries_do_not_inherit_fpe_or_fph_decrees():
 
 
 @pytest.mark.asyncio
-async def test_semantic_verdicts_refine_existing_source_family_lexical_baseline(monkeypatch):
+async def test_semantic_verdicts_preserve_positive_lexical_baseline(monkeypatch):
     captured = {}
 
     async def fake_evaluator(**kwargs):
@@ -210,7 +210,9 @@ async def test_semantic_verdicts_refine_existing_source_family_lexical_baseline(
     ]
     assert sources[0]["research_axis_relevant"] is True
     assert sources[0]["semantic_relevance"] == "DIRECT"
-    assert sources[1]["research_axis_relevant"] is False
+    # Even a misleading lexical hit remains available for downstream
+    # deterministic/legal validation; the semantic verdict is diagnostic only.
+    assert sources[1]["research_axis_relevant"] is True
     assert sources[1]["semantic_relevance"] == "IRRELEVANT"
     assert sources[2]["research_axis_relevant"] is True
     assert "semantic_relevance" not in sources[2]
