@@ -681,3 +681,51 @@ def test_cgfp_cleaner_preserves_structural_heading_followed_by_substantive_text(
     )
     assert "Section 1 : Conditions d'application" in cleaned
     assert "Les dispositions du présent article" in cleaned
+
+
+def test_ifse_retrieval_uses_dedicated_cgfp_topic_and_outranks_generic_pay_articles(monkeypatch):
+    from app import cgfp_relevance
+
+    topics = cgfp_relevance._matching_topics("C'est quoi l'IFSE ?")
+    assert [topic["key"] for topic in topics] == ["ifse_rifseep"]
+
+    base_results = [
+        {"article": "L712-1", "score": 12.0, "excerpt": "Rémunération générale"},
+    ]
+    enriched_results = [
+        {"article": "L714-4", "score": 3.0, "excerpt": "Indemnité de fonctions"},
+        {"article": "L714-5", "score": 2.0, "excerpt": "Régime indemnitaire"},
+    ]
+
+    monkeypatch.setattr(
+        cgfp_relevance, "lexical_search",
+        lambda query, limit=20: (
+            {"results": enriched_results}
+            if "CGFP articles L714-4" in query
+            else {"results": base_results}
+        ),
+    )
+    monkeypatch.setattr(
+        cgfp_relevance, "get_cgfp_article",
+        lambda ref: {
+            "text": {
+                "L714-4": "Indemnité de fonctions, de sujétions et d'expertise ; régime indemnitaire.",
+                "L714-5": "Régime indemnitaire des agents territoriaux.",
+                "L712-1": "Rémunération générale et traitement indiciaire.",
+            }.get(ref, "")
+        },
+    )
+
+    result = cgfp_relevance.search_cgfp("C'est quoi l'IFSE ?", limit=8)
+    assert result["detected_topics"] == ["ifse_rifseep"]
+    assert result["results"][0]["article"] == "L714-4"
+
+
+def test_ifse_targeted_cgfp_lookup_stays_in_the_territorial_indemnity_section():
+    from app.orchestrator import _build_targeted_cgfp_article_queries
+
+    assert _build_targeted_cgfp_article_queries("C'est quoi l'IFSE ?", "FPT") == [
+        "article L714-4", "article L714-5", "article L714-6",
+        "article L714-7", "article L714-8",
+    ]
+    assert _build_targeted_cgfp_article_queries("C'est quoi l'IFSE ?", "FPE") == []

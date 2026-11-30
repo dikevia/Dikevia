@@ -225,6 +225,34 @@ _TOPICS: tuple[dict[str, Any], ...] = (
         "exclude_unless_anchor": (),
     },
     {
+        "key": "ifse_rifseep",
+        "triggers": (
+            "ifse", "rifseep", "regime indemnitaire",
+            "indemnite de fonctions", "indemnite de fonctions de sujetions et d expertise",
+        ),
+        "expansion": (
+            "IFSE indemnité de fonctions de sujétions et d'expertise RIFSEEP "
+            "régime indemnitaire territorial décret 91-875 équivalence "
+            "délibération locale groupes de fonctions sujétions expertise "
+            "CGFP articles L714-4 à L714-13"
+        ),
+        "anchors": (
+            "indemnite de fonctions", "indemnite de fonctions de sujetions et d expertise",
+            "regime indemnitaire", "rifseep", "decret 91 875",
+            "groupe de fonctions", "sujetions", "expertise",
+        ),
+        "boosts": {
+            "indemnite de fonctions": 22.0,
+            "regime indemnitaire": 12.0,
+            "rifseep": 12.0,
+            "decret 91 875": 14.0,
+            "groupe de fonctions": 8.0,
+            "sujetions": 6.0,
+            "expertise": 6.0,
+        },
+        "exclude_unless_anchor": (),
+    },
+    {
         "key": "remuneration",
         "triggers": (
             "remuneration", "traitement indiciaire", "salaire", "prime", "indemnite",
@@ -632,6 +660,13 @@ def _matching_topics(query: str) -> list[dict[str, Any]]:
     ]
     if focused_health:
         return focused_health
+
+    # IFSE/RIFSEEP is a specific indemnity regime. Its dedicated legal
+    # anchors must not be diluted by the generic remuneration vocabulary,
+    # which otherwise promotes unrelated CGFP provisions.
+    ifse = [topic for topic in matched if topic["key"] == "ifse_rifseep"]
+    if ifse:
+        return ifse
 
     # Overtime/IHTS is a specific compensation topic. Do not also activate
     # generic remuneration and working-time topics for the same phrase,
