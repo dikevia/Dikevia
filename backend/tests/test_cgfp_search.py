@@ -621,6 +621,7 @@ def test_snapshot_citation_integrity_handles_non_mapping_payloads():
 
 
 def test_cgfp_concept_reranking_retains_lexical_provenance_without_pinning_order(monkeypatch):
+    """Lexical leaders remain traceable but are not pinned above concept matches."""
     from app.cgfp_relevance import search_cgfp as search_ranked_cgfp
 
     lexical_results = [
