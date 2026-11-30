@@ -50,7 +50,7 @@ FPT_RETRIEVAL_CASES = [
     ),
     (
         "C’est quoi l’IFSE ?",
-        ("régime indemnitaire", "décret 91-875"),
+        ("IFSE indemnité de fonctions", "décret 2014-513", "décret 91-875"),
     ),
     (
         "Dans mon service on n'est pas assez nombreux.",
