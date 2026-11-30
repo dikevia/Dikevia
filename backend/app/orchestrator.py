@@ -118,33 +118,35 @@ def _citation_is_valid(source: dict) -> bool:
 
 
 def _fallback_sources_for_display(sources: list[dict], limit: int = 3) -> list[dict]:
-    """Show only a few verified, on-topic primary sources when no answer is validated."""
+    """Display relevant retrieval leads without promoting them to legal evidence.
+
+    Snapshots, repealed versions and sources with incomplete temporal/citation
+    validation may be shown as unverified leads, but remain excluded from AI
+    evidence and legal claims. Only explicitly irrelevant sources are suppressed.
+    """
     if not isinstance(sources, list) or limit < 1:
         return []
-    allowed_types = {
-        "LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT",
-    }
     selected = []
     seen = set()
     for source in sources:
         if not isinstance(source, dict):
             continue
-        source_id = str(source.get("source_id") or "")
         if (
-            source.get("source_type") not in allowed_types
-            or source.get("research_axis_relevant") is not True
-            or source.get("analysis_eligible") is not True
-            or not _citation_is_valid(source)
-            or (source_id and source_id in seen)
+            source.get("research_axis_relevant") is False
+            or source.get("topic_relevant") is False
+            or source.get("ihts_relevant") is False
         ):
             continue
-        if source_id:
-            seen.add(source_id)
+        source_id = str(source.get("source_id") or "")
+        identity = source_id or str(source.get("title") or "")
+        if identity and identity in seen:
+            continue
+        if identity:
+            seen.add(identity)
         selected.append(source)
         if len(selected) >= limit:
             break
     return selected
-
 
 def _temporal_reservation_messages(sources: list[dict]) -> list[str]:
     """Build user-facing limits for dated official sources whose version is unproven."""
@@ -3000,7 +3002,7 @@ class LegalOrchestrator:
                     )
             fallback_sources = _fallback_sources_for_display(sources)
             if fallback_sources:
-                lines.append("\nQuelques sources officielles pertinentes ont été retrouvées, mais elles ne suffisent pas à valider une réponse :")
+                lines.append("\nSources retrouvées (pistes documentaires, non validées comme fondement d’une réponse) :")
                 for source in fallback_sources:
                     title = " ".join(str(source.get("title") or "Source juridique").split())[:250]
                     reference = source.get("article") or source.get("official_number")
@@ -3008,7 +3010,7 @@ class LegalOrchestrator:
                         title += f" — réf. {reference}"
                     lines.append(f"• {title}")
             else:
-                lines.append("Aucune source officielle suffisamment pertinente et vérifiable n'a permis de répondre.")
+                lines.append("Aucune source documentaire pertinente n'a été conservée pour cette recherche.")
             lines.append(
                 "\nAucune conclusion juridique n'est formulée. Vous pouvez préciser le mécanisme ou le point exact "
                 "qui vous intéresse ; les sources doivent ensuite être vérifiées au regard de leur version, "
