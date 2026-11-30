@@ -123,6 +123,38 @@ async def test_nonexistent_article_abstains_before_any_gemini_call(monkeypatch):
     assert any("Référence exacte L999-999" in item for item in response.missing_information)
 
 
+@pytest.mark.asyncio
+async def test_hierarchical_report_asks_clarification_before_gemini_or_retrieval(monkeypatch):
+    from app import orchestrator as orchestrator_module
+    from app.orchestrator import LegalOrchestrator
+    from app.schemas import AskRequest
+
+    async def forbidden_gemini_call(**kwargs):
+        raise AssertionError("Gemini ne doit pas être appelé avant la clarification.")
+
+    monkeypatch.setattr(orchestrator_module, "plan_legal_research", forbidden_gemini_call)
+
+    response = await LegalOrchestrator().ask(
+        AskRequest(
+            employer="NATIONAL",
+            question="Mon chef m as fait un rapport, puis-je le contester ?",
+        ),
+        organization_id="00000000-0000-0000-0000-000000000001",
+        conn=None,
+    )
+
+    expected = (
+        "Pour vous répondre correctement, savez-vous si ce rapport est simplement "
+        "un document interne, s'il a été versé à votre dossier individuel, ou s'il "
+        "s'inscrit dans une enquête administrative ou une procédure disciplinaire ?"
+    )
+    assert response.verification_status == "NON_VERIFIE"
+    assert response.answer == expected
+    assert response.clarification_question == expected
+    assert response.sources == []
+    assert response.ai_usage_events == []
+
+
 
 def test_municipal_employment_case_law_is_in_scope():
     result = classify_public_service_scope({
