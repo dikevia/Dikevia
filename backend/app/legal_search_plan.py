@@ -19,7 +19,7 @@ _DIRECT_ARTICLE_LOOKUP = re.compile(
 _TOPIC_EXPANSIONS = (
     (
         ("rapport hierarchique", "rapport contre moi", "rapport fait contre moi",
-         "mon chef a fait un rapport", "mon superieur a fait un rapport",
+         "mon chef m a fait un rapport", "mon chef m as fait un rapport", "mon superieur m a fait un rapport", "mon superieur m as fait un rapport", "mon superieur m a redige un rapport", "mon superieur m as redige un rapport", "mon superieur m a transmis un rapport", "mon superieur m as transmis un rapport", "mon chef m a redige un rapport", "mon chef m as redige un rapport", "mon chef m a transmis un rapport", "mon chef m as transmis un rapport", "mon chef a fait un rapport", "mon superieur a fait un rapport",
          "rapport a charge", "rapport defavorable", "rapport circonstancie",
          "contester un rapport de mon chef", "contester le rapport de mon superieur"),
         "fonctionnaire territorial rapport hierarchique redige par superieur autorite territoriale "
@@ -427,7 +427,7 @@ _TOPIC_RESEARCH_AXES = (
     ),
     (
         ("rapport hierarchique", "rapport contre moi", "rapport fait contre moi",
-         "mon chef a fait un rapport", "mon superieur a fait un rapport",
+         "mon chef m a fait un rapport", "mon chef m as fait un rapport", "mon superieur m a fait un rapport", "mon superieur m as fait un rapport", "mon superieur m a redige un rapport", "mon superieur m as redige un rapport", "mon superieur m a transmis un rapport", "mon superieur m as transmis un rapport", "mon chef m a redige un rapport", "mon chef m as redige un rapport", "mon chef m a transmis un rapport", "mon chef m as transmis un rapport", "mon chef a fait un rapport", "mon superieur a fait un rapport",
          "rapport a charge", "rapport defavorable", "rapport circonstancie",
          "contester un rapport de mon chef", "contester le rapport de mon superieur"),
         (
@@ -946,7 +946,7 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
         _contains_trigger(folded, marker)
         for marker in (
             "rapport hierarchique", "rapport contre moi", "rapport fait contre moi",
-            "mon chef a fait un rapport", "mon superieur a fait un rapport",
+            "mon chef m a fait un rapport", "mon chef m as fait un rapport", "mon superieur m a fait un rapport", "mon superieur m as fait un rapport", "mon superieur m a redige un rapport", "mon superieur m as redige un rapport", "mon superieur m a transmis un rapport", "mon superieur m as transmis un rapport", "mon chef m a redige un rapport", "mon chef m as redige un rapport", "mon chef m a transmis un rapport", "mon chef m as transmis un rapport", "mon chef a fait un rapport", "mon superieur a fait un rapport",
             "rapport a charge", "rapport defavorable", "rapport circonstancie",
             "contester un rapport de mon chef", "contester le rapport de mon superieur",
         )

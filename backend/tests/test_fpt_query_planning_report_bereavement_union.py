@@ -5,6 +5,24 @@ from app.legal_search_plan import (
 )
 
 
+def test_personal_report_wording_with_object_pronoun_is_routed_to_report_research():
+    from app.orchestrator import classify_question_intent
+
+    questions = (
+        "Mon chef m as fait un rapport, puis-je le contester ?",
+        "Mon chef m'a fait un rapport, puis-je le contester ?",
+        "Mon supérieur m'a transmis un rapport, puis-je le contester ?",
+    )
+    for question in questions:
+        axes = build_official_research_axes(question)
+        queries = build_official_search_queries(question)
+        assert len(axes) == 3
+        assert any("L137-1" in axis and "L137-4" in axis for axis in axes)
+        assert any("L532-4" in axis and "L532-9" in axis for axis in axes)
+        assert len(queries) >= 3
+        assert any("dossier individuel" in query for query in queries)
+        assert classify_question_intent(question) == "PERSONAL_CASE"
+
 def test_hierarchical_report_question_gets_three_independent_research_axes():
     question = "Mon chef a fait un rapport contre moi, puis-je le contester ?"
     axes = build_official_research_axes(question)
