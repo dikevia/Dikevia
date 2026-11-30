@@ -347,6 +347,45 @@ def clarification_for_union_assistance_summons(question: str) -> str | None:
         "procédure (par exemple une enquête administrative) ?"
     )
 
+def clarification_for_hierarchical_report(question: str) -> str | None:
+    """Ask how a personal hierarchical report is being used when evidence is insufficient."""
+    folded = _fold(str(question or ""))
+    personal_report_markers = (
+        "mon chef m a fait un rapport",
+        "mon chef m as fait un rapport",
+        "mon chef m a redige un rapport",
+        "mon chef m as redige un rapport",
+        "mon chef m a transmis un rapport",
+        "mon chef m as transmis un rapport",
+        "mon superieur m a fait un rapport",
+        "mon superieur m as fait un rapport",
+        "mon superieur m a redige un rapport",
+        "mon superieur m as redige un rapport",
+        "mon superieur m a transmis un rapport",
+        "mon superieur m as transmis un rapport",
+        "rapport de mon chef",
+        "rapport de mon superieur",
+        "rapport contre moi",
+    )
+    if not any(_contains_trigger(folded, marker) for marker in personal_report_markers):
+        return None
+
+    usage_is_specified = any(_contains_trigger(folded, marker) for marker in (
+        "rapport interne", "document interne", "verse au dossier",
+        "dossier individuel", "procedure disciplinaire", "sanction disciplinaire",
+        "enquete administrative", "enquete interne", "decision administrative",
+        "decision faisant grief",
+    ))
+    if usage_is_specified:
+        return None
+
+    return (
+        "Pour vous répondre correctement, savez-vous si ce rapport est simplement "
+        "un document interne, s'il a été versé à votre dossier individuel, ou s'il "
+        "s'inscrit dans une enquête administrative ou une procédure disciplinaire ?"
+    )
+
+
 def _is_therapeutic_part_time_question(question: str) -> bool:
     folded = _fold(str(question or ""))
     return any(
