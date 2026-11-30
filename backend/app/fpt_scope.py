@@ -829,7 +829,8 @@ def is_topic_relevant_source(
         "droit d etre entendu", "consultation des pieces",
     )
     unclassified_report_context = (
-        not source_topics
+        "REPORT_HIERARCHICAL_CONTESTATION" in question_topics
+        and not source_topics
         and any(_fold(marker) in source_text_folded for marker in report_context_markers)
     )
     source_article_ref = _fold(str(source.get("article") or source.get("article_id") or ""))
