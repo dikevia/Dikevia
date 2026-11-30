@@ -210,3 +210,20 @@ def test_irrelevant_ihts_search_hits_are_hidden_from_user_facing_sources():
     ]
     visible = filter_irrelevant_sources_for_display(sources)
     assert [item["title"] for item in visible] == ["Décret IHTS", "Délibération locale"]
+
+
+
+def test_answer_status_note_only_mentions_cgfp_snapshot_when_cited():
+    from app.orchestrator import _build_answer_status_note
+
+    ordinary = _build_answer_status_note([
+        {"source_type": "LEGIFRANCE_LODA", "title": "Décret n° 2006-779"}
+    ])
+    assert "snapshot du CGFP" not in ordinary
+    assert "traçabilité des citations" in ordinary
+
+    with_snapshot = _build_answer_status_note([
+        {"source_type": "CGFP_SNAPSHOT", "title": "CGFP"}
+    ])
+    assert "snapshot du CGFP" in with_snapshot
+    assert "version historique" in with_snapshot
