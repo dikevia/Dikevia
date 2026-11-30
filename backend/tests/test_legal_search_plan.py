@@ -16,6 +16,18 @@ def test_nbi_question_targets_official_fpt_implementing_decrees():
     assert all(len(query) <= 500 for query in queries)
 
 
+def test_ifse_definition_targets_the_official_decree_notice_and_fpt_equivalence():
+    queries = build_official_search_queries("C'est quoi l'IFSE dans la fonction publique territoriale ?")
+    joined = " ".join(queries).casefold()
+
+    assert "notice du décret 2014-513" in joined
+    assert "indemnité de fonctions de sujétions et d'expertise" in joined
+    assert "complément indemnitaire annuel" in joined
+    assert "décret 91-875" in joined
+    assert "équivalence" in joined
+    assert all(len(query) <= 500 for query in queries)
+
+
 def test_annual_evaluation_contestation_targets_cgfp_and_territorial_implementing_decree():
     question = "Mon agent de maîtrise m'as fait une évaluation annuelle à charge, puis-je la contester ?"
     query = build_official_search_query(question)
