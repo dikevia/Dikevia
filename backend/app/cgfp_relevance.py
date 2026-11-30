@@ -681,8 +681,7 @@ def _matching_topics(query: str) -> list[dict[str, Any]]:
             topic_query += " " + normalize(legal)
     matched = [
         topic for topic in _TOPICS
-        if any(_contains_normalized_phrase(trigger, topic_query) for trigger in topic["triggers"])
-        or any(_trigger_matches(topic_query, trigger) for trigger in topic["triggers"])
+        if any(_trigger_matches(topic_query, trigger) for trigger in topic["triggers"])
     ]
     # Health-related routes are intentionally specific. If the question
     # explicitly names CITIS or therapeutic part-time, do not dilute retrieval
