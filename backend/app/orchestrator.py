@@ -2516,8 +2516,8 @@ class LegalOrchestrator:
             )
             if temporal_reservations:
                 early_answer += (
-                    "\\n\\nRéserves temporelles à prendre en compte :\\n"
-                    + "\\n".join(f"• {message}" for message in temporal_reservations)
+                    "\n\nRéserves temporelles à prendre en compte :\n"
+                    + "\n".join(f"• {message}" for message in temporal_reservations)
                 )
             return AskResponse(
                 request_id=request_id,
