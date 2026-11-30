@@ -2419,6 +2419,7 @@ class LegalOrchestrator:
         # Classification is computed before the model call so the prompt receives
         # the legal-source family and the limitations attached to each document.
         sources = assess_source_set(sources)["sources"]
+        temporal_reservations = _temporal_reservation_messages(sources)
         # Record why official candidates are excluded before the display filter
         # removes them. Logs contain IDs and reason codes only, never source text.
         _log_source_exclusions(sources, "pre_display_filter")
@@ -2464,7 +2465,7 @@ class LegalOrchestrator:
             missing = ["Aucune disposition législative ou réglementaire exploitable n'a été récupérée.",
                 "Recherche officielle Légifrance/PISTE et vérification des textes réglementaires complémentaires.",
                 "Recherche de jurisprudence pertinente et vérification des sources locales applicables."]
-            missing.extend(_temporal_reservation_messages(sources))
+            missing.extend(temporal_reservations)
             if parsed_date is not None:
                 missing.insert(0, f"Date des faits déclarée : {parsed_date.isoformat()}.")
             else:
@@ -2522,7 +2523,7 @@ class LegalOrchestrator:
             "Vérifier les dispositions réglementaires, décrets et textes spéciaux liés à la question.",
             "Rechercher et vérifier la jurisprudence pertinente si elle peut modifier l'analyse.",
             "Vérifier les actes locaux, délibérations et accords applicables à l'employeur concerné."]
-        missing.extend(_temporal_reservation_messages(sources))
+        missing.extend(temporal_reservations)
         if permanent_issue:
             missing.insert(0, permanent_issue)
         if cgfp_issue:
@@ -2990,6 +2991,14 @@ class LegalOrchestrator:
                 "de leur champ d'application et, si nécessaire, des règles locales."
             )
             answer = "\n".join(lines)
+
+        # Temporal limits must be visible in the answer itself as well as in the
+        # structured missing_information field; clients may not surface that field.
+        if temporal_reservations:
+            answer += (
+                "\n\nRéserves temporelles à prendre en compte :\n"
+                + "\n".join(f"• {message}" for message in temporal_reservations)
+            )
 
         # Apply the display filter after legal analysis and validation. The
         # earlier relevance guard already excluded explicitly unrelated sources
