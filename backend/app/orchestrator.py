@@ -3593,6 +3593,16 @@ class LegalOrchestrator:
                         "Une date personnelle n'est pas nécessaire pour cette question générale. "
                         "La recherche porte sur les règles actuelles ; une version historique ne sera vérifiée que si elle devient déterminante."
                     )
+            # Display the actual research queries, not inferred legal conclusions.
+            # Keep these explicitly separate from validated citations.
+            documentary_axes = list(dict.fromkeys(
+                " ".join(query.split())[:250]
+                for query in research_queries
+                if isinstance(query, str) and query.strip()
+            ))[:5]
+            if documentary_axes:
+                lines.append("\nAxes de recherche documentaire à vérifier (hypothèses de travail, non conclusions juridiques) :")
+                lines.extend(f"• {axis}" for axis in documentary_axes)
             fallback_sources = _fallback_sources_for_display(sources)
             if fallback_sources:
                 lines.append("\nSources retrouvées (pistes documentaires, non validées comme fondement d’une réponse) :")
