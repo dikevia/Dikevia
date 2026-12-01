@@ -1791,6 +1791,61 @@ class LegalOrchestrator:
                 ),
             }, None
 
+        async def search_indexed_documents(
+            queries: list[str], *, include_vector: bool,
+        ) -> tuple[list[list[dict]], bool]:
+            """Search Neon independently of PISTE; preserve tenant RLS context.
+
+            Queries on one asyncpg connection stay sequential. PISTE runs on
+            separate HTTP connections while this task is awaiting PostgreSQL.
+            """
+            if conn is None:
+                return [], False
+            search_started_at = time.perf_counter()
+            results_by_query: list[list[dict]] = []
+            any_failed = False
+            for query in queries:
+                try:
+                    result = await search_legal_corpus(
+                        conn, query, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Recherche Neon indisponible (request_id=%s error_type=%s)",
+                        request_id, type(exc).__name__,
+                    )
+                    any_failed = True
+                    results_by_query.append([])
+                else:
+                    if not isinstance(result, list):
+                        any_failed = True
+                        result = []
+                    results_by_query.append(result)
+            if include_vector and settings.vector_search_enabled and request.query_embedding is not None:
+                try:
+                    vector_results = await search_legal_corpus(
+                        conn, request.question, effective_date,
+                        limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
+                        query_embedding=request.query_embedding,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Recherche vectorielle Neon indisponible (request_id=%s error_type=%s)",
+                        request_id, type(exc).__name__,
+                    )
+                    any_failed = True
+                else:
+                    if isinstance(vector_results, list):
+                        results_by_query.insert(0, vector_results)
+                    else:
+                        any_failed = True
+            logger.info(
+                "JURIS_NEON_RETRIEVAL request_id=%s queries=%d hits=%d elapsed_ms=%d",
+                request_id, len(queries), sum(map(len, results_by_query)),
+                round((time.perf_counter() - search_started_at) * 1000),
+            )
+            return results_by_query, any_failed
+
         async def search_official_pillars(cgfp_article_queries: list[str] | None = None):
             nonlocal code_research_queries, regulatory_queries
             if not legifrance.configured:
@@ -2000,9 +2055,15 @@ class LegalOrchestrator:
             *_cgfp_article_discovery_queries(found, request.public_service),
         ]))
 
-        # Official legal texts and administrative case law remain the
-        # authoritative verification path.
-        official_result = await search_official_pillars_with_deadline(cgfp_article_queries)
+        # Run the official network search and the tenant-scoped Neon index
+        # simultaneously. When PISTE reaches its budget, the local passages
+        # are already available rather than starting from zero afterwards.
+        initial_document_queries = list(research_queries)
+        (official_result, indexed_presearch) = await asyncio.gather(
+            search_official_pillars_with_deadline(cgfp_article_queries),
+            search_indexed_documents(initial_document_queries, include_vector=True),
+        )
+        stored_by_query, stored_search_failed = indexed_presearch
         (
             live_sources, regulatory_sources, case_law_sources,
             live_issue, regulatory_issue, case_law_issue, temporal_issue, search_warnings,
@@ -2347,52 +2408,27 @@ class LegalOrchestrator:
         permanent_issue = None
         if conn is not None:
             try:
-                stored_by_query = []
-                stored_search_failed = False
-                # One asyncpg connection cannot run concurrent queries; keep the
-                # independent corpus searches sequential on this tenant-safe connection.
-                for query in research_queries:
-                    try:
-                        result = await search_legal_corpus(
-                            conn, query, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
-                        )
-                    except Exception as exc:
-                        logger.warning("Recherche du corpus juridique en échec (request_id=%s, query_length=%s, error_type=%s).", request_id, len(query), type(exc).__name__)
-                        stored_search_failed = True
-                        stored_by_query.append([])
-                    else:
-                        stored_by_query.append(result if isinstance(result, list) else [])
-                        if not isinstance(result, list):
-                            stored_search_failed = True
-                # The client computes the user's original-question embedding locally.
-                # Generated research axes remain lexical so no server-side model is loaded.
-                if settings.vector_search_enabled and request.query_embedding is not None:
-                    vector_started_at = time.perf_counter()
-                    try:
-                        vector_results = await search_legal_corpus(
-                            conn, request.question, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
-                            query_embedding=request.query_embedding,
-                        )
-                    except Exception as exc:
-                        logger.warning("Recherche vectorielle indisponible ; maintien du repli lexical (request_id=%s, error_type=%s).", request_id, type(exc).__name__)
-                        stored_search_failed = True
-                    else:
-                        vector_results = vector_results if isinstance(vector_results, list) else []
-                        stored_by_query.insert(0, vector_results)
-                        logger.info(
-                            "Recherche vectorielle exécutée (request_id=%s, result_count=%s, elapsed_ms=%s).",
-                            request_id, len(vector_results),
-                            round((time.perf_counter() - vector_started_at) * 1000),
-                        )
-                elif not settings.vector_search_enabled:
-                    logger.info("Recherche vectorielle non exécutée : feature flag désactivé (request_id=%s).", request_id)
-                else:
-                    logger.info("Recherche vectorielle non exécutée : vecteur navigateur absent (request_id=%s).", request_id)
+                # The initial lexical/vector search was completed concurrently
+                # with Légifrance. Model-added research axes, if any, can still
+                # contribute late candidates without repeating initial queries.
+                additional_document_queries = [
+                    query for query in research_queries
+                    if query not in initial_document_queries
+                ]
+                if additional_document_queries:
+                    refined_results, refined_failed = await search_indexed_documents(
+                        additional_document_queries, include_vector=False,
+                    )
+                    stored_by_query.extend(refined_results)
+                    stored_search_failed = stored_search_failed or refined_failed
                 stored = select_multi_source_chunks(
                     stored_by_query, limit=LEGAL_CORPUS_INTERLEAVED_LIMIT,
                 )
                 if stored_search_failed:
-                    permanent_issue = "La recherche dans le corpus juridique permanent a échoué pour au moins un axe ; les résultats disponibles sont partiels."
+                    permanent_issue = (
+                        "La recherche dans le corpus juridique permanent a échoué "
+                        "pour au moins un axe ; les résultats disponibles sont partiels."
+                    )
                 for item in stored:
                     source_document_kind = item.get("document_kind")
                     source_decision_date = item.get("signature_date")
