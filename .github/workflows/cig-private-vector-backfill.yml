@@ -1,0 +1,104 @@
+name: Private CIG PDF vector backfill (Neon test only)
+
+# This workflow runs only on its initial addition/change; regular main commits
+# and application deployments do not repeat it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cig-private-vector-backfill.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dikevia-cig-private-embeddings-once
+  cancel-in-progress: false
+
+jobs:
+  embed-private-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: staging
+    env:
+      LEGAL_CORPUS_INGEST_DATABASE_URL: ${{ secrets.LEGAL_CORPUS_INGEST_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install existing free local CPU embedding dependencies
+        run: |
+          python -m pip install --disable-pip-version-check asyncpg -r backend/requirements-embeddings.txt
+      - name: Verify secret, Neon test marker, source isolation and missing count
+        run: |
+          python - <<'PY'
+          import asyncio
+          import os
+          import asyncpg
+
+          async def main():
+              dsn = os.getenv("LEGAL_CORPUS_INGEST_DATABASE_URL", "")
+              if not dsn:
+                  raise RuntimeError("Missing staging ingestion secret: no database writes attempted.")
+              conn = await asyncpg.connect(dsn, command_timeout=60)
+              try:
+                  async with conn.transaction(readonly=True):
+                      role = await conn.fetchval("SELECT current_user")
+                      marker = await conn.fetchval("SELECT marker FROM public.dikevia_staging_guard")
+                      row = await conn.fetchrow("""
+                        SELECT count(*) FILTER(WHERE d.source_id LIKE 'BIP:%') AS private_chunks,
+                               count(*) FILTER(WHERE d.source_id LIKE 'BIP:%' AND
+                                   d.raw_metadata ->> 'private_test_only'='true' AND
+                                   c.embedding_384 IS NULL) AS private_missing,
+                               count(*) FILTER(WHERE d.source_id NOT LIKE 'BIP:%' AND
+                                   c.embedding_384 IS NULL) AS nonprivate_missing,
+                               count(*) FILTER(WHERE d.source_id LIKE 'BIP:%' AND
+                                   COALESCE(d.raw_metadata ->> 'private_test_only','false')!='true') AS unisolated
+                        FROM public.legal_chunks c
+                        JOIN public.legal_document_versions v ON v.id=c.version_id
+                        JOIN public.legal_documents d ON d.id=v.document_id
+                      """)
+                      assert role == "cfdt_juris_ingest", "Dedicated ingestion role required"
+                      assert marker == "br-billowing-haze-bd5a1cns", "Test branch marker mismatch"
+                      assert row["private_chunks"] == 782, "Expected 782 CIG passages"
+                      assert row["nonprivate_missing"] == 0, "Other incomplete data: refuse broad backfill"
+                      assert row["unisolated"] == 0, "CIG rights isolation missing"
+                      print({"stage_verified": True, "private_chunks": row["private_chunks"],
+                             "private_missing": row["private_missing"], "nonprivate_missing": 0})
+              finally:
+                  await conn.close()
+          asyncio.run(main())
+          PY
+      - name: Generate the missing vectors using the existing MiniLM model
+        run: python scripts/generate_legal_embeddings.py --batch-size 16 --max-chunks 782
+      - name: Verify all 782 CIG chunks now carry matching 384d vectors
+        run: |
+          python - <<'PY'
+          import asyncio
+          import os
+          import asyncpg
+
+          async def main():
+              conn = await asyncpg.connect(os.environ["LEGAL_CORPUS_INGEST_DATABASE_URL"])
+              try:
+                  row = await conn.fetchrow("""
+                    SELECT count(*) AS total,
+                           count(c.embedding_384) AS embedded,
+                           count(*) FILTER (
+                             WHERE c.embedding_384 IS NOT NULL AND (
+                                c.embedding_384_model != 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'
+                                OR c.embedding_384_dimensions != 384)) AS inconsistent
+                    FROM public.legal_chunks c
+                    JOIN public.legal_document_versions v ON v.id=c.version_id
+                    JOIN public.legal_documents d ON d.id=v.document_id
+                    WHERE d.source_id LIKE 'BIP:%'
+                  """)
+                  print({"total": row["total"], "embedded": row["embedded"],
+                         "inconsistent": row["inconsistent"]})
+                  assert row["total"] == 782 and row["embedded"] == 782
+                  assert row["inconsistent"] == 0
+              finally:
+                  await conn.close()
+          asyncio.run(main())
+          PY
