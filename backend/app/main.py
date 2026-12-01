@@ -491,6 +491,10 @@ class _TenantScopedReadConnection:
                     "SELECT set_config('app.private_cig_corpus',$1,true)",
                     "on" if self._include_private_cig else "off",
                 )
+                # Increase ANN recall only for hybrid corpus queries with a vector.
+                # Transaction-local setting is reset before returning to the pool.
+                if "vector_ranked AS (" in query and len(args) >= 4 and args[3] is not None:
+                    await conn.execute("SET LOCAL hnsw.ef_search = 160")
                 return await conn.fetch(query, *args)
 
 
