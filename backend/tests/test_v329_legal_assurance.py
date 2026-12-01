@@ -1054,3 +1054,50 @@ def test_unregistered_other_official_document_cannot_support_a_legal_claim():
         public_service="FPT",
     )
     assert result["valid"] is False
+
+
+def test_claim_evidence_rejects_source_from_a_different_research_axis():
+    from app.legal_assurance import validate_claim_evidence
+
+    source = _verified_evidence_source()
+    axis_overtime = "heures supplémentaires et IHTS"
+    axis_sick_leave = "congé maladie"
+    source["research_axis_matches"] = [axis_overtime]
+    payload = _evidence_claim(
+        "L'autorité territoriale veille à la santé et à la sécurité des agents.",
+        source["excerpt"],
+    )
+    payload["claims"][0]["axis"] = axis_sick_leave
+
+    result = validate_claim_evidence(
+        payload, [source],
+        required_axes=[axis_overtime, axis_sick_leave],
+    )
+
+    assert result["valid"] is False
+    assert result["claim_count"] == 0
+    assert "claim_0:source_not_matched_to_research_axis" in result["invalid_claims"]
+    assert result["uncovered_axes"] == [axis_overtime, axis_sick_leave]
+
+
+def test_claim_evidence_accepts_source_mapped_to_the_claims_own_axis():
+    from app.legal_assurance import validate_claim_evidence
+
+    source = _verified_evidence_source()
+    axis_overtime = "heures supplémentaires et IHTS"
+    axis_sick_leave = "congé maladie"
+    source["research_axis_matches"] = [axis_overtime]
+    payload = _evidence_claim(
+        "L'autorité territoriale veille à la santé et à la sécurité des agents.",
+        source["excerpt"],
+    )
+    payload["claims"][0]["axis"] = axis_overtime
+
+    result = validate_claim_evidence(
+        payload, [source],
+        required_axes=[axis_overtime, axis_sick_leave],
+    )
+
+    assert result["valid"] is True
+    assert result["claim_count"] == 1
+    assert result["uncovered_axes"] == [axis_sick_leave]
