@@ -1,4 +1,4 @@
-"""Import manually approved CIG BIP PDFs; dry run by default."""
+"""Index CIG BIP PDFs; private-test mode never asserts commercial reuse rights."""
 import argparse
 import asyncio
 import hashlib
@@ -52,7 +52,7 @@ def prepare(path):
                 raw_version_payload=dict(pdf_sha256=digest)), pages))
     return items
 
-async def apply(items, dsn):
+async def apply(items, dsn, *, private_test_only=False):
     import asyncpg
     validate_ingest_dsn(dsn)
     conn = await asyncpg.connect(dsn, command_timeout=180)
@@ -61,11 +61,21 @@ async def apply(items, dsn):
             policy = await conn.fetchrow("SELECT * FROM legal_source_registry WHERE source_key='CIG_PETITE_COURONNE'")
             if not policy or not policy["full_text_ingestion_allowed"] or not policy["metadata_ingestion_allowed"]:
                 raise ValueError("CIG registry does not permit import")
-            if policy["verification_status"] != "VERIFIED" or not policy["commercial_reuse_allowed"]:
+            if not private_test_only and (
+                policy["verification_status"] != "VERIFIED" or not policy["commercial_reuse_allowed"]
+            ):
                 raise ValueError("Commercial CIG import requires verified source rights and commercial reuse permission")
             for item, pages in items:
-                item["raw_metadata"].update(source_registry_status="REUSE_APPROVED", reuse_status="REUSE_APPROVED")
-                result = await upsert_legal_document(conn, item)
+                if private_test_only:
+                    item["raw_metadata"].update(
+                        source_registry_status="CONDITIONAL",
+                        reuse_status="PRIVATE_TEST_NOT_VERIFIED",
+                        private_test_only=True,
+                        ingest_scope="PRIVATE_FOUNDER_TEST_ONLY",
+                    )
+                else:
+                    item["raw_metadata"].update(source_registry_status="REUSE_APPROVED", reuse_status="REUSE_APPROVED")
+                result = await upsert_legal_document(conn, item, private_test_only=private_test_only)
                 version = UUID(result["version_id"])
                 await conn.execute("DELETE FROM legal_chunks WHERE version_id=$1", version)
                 ordinal = 0
@@ -83,15 +93,17 @@ def main():
     parser.add_argument("--limit", type=int, default=3)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--confirm-resource-reuse", action="store_true")
+    parser.add_argument("--private-test-only", action="store_true", help="Private founder test; does not certify reuse rights")
     args = parser.parse_args()
     if not 1 <= args.limit <= 100:
         parser.error("limit must be 1..100")
     items = prepare(args.archive)
     print(json.dumps({"documents":len(items),"pages":sum(len(p) for _,p in items),"selected":args.limit,"apply":args.apply}))
     if args.apply:
-        if not args.confirm_resource_reuse:
+        if not args.private_test_only and not args.confirm_resource_reuse:
             parser.error("Individual resource reuse approval required")
-        asyncio.run(apply(items[:args.limit], os.environ["LEGAL_CORPUS_INGEST_DATABASE_URL"]))
+        asyncio.run(apply(items[:args.limit], os.environ["LEGAL_CORPUS_INGEST_DATABASE_URL"],
+            private_test_only=args.private_test_only))
 
 if __name__ == "__main__":
     main()
