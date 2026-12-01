@@ -14,3 +14,17 @@ backups/
 deploy/monitoring/alertmanager.yml
 .env.runtime
 .env.staging.runtime
+
+# Do not accidentally publish additional third-party archives or private keys.
+# Already-tracked historical files require a separate, reviewed migration.
+*.zip
+*.7z
+*.rar
+*.p12
+*.pfx
+*.pem
+*.jks
+*.keystore
+*.key
+*.apk
+*.aab
