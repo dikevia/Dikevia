@@ -24,6 +24,32 @@ def test_hierarchical_report_without_known_use_gets_targeted_clarification():
     ) is None
 
 
+def test_rqth_question_builds_cgfp_prevention_and_case_law_axes():
+    question = "J'ai une reconnaissance RQTH, puis-je demander un aménagement de poste ?"
+    queries = build_official_search_queries(question)
+    axes = build_official_research_axes(question)
+
+    assert any("CGFP article L131-8" in query for query in queries)
+    assert any("décret 85-603" in query and "article 24" in query for query in queries)
+    assert any("jurisprudence administrative" in query for query in queries)
+    assert any("L131-8" in axis for axis in axes)
+    assert any("médecin de prévention" in axis for axis in axes)
+    assert len(queries) <= 6
+
+
+def test_disability_topic_matches_plain_language_and_acronym_variants():
+    from app.legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
+    from app.legal_search_plan import _fold, _contains_trigger
+
+    for question in (
+        "J'ai une RQTH",
+        "Je suis reconnu travailleur handicapé",
+        "Je demande l'adaptation de mon poste",
+    ):
+        folded = _fold(question)
+        assert any(_contains_trigger(folded, trigger) for trigger in DISABILITY_WORKPLACE_TOPIC["triggers"])
+
+
 def test_nbi_question_targets_official_fpt_implementing_decrees():
     queries = build_official_search_queries("Qu'est-ce qu'une NBI ?")
     joined = " ".join(queries).casefold()
