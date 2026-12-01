@@ -61,8 +61,8 @@ async def apply(items, dsn):
             policy = await conn.fetchrow("SELECT * FROM legal_source_registry WHERE source_key='CIG_PETITE_COURONNE'")
             if not policy or not policy["full_text_ingestion_allowed"] or not policy["metadata_ingestion_allowed"]:
                 raise ValueError("CIG registry does not permit import")
-            if policy["verification_status"] not in ("APPROVED", "REUSE_APPROVED"):
-                raise ValueError("Explicit registry approval required before import")
+            if policy["verification_status"] != "VERIFIED" or not policy["commercial_reuse_allowed"]:
+                raise ValueError("Commercial CIG import requires verified source rights and commercial reuse permission")
             for item, pages in items:
                 item["raw_metadata"].update(source_registry_status="REUSE_APPROVED", reuse_status="REUSE_APPROVED")
                 result = await upsert_legal_document(conn, item)
