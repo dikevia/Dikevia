@@ -1,0 +1,138 @@
+"""Behavioral tests for real 100-question Juris benchmark collection.
+
+All tests use a fake transport: zero calls to Render, Auth0, Gemini or PISTE.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+SPEC = importlib.util.spec_from_file_location(
+    "run_authenticated_fpt_benchmark",
+    SCRIPTS / "run_authenticated_fpt_benchmark.py",
+)
+assert SPEC and SPEC.loader
+runner = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(runner)
+DATASET = ROOT / "docs" / "quality" / "fpt_chatbot_eval_v1.json"
+
+
+def _fake_transport(request):
+    payload = json.loads(request.data)
+    return 200, {
+        "request_id": "fake-request-not-a-real-legal-review",
+        "answer": "Réponse simulée (test de transport uniquement)",
+        "sources": [],
+        "verification_status": "NON_VERIFIE",
+        "conversation_id": "must-not-be-persisted",
+    }
+
+
+def _run(output, fake=_fake_transport, max_requests=3):
+    return runner.run(
+        dataset_path=str(DATASET), output=output,
+        base_url=runner.DEFAULT_URL,
+        access_token="test-access-token",
+        id_token="test-id-token",
+        organization_id="00000000-0000-0000-0000-000000000001",
+        max_requests=max_requests, delay_seconds=0,
+        request_func=fake,
+    )
+
+
+def test_auth0_headers_and_real_endpoint_contract():
+    request = runner.build_request(
+        runner.DEFAULT_URL,
+        "Quelle est la NBI ?",
+        "secret-access", "secret-identity",
+        "00000000-0000-0000-0000-000000000001",
+    )
+    assert request.full_url.endswith("/api/v1/chat/ask")
+    assert request.get_method() == "POST"
+    headers = dict(request.header_items())
+    assert headers["Authorization"] == "Bearer secret-access"
+    assert headers["X-oidc-id-token"] == "secret-identity"
+    assert headers["X-organization-id"] == "00000000-0000-0000-0000-000000000001"
+    assert json.loads(request.data)["public_service"] == "FPT"
+
+
+def test_100_case_benchmark_collects_only_genuine_api_records(tmp_path):
+    output = tmp_path / "responses.jsonl"
+    summary = _run(output, max_requests=100)
+    assert summary["real_responses_collected"] == 100
+    assert summary["cases_remaining"] == 0
+    assert summary["legal_reliability_percentage"] is None
+    assert summary["legal_validation"] == "HUMAN_REVIEW_NOT_PERFORMED"
+    rows = runner.read_previous(output)
+    assert len(rows) == 100
+    assert rows["FPT-001"]["question"].startswith("Mon employeur")
+    assert all("conversation_id" not in row for row in rows.values())
+    text = output.read_text(encoding="utf-8")
+    assert "secret-access" not in text
+    assert "secret-identity" not in text
+    assert "test-access-token" not in text
+
+
+def test_resume_does_not_repeat_chargeable_requests(tmp_path):
+    output = tmp_path / "resume.jsonl"
+    first = _run(output, max_requests=2)
+    assert first["real_responses_collected"] == 2
+    second = _run(output, max_requests=2)
+    assert second["real_responses_collected"] == 4
+    assert len(runner.read_previous(output)) == 4
+
+
+@pytest.mark.parametrize("http_status", [401, 402, 403, 429])
+def test_stop_on_authentication_or_quota_error(tmp_path, http_status):
+    calls = []
+
+    def fail(request):
+        calls.append(request)
+        return http_status, {"detail": "quota"}
+
+    output = tmp_path / "denied.jsonl"
+    summary = _run(output, fake=fail)
+    assert len(calls) == 1
+    assert summary["real_responses_collected"] == 0
+    assert summary["halted_reason"] == "AUTH_OR_QUOTA_HTTP_" + str(http_status)
+    assert not output.read_text(encoding="utf-8").strip()
+
+
+def test_server_error_stops_before_burning_more_calls(tmp_path):
+    calls = []
+
+    def fail(request):
+        calls.append(request)
+        return 503, {"detail": "unavailable"}
+
+    result = _run(tmp_path / "failed.jsonl", fake=fail)
+    assert len(calls) == 1
+    assert result["halted_reason"] == "SERVER_HTTP_503"
+
+
+def test_no_credentials_or_non_https_base_are_rejected(tmp_path):
+    with pytest.raises(ValueError):
+        runner.require_safe_base_url("http://dikevia-vector-beta-staging.onrender.com")
+    with pytest.raises(ValueError):
+        runner.require_safe_base_url("https://example.com@attacker.test/")
+    with pytest.raises(ValueError, match="Session Auth0"):
+        runner.run(
+            dataset_path=str(DATASET), output=tmp_path / "file.jsonl",
+            base_url=runner.DEFAULT_URL,
+            access_token="", id_token="", organization_id="",
+        )
+
+
+def test_duplicate_benchmark_results_fail_closed(tmp_path):
+    output = tmp_path / "duplicate.jsonl"
+    row = json.dumps({"id": "FPT-001"})
+    output.write_text(row + "\n" + row + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="doublon"):
+        runner.read_previous(output)
