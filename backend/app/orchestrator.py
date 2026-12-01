@@ -2194,7 +2194,13 @@ class LegalOrchestrator:
         # official searches actually returned, identifies uncovered legal issues,
         # and may request a small number of genuinely new searches. It cannot
         # promote a result to evidence; the same official verification path runs again.
-        if research_plan is not None and not general_tpt_framework_question:
+        # Definitions use the initial evidence pass; reserve AI refinement for
+        # legal frameworks and individual cases where coverage may be complex.
+        if (
+            research_plan is not None
+            and not general_tpt_framework_question
+            and legal_context.get("requested_response_mode") != "GENERAL_DEFINITION"
+        ):
             first_pass_evidence = [
                 *live_sources, *regulatory_sources, *case_law_sources,
                 *(
