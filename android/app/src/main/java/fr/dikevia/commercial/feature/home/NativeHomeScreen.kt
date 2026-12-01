@@ -79,6 +79,7 @@ import fr.dikevia.commercial.designsystem.JurisOrbState
 import fr.dikevia.commercial.core.api.DikeviaOrganization
 import fr.dikevia.commercial.core.api.DikeviaInstanceSession
 import fr.dikevia.commercial.core.api.DikeviaConversation
+import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
 import org.json.JSONObject
 import org.json.JSONArray
 
@@ -443,6 +444,10 @@ fun NativeHomeScreen(
     isSpeaking: Boolean,
     onExportPdf: (String) -> Unit,
     onCreateZip: (List<JurisChatAttachment>) -> Unit,
+    benchmarkProgress: FptBenchmarkProgress,
+    onStartBenchmark: () -> Unit,
+    onStopBenchmark: () -> Unit,
+    onExportBenchmark: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var question by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
@@ -460,6 +465,7 @@ fun NativeHomeScreen(
     var openedSession by remember(authenticated, selectedOrganizationId) { mutableStateOf<DikeviaInstanceSession?>(null) }
     var instancePanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var contextPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
+    var benchmarkPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var conversationToDelete by remember(authenticated, selectedOrganizationId) { mutableStateOf<DikeviaConversation?>(null) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
@@ -676,6 +682,11 @@ fun NativeHomeScreen(
                         },
                         onContext = {
                             contextPanelOpen = true
+                            drawerScope.launch { drawerState.close() }
+                        },
+                        showBenchmark = authenticated && benchmarkProgress.available,
+                        onBenchmark = {
+                            benchmarkPanelOpen = true
                             drawerScope.launch { drawerState.close() }
                         },
                         onInstance = { code ->
@@ -1200,6 +1211,79 @@ fun NativeHomeScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { instancePanelOpen = false }) { Text("Fermer") }
+            }
+        )
+    }
+
+    if (benchmarkPanelOpen && !administrationEdition && benchmarkProgress.available) {
+        AlertDialog(
+            onDismissRequest = { benchmarkPanelOpen = false },
+            title = { Text("Benchmark juridique FPT", color = Navy) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Les 100 questions du référentiel sont intégrées. Juris les traite " +
+                            "automatiquement, une par une, sans saisie manuelle.",
+                        color = Navy
+                    )
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { benchmarkProgress.completed.toFloat() /
+                            benchmarkProgress.total.coerceAtLeast(1) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "${benchmarkProgress.completed} / ${benchmarkProgress.total} réponses recueillies",
+                        color = Navy,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (benchmarkProgress.message.isNotBlank()) {
+                        Text(
+                            benchmarkProgress.message,
+                            color = Color(0xFF52677C),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Text(
+                        "Les réponses sont sauvegardées sur cet appareil et peuvent être " +
+                            "exportées. Le résultat ne constitue pas un taux de fiabilité " +
+                            "juridique sans vérification des réponses par un juriste.",
+                        color = Color(0xFF52677C),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "L'application doit rester ouverte pendant l'exécution. " +
+                            "Chaque question utilise l'API Juris et son quota IA. " +
+                            "Aucun achat n'est déclenché. La collecte s'arrête sur " +
+                            "une limite ou une erreur; elle peut ensuite être reprise.",
+                        color = Color(0xFF52677C),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (benchmarkProgress.completed > 0 && !benchmarkProgress.running) {
+                        TextButton(onClick = onExportBenchmark) {
+                            Text("Exporter les réponses JSON", color = SteelBlue)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (benchmarkProgress.running) {
+                    TextButton(onClick = onStopBenchmark) {
+                        Text("Arrêter après cette réponse", color = SteelBlue)
+                    }
+                } else if (benchmarkProgress.completed < benchmarkProgress.total) {
+                    TextButton(onClick = onStartBenchmark) {
+                        Text(
+                            if (benchmarkProgress.completed > 0) "Reprendre"
+                            else "Lancer les 100 questions",
+                            color = SteelBlue
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { benchmarkPanelOpen = false }) {
+                    Text("Fermer")
+                }
             }
         )
     }
