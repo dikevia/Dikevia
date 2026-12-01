@@ -637,7 +637,7 @@ fun NativeHomeScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     // Keep the composer visible when the software keyboard is open.
                     .imePadding(),
-                color = Glacier
+                color = if (administrationEdition) Glacier else JurisVisuals.Background
             ) {
                 if (administrationEdition) {
                     Column(
@@ -657,159 +657,60 @@ fun NativeHomeScreen(
                     }
                 } else {
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxSize()
+                            .background(JurisVisuals.Background)
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("DIKÉVIA", color = Navy, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                                Text("JURIS · Assistance juridique", color = Navy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                if (selectedInstance != null) {
-                                    Text("Parcours actif : $selectedInstance", color = SteelBlue, style = MaterialTheme.typography.labelSmall)
-                                }
+                            IconButton(
+                                onClick = { drawerScope.launch { drawerState.open() } },
+                                modifier = Modifier.size(42.dp)
+                                    .semantics { contentDescription = "Ouvrir la navigation Dikévia" }
+                            ) { Text("☰", color = JurisVisuals.Accent, fontSize = 23.sp) }
+                            Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
+                                Text("DIKÉVIA", color = JurisVisuals.Muted,
+                                    fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.8.sp)
+                                Text(
+                                    if (selectedInstance == null) "JURIS" else "JURIS · " + selectedInstance,
+                                    color = JurisVisuals.Text,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
-                            TextButton(onClick = if (authenticated) onSignOut else onSignIn) {
-                                Text(if (authenticated) "Déconnexion" else "Se connecter", color = SteelBlue)
+                            TextButton(onClick = { contextPanelOpen = true }) {
+                                Text("Contexte", color = JurisVisuals.Accent, fontSize = 12.sp)
                             }
-                            TextButton(onClick = { contextPanelOpen = true }) { Text("Contexte", color = SteelBlue) }
-                            TextButton(onClick = { drawerScope.launch { drawerState.open() } }) { Text("☰", color = SteelBlue, fontWeight = FontWeight.Bold) }
-                        }
-
-                        val hasAssistantResponse = chatTranscript.any { it.role != "user" }
-                        if (!hasAssistantResponse) {
-                            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                if (chatTranscript.isNotEmpty()) {
-                                    Column(
-                                        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(chatScrollState),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        chatTranscript.forEach { message ->
-                                            Card(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                colors = CardDefaults.cardColors(containerColor = Color(0xFFE7F1FA)),
-                                                border = androidx.compose.foundation.BorderStroke(1.dp, Border),
-                                                shape = RoundedCornerShape(16.dp)
-                                            ) {
-                                                Column(Modifier.padding(15.dp)) {
-                                                    Text("Vous", color = SteelBlue, fontWeight = FontWeight.Bold)
-                                                    Spacer(Modifier.height(6.dp))
-                                                    Text(message.content, color = Navy, style = MaterialTheme.typography.bodyMedium)
-                                                    if (message.role != "user") {
-                                                        Spacer(Modifier.height(10.dp))
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                            IconButton(
-                                                                onClick = { clipboard.setText(AnnotatedString(message.content)) },
-                                                                modifier = Modifier.size(34.dp).semantics { contentDescription = "Copier la réponse" },
-                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Glacier, contentColor = Navy)
-                                                            ) { Text("⧉", fontSize = 17.sp) }
-                                                            IconButton(
-                                                                onClick = { onReadAloud(message.content) },
-                                                                modifier = Modifier.size(34.dp).semantics { contentDescription = "Écouter la réponse" },
-                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Glacier, contentColor = Navy)
-                                                            ) { Text("▶", fontSize = 13.sp) }
-                                                            IconButton(
-                                                                onClick = { onExportPdf(message.content) },
-                                                                modifier = Modifier.size(34.dp).semantics { contentDescription = "Exporter la réponse en PDF" },
-                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Glacier, contentColor = Navy)
-                                                            ) { Text("PDF", fontSize = 9.sp, fontWeight = FontWeight.Bold) }
-                                                            if (isSpeaking) IconButton(
-                                                                onClick = onStopReading,
-                                                                modifier = Modifier.size(34.dp).semantics { contentDescription = "Arrêter la lecture" },
-                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Glacier, contentColor = Navy)
-                                                            ) { Text("■", fontSize = 13.sp) }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
+                            if (authenticated) {
+                                IconButton(onClick = onSignOut,
+                                    modifier = Modifier.semantics {
+                                        contentDescription = "Se déconnecter"
                                     }
-                                }
-                                BoxWithConstraints(
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    // Adapt the orb to the real space left by the header and composer.
-                                    // This avoids clipping on compact phones and landscape layouts.
-                                    val orbDiameter = maxOf(
-                                        144.dp,
-                                        minOf(248.dp, maxWidth * 0.72f, maxHeight * 0.52f)
-                                    )
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        InteractiveJurisOrb(
-                                            state = orbState,
-                                            diameter = orbDiameter
-                                        )
-                                        Spacer(Modifier.height(12.dp))
-                                        Text(
-                                            "JURIS",
-                                            color = Navy,
-                                            fontSize = 26.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 3.sp
-                                        )
-                                        Spacer(Modifier.height(3.dp))
-                                        Text(
-                                            when (orbState) {
-                                                JurisOrbState.LISTENING -> "JURIS vous écoute…"
-                                                JurisOrbState.ANALYZING -> "Analyse de votre demande…"
-                                                JurisOrbState.SEARCHING -> "Recherche des sources juridiques…"
-                                                JurisOrbState.GENERATING -> "Préparation de la réponse…"
-                                                JurisOrbState.COMPLETED -> "Réponse terminée"
-                                                JurisOrbState.ERROR -> "Une difficulté est survenue"
-                                                JurisOrbState.READY -> "Votre assistant juridique territorial"
-                                            },
-                                            color = Color(0xFF52677C),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(chatScrollState),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                chatTranscript.forEach { message ->
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = if (message.role == "user") Color(0xFFE7F1FA) else Color.White
-                                        ),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
-                                        shape = RoundedCornerShape(16.dp)
-                                    ) {
-                                        Column(Modifier.padding(15.dp)) {
-                                            Text(
-                                                if (message.role == "user") "Vous" else "JURIS",
-                                                color = if (message.role == "user") SteelBlue else Navy,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Spacer(Modifier.height(6.dp))
-                                            Text(message.content, color = Navy, style = MaterialTheme.typography.bodyMedium)
-                                            if (message.role != "user") {
-                                                Spacer(Modifier.height(10.dp))
-                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) { Text("Copier") }
-                                                    TextButton(onClick = { onReadAloud(message.content) }) { Text("Écouter") }
-                                                    TextButton(onClick = { onExportPdf(message.content) }) { Text("PDF") }
-                                                    if (isSpeaking) TextButton(onClick = onStopReading) { Text("Arrêter") }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                if (sending) {
-                                    Text("JURIS analyse votre demande…", color = SteelBlue, style = MaterialTheme.typography.bodySmall)
+                                ) { Text("⇥", color = JurisVisuals.Muted, fontSize = 24.sp) }
+                            } else {
+                                TextButton(onClick = onSignIn) {
+                                    Text("Connexion", color = JurisVisuals.Accent, fontSize = 12.sp)
                                 }
                             }
                         }
+
+                        PremiumJurisConversation(
+                            messages = chatTranscript,
+                            state = orbState,
+                            sending = sending,
+                            status = chatStatus,
+                            scrollState = chatScrollState,
+                            speaking = isSpeaking,
+                            onCopy = { clipboard.setText(AnnotatedString(it)) },
+                            onRead = onReadAloud,
+                            onExport = onExportPdf,
+                            onStopReading = onStopReading,
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
 
                         Column(
                             modifier = Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp)).padding(10.dp),
