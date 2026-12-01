@@ -123,16 +123,20 @@ _TOPICS: tuple[dict[str, Any], ...] = (
         "triggers": (
             "citis", "conge pour invalidite temporaire imputable au service",
             "invalidite temporaire imputable au service", "accident de service",
+            "accident de travail", "accident du travail", "chute au travail",
+            "chute pendant le service", "tombe au travail", "tombee au travail",
+            "blesse au travail", "blessee au travail", "glisse au travail",
         ),
         "expansion": (
             "congé pour invalidité temporaire imputable au service accident reconnu imputable "
             "accident de trajet maladie contractée en service incapacité temporaire de travail "
             "intégralité du traitement reprise du service retraite période de service effectif "
-            "déclaration expertise médicale imputabilité au service"
+            "déclaration expertise médicale imputabilité au service CGFP L822-18 L822-21"
         ),
         "anchors": (
             "conge pour invalidite temporaire imputable au service",
             "accident reconnu imputable au service", "accident de trajet",
+            "accident survenu", "temps et le lieu du service", "presume imputable au service",
             "maladie contractee en service", "integralite du traitement",
             "periode de service effectif",
         ),
