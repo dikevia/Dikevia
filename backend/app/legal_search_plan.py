@@ -174,9 +174,13 @@ _TOPIC_EXPANSIONS = (
         "compteur temps de travail délibération locale",
     ),
     (
-        ("accident de service", "accident sur mon lieu de travail", "imputable au service", "imputabilité au service", "maladie professionnelle", "citis"),
+        ("accident de service", "accident sur mon lieu de travail", "accident de travail", "accident du travail",
+         "chute au travail", "chute pendant le service", "tombe au travail", "tombee au travail",
+         "blesse au travail", "blessee au travail", "glisse au travail",
+         "imputable au service", "imputabilité au service", "maladie professionnelle", "citis"),
         "congé pour invalidité temporaire imputable au service CITIS agents territoriaux "
-        "accident de service maladie professionnelle CGFP décret 87-602",
+        "accident de service accident du travail présomption imputabilité CGFP L822-18 L822-21 "
+        "maladie professionnelle décret 87-602 agent contractuel décret 88-145",
     ),
     (
         ("nouvelle bonification indiciaire", "bonification indiciaire", "nbi"),
