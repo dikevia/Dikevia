@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-25",
+  "updated_at": "2026-12-01",
   "purpose": "Registre de gouvernance des sources du corpus documentaire national Dikévia. Une source enregistrée n'est pas réputée collectée ni indexée.",
   "statuses": [
     "CANDIDATE",
@@ -90,17 +90,22 @@
       "publisher": "Direction générale des collectivités locales",
       "authority_level": "OFFICIAL_ADMIN_GUIDANCE",
       "status": "CANDIDATE",
-      "collection_mode": "Pages et documents publics à inventorier",
+      "collection_mode": "Pages HTML et PDF officiels explicitement sélectionnés ; collecte d'inventaire avant validation des droits de réutilisation.",
       "scope": [
         "FPT",
         "TRANSVERSAL"
       ],
-      "reuse": "Vérifier la licence et les conditions de réutilisation document par document.",
+      "reuse": "Réutilisation des informations publiques selon le CRPA, sous réserve des droits de tiers ; vérifier les mentions/licences de chaque document, conserver source et date de mise à jour, exclure images et contenus tiers.",
       "priority": 2,
       "domains": [
         "collectivites-locales.gouv.fr",
         "www.collectivites-locales.gouv.fr"
-      ]
+      ],
+      "reuse_authorization": {
+        "status": "REVIEW_REQUIRED",
+        "scope": "Collecte limitée aux pages et documents explicitement listés ci-dessous. Pas d'indexation avant contrôle des mentions de réutilisation et des éventuels droits de tiers.",
+        "note": "Le principe de réutilisation des informations publiques du CRPA ne neutralise pas les droits de propriété intellectuelle détenus par des tiers. La validation doit être faite ressource par ressource."
+      }
     },
     {
       "id": "info-gouv",
@@ -1534,6 +1539,204 @@
       "collection_note": "Dry-run du 24/11/2026 réussi : PDF téléchargé et texte extrait (49 pages, 69 101 caractères). SHA-256 du fichier : e870ea079281b65ea395fc7956a7fb4043f4a0e407465606dc9b502bd1f2b912. Aucune écriture PostgreSQL ; content_status reste NOT_COLLECTED jusqu’à l’import contrôlé.",
       "reference_page_url": "https://www.info.gouv.fr/organisation/service-d-information-du-gouvernement-sig/la-charte-pour-un-usage-responsable-de-l-intelligence-artificielle-pour-les-communicants-de-l-etat",
       "page_verified_at": "2026-11-25"
+    },
+    {
+      "id": "dgcl-elections-2026",
+      "source_id": "dgcl",
+      "title": "Élections professionnelles FPT 2026 — page de référence",
+      "url": "https://www.collectivites-locales.gouv.fr/connaitre-les-acteurs-et-les-institutions/fonction-publique-territoriale/les-elections-professionnelles",
+      "format": "HTML",
+      "scope": [
+        "FPT"
+      ],
+      "topics": [
+        "CST",
+        "CAP",
+        "CCP",
+        "élections professionnelles",
+        "cartographie"
+      ],
+      "authority_level": "OFFICIAL_ADMIN_GUIDANCE",
+      "status": "CANDIDATE",
+      "content_status": "NOT_COLLECTED",
+      "reuse_status": "REVIEW_REQUIRED",
+      "collection_status": "NOT_COLLECTED"
+    },
+    {
+      "id": "dgcl-elections-faq-2026",
+      "source_id": "dgcl",
+      "title": "FAQ 2026 relative aux élections professionnelles dans la FPT",
+      "url": "https://www.collectivites-locales.gouv.fr/FAQ/faq-2026-relative-aux-elections-professionnelles-dans-la-fonction-publique-territoriale",
+      "format": "HTML",
+      "scope": [
+        "FPT"
+      ],
+      "topics": [
+        "CST",
+        "CAP",
+        "CCP",
+        "électeurs",
+        "candidatures",
+        "vote électronique",
+        "contestations"
+      ],
+      "authority_level": "OFFICIAL_ADMIN_GUIDANCE",
+      "status": "CANDIDATE",
+      "content_status": "NOT_COLLECTED",
+      "reuse_status": "REVIEW_REQUIRED",
+      "collection_status": "NOT_COLLECTED"
+    },
+    {
+      "id": "dgcl-elections-faq-2026-pdf",
+      "source_id": "dgcl",
+      "title": "FAQ 2026 élections professionnelles FPT — PDF officiel",
+      "url": "https://www.collectivites-locales.gouv.fr/files/files/1.%20Connaitre%20les%20acteurs%20et%20les%20institutions/2.%20Fonction%20publique%20territoriale/election%20pro/2026/FAQ%202026%20V3.pdf",
+      "format": "PDF",
+      "scope": [
+        "FPT"
+      ],
+      "topics": [
+        "CST",
+        "CAP",
+        "CCP",
+        "électeurs",
+        "candidatures",
+        "vote électronique"
+      ],
+      "authority_level": "OFFICIAL_ADMIN_GUIDANCE",
+      "status": "CANDIDATE",
+      "content_status": "NOT_COLLECTED",
+      "reuse_status": "REVIEW_REQUIRED",
+      "collection_status": "NOT_COLLECTED"
+    },
+    {
+      "id": "dgcl-elections-note-2026",
+      "source_id": "dgcl",
+      "title": "Note d'information générale élections FPT 2026 et annexes",
+      "url": "https://www.collectivites-locales.gouv.fr/files/files/1.%20Connaitre%20les%20acteurs%20et%20les%20institutions/2.%20Fonction%20publique%20territoriale/election%20pro/2026/Note%20information%20g%C3%A9n%C3%A9rale%20%C3%A9lections%20FPT%202026.pdf",
+      "format": "PDF",
+      "scope": [
+        "FPT"
+      ],
+      "topics": [
+        "CST",
+        "CAP",
+        "CCP",
+        "composition des instances",
+        "scrutin",
+        "vote électronique",
+        "procès-verbaux"
+      ],
+      "authority_level": "OFFICIAL_ADMIN_GUIDANCE",
+      "status": "CANDIDATE",
+      "content_status": "NOT_COLLECTED",
+      "reuse_status": "REVIEW_REQUIRED",
+      "collection_status": "NOT_COLLECTED"
+    },
+    {
+      "id": "dgcl-remuneration-index",
+      "source_id": "dgcl",
+      "title": "Rémunération indiciaire, indemnitaire et autres avantages — FPT",
+      "url": "https://www.collectivites-locales.gouv.fr/connaitre-les-acteurs-et-les-institutions/fonction-publique-territoriale/la-remuneration-indiciaire-indemnitaire-et-autres-avantages",
+      "format": "HTML",
+      "scope": [
+        "FPT"
+      ],
+      "topics": [
+        "traitement indiciaire",
+        "rémunération",
+        "régime indemnitaire",
+        "RIFSEEP",
+        "IFSE",
+        "NBI"
+      ],
+      "authority_level": "OFFICIAL_ADMIN_GUIDANCE",
+      "status": "CANDIDATE",
+      "content_status": "NOT_COLLECTED",
+      "reuse_status": "REVIEW_REQUIRED",
+      "collection_status": "NOT_COLLECTED"
+    },
+    {
+      "id": "dgcl-regimes-indemnitaires",
+      "source_id": "dgcl",
+      "title": "Régimes indemnitaires dans la fonction publique territoriale",
+      "url": "https://www.collectivites-locales.gouv.fr/connaitre-les-acteurs-et-les-institutions/fonction-publique-territoriale/la-remuneration-indiciaire-indemnitaire-et-autres-avantages/les-regimes-indemnitaires",
+      "format": "HTML",
+      "scope": [
+        "FPT"
+      ],
+      "topics": [
+        "régime indemnitaire",
+        "RIFSEEP",
+        "IFSE"
+      ],
+      "authority_level": "OFFICIAL_ADMIN_GUIDANCE",
+      "status": "CANDIDATE",
+      "content_status": "NOT_COLLECTED",
+      "reuse_status": "REVIEW_REQUIRED",
+      "collection_status": "NOT_COLLECTED"
+    },
+    {
+      "id": "dgcl-rifseep-faq",
+      "source_id": "dgcl",
+      "title": "FAQ de mise en œuvre du RIFSEEP dans les collectivités territoriales — PDF",
+      "url": "https://www.collectivites-locales.gouv.fr/files/files/1.%20Connaitre%20les%20acteurs%20et%20les%20institutions/2.%20Fonction%20publique%20territoriale/La%20r%C3%A9mun%C3%A9ration/faq9_rifseep_03102019_.pdf",
+      "format": "PDF",
+      "scope": [
+        "FPT"
+      ],
+      "topics": [
+        "RIFSEEP",
+        "IFSE",
+        "CIA",
+        "régime indemnitaire"
+      ],
+      "authority_level": "OFFICIAL_ADMIN_GUIDANCE",
+      "status": "CANDIDATE",
+      "content_status": "NOT_COLLECTED",
+      "reuse_status": "REVIEW_REQUIRED",
+      "collection_status": "NOT_COLLECTED"
+    },
+    {
+      "id": "dgcl-cet-fpt",
+      "source_id": "dgcl",
+      "title": "Le compte épargne-temps dans la fonction publique territoriale",
+      "url": "https://www.collectivites-locales.gouv.fr/connaitre-les-acteurs-et-les-institutions/fonction-publique-territoriale/le-compte-epargne-temps-cet-0",
+      "format": "HTML",
+      "scope": [
+        "FPT"
+      ],
+      "topics": [
+        "compte épargne-temps",
+        "CET",
+        "congés"
+      ],
+      "authority_level": "OFFICIAL_ADMIN_GUIDANCE",
+      "status": "CANDIDATE",
+      "content_status": "NOT_COLLECTED",
+      "reuse_status": "REVIEW_REQUIRED",
+      "collection_status": "NOT_COLLECTED"
+    },
+    {
+      "id": "dgcl-rsu",
+      "source_id": "dgcl",
+      "title": "Rapport social unique dans la fonction publique territoriale",
+      "url": "https://www.collectivites-locales.gouv.fr/connaitre-les-acteurs-et-les-institutions/fonction-publique-territoriale/le-rapport-social-unique",
+      "format": "HTML",
+      "scope": [
+        "FPT"
+      ],
+      "topics": [
+        "RSU",
+        "données sociales",
+        "CST",
+        "dialogue social"
+      ],
+      "authority_level": "OFFICIAL_ADMIN_GUIDANCE",
+      "status": "CANDIDATE",
+      "content_status": "NOT_COLLECTED",
+      "reuse_status": "REVIEW_REQUIRED",
+      "collection_status": "NOT_COLLECTED"
     }
   ]
 }
