@@ -143,3 +143,23 @@ def test_canonical_benchmark_review_uses_its_declared_five_dimension_release_gat
     assert result["status"] == "INCOMPLET"
     assert result["release_gate"]["status"] == "INCOMPLETE"
     assert result["release_gate"]["checks"]["gold_answers_human_validated"] is False
+
+
+def test_nbi_source_candidates_are_specific_to_territorial_nbi():
+    dataset = json.loads(
+        (ROOT / "docs" / "quality" / "fpt_chatbot_eval_v1.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    case = next(case for case in dataset["cases"] if case["id"] == "FPT-034")
+    candidates = case["candidate_sources"]
+    urls = [source["url"] for source in candidates]
+    assert any("LEGIARTI000044424787" in url for url in urls)
+    assert any("JORFTEXT000000427162" in url for url in urls)
+    assert any("JORFTEXT000000427163" in url for url in urls)
+    assert not any("JORFTEXT000029918006" in url for url in urls)
+    assert not any("JORFTEXT000039417162" in url for url in urls)
+    assert all(
+        source["verification_status"] == "candidate_not_yet_human_validated"
+        for source in candidates
+    )
