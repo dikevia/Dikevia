@@ -1096,11 +1096,14 @@ async def apply_semantic_source_relevance(
         semantic_candidates = _select_semantic_relevance_candidates(
             semantic_sources, question=question, research_axes=research_axes,
         )
-        semantic_verdicts = await evaluate_source_relevance(
-            question=question,
-            research_axes=research_axes,
-            sources=semantic_candidates,
-            **_provider_usage_kwargs(evaluate_source_relevance, usage_events if usage_events is not None else []),
+        semantic_verdicts = await asyncio.wait_for(
+            evaluate_source_relevance(
+                question=question,
+                research_axes=research_axes,
+                sources=semantic_candidates,
+                **_provider_usage_kwargs(evaluate_source_relevance, usage_events if usage_events is not None else []),
+            ),
+            timeout=JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS,
         )
         for source in sources:
             verdict = semantic_verdicts.get(source.get("source_id"))
@@ -1383,6 +1386,12 @@ def _provider_context_history(
 
 CHAT_REQUEST_DEADLINE_SECONDS = 65.0
 PISTE_SEARCH_TIMEOUT_SECONDS = 18.0
+# Leave time to validate source identifiers, render the documentary fallback,
+# and persist the response before the 65s request safety ceiling.
+JURIS_PIPELINE_WORK_BUDGET_SECONDS = 56.0
+JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS = 5.0
+JURIS_AI_GENERATION_TIMEOUT_SECONDS = 16.0
+JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS = 10.0
 
 
 class LegalOrchestrator:
@@ -1430,7 +1439,7 @@ class LegalOrchestrator:
         finally:
             # No question text, source excerpt, token or personal identifier is logged.
             # This baseline allows a real p50/p95 before promising latency gains.
-            logger.info(
+            logger.warning(
                 "JURIS_TURN_DURATION request_id=%s elapsed_ms=%d outcome=%s",
                 request_id, round((time.perf_counter() - started_at) * 1000), outcome,
             )
@@ -1444,6 +1453,14 @@ class LegalOrchestrator:
         *,
         request_id: str,
     ) -> AskResponse:
+        pipeline_started_at = time.perf_counter()
+
+        def remaining_stage_budget(cap: float) -> float:
+            return min(cap, max(
+                0.0, JURIS_PIPELINE_WORK_BUDGET_SECONDS -
+                (time.perf_counter() - pipeline_started_at),
+            ))
+
         ai_usage_events: list[dict] = []
         answer_started_at = None
 
@@ -3004,7 +3021,15 @@ class LegalOrchestrator:
                 "Analyse IA suspendue : les trois piliers documentaires n'ont pas tous pu être interrogés avec succès. Aucune réponse juridique de mémoire n'est autorisée.",
             )
         else:
-            provider_status = await check_provider_availability()
+            # Provider catalog verification is advisory and must not monopolize
+            # the request before inference even begins.
+            try:
+                provider_status = await asyncio.wait_for(
+                    check_provider_availability(),
+                    timeout=min(2.5, max(0.1, remaining_stage_budget(2.5))),
+                )
+            except (asyncio.TimeoutError, AIProviderUnavailable):
+                provider_status = {"status": "UNAVAILABLE"}
             # The provider check is catalog-only: it confirms the configured model is
             # listed and generative, not that a live inference request will succeed.
             if provider_status.get("status") not in {"MODEL_CONFIGURED", "AVAILABLE"}:
@@ -3127,6 +3152,16 @@ class LegalOrchestrator:
                     if ai_sources:
                         ai_stage = "answer_generation"
                         answer_started_at = time.perf_counter()
+                        generation_budget = remaining_stage_budget(
+                            JURIS_AI_GENERATION_TIMEOUT_SECONDS,
+                        )
+                        if generation_budget < 1.0:
+                            raise asyncio.TimeoutError()
+                        logger.warning(
+                            "JURIS_STAGE_BEGIN request_id=%s stage=answer_generation "
+                            "source_count=%d remaining_budget_ms=%d",
+                            request_id, len(ai_sources), round(generation_budget * 1000),
+                        )
                         ai_result = await asyncio.wait_for(
                             analyze_question(
                                 question=contextual_question,
@@ -3138,8 +3173,9 @@ class LegalOrchestrator:
                                 legal_context=legal_context,
                                 allow_local_documents=allow_local_documents,
                             ),
-                            # Allow one primary-model timeout plus one configured Gemini fallback.
-                            timeout=min(245.0, settings.ai_timeout_seconds * 2.2),
+                            # A single slow provider cannot consume the full
+                            # request; a conservative documentary response remains.
+                            timeout=generation_budget,
                         )
                         if isinstance(ai_result, AIAnalysisResult):
                             raw_ai_content = ai_result.content
@@ -3214,6 +3250,16 @@ class LegalOrchestrator:
                             )
                         else:
                             ai_stage = "claim_entailment"
+                            entailment_budget = remaining_stage_budget(
+                                JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS,
+                            )
+                            if entailment_budget < 1.0:
+                                raise asyncio.TimeoutError()
+                            logger.warning(
+                                "JURIS_STAGE_BEGIN request_id=%s stage=claim_entailment "
+                                "remaining_budget_ms=%d",
+                                request_id, round(entailment_budget * 1000),
+                            )
                             entailment_validation = await asyncio.wait_for(
                                 verify_claim_entailment(
                                     question=contextual_question,
@@ -3223,8 +3269,9 @@ class LegalOrchestrator:
                                     facts_period=temporal_context,
                                     **_provider_usage_kwargs(verify_claim_entailment, ai_usage_events),
                                 ),
-                                # Same bounded primary-plus-fallback allowance as answer generation.
-                                timeout=min(245.0, settings.ai_timeout_seconds * 2.2),
+                                # Keep sufficient time to validate, render and
+                                # persist the fallback when the checker is slow.
+                                timeout=entailment_budget,
                             )
                             supported_indices = entailment_validation.get("supported_claim_indices", [])
                             if not entailment_validation.get("valid") and not supported_indices:
