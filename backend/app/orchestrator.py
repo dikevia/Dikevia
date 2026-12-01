@@ -1469,6 +1469,7 @@ class LegalOrchestrator:
         started_at = time.perf_counter()
         outcome = "ERROR"
         partial_sources: list[dict] = []
+        partial_axes: list[str] = []
         try:
             result = await asyncio.wait_for(
                 self._ask_with_deadline(
@@ -1480,6 +1481,7 @@ class LegalOrchestrator:
                     additional_local_sources=additional_local_sources,
                     request_id=request_id,
                     partial_sources=partial_sources,
+                    partial_axes=partial_axes,
                 ),
                 timeout=CHAT_REQUEST_DEADLINE_SECONDS,
             )
@@ -1498,6 +1500,7 @@ class LegalOrchestrator:
                     "La recherche juridique a dépassé le délai maximal de traitement. "
                     "Je préfère ne pas produire de conclusion incomplète ou insuffisamment vérifiée. "
                     "Vous pouvez réessayer ; aucune conclusion juridique n'est formulée."
+                    + ("\n\nAxes de recherche documentaire identifiés (à vérifier) :\n" + "\n".join(f"• {axis}" for axis in partial_axes) if partial_axes else "")
                 ),
                 sources=partial_sources,
                 missing_information=[
@@ -1523,6 +1526,7 @@ class LegalOrchestrator:
         *,
         request_id: str,
         partial_sources: list[dict] | None = None,
+        partial_axes: list[str] | None = None,
     ) -> AskResponse:
         pipeline_started_at = time.perf_counter()
 
@@ -1798,6 +1802,8 @@ class LegalOrchestrator:
             legal_context["axes_recherche_documentaire"] = fallback_axes
         # PISTE search methods cap each query at 500 characters.
         research_queries = [query[:500] for query in research_queries if query.strip()][:5]
+        if partial_axes is not None:
+            partial_axes[:] = list(dict.fromkeys(" ".join(query.split())[:250] for query in research_queries))
         live_sources: list[dict] = []
         regulatory_sources: list[dict] = []
         case_law_sources: list[dict] = []
