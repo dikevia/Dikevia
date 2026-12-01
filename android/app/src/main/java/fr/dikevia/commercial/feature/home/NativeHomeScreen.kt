@@ -684,7 +684,9 @@ fun NativeHomeScreen(
                             contextPanelOpen = true
                             drawerScope.launch { drawerState.close() }
                         },
-                        showBenchmark = authenticated && benchmarkProgress.available,
+                        // Always show the entry for signed-in beta users; access is
+                        // still checked by the authenticated server before running.
+                        showBenchmark = authenticated,
                         onBenchmark = {
                             benchmarkPanelOpen = true
                             drawerScope.launch { drawerState.close() }
@@ -1215,7 +1217,7 @@ fun NativeHomeScreen(
         )
     }
 
-    if (benchmarkPanelOpen && !administrationEdition && benchmarkProgress.available) {
+    if (benchmarkPanelOpen && !administrationEdition && authenticated) {
         AlertDialog(
             onDismissRequest = { benchmarkPanelOpen = false },
             title = { Text("Benchmark juridique FPT", color = Navy) },
@@ -1236,6 +1238,14 @@ fun NativeHomeScreen(
                         color = Navy,
                         fontWeight = FontWeight.SemiBold
                     )
+                    if (!benchmarkProgress.available) {
+                        Text(
+                            "Accès fondateur non confirmé. Le lancement reste désactivé " +
+                                "tant que l'application n'a pas validé ton compte et ton organisation.",
+                            color = Color(0xFFB04626),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     if (benchmarkProgress.message.isNotBlank()) {
                         Text(
                             benchmarkProgress.message,
@@ -1270,7 +1280,9 @@ fun NativeHomeScreen(
                     TextButton(onClick = onStopBenchmark) {
                         Text("Arrêter après cette réponse", color = SteelBlue)
                     }
-                } else if (benchmarkProgress.completed < benchmarkProgress.total) {
+                } else if (benchmarkProgress.available &&
+                    benchmarkProgress.completed < benchmarkProgress.total
+                ) {
                     TextButton(onClick = onStartBenchmark) {
                         Text(
                             if (benchmarkProgress.completed > 0) "Reprendre"
