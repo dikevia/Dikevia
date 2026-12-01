@@ -963,6 +963,73 @@ def _semantic_hard_topic_exclusion(
     )
 
 
+SEMANTIC_RELEVANCE_CANDIDATE_LIMIT = 30
+
+
+def _select_semantic_relevance_candidates(
+    sources: list[dict], *, question: str, research_axes: list[str], limit: int = SEMANTIC_RELEVANCE_CANDIDATE_LIMIT,
+) -> list[dict]:
+    """Give each research axis a fair place in the bounded semantic relevance pass."""
+    records = [source for source in sources if isinstance(source, dict)]
+    if limit < 1 or len(records) <= limit:
+        return records[:max(0, limit)]
+
+    axes = list(dict.fromkeys(
+        axis.strip() for axis in research_axes
+        if isinstance(axis, str) and axis.strip()
+    ))
+    per_axis: dict[str, list[dict]] = {}
+    if axes and any(isinstance(source.get("research_axis_matches"), (list, tuple, set)) for source in records):
+        for axis in axes:
+            matching = [
+                source for source in records
+                if axis in (source.get("research_axis_matches") or [])
+            ]
+            per_axis[axis] = rerank_legal_evidence_sources(
+                matching, question=question, research_axes=[axis],
+            )
+
+    selected: list[dict] = []
+    selected_keys: set[str] = set()
+
+    def add(source: dict) -> None:
+        key = str(source.get("source_id") or f"object:{id(source)}")
+        if key in selected_keys or len(selected) >= limit:
+            return
+        selected_keys.add(key)
+        selected.append(source)
+
+    # Round-robin by axis: a long result list for the first query cannot consume
+    # the whole 30-document semantic review budget before later axes are examined.
+    if per_axis:
+        depth = 0
+        while len(selected) < limit:
+            added_at_depth = False
+            for axis in axes:
+                bucket = per_axis.get(axis, [])
+                if depth < len(bucket):
+                    before = len(selected)
+                    add(bucket[depth])
+                    added_at_depth = added_at_depth or len(selected) > before
+                    if len(selected) >= limit:
+                        break
+            if not added_at_depth:
+                break
+            depth += 1
+
+    # Preserve useful cross-cutting sources and fill unused places with the
+    # global deterministic ranking. This is candidate ordering only, not a
+    # legal-admissibility decision.
+    globally_ranked = rerank_legal_evidence_sources(
+        records, question=question, research_axes=axes or research_axes,
+    )
+    for source in globally_ranked:
+        add(source)
+        if len(selected) >= limit:
+            break
+    return selected
+
+
 async def apply_semantic_source_relevance(
     *, question: str, research_axes: list[str], sources: list[dict],
     target_versant: str = "FPT", allow_local_documents: bool = False,
@@ -983,10 +1050,13 @@ async def apply_semantic_source_relevance(
                 "LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT",
             }
         ]
+        semantic_candidates = _select_semantic_relevance_candidates(
+            semantic_sources, question=question, research_axes=research_axes,
+        )
         semantic_verdicts = await evaluate_source_relevance(
             question=question,
             research_axes=research_axes,
-            sources=semantic_sources,
+            sources=semantic_candidates,
             **_provider_usage_kwargs(evaluate_source_relevance, usage_events if usage_events is not None else []),
         )
         for source in sources:
@@ -2554,6 +2624,19 @@ class LegalOrchestrator:
                     source_queries, source, request.public_service,
                 )
 
+        # Keep a deterministic source-to-axis map before semantic triage so
+        # its bounded candidate set can cover every mandatory sub-question.
+        # This mapping never upgrades source authority, temporal status,
+        # citation integrity or claim eligibility.
+        if research_axes:
+            for source in sources:
+                source["research_axis_matches"] = [
+                    axis for axis in research_axes
+                    if _source_relevant_for_target(
+                        [axis], source, request.public_service,
+                    )
+                ]
+
         # Activate semantic relevance triage after deterministic topic/versant
         # checks. It can restore a semantically relevant source or reject a
         # lexically misleading hit; downstream legal, temporal, citation and
@@ -2567,19 +2650,6 @@ class LegalOrchestrator:
             allow_local_documents=False,
             usage_events=ai_usage_events,
         )
-
-        # Keep a deterministic source-to-axis map for compound questions.
-        # Overall relevance to at least one topic is not enough to support a
-        # claim assigned to another topic. This mapping never upgrades source
-        # authority, temporal status, citation integrity or claim eligibility.
-        if research_axes:
-            for source in sources:
-                source["research_axis_matches"] = [
-                    axis for axis in research_axes
-                    if _source_relevant_for_target(
-                        [axis], source, request.public_service,
-                    )
-                ]
 
         # A direct request for the text/content of a numbered CGFP article is an
         # exact-reference lookup. If that article was not independently retrieved,
