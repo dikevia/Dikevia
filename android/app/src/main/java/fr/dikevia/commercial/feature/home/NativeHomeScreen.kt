@@ -451,16 +451,16 @@ fun NativeHomeScreen(
     var voiceMode by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    var selectedInstance by remember { mutableStateOf<String?>(null) }
-    var instanceObjet by remember { mutableStateOf("") }
-    var instanceAgenda by remember { mutableStateOf("") }
-    var sessionTitle by remember { mutableStateOf("") }
-    var sessionDate by remember { mutableStateOf("") }
-    var sessionMinutes by remember { mutableStateOf("") }
-    var openedSession by remember { mutableStateOf<DikeviaInstanceSession?>(null) }
-    var instancePanelOpen by remember { mutableStateOf(false) }
-    var contextPanelOpen by remember { mutableStateOf(false) }
-    var conversationToDelete by remember { mutableStateOf<DikeviaConversation?>(null) }
+    var selectedInstance by remember(authenticated, selectedOrganizationId) { mutableStateOf<String?>(null) }
+    var instanceObjet by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
+    var instanceAgenda by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
+    var sessionTitle by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
+    var sessionDate by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
+    var sessionMinutes by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
+    var openedSession by remember(authenticated, selectedOrganizationId) { mutableStateOf<DikeviaInstanceSession?>(null) }
+    var instancePanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
+    var contextPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
+    var conversationToDelete by remember(authenticated, selectedOrganizationId) { mutableStateOf<DikeviaConversation?>(null) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     val chatScrollState = rememberScrollState()
