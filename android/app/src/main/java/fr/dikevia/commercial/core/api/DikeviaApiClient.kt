@@ -267,7 +267,14 @@ class DikeviaApiClient {
                 for (index in 0 until sources.length()) {
                     val source = sources.optJSONObject(index) ?: continue
                     val title = source.optString("title").takeIf { it.isNotBlank() } ?: continue
-                    add(title)
+                    val firstPage = source.optInt("page_start", 0)
+                    val lastPage = source.optInt("page_end", 0)
+                    val pageLabel = when {
+                        firstPage <= 0 -> ""
+                        lastPage > firstPage -> " (pages $firstPage à $lastPage)"
+                        else -> " (page $firstPage)"
+                    }
+                    add(title + pageLabel)
                 }
             },
             clarificationQuestion = response.optString("clarification_question")
