@@ -23,27 +23,31 @@ _NBI_PATTERN = re.compile(r"\bnbi\b|\bnouvelle bonification indiciaire\b", re.I)
 
 
 def is_short_nbi_definition(question: str, *, public_service: str) -> bool:
+    """Only unambiguous definitions; rights, conditions and cases use full RAG.
+
+    Anchoring the whole normalized question avoids false fast answers for
+    "Qu'est-ce que la NBI pour un contractuel ?" or an individual entitlement.
+    """
     if public_service != "FPT":
         return False
     folded = unicodedata.normalize("NFKD", str(question or "").casefold())
     folded = "".join(char for char in folded if not unicodedata.combining(char))
-    words = re.sub(r"[^a-z0-9 ]+", " ", folded).split()
-    if not words or len(words) > 12:
+    normalized = " ".join(re.sub(r"[^a-z0-9 ]+", " ", folded).split())
+    if not normalized or len(normalized.split()) > 12:
         return False
-    normalized = " ".join(words)
-    if not _NBI_PATTERN.search(normalized):
-        return False
-    if any(fragment in normalized for fragment in (
-        "mon cas", "mon poste", "ma situation", "ai je droit", "puis je",
-        "combien", "quel montant", "refus", "supprim", "retroactif",
-        "arriere", "retraite", "qui y a droit", "comment l obtenir",
-    )):
-        return False
-    return bool(re.match(
-        r"^(?:c est quoi|qu est ce que|qu est ce qu|"
-        r"que signifie|definition de|explique(?: moi)?|"
-        r"definis|quelle est la definition de)\b", normalized,
-    ))
+    term = r"(?:nbi|nouvelle bonification indiciaire)"
+    article = r"(?:(?:une|un|la|le|l|de la|de l) )?"
+    prefix = (
+        r"(?:c est quoi|qu est ce que|que signifie|que veut dire|"
+        r"definition de|quelle est la definition de|explique moi|"
+        r"explique|definis) "
+    )
+    suffix = r"(?:c est quoi|ca veut dire quoi|definition)"
+    return bool(
+        re.fullmatch(term, normalized)
+        or re.fullmatch(prefix + article + term, normalized)
+        or re.fullmatch(article + term + r" " + suffix, normalized)
+    )
 
 
 def _official_nbi_article(results: object) -> dict | None:
