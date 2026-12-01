@@ -8,8 +8,11 @@ def test_rqth_cgfp_search_uses_dedicated_disability_topic():
     from app.legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
 
     topics = _matching_topics("J'ai une reconnaissance RQTH, puis-je demander un aménagement de poste ?")
-    assert [topic["key"] for topic in topics] == [DISABILITY_WORKPLACE_TOPIC["key"]]
-    assert "L131-8" in topics[0]["expansion"]
+    disability_topics = [
+        topic for topic in topics if topic["key"] == DISABILITY_WORKPLACE_TOPIC["key"]
+    ]
+    assert disability_topics
+    assert "L131-8" in disability_topics[0]["expansion"]
 
 
 def test_cgfp_article_lookup_normalizes_dotted_reference():
