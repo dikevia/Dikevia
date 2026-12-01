@@ -1272,25 +1272,12 @@ def merge_ai_and_fallback_research_queries(
     if not fallback:
         return primary[:limit]
 
-    # Keep one deterministic fallback even when the planner produced only the
-    # broad user query. When focused fallback queries exist, reserve one for
-    # each independently detected legal axis; never let a model-only plan
-    # consume the entire retrieval budget.
-    if limit == 1:
-        # With a one-query budget, prefer deterministic retrieval over an
-        # unverified model plan: this is the only route to official sources.
-        reserved = fallback[:1]
-    elif len(fallback) == 1:
-        reserved = fallback[:1]
-    else:
-        # Mandatory deterministic axes take precedence over additional AI queries.
-        # If their count reaches the query budget, use the full budget for them:
-        # otherwise a fifth independent issue can disappear behind the AI plan.
-        reserve_target = max(1, len(fallback_axes or []))
-        reserve_count = min(reserve_target, len(fallback) - 1, limit)
-        reserved = fallback[1:1 + reserve_count]
-    primary_budget = max(0, limit - len(reserved))
-    ordered = [*primary[:primary_budget], *reserved, *primary[primary_budget:], *fallback]
+    # Semantic planning leads retrieval. Deterministic axes are recall hints,
+    # not gates: reserve at most one focused fallback when capacity permits.
+    reserve_count = 1 if limit > 1 else 0
+    reserved = (fallback[1:2] or fallback[:1]) if reserve_count else []
+    primary_budget = limit - reserve_count
+    ordered = [*primary[:primary_budget], *reserved, *primary[primary_budget:], *fallback[1:], *fallback[:1]]
     merged: list[str] = []
     seen: set[str] = set()
     for query in ordered:
