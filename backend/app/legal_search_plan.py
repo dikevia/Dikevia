@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
+
 
 _ARTICLE_REFERENCE = re.compile(r"\b(?:article\s+)?[LRD]\.?\s*\d+(?:-\d+)*\b", re.IGNORECASE)
 _DIRECT_ARTICLE_LOOKUP = re.compile(
@@ -17,6 +19,10 @@ _DIRECT_ARTICLE_LOOKUP = re.compile(
 # The most specific topic wins. Expansions are deliberately tied to French
 # territorial public-service source families and their implementing texts.
 _TOPIC_EXPANSIONS = (
+    (
+        DISABILITY_WORKPLACE_TOPIC["triggers"],
+        DISABILITY_WORKPLACE_TOPIC["search_expansion"],
+    ),
     (
         ("rapport hierarchique", "rapport contre moi", "rapport fait contre moi",
          "mon chef m a fait un rapport", "mon chef m as fait un rapport", "mon superieur m a fait un rapport", "mon superieur m as fait un rapport", "mon superieur m a redige un rapport", "mon superieur m as redige un rapport", "mon superieur m a transmis un rapport", "mon superieur m as transmis un rapport", "mon chef m a redige un rapport", "mon chef m as redige un rapport", "mon chef m a transmis un rapport", "mon chef m as transmis un rapport", "mon chef a fait un rapport", "mon superieur a fait un rapport",
@@ -456,6 +462,10 @@ def build_official_search_query(question: str, max_length: int = 500) -> str:
 # not claims about the applicable law. Keep the number small to control latency
 # and provider load while avoiding a single overloaded keyword string.
 _TOPIC_RESEARCH_AXES = (
+    (
+        DISABILITY_WORKPLACE_TOPIC["triggers"],
+        DISABILITY_WORKPLACE_TOPIC["search_axes"],
+    ),
     (
         ("temps partiel therapeutique", "temps partiel pour raison therapeutique",
          "mi temps therapeutique", "mi-temps therapeutique", "tpt"),
@@ -981,6 +991,10 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
         r"\b(?:et|ainsi que|par ailleurs|de plus|egalement)\b|[;?]\s*(?:et|puis|ensuite)\b",
         folded,
     ))
+    disability_topic_present = any(
+        _contains_trigger(folded, marker)
+        for marker in DISABILITY_WORKPLACE_TOPIC["triggers"]
+    )
     report_dispute_present = any(
         _contains_trigger(folded, marker)
         for marker in (
@@ -999,7 +1013,7 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
         min(
             max_queries,
             5 if explicit_non_complete_tpt else (
-                4 if (_is_professional_evaluation_question(original) or report_dispute_present)
+                4 if (_is_professional_evaluation_question(original) or report_dispute_present or disability_topic_present)
                 else 3
             ),
         ),
@@ -1178,7 +1192,8 @@ def build_official_research_axes(question: str) -> list[str]:
         # dimensions. Preserve both axes instead of collapsing each tuple to
         # its first query (which silently discarded the second dimension).
         if (
-            "rapport hierarchique" in triggers
+            triggers == DISABILITY_WORKPLACE_TOPIC["triggers"]
+            or "rapport hierarchique" in triggers
             or "convocation par ma hierarchie" in triggers
             or "agresse par un usager" in triggers
             or any(trigger in matched_triggers for trigger in (
