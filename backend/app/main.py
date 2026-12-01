@@ -329,6 +329,7 @@ async def lifespan(app: FastAPI):
     # Explicit operator opt-in, off by default. Import happens only on the
     # configured ingestion database, and chunks stay invisible to non-founders.
     if os.environ.get("CIG_PRIVATE_TEST_INGEST_ON_STARTUP") == "1":
+        logger.warning("PRIVATE_CIG_IMPORT_SCHEDULED")
         diagnostic_tasks.append(asyncio.create_task(_private_cig_ingestion_once()))
     try:
         yield
