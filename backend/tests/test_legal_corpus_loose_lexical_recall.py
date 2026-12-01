@@ -39,3 +39,22 @@ async def test_legal_corpus_keeps_strict_query_and_adds_or_lexical_fallback():
     # Private test documents are excluded in both lexical and vector paths.
     assert conn.query.count("current_setting('app.private_cig_corpus',true) = 'on'") == 2
     assert conn.args[0].startswith("J ai une reconnaissance rqth")
+
+
+@pytest.mark.asyncio
+async def test_explicit_rqth_research_filters_broad_or_and_vector_results_by_disability():
+    conn = CaptureConn()
+    await search_legal_corpus(
+        conn,
+        "J ai une reconnaissance RQTH puis je demander l amenagement de mon poste",
+        date(2026, 12, 1),
+        query_embedding=[1.0] + [0.0] * 383,
+    )
+    assert "AS topic_anchor_query" in conn.query
+    assert "rqth | handicap | handicape" in conn.query
+    # The same gate applies to lexical and vector candidates; no extra AI call.
+    assert conn.query.count("c.search_vector @@ st.topic_anchor_query") == 2
+    assert "st.topic_anchor_query IS NULL" in conn.query
+    # The initial question, its curated expansion, and query vector stay intact.
+    assert conn.args[0].startswith("J ai une reconnaissance RQTH")
+    assert len(conn.args) == 5
