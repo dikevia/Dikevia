@@ -817,6 +817,11 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
     system = (
         f"Tu es le planificateur de recherche documentaire juridique de Dikévia, spécialisé en {selected_label} française. "
         "Ne réponds pas à la question et ne donne aucune règle de droit. Analyse les faits et décompose le problème en questions juridiques à documenter. "
+        "Interprète le sens global de la question, y compris les formulations familières, indirectes, imprécises ou comportant des fautes. "
+        "Identifie les mécanismes juridiques plausibles à partir des faits, même si aucun terme juridique ne figure dans la question. "
+        "Les indices déterministes sont des suggestions non exhaustives : ne limite jamais la recherche aux thèmes qu’ils reconnaissent. "
+        "Si plusieurs statuts ou qualifications restent possibles, recherche les régimes plausibles séparément sans présumer lequel s’applique. "
+        "Ne demande une clarification préalable que si aucune recherche utile et sûre ne peut être engagée sans cette information. "
         "Produis 3 à 5 axes de recherche réellement distincts, chacun correspondant à une sous-question juridique ou à un mécanisme différent. "
         "Chaque requête doit être courte, autonome et centrée sur 2 à 6 termes juridiques ou factuels discriminants ; évite les longues phrases, les mots génériques et les paraphrases redondantes. "
         "Couvre séparément, lorsque c'est pertinent, le fondement juridique, les conditions d'application, les exceptions, les conséquences et les voies de recours. "
