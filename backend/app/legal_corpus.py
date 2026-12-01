@@ -247,8 +247,7 @@ async def upsert_legal_document(conn, item: dict[str, Any]) -> dict[str, Any]:
         official_url=COALESCE(EXCLUDED.official_url,legal_documents.official_url),
         signature_date=COALESCE(EXCLUDED.signature_date,legal_documents.signature_date),
         publication_date=COALESCE(EXCLUDED.publication_date,legal_documents.publication_date),
-        status=CASE WHEN EXCLUDED.status='UNKNOWN' THEN legal_documents.status ELSE EXCLUDED.status END,
-        source_status=EXCLUDED.source_status,raw_metadata=legal_documents.raw_metadata || EXCLUDED.raw_metadata,
+        status=CASE WHEN EXCLUDED.status='UNKNOWN' THEN legal_documents.status ELSE EXCLUDED.status END,        source_status=EXCLUDED.source_status,raw_metadata=legal_documents.raw_metadata || EXCLUDED.raw_metadata,
         content_sha256=COALESCE(EXCLUDED.content_sha256,legal_documents.content_sha256),last_seen_at=now()
       RETURNING id
     """, item["source_type"], item["source_id"], resolve_legal_source_key(item), item["title"][:1000], item["document_kind"],
@@ -497,8 +496,7 @@ def select_multi_source_chunks(results_by_query: list[list[dict]], limit: int = 
 
     Each inner list is the ranked output of one independent legal research query.
     Round-robin interleaving prevents the first query from crowding out complementary
-    legal sources. Existing temporal, authority and public-service guards remain
-    responsible for deciding whether a retrieved source may support an answer.
+    legal sources. Existing temporal, authority and public-service guards remain    responsible for deciding whether a retrieved source may support an answer.
     """
     return interleave_legal_corpus_results(results_by_query, limit=limit)
 
@@ -526,13 +524,22 @@ async def search_legal_corpus(
     expansion_expression = " OR ".join(variants[1:])
     rows = await conn.fetch("""
       WITH search_terms AS (
-        SELECT websearch_to_tsquery('french',$1) AS original_query,
-               to_tsquery('french', array_to_string(
-                 tsvector_to_array(to_tsvector('french',$2)), ' | '
-               )) AS expansion_query
+        SELECT
+          websearch_to_tsquery('french',$1) AS original_query,
+          -- A strict websearch query is useful for precision, but ordinary
+          -- questions often contain conversational terms absent from the law.
+          -- Keep a second, OR-connected query over the same French lexemes so
+          -- one missing word cannot eliminate an otherwise relevant passage.
+          to_tsquery('french', array_to_string(
+            tsvector_to_array(to_tsvector('french',$1)), ' | '
+          )) AS loose_query,
+          to_tsquery('french', array_to_string(
+            tsvector_to_array(to_tsvector('french',$2)), ' | '
+          )) AS expansion_query
       ), lexical_candidates AS (
         SELECT c.id chunk_id,c.version_id,c.ordinal,
           (2.0 * ts_rank_cd(c.search_vector,st.original_query)
+             + 0.65 * ts_rank_cd(c.search_vector,st.loose_query)
              + ts_rank_cd(c.search_vector,st.expansion_query)) lexical_score
         FROM legal_chunks c
         JOIN legal_document_versions v ON v.id=c.version_id
@@ -540,7 +547,11 @@ async def search_legal_corpus(
         WHERE c.content_kind='FULL_TEXT'
           AND (v.valid_from IS NULL OR v.valid_from <= $5::date)
           AND (v.valid_to IS NULL OR v.valid_to >= $5::date)
-          AND (c.search_vector @@ st.original_query OR c.search_vector @@ st.expansion_query)
+          AND (
+            c.search_vector @@ st.original_query
+            OR c.search_vector @@ st.loose_query
+            OR c.search_vector @@ st.expansion_query
+          )
       ), lexical_ranked AS (
         SELECT chunk_id,version_id,ordinal,
           row_number() OVER(ORDER BY lexical_score DESC,ordinal) candidate_rank
