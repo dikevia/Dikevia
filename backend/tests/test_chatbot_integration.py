@@ -252,3 +252,20 @@ def test_answer_status_note_only_mentions_cgfp_snapshot_when_cited():
     ])
     assert "snapshot du CGFP" in with_snapshot
     assert "version historique" in with_snapshot
+
+
+def test_documentary_fallback_prioritizes_direct_relevance_without_promoting_evidence():
+    from app.orchestrator import _fallback_sources_for_display
+
+    unknown = {"source_id": "unknown", "title": "Piste documentaire"}
+    direct = {
+        "source_id": "direct", "title": "Document pertinent",
+        "semantic_relevance": "DIRECT",
+        "temporal_status": "TEMPORAL_SCOPE_INCOMPLETE",
+        "claim_eligible": False,
+    }
+    unrelated = {"source_id": "unrelated", "semantic_relevance": "IRRELEVANT"}
+    result = _fallback_sources_for_display([unknown, unrelated, direct], limit=2)
+    assert [source["source_id"] for source in result] == ["direct", "unknown"]
+    assert result[0]["claim_eligible"] is False
+    assert result[0]["temporal_status"] == "TEMPORAL_SCOPE_INCOMPLETE"
