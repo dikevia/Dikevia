@@ -234,11 +234,14 @@ def main() -> int:
     parser.add_argument("--id", action="append", default=[], help="Identifiant de seed (répétable).")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--apply", action="store_true", help="Importe uniquement les ressources approuvées.")
+    parser.add_argument("--collect-for-review", action="store_true", help="Télécharge aussi les ressources non approuvées pour audit ; interdit avec --apply.")
     parser.add_argument("--export-json", type=Path, help="Exporte les documents téléchargés et extraits pour audit.")
     parser.add_argument("--download-dir", type=Path, help="Conserve les fichiers PDF/HTML originaux dans ce dossier.")
     args = parser.parse_args()
     if args.limit < 0:
         parser.error("--limit doit être positif ou nul.")
+    if args.apply and args.collect_for_review:
+        parser.error("--collect-for-review est réservé au dry-run et incompatible avec --apply.")
     registry = load_registry()
     seeds = registry.get("document_seeds", [])
     if args.id:
@@ -261,7 +264,7 @@ def main() -> int:
             if not seed_is_fpt_relevant(seed):
                 rejected.append({"id": seed["id"], "reason": "outside_fpt_scope"})
                 continue
-            if not seed_reuse_is_approved(seed, source):
+            if not seed_reuse_is_approved(seed, source) and not args.collect_for_review:
                 rejected.append({"id": seed["id"], "reason": "source_or_reuse_not_approved"})
                 continue
             fetched = fetch_seed(client, seed, source)
