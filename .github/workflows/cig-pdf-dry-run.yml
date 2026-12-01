@@ -1,0 +1,59 @@
+name: CIG PDF archive integrity and extraction
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ZipFile_20261130_232628.zip"
+      - "scripts/import_cig_bip_pdf.py"
+      - ".github/workflows/cig-pdf-dry-run.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install free PDF and backend dependencies
+        run: python -m pip install --disable-pip-version-check "PyMuPDF>=1.24,<2" asyncpg pydantic pydantic-settings
+      - name: Validate archive and extract all pages without writing to Neon
+        run: |
+          python - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          import fitz
+          archive = Path("ZipFile_20261130_232628.zip")
+          assert archive.is_file(), "Missing CIG PDF archive"
+          documents, pages, empty, digests = 0, 0, [], set()
+          with zipfile.ZipFile(archive) as z:
+              members = [x for x in z.infolist() if not x.is_dir()]
+              assert len(members) == 100, f"Unexpected count: {len(members)}"
+              assert sum(x.file_size for x in members) <= 200*1024*1024
+              for item in members:
+                  assert item.filename.lower().endswith(".pdf")
+                  assert item.file_size <= 30*1024*1024
+                  raw = z.read(item)
+                  digest = hashlib.sha256(raw).hexdigest()
+                  assert digest not in digests, f"Duplicate: {item.filename}"
+                  digests.add(digest)
+                  with fitz.open(stream=raw, filetype="pdf") as doc:
+                      assert not doc.needs_pass and len(doc) <= 2000
+                      for i, page in enumerate(doc, 1):
+                          if not page.get_text().strip():
+                              empty.append(f"{item.filename}:{i}")
+                      pages += len(doc)
+                  documents += 1
+          assert not empty, f"Pages without text: {empty}"
+          report = {"documents":documents,"pages":pages,"unique_sha256":len(digests),"empty_pages":len(empty),"neon_writes":0}
+          Path("cig-pdf-validation.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+          print(json.dumps(report))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cig-pdf-validation
+          path: cig-pdf-validation.json
+          retention-days: 7
