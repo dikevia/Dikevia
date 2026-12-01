@@ -84,3 +84,33 @@ async def test_semantic_success_still_accepts_direct_verdict(monkeypatch):
     )
     assert sources[0]["research_axis_relevant"] is True
     assert sources[0].get("semantic_relevance") == "DIRECT"
+
+
+def test_generation_source_budget_preserves_each_independent_axis_and_private_facts():
+    axes = ["accident de service", "congé maladie", "procédure déclaration"]
+    sources = []
+    for index in range(24):
+        axis = axes[index % len(axes)]
+        sources.append({
+            "source_id": f"legal-{index}",
+            "research_axis_matches": [axis],
+            "claim_eligible": True,
+        })
+    sources.append({
+        "source_id": "consented-facts",
+        "claim_eligible": False,
+        "transfer_status": "TRANSMITTED_FOR_THIS_REQUEST",
+    })
+    chosen = orchestrator._bound_generation_sources(sources, axes, limit=9)
+    assert len(chosen) == 9
+    assert {axis for item in chosen for axis in item.get("research_axis_matches", [])} == set(axes)
+    assert any(item["source_id"] == "consented-facts" for item in chosen)
+    assert len({item["source_id"] for item in chosen}) == len(chosen)
+
+
+def test_generation_source_budget_is_stable_when_under_limit():
+    sources = [
+        {"source_id": "one", "claim_eligible": True},
+        {"source_id": "two", "claim_eligible": False},
+    ]
+    assert orchestrator._bound_generation_sources(sources, [], limit=12) == sources
