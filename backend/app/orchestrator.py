@@ -1814,8 +1814,18 @@ class LegalOrchestrator:
             # Search the national CGFP discovery index once per recognized
             # sub-question. A single broad query can otherwise let its strongest
             # topic hide articles relevant to the other parts of a compound request.
+            # Search the same explicit article leads in the local CGFP
+            # index as in PISTE. An exact article query receives the index's
+            # reference-match priority even when a broad natural-language
+            # query is dominated by unrelated administrative documents.
+            cgfp_discovery_queries = list(dict.fromkeys([
+                *research_queries,
+                *_build_targeted_cgfp_article_queries(
+                    contextual_question, request.public_service,
+                ),
+            ]))[:12]
             results_by_query = []
-            for query in research_queries:
+            for query in cgfp_discovery_queries:
                 try:
                     results_by_query.append(
                         await asyncio.to_thread(search_cgfp, query, limit=8)
@@ -1826,7 +1836,7 @@ class LegalOrchestrator:
             detected_topics: list[str] = []
             failed_queries = []
             source_metadata = None
-            for query, result in zip(research_queries, results_by_query):
+            for query, result in zip(cgfp_discovery_queries, results_by_query):
                 if isinstance(result, BaseException) or not isinstance(result, dict):
                     logger.warning("Recherche index CGFP indisponible (request_id=%s, query_length=%s, error_type=%s).", request_id, len(query), type(result).__name__)
                     failed_queries.append(query)
@@ -1855,13 +1865,13 @@ class LegalOrchestrator:
                 merged.values(),
                 key=lambda item: (-float(item.get("score") or 0), str(item.get("article") or "")),
             )[:20]
-            if failed_queries and len(failed_queries) == len(research_queries):
+            if failed_queries and len(failed_queries) == len(cgfp_discovery_queries):
                 return None, "Index documentaire CGFP indisponible pour tous les axes de recherche."
             return {
                 "source": source_metadata,
                 "results": ranked,
                 "detected_topics": list(dict.fromkeys(detected_topics)),
-                "queries_executed": len(research_queries) - len(failed_queries),
+                "queries_executed": len(cgfp_discovery_queries) - len(failed_queries),
                 "partial_issue": (
                     "La recherche dans l'index CGFP a échoué pour au moins une sous-question ; les autres axes ont été conservés."
                     if failed_queries else None
