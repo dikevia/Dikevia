@@ -589,117 +589,44 @@ fun NativeHomeScreen(
             gesturesEnabled = !administrationEdition,
             drawerContent = {
                 if (!administrationEdition) {
-                    ModalDrawerSheet {
-                        Column(
-                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                        ) {
-                        Text(
-                            "Dikévia — Instances",
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
-                            color = Navy,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        NavigationDrawerItem(
-                            label = { Text("＋ Nouvelle discussion", fontWeight = FontWeight.SemiBold) },
-                            selected = false,
-                            onClick = {
-                                onNewChat()
-                                drawerScope.launch { drawerState.close() }
-                            },
-                            modifier = Modifier.padding(horizontal = 10.dp)
-                        )
-                        Text(
-                            "Historique des discussions",
-                            modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
-                            color = Navy,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                if (loadingChatHistory) "Chargement…" else "${chatHistory.size} discussion(s)",
-                                modifier = Modifier.weight(1f),
-                                color = SteelBlue,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            TextButton(onClick = onRefreshChatHistory) { Text("Actualiser") }
-                        }
-                        if (chatHistory.isEmpty() && !loadingChatHistory) {
-                            Text(
-                                "Aucune ancienne discussion pour cette organisation.",
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                                color = Color(0xFF62768A),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        chatHistory.forEach { conversation ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                NavigationDrawerItem(
-                                    label = {
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(conversation.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                            Text(
-                                                "${conversation.messageCount} message(s) · ${conversation.publicService}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFF62768A)
-                                            )
-                                            if (conversation.lastMessage.isNotBlank()) {
-                                                Text(conversation.lastMessage, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                                            }
-                                        }
-                                    },
-                                    selected = false,
-                                    onClick = {
-                                        onOpenChatHistory(conversation)
-                                        drawerScope.launch { drawerState.close() }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = { conversationToDelete = conversation },
-                                    modifier = Modifier.size(36.dp).semantics { contentDescription = "Supprimer la discussion ${conversation.title}" }
-                                ) { Text("×", color = SteelBlue, fontSize = 20.sp) }
-                            }
-                        }
-                        Text(
-                            "Instances",
-                            modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp),
-                            color = Navy,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        instances.forEach { instance ->
-                            NavigationDrawerItem(
-                                label = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(instance.acronym, fontWeight = FontWeight.SemiBold)
-                                        Text(instance.title, style = MaterialTheme.typography.bodySmall)
-                                        Text(instance.description, style = MaterialTheme.typography.labelSmall, color = Color(0xFF62768A))
-                                    }
-                                },
-                                selected = selectedInstance == instance.acronym,
-                                onClick = {
-                                    selectedInstance = instance.acronym
-                                    instanceObjet = ""
-                                    instanceAgenda = ""
-                                    sessionTitle = ""
-                                    sessionDate = ""
-                                    sessionMinutes = ""
-                                    instancePanelOpen = true
-                                    drawerScope.launch { drawerState.close() }
-                                },
-                                modifier = Modifier.padding(horizontal = 10.dp)
-                            )
-                        }
-                        }
-                    }
+                    PremiumJurisDrawer(
+                        selectedInstance = selectedInstance,
+                        history = chatHistory,
+                        historyLoading = loadingChatHistory,
+                        onClose = { drawerScope.launch { drawerState.close() } },
+                        onNewChat = {
+                            onNewChat()
+                            selectedInstance = null
+                            drawerScope.launch { drawerState.close() }
+                        },
+                        onDefense = {
+                            onNewChat()
+                            selectedInstance = null
+                            question = "Je souhaite préparer la défense d'un agent territorial. Voici les faits et les dates : "
+                            drawerScope.launch { drawerState.close() }
+                        },
+                        onContext = {
+                            contextPanelOpen = true
+                            drawerScope.launch { drawerState.close() }
+                        },
+                        onInstance = { code ->
+                            selectedInstance = code
+                            instanceObjet = ""
+                            instanceAgenda = ""
+                            sessionTitle = ""
+                            sessionDate = ""
+                            sessionMinutes = ""
+                            instancePanelOpen = true
+                            drawerScope.launch { drawerState.close() }
+                        },
+                        onOpenConversation = { conversation ->
+                            selectedInstance = null
+                            onOpenChatHistory(conversation)
+                            drawerScope.launch { drawerState.close() }
+                        },
+                        onDeleteConversation = { conversationToDelete = it },
+                        onRefreshHistory = onRefreshChatHistory
+                    )
                 }
             }
         ) {
