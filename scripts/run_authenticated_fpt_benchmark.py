@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Collect genuine Juris answers for the 100 FPT benchmark cases.
+
+This runner cannot impersonate a user. Requires an explicitly authorized,
+existing Auth0 session (access token, ID token and tenant organization).
+No credentials are stored in the output or logged. Stop on quota/rate limits.
+A response is NOT a legal validation. Scoring remains human-reviewed.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlparse
+
+from fpt_benchmark import EXPECTED_IDS, validate_dataset
+
+DEFAULT_URL = "https://dikevia-vector-beta-staging.onrender.com"
+DEFAULT_DATASET = (
+    Path(__file__).resolve().parents[1]
+    / "docs" / "quality" / "fpt_chatbot_eval_v1.json"
+)
+HALT_HTTP_CODES = frozenset({401, 402, 403, 429})
+MAX_RESPONSE_BYTES = 2_000_000
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        return None
+
+
+def require_safe_base_url(url: str) -> str:
+    parsed = urlparse(url)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username or parsed.password
+        or parsed.query or parsed.fragment
+        or parsed.path not in ("", "/")
+    ):
+        raise ValueError("L'URL d'API doit être une origine HTTPS sans identifiants.")
+    return url.rstrip("/")
+
+
+def build_request(
+    base_url: str,
+    question: str,
+    access_token: str,
+    id_token: str,
+    organization_id: str,
+) -> urllib.request.Request:
+    body = {
+        "question": question,
+        "public_service": "FPT",
+        "employer": "NATIONAL",
+    }
+    return urllib.request.Request(
+        require_safe_base_url(base_url) + "/api/v1/chat/ask",
+        method="POST",
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json; charset=utf-8",
+            "Authorization": "Bearer " + access_token,
+            "X-OIDC-ID-Token": id_token,
+            "X-Organization-ID": organization_id,
+        },
+    )
+
+
+def request_answer(
+    request: urllib.request.Request, *, timeout: float = 75.0,
+) -> tuple[int, dict]:
+    opener = urllib.request.build_opener(NoRedirect())
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            payload = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(payload) > MAX_RESPONSE_BYTES:
+                raise ValueError("Réponse serveur trop volumineuse.")
+            result = json.loads(payload)
+            if not isinstance(result, dict):
+                raise ValueError("Réponse Juris non structurée.")
+            return response.status, result
+    except urllib.error.HTTPError as error:
+        # Never log headers, tokens or server error bodies that might
+        # include confidential data.
+        return error.code, {"detail": "HTTP " + str(error.code)}
+
+
+def read_previous(path: Path) -> dict[str, dict]:
+    if not path.exists():
+        return {}
+    stored: dict[str, dict] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not isinstance(row, dict):
+            raise ValueError("Lignes de résultats invalides.")
+        identifier = row.get("id")
+        if identifier in stored:
+            raise ValueError("Résultats déjà enregistrés avec identifiant en doublon : " + str(identifier))
+        stored[identifier] = row
+    return stored
+
+
+def record_answer(case_id: str, question: str, payload: dict, elapsed_ms: int) -> dict:
+    status = payload.get("verification_status")
+    if status not in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "NON_VERIFIE"}:
+        raise ValueError("Statut de vérification inattendu.")
+    answer = payload.get("answer")
+    sources = payload.get("sources")
+    if not isinstance(answer, str) or not isinstance(sources, list):
+        raise ValueError("Réponse ou références manquantes.")
+    return {
+        "id": case_id,
+        "question": question,
+        "answer": answer,
+        "sources": sources,
+        "verification_status": status,
+        "request_id": str(payload.get("request_id") or ""),
+        "elapsed_ms": elapsed_ms,
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        # Deliberately omit conversation_id, authentication and private identity.
+        # The sample questions are public and have no uploaded document.
+    }
+
+
+def run(
+    *, dataset_path: str, output: Path, base_url: str,
+    access_token: str, id_token: str, organization_id: str,
+    max_requests: int = 100, delay_seconds: float = 2.0,
+    request_func=request_answer,
+) -> dict:
+    if not all((access_token, id_token, organization_id)):
+        raise ValueError("Session Auth0 autorisée et organisation requises.")
+    require_safe_base_url(base_url)
+    if not 1 <= max_requests <= 100:
+        raise ValueError("max_requests doit être entre 1 et 100.")
+    if delay_seconds < 0:
+        raise ValueError("delay_seconds ne peut pas être négatif.")
+    questions = validate_dataset(dataset_path)
+    stored = read_previous(output)
+    unexpected_ids = set(stored) - set(EXPECTED_IDS)
+    if unexpected_ids:
+        raise ValueError("Résultats contenant des identifiants inconnus.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    successes = 0
+    failures: list[dict] = []
+    halted = None
+    with output.open("a", encoding="utf-8") as handle:
+        for case in questions:
+            if successes >= max_requests:
+                break
+            case_id = case["id"]
+            if case_id in stored:
+                continue
+            request = build_request(
+                base_url, case["question"], access_token, id_token,
+                organization_id,
+            )
+            started = time.monotonic()
+            try:
+                status, payload = request_func(request)
+                if status in HALT_HTTP_CODES:
+                    halted = "AUTH_OR_QUOTA_HTTP_" + str(status)
+                    failures.append({"id": case_id, "error": halted})
+                    break
+                if status < 200 or status >= 300:
+                    failures.append({"id": case_id, "error": "HTTP_" + str(status)})
+                    # Stop after the first unexpected server failure rather
+                    # than trigger 99 additional potentially billable calls.
+                    halted = "SERVER_HTTP_" + str(status)
+                    break
+                record = record_answer(
+                    case_id, case["question"], payload,
+                    round((time.monotonic() - started) * 1000),
+                )
+            except (TimeoutError, urllib.error.URLError, ValueError, json.JSONDecodeError) as exc:
+                halted = "REQUEST_FAILURE_" + type(exc).__name__
+                failures.append({"id": case_id, "error": halted})
+                break
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            handle.flush()
+            stored[case_id] = record
+            successes += 1
+            if successes < max_requests and delay_seconds:
+                time.sleep(delay_seconds)
+    # No score is calculated: response collection and legal validation are
+    # separate, with a mandatory human reviewer for every case.
+    return {
+        "benchmark": "FPT_Juridique_100_Questions",
+        "real_responses_collected": len(stored),
+        "requests_added_this_run": successes,
+        "cases_remaining": len(questions) - len(stored),
+        "halted_reason": halted,
+        "failures": failures,
+        "legal_reliability_percentage": None,
+        "legal_validation": "HUMAN_REVIEW_NOT_PERFORMED",
+        "output_path": str(output),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", default=str(DEFAULT_DATASET))
+    parser.add_argument("--out", required=True, help="Fichier JSONL local, privé, des réponses réelles.")
+    parser.add_argument("--api", default=DEFAULT_URL)
+    parser.add_argument("--max-requests", type=int, default=100)
+    parser.add_argument("--delay-seconds", type=float, default=2.0)
+    args = parser.parse_args()
+    access = os.environ.get("DIKEVIA_BENCHMARK_ACCESS_TOKEN", "")
+    identity = os.environ.get("DIKEVIA_BENCHMARK_ID_TOKEN", "")
+    org = os.environ.get("DIKEVIA_BENCHMARK_ORGANIZATION_ID", "")
+    try:
+        summary = run(
+            dataset_path=args.dataset, output=Path(args.out),
+            base_url=args.api, access_token=access,
+            id_token=identity, organization_id=org,
+            max_requests=args.max_requests,
+            delay_seconds=args.delay_seconds,
+        )
+    except ValueError as exc:
+        # Deliberately generic: exceptions can otherwise expose confidential
+        # fields injected by a malformed environment.
+        print("Impossible d'exécuter : configuration ou entrée invalide.", file=sys.stderr)
+        return 2
+    print(json.dumps(summary, ensure_ascii=False))
+    return 0 if not summary["halted_reason"] else 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
