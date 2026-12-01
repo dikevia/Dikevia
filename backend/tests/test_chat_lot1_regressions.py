@@ -438,3 +438,22 @@ async def test_orchestrator_inherits_declared_case_period_and_employer_on_follow
     assert context["temps_travail_declare"] == "je travaille à temps partiel"
     assert context["employeur_selectionne"] == "VILLE_SAINT_ETIENNE"
     assert len(captured["conversation_history"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_tenant_rls_context_batches_all_four_transaction_local_settings():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.main import _set_tenant_rls_context
+
+    conn = SimpleNamespace(execute=AsyncMock())
+    ctx = SimpleNamespace(
+        principal=SimpleNamespace(issuer="issuer", subject="subject"),
+        organization_id="org", user_id="user",
+    )
+    await _set_tenant_rls_context(conn, ctx)
+    conn.execute.assert_awaited_once()
+    sql, *args = conn.execute.await_args.args
+    assert args == ["issuer", "subject", "org", "user"]
+    for index, name in enumerate(("oidc_issuer", "oidc_subject", "current_org_id", "current_user_id"), 1):
+        assert f"set_config('app.{name}',${index},true)" in sql
