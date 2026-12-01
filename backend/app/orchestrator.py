@@ -1073,6 +1073,56 @@ def _select_semantic_relevance_candidates(
     return selected
 
 
+def _bound_generation_sources(
+    sources: list[dict], research_axes: list[str], limit: int = 12,
+) -> list[dict]:
+    """Bound Gemini input while retaining evidence from independent axes.
+
+    This chooses which existing, already-screened documents the model may cite.
+    The rest never become claim evidence. It does not change admissibility,
+    dates, source provenance or the tenant-scoped retrieval rules.
+    """
+    if len(sources) <= max(0, limit):
+        return list(sources)
+    if limit <= 0:
+        return []
+    chosen: set[int] = set()
+    axes = list(dict.fromkeys(
+        axis for axis in research_axes
+        if isinstance(axis, str) and axis.strip()
+    ))
+    for axis in axes:
+        match = next(
+            (index for index, source in enumerate(sources)
+             if index not in chosen
+             and axis in (source.get("research_axis_matches") or [])
+             and source.get("claim_eligible", True) is not False),
+            None,
+        )
+        if match is not None:
+            chosen.add(match)
+        if len(chosen) >= limit:
+            break
+
+    # An explicitly transferred personal dossier supplies facts only and must
+    # not be crowded out by unrelated legal results.
+    for index, source in enumerate(sources):
+        if len(chosen) >= limit:
+            break
+        if (
+            source.get("transfer_status") == "TRANSMITTED_FOR_THIS_REQUEST"
+            and index not in chosen
+        ):
+            chosen.add(index)
+            break
+
+    for index in range(len(sources)):
+        if len(chosen) >= limit:
+            break
+        chosen.add(index)
+    return [source for index, source in enumerate(sources) if index in chosen]
+
+
 async def apply_semantic_source_relevance(
     *, question: str, research_axes: list[str], sources: list[dict],
     target_versant: str = "FPT", allow_local_documents: bool = False,
@@ -3175,7 +3225,11 @@ class LegalOrchestrator:
                     ]
                     # Personal files can supply local factual context only. They
                     # remain explicitly ineligible as legal claim evidence.
-                    ai_sources = base_ai_sources + personal_context_sources if base_ai_sources else []
+                    ai_sources = _bound_generation_sources(
+                        base_ai_sources + personal_context_sources if base_ai_sources else [],
+                        research_axes,
+                        limit=12,
+                    )
                     if ai_sources:
                         ai_stage = "answer_generation"
                         answer_started_at = time.perf_counter()
