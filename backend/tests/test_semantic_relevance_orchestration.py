@@ -286,3 +286,62 @@ async def test_semantic_relevance_candidates_are_round_robin_across_research_axe
     # Candidate selection must not discard the other admissible records.
     assert len(sources) == 38
     assert all(source["research_axis_relevant"] is True for source in sources)
+
+
+@pytest.mark.asyncio
+async def test_semantic_relevance_candidates_diversify_legal_families_within_each_axis(monkeypatch):
+    captured = {}
+
+    async def fake_evaluator(**kwargs):
+        captured["sources"] = kwargs["sources"]
+        return {}
+
+    monkeypatch.setattr(orchestrator_module, "evaluate_source_relevance", fake_evaluator)
+    sources = [
+        {
+            "source_id": f"code-{index}",
+            "source_type": "LEGIFRANCE_API",
+            "document_kind": "CODE",
+            "content_kind": "FULL_TEXT",
+            "title": f"Code juridique {index}",
+            "excerpt": "Dispositions légales applicables aux agents publics.",
+            "research_axis_matches": ["axe"],
+        }
+        for index in range(34)
+    ] + [
+        {
+            "source_id": f"decree-{index}",
+            "source_type": "LEGIFRANCE_LODA",
+            "document_kind": "DECREE",
+            "content_kind": "FULL_TEXT",
+            "title": f"Décret d'application {index}",
+            "excerpt": "Modalités réglementaires d'application des dispositions.",
+            "research_axis_matches": ["axe"],
+        }
+        for index in range(3)
+    ] + [
+        {
+            "source_id": f"case-{index}",
+            "source_type": "LEGIFRANCE_CETAT_FULL_TEXT",
+            "document_kind": "LEGIFRANCE_CETAT_FULL_TEXT",
+            "content_kind": "FULL_TEXT",
+            "title": f"Décision administrative {index}",
+            "excerpt": "Interprétation juridictionnelle des règles applicables.",
+            "research_axis_matches": ["axe"],
+        }
+        for index in range(3)
+    ]
+
+    await apply_semantic_source_relevance(
+        question="Question juridique composée",
+        research_axes=["axe"],
+        sources=sources,
+    )
+
+    candidate_ids = {item["source_id"] for item in captured["sources"]}
+    assert len(candidate_ids) == 30
+    assert any(item.startswith("code-") for item in candidate_ids)
+    assert all(f"decree-{index}" in candidate_ids for index in range(3))
+    assert all(f"case-{index}" in candidate_ids for index in range(3))
+    # Diversifying the semantic review must not delete any source from the dossier.
+    assert len(sources) == 40
