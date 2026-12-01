@@ -1,0 +1,407 @@
+{
+  "schema_version": "1.0",
+  "benchmark": "FPT_Juridique_100_Questions",
+  "reference_sha": "ad9362fbbfc523f9fa13e6ed37de206ca6163b12",
+  "cases": [
+    {
+      "id": "FPT-001",
+      "question": "Mon employeur peut-il refuser de payer mes heures supplémentaires alors que mon responsable me les a demandées ?"
+    },
+    {
+      "id": "FPT-002",
+      "question": "Je suis à temps partiel : comment sont décomptées les heures effectuées au-delà de mon horaire ?"
+    },
+    {
+      "id": "FPT-003",
+      "question": "Puis-je récupérer mes heures supplémentaires plutôt que demander leur indemnisation ?"
+    },
+    {
+      "id": "FPT-004",
+      "question": "Les heures supplémentaires effectuées un dimanche sont-elles compensées différemment ?"
+    },
+    {
+      "id": "FPT-005",
+      "question": "Mon chef me demande de rester après mon horaire sans validation écrite : que dois-je conserver comme preuve ?"
+    },
+    {
+      "id": "FPT-006",
+      "question": "Un agent de catégorie A peut-il bénéficier d'IHTS ?"
+    },
+    {
+      "id": "FPT-007",
+      "question": "Une collectivité peut-elle instaurer des heures supplémentaires sans délibération ?"
+    },
+    {
+      "id": "FPT-008",
+      "question": "Comment sont traitées les heures supplémentaires d'un agent à temps non complet ?"
+    },
+    {
+      "id": "FPT-009",
+      "question": "Mon compteur d'heures a été remis à zéro en fin d'année : est-ce légal ?"
+    },
+    {
+      "id": "FPT-010",
+      "question": "Puis-je réclamer des heures supplémentaires réalisées il y a deux ans ?"
+    },
+    {
+      "id": "FPT-011",
+      "question": "Mon supérieur peut-il refuser mes congés annuels alors que j'ai déjà réservé un voyage ?"
+    },
+    {
+      "id": "FPT-012",
+      "question": "Puis-je reporter mes congés non pris après un arrêt maladie ?"
+    },
+    {
+      "id": "FPT-013",
+      "question": "Que devient mon solde de congés si je quitte la collectivité ?"
+    },
+    {
+      "id": "FPT-014",
+      "question": "Un jour férié pendant mes congés est-il décompté ?"
+    },
+    {
+      "id": "FPT-015",
+      "question": "Mon employeur peut-il m'imposer des dates de congés ?"
+    },
+    {
+      "id": "FPT-016",
+      "question": "Puis-je prendre un congé sans solde pour convenance personnelle ?"
+    },
+    {
+      "id": "FPT-017",
+      "question": "Comment fonctionne le compte épargne-temps dans ma collectivité ?"
+    },
+    {
+      "id": "FPT-018",
+      "question": "Un agent contractuel a-t-il les mêmes règles de congés qu'un fonctionnaire ?"
+    },
+    {
+      "id": "FPT-019",
+      "question": "Puis-je être rappelé pendant mes congés annuels ?"
+    },
+    {
+      "id": "FPT-020",
+      "question": "Mon employeur refuse de reporter mes congés après un congé maternité : quels recours ?"
+    },
+    {
+      "id": "FPT-021",
+      "question": "Qui me rémunère pendant un congé de maladie ordinaire ?"
+    },
+    {
+      "id": "FPT-022",
+      "question": "Puis-je être placé en congé de longue maladie pour cette pathologie ?"
+    },
+    {
+      "id": "FPT-023",
+      "question": "Mon administration peut-elle demander le motif médical détaillé de mon arrêt ?"
+    },
+    {
+      "id": "FPT-024",
+      "question": "Que faire si mon arrêt maladie n'a pas été transmis dans les délais ?"
+    },
+    {
+      "id": "FPT-025",
+      "question": "Puis-je contester un avis du conseil médical ?"
+    },
+    {
+      "id": "FPT-026",
+      "question": "Un accident survenu pendant le télétravail peut-il être reconnu comme accident de service ?"
+    },
+    {
+      "id": "FPT-027",
+      "question": "Mon employeur peut-il me faire travailler pendant un arrêt maladie ?"
+    },
+    {
+      "id": "FPT-028",
+      "question": "Quelle différence entre congé de maladie ordinaire et CITIS ?"
+    },
+    {
+      "id": "FPT-029",
+      "question": "Un contractuel territorial bénéficie-t-il du maintien de traitement pendant un arrêt ?"
+    },
+    {
+      "id": "FPT-030",
+      "question": "Puis-je reprendre à temps partiel thérapeutique après un arrêt ?"
+    },
+    {
+      "id": "FPT-031",
+      "question": "Mon avancement d'échelon peut-il être retardé par mon employeur ?"
+    },
+    {
+      "id": "FPT-032",
+      "question": "Puis-je contester mon compte rendu d'entretien professionnel ?"
+    },
+    {
+      "id": "FPT-033",
+      "question": "Ma collectivité peut-elle supprimer mon régime indemnitaire ?"
+    },
+    {
+      "id": "FPT-034",
+      "question": "Ai-je droit à la NBI si j'exerce les fonctions correspondantes ?"
+    },
+    {
+      "id": "FPT-035",
+      "question": "Mon ancienneté dans le privé est-elle reprise lors de mon recrutement ?"
+    },
+    {
+      "id": "FPT-036",
+      "question": "Puis-je demander une promotion interne sans être proposé par ma collectivité ?"
+    },
+    {
+      "id": "FPT-037",
+      "question": "Une baisse de primes peut-elle accompagner un changement d'affectation ?"
+    },
+    {
+      "id": "FPT-038",
+      "question": "Comment contester un refus de titularisation en fin de stage ?"
+    },
+    {
+      "id": "FPT-039",
+      "question": "Mon employeur peut-il modifier mes missions sans changer mon grade ?"
+    },
+    {
+      "id": "FPT-040",
+      "question": "Puis-je cumuler deux emplois publics à temps non complet ?"
+    },
+    {
+      "id": "FPT-041",
+      "question": "Je suis convoqué à un entretien disciplinaire : quels documents puis-je consulter ?"
+    },
+    {
+      "id": "FPT-042",
+      "question": "Une sanction peut-elle être prise sans que j'aie été entendu ?"
+    },
+    {
+      "id": "FPT-043",
+      "question": "Puis-je être assisté par un représentant syndical lors d'une procédure disciplinaire ?"
+    },
+    {
+      "id": "FPT-044",
+      "question": "Combien de temps l'administration peut-elle conserver une sanction dans mon dossier ?"
+    },
+    {
+      "id": "FPT-045",
+      "question": "Puis-je contester une exclusion temporaire de fonctions ?"
+    },
+    {
+      "id": "FPT-046",
+      "question": "Mon supérieur peut-il me sanctionner pour avoir refusé un ordre illégal ?"
+    },
+    {
+      "id": "FPT-047",
+      "question": "Une suspension de fonctions signifie-t-elle que je suis déjà sanctionné ?"
+    },
+    {
+      "id": "FPT-048",
+      "question": "Puis-je consulter les témoignages utilisés contre moi ?"
+    },
+    {
+      "id": "FPT-049",
+      "question": "Une sanction peut-elle être prononcée pour des faits commis hors service ?"
+    },
+    {
+      "id": "FPT-050",
+      "question": "Que faire si la procédure disciplinaire ne respecte pas mes droits ?"
+    },
+    {
+      "id": "FPT-051",
+      "question": "Un usager m'a menacé pendant mon service : puis-je demander la protection fonctionnelle ?"
+    },
+    {
+      "id": "FPT-052",
+      "question": "La protection fonctionnelle couvre-t-elle les frais d'avocat ?"
+    },
+    {
+      "id": "FPT-053",
+      "question": "Mon employeur peut-il refuser ma demande de protection fonctionnelle ?"
+    },
+    {
+      "id": "FPT-054",
+      "question": "Je suis poursuivi pénalement pour des faits liés au service : qui me défend ?"
+    },
+    {
+      "id": "FPT-055",
+      "question": "La collectivité doit-elle protéger un agent victime de harcèlement ?"
+    },
+    {
+      "id": "FPT-056",
+      "question": "Puis-je obtenir réparation après une agression au travail ?"
+    },
+    {
+      "id": "FPT-057",
+      "question": "Un élu m'a publiquement mis en cause : puis-je demander la protection fonctionnelle ?"
+    },
+    {
+      "id": "FPT-058",
+      "question": "La protection fonctionnelle peut-elle être retirée après avoir été accordée ?"
+    },
+    {
+      "id": "FPT-059",
+      "question": "Mon employeur doit-il engager une enquête après un signalement de harcèlement ?"
+    },
+    {
+      "id": "FPT-060",
+      "question": "Puis-je demander la protection fonctionnelle pour des faits sur les réseaux sociaux ?"
+    },
+    {
+      "id": "FPT-061",
+      "question": "Puis-je distribuer un tract syndical dans les locaux pendant mon temps de travail ?"
+    },
+    {
+      "id": "FPT-062",
+      "question": "Combien d'heures de décharge d'activité de service puis-je obtenir ?"
+    },
+    {
+      "id": "FPT-063",
+      "question": "Mon autorité territoriale peut-elle refuser une autorisation spéciale d'absence syndicale ?"
+    },
+    {
+      "id": "FPT-064",
+      "question": "Puis-je participer à une réunion syndicale pendant mes heures de service ?"
+    },
+    {
+      "id": "FPT-065",
+      "question": "Un agent contractuel peut-il exercer un mandat syndical ?"
+    },
+    {
+      "id": "FPT-066",
+      "question": "La collectivité doit-elle fournir un local au syndicat ?"
+    },
+    {
+      "id": "FPT-067",
+      "question": "Puis-je utiliser ma messagerie professionnelle pour une communication syndicale ?"
+    },
+    {
+      "id": "FPT-068",
+      "question": "Mon employeur peut-il connaître mon appartenance syndicale ?"
+    },
+    {
+      "id": "FPT-069",
+      "question": "Comment contester une entrave à l'exercice du droit syndical ?"
+    },
+    {
+      "id": "FPT-070",
+      "question": "Une ASA syndicale peut-elle être refusée pour nécessité de service ?"
+    },
+    {
+      "id": "FPT-071",
+      "question": "Dans quels cas un projet doit-il être présenté au comité social territorial ?"
+    },
+    {
+      "id": "FPT-072",
+      "question": "Le CST doit-il être consulté avant une réorganisation des services ?"
+    },
+    {
+      "id": "FPT-073",
+      "question": "Que peut faire un représentant si les documents sont transmis trop tard avant le CST ?"
+    },
+    {
+      "id": "FPT-074",
+      "question": "La formation spécialisée peut-elle demander une enquête après un accident grave ?"
+    },
+    {
+      "id": "FPT-075",
+      "question": "Un avis défavorable du CST bloque-t-il une décision de la collectivité ?"
+    },
+    {
+      "id": "FPT-076",
+      "question": "Qui fixe l'ordre du jour du CST ?"
+    },
+    {
+      "id": "FPT-077",
+      "question": "Les suppléants peuvent-ils assister aux séances du CST ?"
+    },
+    {
+      "id": "FPT-078",
+      "question": "Comment inscrire une question à l'ordre du jour du CST ?"
+    },
+    {
+      "id": "FPT-079",
+      "question": "Que faire si l'administration ne met pas en œuvre un avis ou engagement du CST ?"
+    },
+    {
+      "id": "FPT-080",
+      "question": "Une formation spécialisée est-elle obligatoire dans toutes les collectivités ?"
+    },
+    {
+      "id": "FPT-081",
+      "question": "Mon employeur peut-il supprimer mon télétravail du jour au lendemain ?"
+    },
+    {
+      "id": "FPT-082",
+      "question": "Puis-je demander le télétravail pour raison médicale ?"
+    },
+    {
+      "id": "FPT-083",
+      "question": "Qui fournit le matériel nécessaire au télétravail ?"
+    },
+    {
+      "id": "FPT-084",
+      "question": "Un accident à domicile pendant le télétravail est-il présumé imputable au service ?"
+    },
+    {
+      "id": "FPT-085",
+      "question": "Puis-je refuser un poste si les conditions de sécurité sont dangereuses ?"
+    },
+    {
+      "id": "FPT-086",
+      "question": "Comment signaler un danger grave et imminent dans ma collectivité ?"
+    },
+    {
+      "id": "FPT-087",
+      "question": "Mon employeur doit-il adapter mon poste après une préconisation médicale ?"
+    },
+    {
+      "id": "FPT-088",
+      "question": "Puis-je être sanctionné après avoir signalé des risques psychosociaux ?"
+    },
+    {
+      "id": "FPT-089",
+      "question": "La collectivité doit-elle établir un document unique d'évaluation des risques ?"
+    },
+    {
+      "id": "FPT-090",
+      "question": "Qui peut consulter le document unique dans la collectivité ?"
+    },
+    {
+      "id": "FPT-091",
+      "question": "Puis-je refuser une mutation dans l'intérêt du service ?"
+    },
+    {
+      "id": "FPT-092",
+      "question": "Que se passe-t-il si je refuse un changement d'affectation ?"
+    },
+    {
+      "id": "FPT-093",
+      "question": "Puis-je demander une disponibilité pour suivre mon conjoint ?"
+    },
+    {
+      "id": "FPT-094",
+      "question": "Quels sont mes droits si mon poste est supprimé ?"
+    },
+    {
+      "id": "FPT-095",
+      "question": "Un contractuel peut-il bénéficier d'un CDI dans la fonction publique territoriale ?"
+    },
+    {
+      "id": "FPT-096",
+      "question": "Puis-je cumuler une activité indépendante avec mon emploi territorial ?"
+    },
+    {
+      "id": "FPT-097",
+      "question": "Que devient mon statut si je réussis un concours dans une autre collectivité ?"
+    },
+    {
+      "id": "FPT-098",
+      "question": "Puis-je démissionner et revenir ensuite dans la fonction publique ?"
+    },
+    {
+      "id": "FPT-099",
+      "question": "Un agent peut-il demander une rupture conventionnelle dans la FPT ?"
+    },
+    {
+      "id": "FPT-100",
+      "question": "Quels recours si ma collectivité ne répond pas à ma demande administrative ?"
+    }
+  ]
+}
