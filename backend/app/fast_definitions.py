@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import unicodedata
 from datetime import date
 
 from .cgfp import get_cgfp_article
@@ -24,7 +25,9 @@ _NBI_PATTERN = re.compile(r"\bnbi\b|\bnouvelle bonification indiciaire\b", re.I)
 def is_short_nbi_definition(question: str, *, public_service: str) -> bool:
     if public_service != "FPT":
         return False
-    words = re.sub(r"[^a-z0-9 ]+", " ", str(question or "").casefold()).split()
+    folded = unicodedata.normalize("NFKD", str(question or "").casefold())
+    folded = "".join(char for char in folded if not unicodedata.combining(char))
+    words = re.sub(r"[^a-z0-9 ]+", " ", folded).split()
     if not words or len(words) > 12:
         return False
     normalized = " ".join(words)
