@@ -11,6 +11,8 @@ import re
 import unicodedata
 from typing import Any
 
+from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
+
 
 _FPT_MARKERS = (
     "fonction publique territoriale",
@@ -635,6 +637,7 @@ def is_ihts_relevant_source(
 # They are not legal taxonomies: broad or unclassified sources remain eligible
 # for review so that cross-cutting provisions are not accidentally discarded.
 _TOPIC_FAMILIES = {
+    DISABILITY_WORKPLACE_TOPIC["scope_key"]: DISABILITY_WORKPLACE_TOPIC["scope_markers"],
     "SICK_LEAVE": (
         "conge maladie", "conge de maladie", "conge longue maladie",
         "conge longue duree", "maladie professionnelle", "arret maladie",
@@ -935,6 +938,14 @@ def is_topic_relevant_source(
     if "REPORT_HIERARCHICAL_CONTESTATION" in question_topics and not unclassified_report_context and not (
         {"REPORT_HIERARCHICAL_CONTESTATION", "INDIVIDUAL_FILE", "DISCIPLINE", "PROFESSIONAL_EVALUATION"}
         & source_topics
+    ):
+        return False
+
+    # A specific disability/accommodation question must be supported by a passage
+    # that addresses disability, appropriate measures or workplace adaptation.
+    if (
+        DISABILITY_WORKPLACE_TOPIC["scope_key"] in question_topics
+        and DISABILITY_WORKPLACE_TOPIC["scope_key"] not in source_topics
     ):
         return False
 
