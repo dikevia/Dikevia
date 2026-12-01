@@ -1,5 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
 CREATE TABLE organizations(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), slug text NOT NULL UNIQUE,
  legal_name text NOT NULL, display_name text NOT NULL,
@@ -266,7 +267,7 @@ CREATE TABLE IF NOT EXISTS legal_chunks (
   UNIQUE(version_id,ordinal)
 );
 CREATE OR REPLACE FUNCTION legal_chunks_set_search_vector() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN NEW.search_vector := to_tsvector('french',coalesce(NEW.anchor,'') || ' ' || coalesce(NEW.content,'')); RETURN NEW; END; $$;
+BEGIN NEW.search_vector := to_tsvector('french',public.unaccent(coalesce(NEW.anchor,'') || ' ' || coalesce(NEW.content,''))); RETURN NEW; END; $;
 DROP TRIGGER IF EXISTS legal_chunks_search_vector_trigger ON legal_chunks;
 CREATE TRIGGER legal_chunks_search_vector_trigger BEFORE INSERT OR UPDATE OF anchor,content ON legal_chunks
  FOR EACH ROW EXECUTE FUNCTION legal_chunks_set_search_vector();
