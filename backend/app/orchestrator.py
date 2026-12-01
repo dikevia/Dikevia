@@ -334,6 +334,15 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     )
     if any(marker in folded for marker in nbi_markers):
         return ["article L712-12", "article L712-13"]
+    # Preserve the specific rights-protecting provisions for disability and
+    # reasonable workplace adjustments. Broad OR retrieval can otherwise
+    # bury L131-8 under generic Service-Public passages on other subjects.
+    if re.search(r"\brqth\b", folded) or (
+        "handicap" in folded and any(term in folded for term in (
+            "amenagement", "adaptation", "poste de travail", "equipement",
+        ))
+    ):
+        return ["article L131-8", "article L352-6"]
     if any(marker in folded for marker in (
         "ifse", "rifseep", "regime indemnitaire",
         "indemnite de fonctions",
