@@ -1468,6 +1468,7 @@ class LegalOrchestrator:
         request_id = str(uuid4())
         started_at = time.perf_counter()
         outcome = "ERROR"
+        partial_sources: list[dict] = []
         try:
             result = await asyncio.wait_for(
                 self._ask_with_deadline(
@@ -1478,6 +1479,7 @@ class LegalOrchestrator:
                     founder_cross_encoder_access=founder_cross_encoder_access,
                     additional_local_sources=additional_local_sources,
                     request_id=request_id,
+                    partial_sources=partial_sources,
                 ),
                 timeout=CHAT_REQUEST_DEADLINE_SECONDS,
             )
@@ -1497,8 +1499,9 @@ class LegalOrchestrator:
                     "Je préfère ne pas produire de conclusion incomplète ou insuffisamment vérifiée. "
                     "Vous pouvez réessayer ; aucune conclusion juridique n'est formulée."
                 ),
-                sources=[],
+                sources=partial_sources,
                 missing_information=[
+                    "Les références éventuellement affichées sont des pistes documentaires, non des conclusions validées.",
                     "Le traitement a été interrompu par la limite de durée de la requête ; "
                     "les vérifications juridiques n'ont pas toutes pu être achevées."
                 ],
@@ -1519,6 +1522,7 @@ class LegalOrchestrator:
         additional_local_sources: list[dict] | None = None,
         *,
         request_id: str,
+        partial_sources: list[dict] | None = None,
     ) -> AskResponse:
         pipeline_started_at = time.perf_counter()
 
@@ -2960,6 +2964,28 @@ class LegalOrchestrator:
         _log_source_exclusions(sources, "pre_display_filter")
         # Hide topic-mismatched hits before early returns and user-facing rendering.
         sources = filter_irrelevant_sources_for_display(sources)
+        if partial_sources is not None:
+            # Preserve only public, filtered documentary leads; never expose
+            # private documents or unfinished claim validation on timeout.
+            public_types = {"LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT", "CGFP_SNAPSHOT"}
+            partial_sources[:] = [
+                {
+                    "source_id": item.get("source_id"),
+                    "source_type": item.get("source_type"),
+                    "title": item.get("title"),
+                    "article": item.get("article"),
+                    "official_number": item.get("official_number"),
+                    "reference_role": "DOCUMENTARY_LEAD_ONLY",
+                    "analysis_eligible": False,
+                    "claim_eligible": False,
+                }
+                for item in _fallback_sources_for_display([
+                    source for source in sources
+                    if source.get("source_type") in public_types
+                    and source.get("source_id")
+                    and source.get("title")
+                ])
+            ]
         permanent_source_ids = {s.get("source_id") for s in permanent_sources if s.get("source_id")}
         usable_permanent = [
             s for s in sources if _is_usable_permanent_source(s, permanent_source_ids)
