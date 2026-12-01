@@ -12,6 +12,7 @@ from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "scripts"))
 from app.legal_corpus import clean_text, split_text, upsert_legal_document
 from import_service_public_to_legal_corpus import validate_ingest_dsn
 from pypdf import PdfReader
