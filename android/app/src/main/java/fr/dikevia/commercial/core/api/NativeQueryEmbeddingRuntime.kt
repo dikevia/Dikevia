@@ -118,7 +118,8 @@ class NativeQueryEmbeddingRuntime(
         texts[id] = text.take(5000)
         main.post { dispatch(id) }
         return try {
-            future.get(90, TimeUnit.SECONDS)
+            // Bound client-side preparation; the API can fall back to lexical retrieval.
+            future.get(2_500, TimeUnit.MILLISECONDS)
         } catch (_: Exception) {
             null
         } finally {
