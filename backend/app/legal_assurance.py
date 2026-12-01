@@ -996,7 +996,46 @@ def validate_claim_evidence(
         })
 
     uncovered_axes: list[str] = []
+    axis_coverage: list[dict[str, Any]] = []
     if required_axes:
+        # Distinguish retrieval coverage from legal proof. A query may have
+        # returned documents that are out of scope, temporally uncertain,
+        # metadata-only, or otherwise inadmissible; those are not evidence.
+        for axis in required_axes:
+            matched_sources = [
+                source for source in source_records
+                if isinstance(source, dict)
+                and isinstance(source.get("research_axis_matches"), (list, tuple, set))
+                and axis in source.get("research_axis_matches")
+            ]
+            admissible_source_ids = {
+                entry["source"].get("source_id")
+                for entries in eligible_by_id.values()
+                for entry in entries
+                if axis in (
+                    entry["source"].get("research_axis_matches")
+                    if isinstance(entry["source"].get("research_axis_matches"), (list, tuple, set))
+                    else []
+                )
+            }
+            supported_claims = sum(1 for claim in validated if claim.get("axis") == axis)
+            matched_count = len(matched_sources)
+            admissible_count = len(admissible_source_ids)
+            if supported_claims:
+                coverage_status = "CLAIM_SUPPORTED"
+            elif admissible_count:
+                coverage_status = "ADMISSIBLE_SOURCES_NO_VALIDATED_CLAIM"
+            elif matched_count:
+                coverage_status = "SOURCES_FOUND_BUT_NOT_ADMISSIBLE"
+            else:
+                coverage_status = "NO_RELEVANT_SOURCE_FOUND"
+            axis_coverage.append({
+                "axis": axis,
+                "status": coverage_status,
+                "matched_source_count": matched_count,
+                "admissible_source_count": admissible_count,
+                "supported_claim_count": supported_claims,
+            })
         covered_axes = {claim.get("axis") for claim in validated}
         declared_uncovered = payload.get("uncovered_axes", [])
         if not isinstance(declared_uncovered, list):
@@ -1035,6 +1074,7 @@ def validate_claim_evidence(
         "invalid_claims": invalid,
         "claim_count": len(validated),
         "uncovered_axes": uncovered_axes,
+        "axis_coverage": axis_coverage,
         "temporal_reservations": temporal_reservations,
         "verification_scope": "PER_CLAIM_EXACT_QUOTE_SOURCE_DATE_SCOPE_NUMERIC_AND_LEXICAL_RELEVANCE_CHECKS_NOT_SEMANTIC_ENTAILMENT",
     }
