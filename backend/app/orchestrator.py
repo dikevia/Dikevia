@@ -1392,6 +1392,7 @@ JURIS_PIPELINE_WORK_BUDGET_SECONDS = 56.0
 JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS = 5.0
 JURIS_AI_GENERATION_TIMEOUT_SECONDS = 16.0
 JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS = 10.0
+JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS = 14.0
 
 
 class LegalOrchestrator:
@@ -2073,12 +2074,29 @@ class LegalOrchestrator:
         ]))
 
         # Run the official network search and the tenant-scoped Neon index
-        # simultaneously. When PISTE reaches its budget, the local passages
-        # are already available rather than starting from zero afterwards.
+        # simultaneously. Neither source can occupy the entire request budget.
+        # A local PostgreSQL timeout retains the normal source-by-source
+        # fallback path rather than waiting until the 65s global deadline.
         initial_document_queries = list(research_queries)
-        (official_result, indexed_presearch) = await asyncio.gather(
+
+        async def bounded_initial_index_search():
+            try:
+                return await asyncio.wait_for(
+                    search_indexed_documents(
+                        initial_document_queries, include_vector=True,
+                    ),
+                    timeout=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "JURIS_NEON_RETRIEVAL_TIMEOUT request_id=%s deadline_seconds=%s",
+                    request_id, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS,
+                )
+                return [], True
+
+        official_result, indexed_presearch = await asyncio.gather(
             search_official_pillars_with_deadline(cgfp_article_queries),
-            search_indexed_documents(initial_document_queries, include_vector=True),
+            bounded_initial_index_search(),
         )
         stored_by_query, stored_search_failed = indexed_presearch
         (
@@ -2433,9 +2451,18 @@ class LegalOrchestrator:
                     if query not in initial_document_queries
                 ]
                 if additional_document_queries:
-                    refined_results, refined_failed = await search_indexed_documents(
-                        additional_document_queries, include_vector=False,
-                    )
+                    try:
+                        refined_results, refined_failed = await asyncio.wait_for(
+                            search_indexed_documents(
+                                additional_document_queries, include_vector=False,
+                            ),
+                            timeout=min(6.0, max(0.1, remaining_stage_budget(6.0))),
+                        )
+                    except asyncio.TimeoutError:
+                        refined_results, refined_failed = [], True
+                        logger.warning(
+                            "JURIS_NEON_REFINEMENT_TIMEOUT request_id=%s", request_id,
+                        )
                     stored_by_query.extend(refined_results)
                     stored_search_failed = stored_search_failed or refined_failed
                 stored = select_multi_source_chunks(
