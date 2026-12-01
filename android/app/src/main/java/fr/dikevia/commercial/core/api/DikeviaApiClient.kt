@@ -257,16 +257,32 @@ class DikeviaApiClient {
      * This method intentionally does not retry POST on HTTP failures.
      */
     fun askBenchmark(
-        accessToken: String, idToken: String, organizationId: String, question: String
+        accessToken: String,
+        idToken: String,
+        organizationId: String,
+        question: String,
+        queryEmbedding: List<Float>? = null
     ): JSONObject {
         require(question.isNotBlank())
+        val payload = JSONObject()
+            .put("question", question)
+            .put("employer", "NATIONAL")
+            .put("public_service", "FPT")
+            .put("confirm_local_document_ai_transfer", false)
+        // Match normal native chat: same model identifier, dimensions, and
+        // float serialization. The API validates the model and vector again.
+        if (queryEmbedding != null) {
+            require(queryEmbedding.size == 384 && queryEmbedding.all { it.isFinite() }) {
+                "Le vecteur de recherche doit contenir exactement 384 valeurs finies."
+            }
+            payload.put("query_embedding_model", "Xenova/paraphrase-multilingual-MiniLM-L12-v2")
+            payload.put("query_embedding", JSONArray().apply {
+                queryEmbedding.forEach { put(it.toDouble()) }
+            })
+        }
         return request(
             "/api/v1/chat/ask", "POST", accessToken, idToken,
-            organizationId, JSONObject()
-                .put("question", question)
-                .put("employer", "NATIONAL")
-                .put("public_service", "FPT")
-                .put("confirm_local_document_ai_transfer", false)
+            organizationId, payload
         ) as JSONObject
     }
 
