@@ -724,6 +724,192 @@ class NativePreviewActivity : FragmentActivity() {
         }
     }
 
+    private fun refreshBenchmarkAccess(
+        organizationId: String, session: Credentials? = credentials
+    ) {
+        if (BuildConfig.FLAVOR == "admin") return
+        val signedIn = session ?: return
+        io.execute {
+            val userId = runCatching {
+                api.verifiedFounderBenchmarkUser(
+                    signedIn.accessToken, signedIn.idToken, organizationId
+                )
+            }.getOrNull()
+            val count = if (userId != null) {
+                runCatching { benchmarkStore.readAnswers(userId, organizationId).size }
+                    .getOrDefault(0)
+            } else 0
+            runOnUiThread {
+                if (!authenticated || selectedOrganizationId != organizationId ||
+                    credentials?.accessToken != signedIn.accessToken ||
+                    benchmarkProgress.running
+                ) return@runOnUiThread
+                benchmarkUserId = userId
+                benchmarkProgress = FptBenchmarkProgress(
+                    available = userId != null,
+                    completed = count,
+                    message = if (count > 0) "Reprise possible : $count réponses déjà enregistrées."
+                        else "100 questions prêtes. Aucun test ne démarre sans votre action."
+                )
+            }
+        }
+    }
+
+    private fun startBenchmark() {
+        if (BuildConfig.FLAVOR == "admin" || !benchmarkProgress.available ||
+            benchmarkProgress.running || sending || preparingInstance
+        ) return
+        val session = credentials ?: return
+        val organizationId = selectedOrganizationId ?: return
+        val userId = benchmarkUserId ?: return
+        benchmarkStopFlag.set(true)
+        val stopRequested = AtomicBoolean(false)
+        benchmarkStopFlag = stopRequested
+        benchmarkProgress = benchmarkProgress.copy(
+            running = true,
+            message = "Contrôle des droits fondateur et du quota de l'organisation…"
+        )
+        io.execute {
+            var outcome = "Benchmark interrompu; les réponses recueillies sont conservées."
+            var completed = benchmarkProgress.completed
+            try {
+                val verifiedUser = api.verifiedFounderBenchmarkUser(
+                    session.accessToken, session.idToken, organizationId
+                )
+                require(verifiedUser == userId) {
+                    "Le benchmark nécessite l'accès fondateur gratuit sur cette organisation."
+                }
+                val allCases = benchmarkStore.questions()
+                val finished = benchmarkStore.readAnswers(userId, organizationId)
+                    .map { it.getString("id") }.toMutableSet()
+                completed = finished.size
+                for (case in allCases) {
+                    if (stopRequested.get() || !authenticated ||
+                        selectedOrganizationId != organizationId ||
+                        credentials?.accessToken != session.accessToken
+                    ) {
+                        outcome = "Arrêt demandé. Reprise possible sur les questions restantes."
+                        break
+                    }
+                    if (case.id in finished) continue
+                    runOnUiThread {
+                        if (benchmarkProgress.running &&
+                            selectedOrganizationId == organizationId &&
+                            credentials?.accessToken == session.accessToken
+                        ) {
+                            benchmarkProgress = benchmarkProgress.copy(
+                                completed = finished.size,
+                                message = "Juris répond à ${case.id} (${finished.size + 1}/100)…"
+                            )
+                        }
+                    }
+                    val started = SystemClock.elapsedRealtime()
+                    val response = api.askBenchmark(
+                        session.accessToken, session.idToken, organizationId,
+                        case.question
+                    )
+                    // A logout or organisation switch invalidates all further
+                    // local writes, even if an in-flight API call just finished.
+                    if (stopRequested.get() || !authenticated ||
+                        selectedOrganizationId != organizationId ||
+                        credentials?.accessToken != session.accessToken
+                    ) {
+                        outcome = "Exécution arrêtée; la dernière réponse n'a pas été conservée."
+                        break
+                    }
+                    benchmarkStore.record(
+                        userId, organizationId, case, response,
+                        SystemClock.elapsedRealtime() - started
+                    )
+                    finished.add(case.id)
+                    completed = finished.size
+                    runOnUiThread {
+                        if (benchmarkProgress.running &&
+                            selectedOrganizationId == organizationId &&
+                            credentials?.accessToken == session.accessToken
+                        ) {
+                            benchmarkProgress = benchmarkProgress.copy(
+                                completed = completed,
+                                message = "${case.id} enregistrée. ${100 - completed} questions restantes."
+                            )
+                        }
+                    }
+                    // Every benchmark request starts a fresh, dedicated
+                    // conversation. Remove that one only after its full answer
+                    // and citations are durably saved on the device.
+                    val generatedConversationId = response.optString("conversation_id")
+                    if (generatedConversationId.isNotBlank() &&
+                        generatedConversationId != conversationId &&
+                        runCatching { java.util.UUID.fromString(generatedConversationId) }.isSuccess
+                    ) {
+                        runCatching {
+                            api.deleteChatConversation(
+                                session.accessToken, session.idToken,
+                                organizationId, generatedConversationId
+                            )
+                        }
+                    }
+                    // Pace calls even if a future API version returns instantly.
+                    if (completed < allCases.size && !stopRequested.get()) {
+                        Thread.sleep(2_000)
+                    }
+                }
+                if (completed == allCases.size) {
+                    outcome = "100 réponses recueillies. Exportez-les pour leur validation juridique."
+                }
+            } catch (error: DikeviaApiException) {
+                outcome = when (error.statusCode) {
+                    401, 403 -> "Session expirée ou accès refusé. Reconnectez-vous puis reprenez."
+                    402, 429 -> "Quota atteint : arrêt automatique sans nouvel appel. Reprenez lorsque le quota est disponible."
+                    else -> "Erreur HTTP ${error.statusCode} : arrêt automatique, reprise possible."
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                outcome = "Exécution interrompue. Résultats déjà enregistrés conservés."
+            } catch (_: Exception) {
+                outcome = "Erreur de collecte : aucun score juridique n'est calculé. Reprise possible."
+            } finally {
+                val finalMessage = outcome
+                val finalCompleted = completed
+                runOnUiThread {
+                    if (selectedOrganizationId == organizationId &&
+                        credentials?.accessToken == session.accessToken &&
+                        benchmarkUserId == userId
+                    ) {
+                        benchmarkProgress = benchmarkProgress.copy(
+                            running = false,
+                            completed = finalCompleted,
+                            message = finalMessage
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopBenchmark() {
+        benchmarkStopFlag.set(true)
+        if (benchmarkProgress.running) {
+            benchmarkProgress = benchmarkProgress.copy(
+                message = "Arrêt demandé : Juris termine la requête en cours."
+            )
+        }
+    }
+
+    private fun exportBenchmark() {
+        if (benchmarkProgress.running || !benchmarkProgress.available) return
+        val userId = benchmarkUserId ?: return
+        val organizationId = selectedOrganizationId ?: return
+        runCatching {
+            benchmarkStore.export(userId, organizationId)
+        }.onSuccess { report ->
+            pendingBenchmarkExport = report
+            createBenchmarkReport.launch("dikevia-benchmark-FPT-100.json")
+        }.onFailure {
+            Toast.makeText(this, "Échec de préparation du rapport.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun readAloud(text: String) {
         val engine = textToSpeech
         if (engine == null) {
