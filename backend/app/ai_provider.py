@@ -418,7 +418,8 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
     )
 
     models = [(primary_model, 2)] + [(model, 1) for model in fallback_models]
-    deadline = time.monotonic() + min(6.0, float(settings.ai_timeout_seconds)) if _is_gemini_provider() else None
+    budget = min(6.0, float(settings.ai_timeout_seconds)) if _is_gemini_provider() else None
+    deadline = time.monotonic() + budget if budget is not None else None
     response = None
     for model_index, (model, max_attempts) in enumerate(models):
         if _is_gemini_provider() and model:
@@ -427,6 +428,11 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                     logger.info("AI_PROVIDER_QUOTA_COOLDOWN model=%s", model)
                     continue
                 _gemini_quota_cooldowns.pop(model, None)
+        # Reserve a share of the remaining budget for the configured fallback.
+        model_deadline = deadline
+        if deadline is not None and model_index + 1 < len(models):
+            now = time.monotonic()
+            model_deadline = now + max(0.0, deadline - now) * 0.6
         request_payload = dict(payload)
         if model:
             request_payload["model"] = model
@@ -445,7 +451,7 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 if deadline is None:
                     response = await client.post(url, headers=headers, json=request_payload)
                 else:
-                    remaining = deadline - time.monotonic()
+                    remaining = model_deadline - time.monotonic()
                     if remaining <= 0:
                         raise httpx.TimeoutException("Budget Gemini épuisé.")
                     try:
