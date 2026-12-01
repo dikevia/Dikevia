@@ -14,6 +14,8 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
+from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
+
 CHUNK_SIZE = 4200
 CHUNK_OVERLAP = 300
 
@@ -391,6 +393,16 @@ def expand_legal_query(query: str, max_variants: int = 6) -> list[str]:
             if append_terms(expansions):
                 return variants
 
+    if any(
+        re.search(
+            r"(?<!\\w)" + re.escape(_normalize_legal_phrase(trigger)) + r"(?!\\w)",
+            normalized,
+        )
+        for trigger in DISABILITY_WORKPLACE_TOPIC["triggers"]
+    ):
+        if append_terms((DISABILITY_WORKPLACE_TOPIC["corpus_expansion"],)):
+            return variants
+
     # The JSON referential is used strictly for query recall. Its historical
     # article/decree leads are deliberately never injected as legal evidence.
     for triggers, legal_terms in _REFERENTIAL_QUERY_EXPANSIONS:
@@ -525,17 +537,17 @@ async def search_legal_corpus(
     rows = await conn.fetch("""
       WITH search_terms AS (
         SELECT
-          websearch_to_tsquery('french',$1) AS original_query,
+          websearch_to_tsquery('french',public.unaccent($1)) AS original_query,
           -- A strict websearch query is useful for precision, but ordinary
           -- questions often contain conversational terms absent from the law.
           -- Keep a second, OR-connected query over the same French lexemes so
           -- one missing word cannot eliminate an otherwise relevant passage.
           to_tsquery('french', array_to_string(
-            tsvector_to_array(to_tsvector('french',$1)), ' | '
+            tsvector_to_array(to_tsvector('french',public.unaccent($1))), ' | '
           )) AS loose_query,
-          to_tsquery('french', array_to_string(
-            tsvector_to_array(to_tsvector('french',$2)), ' | '
-          )) AS expansion_query
+          to_tsquery('french', public.unaccent(array_to_string(
+            tsvector_to_array(to_tsvector('french',public.unaccent($2))), ' | '
+          ))) AS expansion_query
       ), lexical_candidates AS (
         SELECT c.id chunk_id,c.version_id,c.ordinal,
           (2.0 * ts_rank_cd(c.search_vector,st.original_query)
