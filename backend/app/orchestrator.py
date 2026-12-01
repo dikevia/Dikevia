@@ -1742,29 +1742,23 @@ class LegalOrchestrator:
             contextual_question, request.public_service,
         )
         research_plan = None
-        if _is_simple_definition_question(contextual_question) or general_tpt_framework_question:
-            logger.info(
-                "Question générale cadrée : plan de recherche déterministe, sans planification IA ni affinage redondant (request_id=%s).",
-                request_id,
+        try:
+            research_plan = await asyncio.wait_for(
+                plan_legal_research(
+                    question=contextual_question,
+                    employer=_effective_employer_for_versant(request.public_service, conversation_employer),
+                    facts_period=temporal_context,
+                    legal_context=legal_context,
+                    conversation_history=provider_history,
+                    **_provider_usage_kwargs(plan_legal_research, ai_usage_events),
+                ),
+                timeout=min(10.0, settings.ai_timeout_seconds),
             )
-        else:
-            try:
-                research_plan = await asyncio.wait_for(
-                    plan_legal_research(
-                        question=contextual_question,
-                        employer=_effective_employer_for_versant(request.public_service, conversation_employer),
-                        facts_period=temporal_context,
-                        legal_context=legal_context,
-                        conversation_history=provider_history,
-                        **_provider_usage_kwargs(plan_legal_research, ai_usage_events),
-                    ),
-                    timeout=min(10.0, settings.ai_timeout_seconds),
-                )
-            except (AIProviderUnavailable, asyncio.TimeoutError) as exc:
-                logger.warning(
-                    "Planification IA indisponible ou trop lente ; utilisation du plan déterministe (request_id=%s, error_type=%s).",
-                    request_id, type(exc).__name__,
-                )
+        except (AIProviderUnavailable, asyncio.TimeoutError) as exc:
+            logger.warning(
+                "Planification IA indisponible ou trop lente ; utilisation du plan déterministe (request_id=%s, error_type=%s).",
+                request_id, type(exc).__name__,
+            )
         if research_plan is not None and research_plan.clarification_needed:
             clarification = research_plan.clarification_needed
             logger.info("Clarification juridique demandée avant recherche documentaire (request_id=%s).", request_id)
