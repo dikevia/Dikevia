@@ -169,8 +169,8 @@ async def test_tenant_scoped_read_adapter_applies_all_rls_gucs_and_releases_conn
         def transaction(self):
             return Transaction()
 
-        async def execute(self, query, value):
-            events.append(("execute", query, value))
+        async def execute(self, query, *values):
+            events.append(("execute", query, values))
 
         async def fetch(self, query, *args):
             events.append(("fetch", query, args))
@@ -201,7 +201,7 @@ async def test_tenant_scoped_read_adapter_applies_all_rls_gucs_and_releases_conn
     assert events[0:2] == ["acquire", "transaction_enter"]
     configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
     assert [event[2] for event in configured] == [
-        "issuer-A", "subject-A", "org-A", "user-A", "off"
+        ("issuer-A", "subject-A", "org-A", "user-A"), ("off",)
     ]
     assert events[-3:] == [("fetch", "SELECT 1", (42,)), "transaction_exit", "release"]
 
@@ -210,7 +210,7 @@ async def test_tenant_scoped_read_adapter_applies_all_rls_gucs_and_releases_conn
         Pool(), context, include_private_cig=True,
     ).fetch("SELECT 1", 42)
     configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
-    assert configured[-1][2] == "on"
+    assert configured[-1][2] == ("on",)
     assert "app.private_cig_corpus" in configured[-1][1]
 
 
