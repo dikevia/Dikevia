@@ -766,3 +766,32 @@ async def test_negative_semantic_verdict_cannot_discard_a_deterministic_topic_ma
 
     assert source["research_axis_relevant"] is True
     assert source["semantic_relevance"] == "IRRELEVANT"
+
+
+def test_rqth_workplace_accommodation_targets_exact_cgfp_articles():
+    question = "J'ai une reconnaissance RQTH, puis-je demander un aménagement de poste ?"
+    assert _build_targeted_cgfp_article_queries(question, "FPT") == [
+        "article L131-8", "article L352-6",
+    ]
+    assert _build_targeted_cgfp_article_queries(
+        "Handicap : adaptation du poste de travail", "FPT"
+    ) == ["article L131-8", "article L352-6"]
+    assert _build_targeted_cgfp_article_queries(question, "FPE") == []
+
+
+def test_exact_disability_article_remains_discoverable_in_offline_cgfp():
+    from app.cgfp import search_cgfp
+    found = search_cgfp("article L131-8", limit=3)
+    assert found["results"][0]["article"] == "L131-8"
+    assert found["results"][0]["score"] >= 10000
+
+
+def test_targeted_cgfp_leads_are_also_searched_in_local_index():
+    from pathlib import Path
+    source = (
+        Path(__file__).resolve().parents[1] / "app" / "orchestrator.py"
+    ).read_text(encoding="utf-8")
+    assert "cgfp_discovery_queries = list(dict.fromkeys([" in source
+    assert "*_build_targeted_cgfp_article_queries(" in source
+    assert "for query in cgfp_discovery_queries:" in source
+    assert "zip(cgfp_discovery_queries, results_by_query)" in source
