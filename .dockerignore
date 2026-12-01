@@ -1,0 +1,25 @@
+# Only runtime inputs should enter the Render build context.
+.git
+.github
+.env
+.env.*
+**/.env
+**/.env.*
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/node_modules
+.venv
+venv
+dist
+build
+android
+docs
+archive
+*.apk
+*.aab
+*.log
+
+# The extracted CIG guidance is already in Neon; the full PDF archive must
+# not be shipped in a publicly reachable API image.
+ZipFile_20261130_232628.zip
