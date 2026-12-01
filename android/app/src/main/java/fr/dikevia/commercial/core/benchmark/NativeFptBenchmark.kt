@@ -111,6 +111,12 @@ class NativeFptBenchmark(private val context: Context) {
             .put("answer", answer)
             .put("verification_status", status)
             .put("sources", JSONArray(sources.toString()))
+            .put(
+                "benchmark_retrieval_mode",
+                response.optString("benchmark_retrieval_mode").takeIf {
+                    it in setOf("HYBRID_REQUESTED", "LEXICAL_FALLBACK")
+                } ?: "NOT_RECORDED"
+            )
             .put("elapsed_ms", elapsedMs)
             .put("request_id", response.optString("request_id"))
             .put("collected_at", Instant.now().toString())
