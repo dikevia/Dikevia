@@ -1511,6 +1511,11 @@ class LegalOrchestrator:
                     "Je préfère ne pas produire de conclusion incomplète ou insuffisamment vérifiée. "
                     "Vous pouvez réessayer ; aucune conclusion juridique n'est formulée."
                     + ("\n\nAxes de recherche documentaire identifiés (à vérifier) :\n" + "\n".join(f"• {axis}" for axis in partial_axes) if partial_axes else "")
+                    + ("\n\nExtraits documentaires retrouvés (applicabilité non confirmée) :\n"
+                       + "\n".join(
+                           f"• {source['title']} : « {source['excerpt']} »"
+                           for source in partial_sources if source.get("excerpt")
+                       ) if any(source.get("excerpt") for source in partial_sources) else "")
                 ),
                 sources=partial_sources,
                 missing_information=[
