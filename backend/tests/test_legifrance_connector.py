@@ -1044,3 +1044,78 @@ async def test_legifrance_invalid_client_is_classified_without_logging_provider_
     assert "never-log-this-secret" not in caplog.text
     assert "error_description" not in caplog.text
 
+
+
+@pytest.mark.asyncio
+async def test_code_article_consultations_are_parallel_bounded_and_stably_ordered(monkeypatch):
+    """Slow PISTE article reads run concurrently, without bypassing legal controls."""
+    import asyncio
+
+    monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
+    monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
+    ids = [f"LEGIARTI00000000000{i}" for i in range(10)]
+    active = 0
+    peak = 0
+
+    async def handler(request):
+        nonlocal active, peak
+        if request.url.path == "/api/oauth/token":
+            return httpx.Response(200, json={"access_token": "unit-token", "expires_in": 3600})
+        if request.url.path.endswith("/search"):
+            return httpx.Response(200, json={"results": [{"id": item} for item in ids]})
+        if request.url.path.endswith("/consult/getArticle"):
+            article_id = json.loads(request.content)["id"]
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0.03 if article_id != ids[0] else 0.06)
+            finally:
+                active -= 1
+            return httpx.Response(200, json={"article": {
+                "id": article_id,
+                "num": "L. 712-12",
+                "nomCode": "Code général de la fonction publique",
+                "dateDebut": "2022-03-01",
+                "texte": "Texte officiel applicable à la fonction publique territoriale.",
+            }})
+        return httpx.Response(404)
+
+    connector = LegifranceConnector(transport=httpx.MockTransport(handler))
+    results = await connector.search_code_articles("article L712-12", date(2026, 12, 1))
+    assert 1 < peak <= 4
+    assert len(results) == 10
+    assert [row["source_id"] for row in results] == ids
+    assert all(row["version_status"] == "IN_FORCE_ON_REQUESTED_DATE" for row in results)
+
+
+@pytest.mark.asyncio
+async def test_code_article_one_failed_consultation_does_not_discard_verified_siblings(monkeypatch):
+    monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
+    monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
+    ids = [f"LEGIARTI00000000000{i}" for i in range(3)]
+
+    async def handler(request):
+        if request.url.path == "/api/oauth/token":
+            return httpx.Response(200, json={"access_token": "unit-token", "expires_in": 3600})
+        if request.url.path.endswith("/search"):
+            return httpx.Response(200, json={"results": [{"id": item} for item in ids]})
+        if request.url.path.endswith("/consult/getArticle"):
+            article_id = json.loads(request.content)["id"]
+            if article_id == ids[1]:
+                return httpx.Response(503)
+            if article_id == ids[2]:
+                return httpx.Response(200, json={"article": {
+                    "id": article_id, "num": "L. 712-12",
+                    "dateDebut": "2027-01-01",
+                    "texte": "Cette version future n'est pas applicable à la date des faits.",
+                }})
+            return httpx.Response(200, json={"article": {
+                "id": article_id, "num": "L. 712-12",
+                "dateDebut": "2022-03-01",
+                "texte": "Article en vigueur applicable à la date demandée.",
+            }})
+        return httpx.Response(404)
+
+    connector = LegifranceConnector(transport=httpx.MockTransport(handler))
+    results = await connector.search_code_articles("article L712-12", date(2026, 12, 1))
+    assert [row["source_id"] for row in results] == [ids[0]]
