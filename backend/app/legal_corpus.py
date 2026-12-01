@@ -547,6 +547,13 @@ async def search_legal_corpus(
       WITH search_terms AS (
         SELECT
           websearch_to_tsquery('french',public.unaccent($1)) AS original_query,
+          -- An explicit RQTH question must match disability vocabulary.
+          -- Otherwise broad one-word OR recall can select unrelated commercial
+          -- planning cases about "amenagement". This is only a retrieval gate,
+          -- never a legal eligibility or applicability assertion.
+          CASE WHEN lower(public.unaccent($1)) ~ '(^|[^a-z])rqth([^a-z]|$)'
+               THEN to_tsquery('french','rqth | handicap | handicape')
+               ELSE NULL::tsquery END AS topic_anchor_query,
           -- A strict websearch query is useful for precision, but ordinary
           -- questions often contain conversational terms absent from the law.
           -- Keep a second, OR-connected query over the same French lexemes so
@@ -567,6 +574,8 @@ async def search_legal_corpus(
         JOIN legal_documents d ON d.id=v.document_id
         CROSS JOIN search_terms st
         WHERE c.content_kind='FULL_TEXT'
+          AND (st.topic_anchor_query IS NULL
+               OR c.search_vector @@ st.topic_anchor_query)
           AND (coalesce(d.raw_metadata ->> 'private_test_only','false') != 'true'
                OR current_setting('app.private_cig_corpus',true) = 'on')
           AND (v.valid_from IS NULL OR v.valid_from <= $5::date)
@@ -586,7 +595,10 @@ async def search_legal_corpus(
         FROM legal_chunks c
         JOIN legal_document_versions v ON v.id=c.version_id
         JOIN legal_documents d ON d.id=v.document_id
+        CROSS JOIN search_terms st
         WHERE $4::vector IS NOT NULL
+          AND (st.topic_anchor_query IS NULL
+               OR c.search_vector @@ st.topic_anchor_query)
           AND (coalesce(d.raw_metadata ->> 'private_test_only','false') != 'true'
                OR current_setting('app.private_cig_corpus',true) = 'on')
           AND (v.valid_from IS NULL OR v.valid_from <= $5::date)
