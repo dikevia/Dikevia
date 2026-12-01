@@ -547,7 +547,9 @@ async def test_search_prioritizes_original_terms_over_fpt_expansions():
 
     assert "2.0 * ts_rank_cd(c.search_vector,st.original_query)" in conn.query
     assert "ts_rank_cd(c.search_vector,st.expansion_query)" in conn.query
-    assert "c.search_vector @@ st.original_query OR c.search_vector @@ st.expansion_query" in conn.query
+    assert "c.search_vector @@ st.original_query" in conn.query
+    assert "c.search_vector @@ st.loose_query" in conn.query
+    assert "c.search_vector @@ st.expansion_query" in conn.query
     assert conn.args[0] == original
     assert "IHTS" in conn.args[1]
     assert len(conn.args) == 5
@@ -654,7 +656,7 @@ async def test_search_uses_vector_candidates_only_when_a_valid_query_embedding_i
                               limit=6, query_embedding=vector)
     assert "vector_ranked AS" in conn.query
     assert "to_tsquery('french', array_to_string(" in conn.query
-    assert "tsvector_to_array(to_tsvector('french',$2))" in conn.query
+    assert "tsvector_to_array(to_tsvector('french',public.unaccent($2)))" in conn.query
     assert "c.embedding_384 <=> $4::vector" in conn.query
     assert conn.args[3].startswith("[1.00000000,")
     assert len(conn.args[3].split(",")) == 384

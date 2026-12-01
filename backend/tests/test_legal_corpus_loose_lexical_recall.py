@@ -26,7 +26,7 @@ async def test_legal_corpus_keeps_strict_query_and_adds_or_lexical_fallback():
         date(2026, 12, 1),
     )
 
-    assert "websearch_to_tsquery('french',$1) AS original_query" in conn.query
+    assert "websearch_to_tsquery('french',public.unaccent($1)) AS original_query" in conn.query
     assert "to_tsquery('french', array_to_string(" in conn.query
     assert "AS loose_query" in conn.query
     assert "c.search_vector @@ st.original_query" in conn.query
@@ -34,4 +34,6 @@ async def test_legal_corpus_keeps_strict_query_and_adds_or_lexical_fallback():
     assert "c.search_vector @@ st.expansion_query" in conn.query
     assert "0.65 * ts_rank_cd(c.search_vector,st.loose_query)" in conn.query
     assert "c.content_kind='FULL_TEXT'" in conn.query
+    # Private test documents are excluded in both lexical and vector paths.
+    assert conn.query.count("current_setting('app.private_cig_corpus',true) = 'on'") == 2
     assert conn.args[0].startswith("J ai une reconnaissance rqth")

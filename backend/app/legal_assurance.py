@@ -1063,7 +1063,11 @@ def validate_claim_evidence(
         # Missing axes are a coverage limitation, not a reason to discard
         # independently validated claims from other axes. Compute coverage
         # from the claims that actually survived exact-source validation.
-        uncovered_axes = sorted(set(required_axes) - covered_axes)
+        # Preserve the question's axis order in the response: alphabetical
+        # sorting makes missing topics appear in a different, confusing order.
+        uncovered_axes = list(dict.fromkeys(
+            axis for axis in required_axes if axis not in covered_axes
+        ))
 
     return {
         # Reject the whole answer only when no claim survives. Each accepted

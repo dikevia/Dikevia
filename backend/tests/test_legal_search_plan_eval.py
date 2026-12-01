@@ -241,6 +241,8 @@ def test_all_100_business_evaluation_questions_have_bounded_fpt_retrieval_querie
     dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
 
     assert dataset["case_count"] == 100
+    from app.legal_search_plan import _contains_trigger, _fold
+    from app.legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
     for case in dataset["cases"]:
         queries = build_official_search_queries(case["question"])
         assert queries, case["id"]
@@ -249,7 +251,13 @@ def test_all_100_business_evaluation_questions_have_bounded_fpt_retrieval_querie
             marker in case["question"].casefold()
             for marker in ("évaluation annuelle", "evaluation annuelle", "entretien professionnel", "compte rendu d'entretien")
         )
-        assert len(queries) <= (4 if is_appraisal_query else 3), case["id"]
+        disability_topic = any(
+            _contains_trigger(_fold(case["question"]), trigger)
+            for trigger in DISABILITY_WORKPLACE_TOPIC["triggers"]
+        )
+        # Disability accommodation needs CGFP, decree and case-law axes;
+        # the primary user query consumes a fourth query slot.
+        assert len(queries) <= (4 if is_appraisal_query or disability_topic else 3), case["id"]
         assert len(queries) == len(set(queries)), case["id"]
         assert all(len(query) <= 500 for query in queries), case["id"]
         assert "code du travail" not in " ".join(queries).casefold(), case["id"]
