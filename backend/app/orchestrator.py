@@ -3628,6 +3628,21 @@ class LegalOrchestrator:
                     if reference and str(reference) not in title:
                         title += f" — réf. {reference}"
                     lines.append(f"• {title}")
+                    # Only quote already retrieved public official excerpts.
+                    # Never expose private corpus text or infer applicability.
+                    if (
+                        source.get("semantic_relevance") == "DIRECT"
+                        and source.get("source_type") in {
+                            "LEGIFRANCE_API", "LEGIFRANCE_LODA",
+                            "LEGIFRANCE_CETAT_FULL_TEXT", "CGFP_SNAPSHOT",
+                        }
+                        and not source.get("private_test_only")
+                        and source.get("content_kind") != "METADATA"
+                    ):
+                        excerpt = source.get("excerpt")
+                        if isinstance(excerpt, str) and excerpt.strip():
+                            lines.append("  Extrait documentaire (applicabilité à vérifier) : « "
+                                         + " ".join(excerpt.split())[:400] + " »")
             else:
                 lines.append("Aucune source documentaire pertinente n'a été conservée pour cette recherche.")
             lines.append(
