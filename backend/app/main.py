@@ -463,10 +463,14 @@ async def enforce_legal_connector_rate_limit(ctx: TenantContext) -> None:
 
 async def _set_tenant_rls_context(conn, ctx: TenantContext) -> None:
     """Set transaction-local identity and tenant GUCs before every protected DB unit."""
-    await conn.execute("SELECT set_config('app.oidc_issuer',$1,true)", ctx.principal.issuer)
-    await conn.execute("SELECT set_config('app.oidc_subject',$1,true)", ctx.principal.subject)
-    await conn.execute("SELECT set_config('app.current_org_id',$1,true)", ctx.organization_id)
-    await conn.execute("SELECT set_config('app.current_user_id',$1,true)", ctx.user_id)
+    await conn.execute(
+        """SELECT set_config('app.oidc_issuer',$1,true),
+                  set_config('app.oidc_subject',$2,true),
+                  set_config('app.current_org_id',$3,true),
+                  set_config('app.current_user_id',$4,true)""",
+        ctx.principal.issuer, ctx.principal.subject,
+        ctx.organization_id, ctx.user_id,
+    )
 
 
 class _TenantScopedReadConnection:
