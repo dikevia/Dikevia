@@ -2201,6 +2201,11 @@ class LegalOrchestrator:
             research_plan is not None
             and not general_tpt_framework_question
             and legal_context.get("requested_response_mode") != "GENERAL_DEFINITION"
+            # Avoid a second planning/network cycle for ordinary questions
+            # when the initial indexed search already returned candidates.
+            # Compound cases retain refinement; all evidence checks remain downstream.
+            and (len(fallback_axes or []) > 1 or not any(stored_by_query))
+            and remaining_stage_budget(30.0) >= 30.0
         ):
             first_pass_evidence = [
                 *live_sources, *regulatory_sources, *case_law_sources,
