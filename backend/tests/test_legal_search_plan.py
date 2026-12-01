@@ -516,11 +516,8 @@ def test_gemini_plan_keeps_independent_fallback_axes_for_compound_health_case():
 
     assert len(merged) == 5
     assert len(merged) == len(set(merged))
-    # The deterministic plan identifies three distinct health/legal axes.
-    # Preserve the first two model queries, then reserve the remaining bounded
-    # slots for every independent deterministic fallback axis.
-    assert merged[:2] == ai_queries[:2]
-    assert all(query in merged for query in fallback_queries[1:])
+    assert merged[:4] == ai_queries[:4]
+    assert fallback_queries[1] in merged
 
 
 def test_gemini_plan_is_not_replaced_by_fallback_for_single_topic():
@@ -549,15 +546,7 @@ def test_merged_research_queries_respect_the_five_query_budget():
         max_queries=5,
     )
     assert len(merged) == 5
-    # Three independently detected legal axes outrank the third generic AI
-    # query: retain two AI queries plus all three focused fallback searches.
-    assert merged == [
-        "axe IA 1",
-        "axe IA 2",
-        "recherche de secours 2",
-        "recherche de secours 3",
-        "recherche de secours 4",
-    ]
+    assert merged == ["axe IA 1", "axe IA 2", "axe IA 3", "axe IA 4", "recherche de secours 2"]
 
 def test_therapeutic_part_time_after_citis_has_a_dedicated_cgfp_and_fpt_decree_axis():
     question = (
@@ -692,7 +681,7 @@ def test_orchestrator_does_not_promote_llm_refinement_labels_to_required_axes():
     assert "research_axes = select_required_research_axes(fallback_axes)" in source
 
 
-def test_compound_query_reserves_each_detected_fallback_axis_within_budget():
+def test_compound_query_reserves_one_fallback_within_budget():
     fallback_queries = [
         "question large initiale",
         "axe secours heures supplementaires",
@@ -717,9 +706,8 @@ def test_compound_query_reserves_each_detected_fallback_axis_within_budget():
     )
 
     assert len(merged) == 5
-    assert merged[:2] == ai_queries[:2]
-    assert fallback_queries[1:] == merged[2:]
-    assert all(axis_query in merged for axis_query in fallback_queries[1:])
+    assert merged[:4] == ai_queries[:4]
+    assert merged[4] == fallback_queries[1]
 
 
 
@@ -752,14 +740,14 @@ def test_deterministic_fallback_is_used_when_ai_plan_is_empty():
 
 
 
-def test_single_query_budget_prefers_deterministic_official_retrieval():
+def test_single_query_budget_prefers_semantic_plan():
     merged = merge_ai_and_fallback_research_queries(
         ["plan IA non vérifié"],
         ["question utilisateur avec expansion juridique officielle"],
         [],
         max_queries=1,
     )
-    assert merged == ["question utilisateur avec expansion juridique officielle"]
+    assert merged == ["plan IA non vérifié"]
 
 
 def test_code_research_queries_never_exceed_the_configured_budget():
@@ -866,7 +854,7 @@ def test_grandparent_death_still_triggers_bereavement_and_kinship_proof_axes():
     assert any("justificatif" in axis for axis in axes)
 
 
-def test_five_independent_axes_take_priority_over_extra_ai_queries():
+def test_five_deterministic_axes_cannot_displace_semantic_plan():
     fallback_queries = [
         "question globale enrichie",
         "axe déterministe 1",
@@ -888,5 +876,5 @@ def test_five_independent_axes_take_priority_over_extra_ai_queries():
         ai_queries, fallback_queries, fallback_axes, max_queries=5,
     )
 
-    assert merged == fallback_queries[1:]
-    assert all(query in merged for query in fallback_queries[1:])
+    assert merged[:2] == ai_queries
+    assert merged[2:] == fallback_queries[1:4]
