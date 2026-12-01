@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,6 @@ SPEC = importlib.util.spec_from_file_location(
     "legal_release_readiness", SCRIPTS / "legal_release_readiness.py",
 )
 assert SPEC and SPEC.loader
-import sys
 sys.path.insert(0, str(SCRIPTS))
 readiness = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(readiness)
