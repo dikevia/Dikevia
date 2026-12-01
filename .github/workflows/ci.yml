@@ -205,6 +205,26 @@ jobs:
           TEST_DATABASE_URL: postgresql://cfdt_juris_app:ci-app-password@127.0.0.1:5432/cfdt_juris
           TEST_PLATFORM_ADMIN_DATABASE_URL: postgresql://cfdt_juris_platform_admin:ci-platform-admin-password@127.0.0.1:5432/cfdt_juris
         run: pytest -q backend/tests
+      - name: Report FPT legal release readiness (informational, fail-closed)
+        run: |
+          python scripts/legal_release_readiness.py \
+            --dataset docs/quality/fpt_chatbot_eval_v1.json \
+            --out legal-release-readiness.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          status = json.loads(Path("legal-release-readiness.json").read_text(encoding="utf-8"))
+          assert status["counts"]["cases"] == 100
+          assert status["release_status"] == "BLOCKED_PENDING_LEGAL_VALIDATION"
+          print("Legal release remains blocked until real answers and human review have been completed.")
+          PY
+      - name: Publish legal release readiness report
+        uses: actions/upload-artifact@v7
+        with:
+          name: dikevia-legal-release-readiness
+          path: legal-release-readiness.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Validate shell scripts
         run: bash -n scripts/*.sh deploy/init/*.sh deploy/keycloak/*.sh
       - name: Validate Docker Compose configurations
