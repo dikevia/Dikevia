@@ -209,7 +209,7 @@ def resolve_legal_source_key(item: dict[str, Any]) -> str | None:
     return resolved
 
 
-async def upsert_legal_document(conn, item: dict[str, Any]) -> dict[str, Any]:
+async def upsert_legal_document(conn, item: dict[str, Any], *, private_test_only: bool = False) -> dict[str, Any]:
     required = ("source_type", "source_id", "title", "document_kind")
     if any(not isinstance(item.get(k), str) or not item[k].strip() for k in required):
         raise ValueError("Métadonnées minimales de source juridique manquantes.")
@@ -230,7 +230,14 @@ async def upsert_legal_document(conn, item: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Le texte intégral de cette source n'est pas autorisé à l'ingestion automatique.")
     if item.get("source_type") == "INSTITUTIONAL_GUIDANCE" and text:
         approved = {"REUSE_APPROVED", "APPROVED"}
-        if (
+        private_test_allowed = (
+            private_test_only is True
+            and metadata.get("private_test_only") is True
+            and metadata.get("reuse_status") == "PRIVATE_TEST_NOT_VERIFIED"
+            and metadata.get("source_registry_status") == "CONDITIONAL"
+            and item.get("source_status") == "IMPORTED_UNVERIFIED"
+        )
+        if not private_test_allowed and (
             metadata.get("source_registry_status") not in approved
             or metadata.get("reuse_status") not in approved
         ):
@@ -274,12 +281,14 @@ async def upsert_legal_document(conn, item: dict[str, Any]) -> dict[str, Any]:
         item.get("version_status", "UNKNOWN"), text, text_hash,
         __import__("json").dumps(item.get("raw_version_payload") or {}, ensure_ascii=False))
     await conn.execute("DELETE FROM legal_chunks WHERE version_id=$1", version["id"])
-    if text:
+    # The private archive importer inserts page-anchored chunks separately;
+    # do not insert temporary generic chunks that would immediately be deleted.
+    if text and not private_test_only:
         chunks = split_text(text)
         for ordinal, chunk in enumerate(chunks):
             await conn.execute("INSERT INTO legal_chunks(version_id,ordinal,anchor,content_kind,content) VALUES($1,$2,$3,'FULL_TEXT',$4)",
                 version["id"], ordinal, item.get("anchor"), chunk)
-    else:
+    elif not text:
         metadata_text = " — ".join(str(x) for x in (item.get("title"), item.get("official_number"), item.get("publisher")) if x)
         if metadata_text:
             await conn.execute("INSERT INTO legal_chunks(version_id,ordinal,anchor,content_kind,content) VALUES($1,0,$2,'METADATA',$3)",
@@ -555,8 +564,11 @@ async def search_legal_corpus(
              + ts_rank_cd(c.search_vector,st.expansion_query)) lexical_score
         FROM legal_chunks c
         JOIN legal_document_versions v ON v.id=c.version_id
+        JOIN legal_documents d ON d.id=v.document_id
         CROSS JOIN search_terms st
         WHERE c.content_kind='FULL_TEXT'
+          AND (coalesce(d.raw_metadata ->> 'private_test_only','false') != 'true'
+               OR current_setting('app.private_cig_corpus',true) = 'on')
           AND (v.valid_from IS NULL OR v.valid_from <= $5::date)
           AND (v.valid_to IS NULL OR v.valid_to >= $5::date)
           AND (
@@ -573,7 +585,10 @@ async def search_legal_corpus(
           row_number() OVER(ORDER BY c.embedding_384 <=> $4::vector) candidate_rank
         FROM legal_chunks c
         JOIN legal_document_versions v ON v.id=c.version_id
+        JOIN legal_documents d ON d.id=v.document_id
         WHERE $4::vector IS NOT NULL
+          AND (coalesce(d.raw_metadata ->> 'private_test_only','false') != 'true'
+               OR current_setting('app.private_cig_corpus',true) = 'on')
           AND (v.valid_from IS NULL OR v.valid_from <= $5::date)
           AND (v.valid_to IS NULL OR v.valid_to >= $5::date)
           AND c.embedding_384 IS NOT NULL
