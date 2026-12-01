@@ -194,8 +194,11 @@ def test_full_rag_executes_dual_retrieval_and_keeps_refined_axes():
         encoding="utf-8"
     )
     assert "initial_document_queries = list(research_queries)" in source
-    assert "await asyncio.gather(\n            search_official_pillars_with_deadline(cgfp_article_queries)," in source
-    assert "search_indexed_documents(initial_document_queries, include_vector=True)" in source
+    assert "official_result, indexed_presearch = await asyncio.gather(" in source
+    assert "search_official_pillars_with_deadline(cgfp_article_queries)" in source
+    assert "bounded_initial_index_search()" in source
+    assert "initial_document_queries, include_vector=True" in source
+    assert "timeout=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS" in source
     assert "additional_document_queries = [" in source
     assert "stored_by_query.extend(refined_results)" in source
     assert "select_multi_source_chunks(" in source
