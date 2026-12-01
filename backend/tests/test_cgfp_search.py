@@ -3,6 +3,15 @@ from app.orchestrator import LegalOrchestrator
 from app.schemas import AskRequest
 import pytest
 
+def test_rqth_cgfp_search_uses_dedicated_disability_topic():
+    from app.cgfp_relevance import _matching_topics
+    from app.legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
+
+    topics = _matching_topics("J'ai une reconnaissance RQTH, puis-je demander un aménagement de poste ?")
+    assert [topic["key"] for topic in topics] == [DISABILITY_WORKPLACE_TOPIC["key"]]
+    assert "L131-8" in topics[0]["expansion"]
+
+
 def test_cgfp_article_lookup_normalizes_dotted_reference():
     from app.cgfp import get_cgfp_article
 
