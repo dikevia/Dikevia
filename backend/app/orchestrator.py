@@ -94,7 +94,15 @@ def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
         current_axis = axis
         text = " ".join(str(claim.get("text") or "").split()).strip()
         if text:
-            current_parts.append(f"{text} [source:{source_id}]")
+            # Label explicit conditional propositions only after both evidence
+            # and entailment checks. Keep the existing API verification status
+            # for compatibility with installed native clients.
+            conditional = bool(re.match(
+                r"^(?:si\s|sous réserve que\s|à condition que\s|dans l'hypothèse où\s|dans le cas où\s)",
+                text, flags=re.IGNORECASE,
+            ))
+            prefix = "Hypothèse conditionnelle — " if conditional else ""
+            current_parts.append(f"{prefix}{text} [source:{source_id}]")
     if current_parts:
         paragraphs.append(" ".join(current_parts))
     return "\n\n".join(paragraphs).strip(), unique_sources
