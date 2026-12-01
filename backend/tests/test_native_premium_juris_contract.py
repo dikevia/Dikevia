@@ -60,6 +60,10 @@ def test_native_composer_handles_files_with_explicit_ai_consent():
     assert "onCreateZip(attachments.toList())" in home
     assert "onSendQuestion(" in home
     assert "onSendQuestion(buildJurisInstancePrompt" in home
+    assert "attachmentError.isNotBlank()" in home
+    assert "Format non pris en charge" in home
+    assert "Photo trop volumineuse (20 Mo maximum)." in home
+    assert "Limite de 8 pièces ou 60 Mo au total atteinte" in home
 
 
 def test_native_dark_system_bars_and_beta_launcher():
