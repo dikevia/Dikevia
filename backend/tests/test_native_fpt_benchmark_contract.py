@@ -65,3 +65,18 @@ def test_native_benchmark_is_opt_in_resumable_and_never_invents_accuracy():
     assert 'File(context.filesDir,' in store
     assert "accessToken" not in store
     assert "idToken" not in store
+
+
+def test_native_benchmark_founder_menu_is_visible_even_without_optional_billing_flag():
+    client = (JAVA / "core" / "api" / "DikeviaApiClient.kt").read_text(
+        encoding="utf-8"
+    )
+    screen = (JAVA / "feature" / "home" / "NativeHomeScreen.kt").read_text(
+        encoding="utf-8"
+    )
+    assert 'billing.has("billing_enabled")' in client
+    assert 'billing.optBoolean("founder_entitlement", false)' in client
+    assert "showBenchmark = authenticated," in screen
+    assert "benchmarkProgress.completed < benchmarkProgress.total" in screen
+    assert "benchmarkProgress.available &&" in screen
+    assert "Accès fondateur non confirmé" in screen
