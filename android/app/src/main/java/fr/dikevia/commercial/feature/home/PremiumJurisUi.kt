@@ -118,6 +118,8 @@ internal fun PremiumJurisDrawer(
     onNewChat: () -> Unit,
     onDefense: () -> Unit,
     onContext: () -> Unit,
+    showBenchmark: Boolean,
+    onBenchmark: () -> Unit,
     onInstance: (String) -> Unit,
     onOpenConversation: (DikeviaConversation) -> Unit,
     onDeleteConversation: (DikeviaConversation) -> Unit,
@@ -153,6 +155,13 @@ internal fun PremiumJurisDrawer(
             DrawerLink("Nouvelle discussion", null, "+", onClick = onNewChat)
             DrawerLink("Défense individuelle", "Préparer une situation d'agent", "◇", onClick = onDefense)
             DrawerLink("Contexte juridique", "Versant, employeur et organisation", "◎", onClick = onContext)
+            if (showBenchmark) {
+                DrawerLink(
+                    "Benchmark Juris · 100 questions",
+                    "Recette automatique réservée au fondateur", "✓",
+                    onClick = onBenchmark
+                )
+            }
 
             DrawerSectionLabel("INSTANCES")
             listOf(
