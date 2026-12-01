@@ -27,6 +27,7 @@ async def _no_wait(_seconds):
 
 @pytest.fixture(autouse=True)
 def _gemini_provider(monkeypatch):
+    monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {})
     monkeypatch.setattr(
         settings,
         "ai_api_base_url",
