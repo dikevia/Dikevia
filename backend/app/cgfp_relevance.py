@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from .cgfp import get_cgfp_article, normalize, search_cgfp as lexical_search
+from .cgfp import get_cgfp_article, normalize, tokenize, search_cgfp as lexical_search
 
 
 _TOPICS: tuple[dict[str, Any], ...] = (
@@ -609,6 +609,19 @@ def _load_fp_lexical_referentiel() -> tuple[dict[str, Any], ...]:
 _FP_LEXICAL_ENTRIES = _load_fp_lexical_referentiel()
 
 
+def _contains_normalized_phrase(phrase: str, text: str) -> bool:
+    """Match contiguous legal terms using the CGFP tokenizer's French plural normalization."""
+    phrase_tokens = tokenize(phrase)
+    text_tokens = tokenize(text)
+    if not phrase_tokens or len(phrase_tokens) > len(text_tokens):
+        return False
+    width = len(phrase_tokens)
+    return any(
+        text_tokens[index:index + width] == phrase_tokens
+        for index in range(len(text_tokens) - width + 1)
+    )
+
+
 def _trigger_matches(query: str, trigger: str) -> bool:
     folded_trigger = normalize(trigger)
     if not folded_trigger:
@@ -618,7 +631,19 @@ def _trigger_matches(query: str, trigger: str) -> bool:
             r"(?<![a-z0-9])" + re.escape(folded_trigger) + r"(?![a-z0-9])",
             query,
         ))
-    return folded_trigger in query
+    if _contains_normalized_phrase(trigger, query):
+        return True
+    # Preserve the legacy recognition of single-word inflections such as
+    # "démissionner" for the topic trigger "démission". Plural normalization
+    # remains the primary matcher; this bounded prefix fallback is only for
+    # single-token triggers and cannot bridge unrelated words.
+    trigger_tokens = tokenize(trigger)
+    if len(trigger_tokens) == 1 and len(trigger_tokens[0]) >= 5:
+        return any(
+            token.startswith(trigger_tokens[0])
+            for token in tokenize(query)
+        )
+    return False
 
 
 def _expand_from_public_service_referentiel(query: str) -> list[str]:
@@ -636,7 +661,7 @@ def _expand_legal_query(query: str) -> str:
     folded = normalize(query)
     additions: list[str] = []
     for colloquial, legal in _LEGAL_QUERY_ALIASES:
-        if re.search(r"(?<![a-z0-9])" + re.escape(normalize(colloquial)) + r"(?![a-z0-9])", folded):
+        if _contains_normalized_phrase(colloquial, folded):
             additions.append(legal)
     # Public-service vocabulary expands retrieval but never establishes scope,
     # legal applicability, or the validity of the reference_leads in the JSON.
@@ -645,11 +670,18 @@ def _expand_legal_query(query: str) -> str:
 
 
 def _matching_topics(query: str) -> list[dict[str, Any]]:
-    query = _expand_legal_query(query)
+    # Route topics from the user's wording and explicit curated aliases only.
+    # Broad lexical-referential expansions belong to retrieval, not topic
+    # classification: otherwise an expansion such as "indemnités horaires"
+    # can accidentally activate an unrelated indemnity topic.
     folded = normalize(query)
+    topic_query = folded
+    for colloquial, legal in _LEGAL_QUERY_ALIASES:
+        if _contains_normalized_phrase(colloquial, folded):
+            topic_query += " " + normalize(legal)
     matched = [
         topic for topic in _TOPICS
-        if any(normalize(trigger) in folded for trigger in topic["triggers"])
+        if any(_trigger_matches(topic_query, trigger) for trigger in topic["triggers"])
     ]
     # Health-related routes are intentionally specific. If the question
     # explicitly names CITIS or therapeutic part-time, do not dilute retrieval
@@ -699,7 +731,7 @@ def search_cgfp(query: str, limit: int = 8) -> dict[str, Any]:
             "reference_found_in_snapshot": bool(exact_results),
         }
 
-    topics = _matching_topics(search_query)
+    topics = _matching_topics(query)
     if not topics:
         # A generic word such as "travail" must not make dozens of unrelated
         # CGFP articles look relevant. Keep only meaningful lexical matches;
@@ -767,14 +799,14 @@ def search_cgfp(query: str, limit: int = 8) -> dict[str, Any]:
         score = float(item.get("_original_score", item.get("score", 0.0)))
         excluded = False
         for topic in topics:
-            topic_anchors = [anchor for anchor in topic["anchors"] if normalize(anchor) in body]
+            topic_anchors = [anchor for anchor in topic["anchors"] if _contains_normalized_phrase(anchor, body)]
             matched_anchors.extend(topic_anchors)
             if topic["exclude_unless_anchor"] and any(
-                normalize(term) in body for term in topic["exclude_unless_anchor"]
+                _contains_normalized_phrase(term, body) for term in topic["exclude_unless_anchor"]
             ) and not topic_anchors:
                 excluded = True
             for phrase, boost in topic["boosts"].items():
-                if normalize(phrase) in body:
+                if _contains_normalized_phrase(phrase, body):
                     score += boost
         # Topic anchors and exclusions may improve ordering, but must not
         # suppress lexical candidates: applicable general provisions may use
