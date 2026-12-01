@@ -1767,6 +1767,16 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                 )""",
                 ctx.user_id, ctx.principal.email, ctx.principal.email_verified,
             )
+            # Private third-party PDF access is stricter than free-email entitlement:
+            # match the exact authenticated Auth0 issuer + subject, not an email.
+            private_cig_founder_access = await conn.fetchval(
+                """SELECT EXISTS(
+                    SELECT 1 FROM platform_founder_entitlements
+                    WHERE user_id=$1::uuid AND oidc_issuer=$2
+                      AND oidc_subject=$3 AND revoked_at IS NULL
+                )""",
+                ctx.user_id, ctx.principal.issuer, ctx.principal.subject,
+            )
             entitlements = resolve_entitlements(
                 subscription["plan_code"] if subscription else None,
                 subscription["status"] if subscription else None,
@@ -1809,7 +1819,9 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
             history = _ai_safe_conversation_history(history_rows)
 
     # No connection or transaction is held while the orchestrator plans or calls providers.
-    scoped_reader = _TenantScopedReadConnection(pool, ctx, include_private_cig=bool(founder))
+    scoped_reader = _TenantScopedReadConnection(
+        pool, ctx, include_private_cig=bool(private_cig_founder_access),
+    )
     explicit_session_sources = []
     if payload.local_document_ids:
         if not payload.confirm_local_document_ai_transfer:
