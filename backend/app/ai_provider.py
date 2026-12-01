@@ -397,6 +397,11 @@ def _is_gemini_model_not_found_response(response: httpx.Response) -> bool:
     )
 
 
+# Process-local, bounded cooldowns for configured Gemini models only.
+_gemini_quota_cooldowns: dict[str, float] = {}
+_gemini_quota_lock = threading.Lock()
+
+
 async def _post_chat_completion(client, url: str, *, headers: dict, payload: dict):
     """Retry transient failures and fail over on model-specific capacity/quota errors.
 
@@ -413,7 +418,14 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
     )
 
     models = [(primary_model, 2)] + [(model, 1) for model in fallback_models]
+    response = None
     for model_index, (model, max_attempts) in enumerate(models):
+        if _is_gemini_provider() and model:
+            with _gemini_quota_lock:
+                if _gemini_quota_cooldowns.get(model, 0.0) > time.monotonic():
+                    logger.info("AI_PROVIDER_QUOTA_COOLDOWN model=%s", model)
+                    continue
+                _gemini_quota_cooldowns.pop(model, None)
         request_payload = dict(payload)
         if model:
             request_payload["model"] = model
@@ -454,6 +466,9 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                     continue
                 break
             if response.status_code == 429:
+                if _is_gemini_provider() and model:
+                    with _gemini_quota_lock:
+                        _gemini_quota_cooldowns[model] = time.monotonic() + 60.0
                 # Quota/rate limits are not transient on the same model. Do not
                 # spend another request retrying it; try only an explicit fallback.
                 if model_index + 1 < len(models):
