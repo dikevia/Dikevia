@@ -9,6 +9,7 @@ import re
 import time
 
 from .schemas import AskRequest, AskResponse
+from .fast_definitions import answer_short_nbi_definition
 from .config import settings
 from .cross_encoder_reranker import (
     CrossEncoderUnavailable, rerank_sources_with_cross_encoder, should_run_cross_encoder,
@@ -1615,6 +1616,40 @@ class LegalOrchestrator:
                 sources=[],
                 missing_information=[],
             )
+        # The bounded definition path searches the live PISTE article and the
+        # indexed Neon corpus simultaneously. A timed-out PISTE request cannot
+        # prevent a clearly-labelled, non-live-verified CGFP definition.
+        # Follow-ups, individual cases and uploaded documents keep the complete
+        # legal procedure rather than being reduced to this short answer.
+        if (
+            not is_followup
+            and not current_period_provided
+            and not inherited_period_used
+            and not additional_local_sources
+            and not getattr(request, "local_document_ids", None)
+        ):
+            try:
+                fast_answer = await answer_short_nbi_definition(
+                    question=contextual_question,
+                    public_service=request.public_service,
+                    effective_date=effective_date,
+                    request_id=request_id,
+                    conn=conn,
+                    legifrance_connector=legifrance,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "JURIS_FAST_DEFINITION_FAILED request_id=%s error_type=%s",
+                    request_id, type(exc).__name__,
+                )
+            else:
+                if fast_answer is not None:
+                    logger.info(
+                        "JURIS_FAST_DEFINITION_COMPLETE request_id=%s verification_status=%s",
+                        request_id, fast_answer.verification_status,
+                    )
+                    return fast_answer
+
         # Gemini plans the research from the actual facts before any legal source
         # is retrieved. Its output contains search language only, never legal evidence.
         # Deterministic topic templates remain a resilience fallback when the model
