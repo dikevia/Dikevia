@@ -71,6 +71,7 @@ uniform float time;
 uniform float energy;
 uniform float pulse;
 uniform float2 touch;
+uniform float3 tint;
 
 float hash31(float3 p) {
     p = fract(p * 0.3183099 + 0.1);
@@ -146,7 +147,10 @@ half4 main(float2 fragCoord) {
         color *= 0.86 + 0.14 * smoothstep(-0.8, 0.7, normal.y);
     }
 
-    float3 haloColor = float3(0.12, 0.48, 0.78);
+    // Preserve the original plasma field; grade only the optical output.
+    color *= tint;
+    color += color * (1.0 - clamp(color, 0.0, 1.0)) * 0.12;
+    float3 haloColor = float3(0.12, 0.48, 0.78) * tint;
     float alpha = clamp(edge + (halo + pulseWave) * (1.0 - edge), 0.0, 1.0);
     float3 outputColor = color * edge + haloColor * (halo + pulseWave) * (1.0 - edge);
     return half4(outputColor, alpha);
@@ -176,6 +180,18 @@ fun JurisOrb(
         animationSpec = tween(850, easing = FastOutSlowInEasing),
         label = "juris-orb-energy"
     )
+    val tintTarget = when (state) {
+        JurisOrbState.READY -> Color(0.82f, 0.94f, 1f)
+        JurisOrbState.LISTENING -> Color(0.75f, 1f, 0.95f)
+        JurisOrbState.SEARCHING -> Color(0.68f, 0.95f, 1f)
+        JurisOrbState.ANALYZING -> Color(1f, 0.68f, 1f)
+        JurisOrbState.GENERATING -> Color(0.94f, 0.82f, 1f)
+        JurisOrbState.COMPLETED -> Color(0.76f, 1f, 0.95f)
+        JurisOrbState.ERROR -> Color(1f, 0.72f, 0.72f)
+    }
+    val tintR by animateFloatAsState(tintTarget.red, tween(1100), label = "orb-tint-r")
+    val tintG by animateFloatAsState(tintTarget.green, tween(1100), label = "orb-tint-g")
+    val tintB by animateFloatAsState(tintTarget.blue, tween(1100), label = "orb-tint-b")
     val transition = rememberInfiniteTransition(label = "juris-orb-fallback")
     val fallbackPhase by transition.animateFloat(
         initialValue = 0f,
@@ -216,7 +232,7 @@ fun JurisOrb(
 
     // RuntimeShader is only instantiated on API 33+, where AGSL is supported.
     val runtimeShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) RuntimeShader(ORB_AGSL) else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { RuntimeShader(ORB_AGSL) }.getOrNull() else null
     }
     val shaderPaint = remember(runtimeShader) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { shader = runtimeShader }
@@ -239,6 +255,7 @@ fun JurisOrb(
                 runtimeShader.setFloatUniform("time", elapsed)
                 runtimeShader.setFloatUniform("energy", energy)
                 runtimeShader.setFloatUniform("pulse", pulse)
+                runtimeShader.setFloatUniform("tint", tintR, tintG, tintB)
                 runtimeShader.setFloatUniform(
                     "touch",
                     tilt.x.coerceIn(-1f, 1f),
