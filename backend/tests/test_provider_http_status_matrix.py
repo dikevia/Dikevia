@@ -181,3 +181,26 @@ def test_catalog_confirmed_model_configuration_keeps_success_cache_ttl():
     assert ai_provider._provider_availability_cache_ttl(
         {"status": "MODEL_CONFIGURED"}
     ) == 60.0
+
+
+@pytest.mark.asyncio
+async def test_primary_deadline_reserves_time_for_gemini_fallback(monkeypatch):
+    monkeypatch.setattr(settings, "ai_timeout_seconds", 6.0)
+    observed = []
+    async def bounded_wait(awaitable, timeout):
+        observed.append(timeout)
+        if len(observed) == 1:
+            awaitable.close()
+            raise ai_provider.asyncio.TimeoutError()
+        return await awaitable
+    monkeypatch.setattr(ai_provider.asyncio, "wait_for", bounded_wait)
+    client = SequenceClient([200])
+    response = await ai_provider._post_chat_completion(
+        client, "https://example.test/v1/chat/completions",
+        headers={}, payload={"model": "gemini-2.5-flash"},
+    )
+    assert response.status_code == 200
+    assert len(observed) == 2
+    assert 0 < observed[0] <= 3.6
+    assert observed[1] > 0
+    assert client.models == ["gemini-3.5-flash-lite"]
