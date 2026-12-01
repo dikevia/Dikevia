@@ -340,15 +340,22 @@ class NativePreviewActivity : FragmentActivity() {
 
     private fun refreshInstanceSessions(organizationId: String, restored: Credentials? = credentials) {
         val session = restored ?: return
+        val loadGeneration = ++sessionLoadGeneration
         io.execute {
             try {
                 val result = api.listInstanceSessions(session.accessToken, session.idToken, organizationId)
                 runOnUiThread {
-                    if (selectedOrganizationId == organizationId) savedSessions = result
+                    if (selectedOrganizationId == organizationId &&
+                        sessionLoadGeneration == loadGeneration &&
+                        credentials?.accessToken == session.accessToken
+                    ) savedSessions = result
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    if (selectedOrganizationId == organizationId) {
+                    if (selectedOrganizationId == organizationId &&
+                        sessionLoadGeneration == loadGeneration &&
+                        credentials?.accessToken == session.accessToken
+                    ) {
                         chatStatus = error.message ?: "Impossible de charger les dossiers de séance."
                     }
                 }
@@ -358,19 +365,26 @@ class NativePreviewActivity : FragmentActivity() {
 
     private fun refreshChatHistory(organizationId: String, restored: Credentials? = credentials) {
         val session = restored ?: return
+        val loadGeneration = ++historyLoadGeneration
         loadingChatHistory = true
         io.execute {
             try {
                 val rows = api.listChatConversations(session.accessToken, session.idToken, organizationId)
                 runOnUiThread {
-                    if (selectedOrganizationId == organizationId) {
+                    if (selectedOrganizationId == organizationId &&
+                        historyLoadGeneration == loadGeneration &&
+                        credentials?.accessToken == session.accessToken
+                    ) {
                         chatHistory = rows
                         loadingChatHistory = false
                     }
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    if (selectedOrganizationId == organizationId) {
+                    if (selectedOrganizationId == organizationId &&
+                        historyLoadGeneration == loadGeneration &&
+                        credentials?.accessToken == session.accessToken
+                    ) {
                         loadingChatHistory = false
                         chatStatus = error.message ?: "Impossible de charger l'historique des discussions."
                     }
@@ -382,6 +396,7 @@ class NativePreviewActivity : FragmentActivity() {
     private fun startNewChat() {
         conversationId = null
         conversationEpoch += 1
+        sending = false
         chatTranscript.clear()
         chatStatus = "Nouvelle discussion. Votre historique est conservé."
     }
@@ -389,13 +404,18 @@ class NativePreviewActivity : FragmentActivity() {
     private fun openChatHistory(item: DikeviaConversation) {
         val session = credentials ?: return
         val organizationId = selectedOrganizationId ?: return
+        // Every navigation action invalidates older pending restores and turns.
+        val restoreEpoch = ++conversationEpoch
         sending = true
         chatStatus = "Restauration de la discussion…"
         io.execute {
             try {
                 val messages = api.getChatMessages(session.accessToken, session.idToken, organizationId, item.id)
                 runOnUiThread {
-                    if (selectedOrganizationId != organizationId) return@runOnUiThread
+                    if (selectedOrganizationId != organizationId ||
+                        credentials?.accessToken != session.accessToken ||
+                        conversationEpoch != restoreEpoch
+                    ) return@runOnUiThread
                     conversationId = item.id
                     conversationEpoch += 1
                     publicService = item.publicService
@@ -406,6 +426,10 @@ class NativePreviewActivity : FragmentActivity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    if (selectedOrganizationId != organizationId ||
+                        credentials?.accessToken != session.accessToken ||
+                        conversationEpoch != restoreEpoch
+                    ) return@runOnUiThread
                     sending = false
                     chatStatus = error.message ?: "Impossible de restaurer cette discussion."
                 }
