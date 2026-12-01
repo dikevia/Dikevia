@@ -8,6 +8,15 @@ from app.legal_ingestion import parse_circulaires_xml
 from app.legifrance import LegifranceConnector
 
 
+def test_rqth_question_expands_permanent_corpus_query_to_primary_legal_sources():
+    variants = expand_legal_query(
+        "J'ai une reconnaissance RQTH, puis-je demander un aménagement de poste ?"
+    )
+    assert variants[0].startswith("J'ai une reconnaissance RQTH")
+    assert any("L131-8" in variant for variant in variants)
+    assert any("85-603" in variant and "24" in variant for variant in variants)
+
+
 def test_unverified_fallback_displays_relevant_leads_without_claiming_validation():
     from app.orchestrator import _fallback_sources_for_display
 
