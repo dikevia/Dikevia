@@ -1,6 +1,7 @@
 package fr.dikevia.commercial
 
 import android.os.Bundle
+import androidx.core.view.WindowCompat
 import android.widget.Toast
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -101,6 +102,16 @@ class NativePreviewActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The native Juris edition is dark; system bar icons must remain readable.
+        // Administration retains its neutral system bars.
+        if (BuildConfig.FLAVOR != "admin") {
+            window.statusBarColor = android.graphics.Color.rgb(5, 11, 23)
+            window.navigationBarColor = android.graphics.Color.rgb(5, 11, 23)
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
+        }
         auth = Auth0NativeAuth(this, this)
         textToSpeech = TextToSpeech(this) { status -> if (status == TextToSpeech.SUCCESS) textToSpeech?.language = Locale.FRANCE }
         textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
