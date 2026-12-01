@@ -2971,8 +2971,29 @@ class LegalOrchestrator:
                             missing.append(
                                 f"Réserve temporelle — {title} : {reason}"
                             )
-                        for uncovered_axis in claim_validation.get("uncovered_axes", []):
-                            missing.append(f"Aucune source suffisamment pertinente n'a permis de répondre à cette sous-question : {uncovered_axis}")
+                        axis_coverage = claim_validation.get("axis_coverage") or []
+                        if axis_coverage:
+                            for coverage in axis_coverage:
+                                axis = str(coverage.get("axis") or "sous-question non précisée")
+                                status = coverage.get("status")
+                                if status == "NO_RELEVANT_SOURCE_FOUND":
+                                    missing.append(
+                                        f"Recherche non concluante pour « {axis} » : aucune source pertinente n'a été retrouvée."
+                                    )
+                                elif status == "SOURCES_FOUND_BUT_NOT_ADMISSIBLE":
+                                    missing.append(
+                                        f"Vérification partielle pour « {axis} » : des documents ont été retrouvés, "
+                                        "mais aucun ne satisfait les critères d'admissibilité juridique (champ, date, "
+                                        "intégrité de citation ou statut de la source)."
+                                    )
+                                elif status == "ADMISSIBLE_SOURCES_NO_VALIDATED_CLAIM":
+                                    missing.append(
+                                        f"Vérification partielle pour « {axis} » : des sources admissibles existent, "
+                                        "mais aucune proposition n'a passé le contrôle de citation et de correspondance."
+                                    )
+                        else:
+                            for uncovered_axis in claim_validation.get("uncovered_axes", []):
+                                missing.append(f"Aucune source suffisamment pertinente n'a permis de répondre à cette sous-question : {uncovered_axis}")
                         if claim_validation.get("invalid_claims"):
                             missing.append(
                                 "Certaines propositions générées ont été écartées car leur source, leur citation ou leur correspondance documentaire n'a pas satisfait les contrôles."
