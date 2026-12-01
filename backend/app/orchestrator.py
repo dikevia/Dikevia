@@ -1999,7 +1999,7 @@ class LegalOrchestrator:
             ]))
             # Exact article leads go only to the CGFP article endpoint, never
             # to regulatory-text or administrative case-law search.
-            endpoint_results = await asyncio.gather(*[
+            endpoint_results, case_results = await asyncio.gather(asyncio.gather(*[
                 asyncio.gather(
                     asyncio.gather(*[
                         legifrance.search_code_articles(query, requested_date)
@@ -2011,7 +2011,10 @@ class LegalOrchestrator:
                     ], return_exceptions=True),
                 )
                 for requested_date in comparison_dates
-            ])
+            ]), asyncio.gather(*[
+                case_law_connector.search(query, effective_date)
+                for query in research_queries
+            ], return_exceptions=True))
             code_result, regulatory_result = [], []
             code_failures, regulatory_failures = [], []
             for requested_date, (code_queries_result, regulatory_queries_result) in zip(comparison_dates, endpoint_results):
@@ -2042,10 +2045,6 @@ class LegalOrchestrator:
                 unique_regulatory[source.get("source_id") or str(id(source))] = source
             regulatory_result = list(unique_regulatory.values())
 
-            case_results = await asyncio.gather(*[
-                case_law_connector.search(query, effective_date)
-                for query in research_queries
-            ], return_exceptions=True)
             case_results_by_query = []
             case_search_failed = False
             case_search_succeeded = 0
