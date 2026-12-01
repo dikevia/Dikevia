@@ -2157,13 +2157,6 @@ class LegalOrchestrator:
         # every request, then verify its best article leads against the live
         # date-scoped Légifrance API. Snapshot text remains unverified and is
         # used as a fallback only when live CGFP retrieval is unavailable.
-        found, cgfp_issue = await search_cgfp_index()
-        cgfp_partial_issue = found.get("partial_issue") if isinstance(found, dict) else None
-        cgfp_article_queries = list(dict.fromkeys([
-            *_build_targeted_cgfp_article_queries(contextual_question, request.public_service),
-            *_cgfp_article_discovery_queries(found, request.public_service),
-        ]))
-
         # Run the official network search and the tenant-scoped Neon index
         # simultaneously. Neither source can occupy the entire request budget.
         # A local PostgreSQL timeout retains the normal source-by-source
@@ -2185,10 +2178,21 @@ class LegalOrchestrator:
                 )
                 return [], True
 
-        official_result, indexed_presearch = await asyncio.gather(
-            search_official_pillars_with_deadline(cgfp_article_queries),
+        async def discover_and_verify_official_sources():
+            found, cgfp_issue = await search_cgfp_index()
+            cgfp_partial_issue = found.get("partial_issue") if isinstance(found, dict) else None
+            cgfp_article_queries = list(dict.fromkeys([
+                *_build_targeted_cgfp_article_queries(contextual_question, request.public_service),
+                *_cgfp_article_discovery_queries(found, request.public_service),
+            ]))
+            official = await search_official_pillars_with_deadline(cgfp_article_queries)
+            return found, cgfp_issue, cgfp_partial_issue, official
+
+        official_discovery, indexed_presearch = await asyncio.gather(
+            discover_and_verify_official_sources(),
             bounded_initial_index_search(),
         )
+        found, cgfp_issue, cgfp_partial_issue, official_result = official_discovery
         stored_by_query, stored_search_failed = indexed_presearch
         (
             live_sources, regulatory_sources, case_law_sources,
