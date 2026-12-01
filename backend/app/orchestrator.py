@@ -1900,8 +1900,10 @@ class LegalOrchestrator:
             vector_completed = False
             retrieval_deadline = asyncio.get_running_loop().time() + max(0.1, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - 0.25)
 
-            async def bounded_search(*args, **kwargs):
+            async def bounded_search(*args, stage_cap=None, **kwargs):
                 remaining = retrieval_deadline - asyncio.get_running_loop().time()
+                if stage_cap is not None:
+                    remaining = min(remaining, stage_cap)
                 if remaining <= 0:
                     raise asyncio.TimeoutError()
                 return await asyncio.wait_for(search_legal_corpus(*args, **kwargs), timeout=remaining)
@@ -1911,6 +1913,7 @@ class LegalOrchestrator:
                         conn, request.question, effective_date,
                         limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
                         query_embedding=request.query_embedding,
+                        stage_cap=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS * 0.4 if queries else None,
                     )
                 except Exception as exc:
                     logger.warning(
