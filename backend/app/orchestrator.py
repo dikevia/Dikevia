@@ -21,7 +21,7 @@ from .ai_provider import analyze_question, plan_legal_research, evaluate_source_
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id
-from .legal_assurance import assess_source_set, rerank_legal_evidence_sources, validate_answer_citations, validate_claim_evidence
+from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, validate_answer_citations, validate_claim_evidence
 from .local_corpus import search_local_documents, local_document_temporal_status
 from .article_lookup import missing_direct_article_reference
 from .legal_search_plan import (
@@ -980,14 +980,56 @@ def _select_semantic_relevance_candidates(
     ))
     per_axis: dict[str, list[dict]] = {}
     if axes and any(isinstance(source.get("research_axis_matches"), (list, tuple, set)) for source in records):
+        family_order = (
+            "PRIMARY_NORM", "IMPLEMENTING_TEXT", "CASE_LAW",
+            "INTERPRETIVE", "OTHER",
+        )
         for axis in axes:
             matching = [
                 source for source in records
                 if axis in (source.get("research_axis_matches") or [])
             ]
-            per_axis[axis] = rerank_legal_evidence_sources(
+            ranked = rerank_legal_evidence_sources(
                 matching, question=question, research_axes=[axis],
             )
+            family_buckets: dict[str, list[dict]] = {
+                family: [] for family in family_order
+            }
+            for source in ranked:
+                source_family = classify_legal_source(source).get("source_family")
+                if source.get("content_kind") == "METADATA":
+                    bucket = "OTHER"
+                elif source_family in {
+                    "CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE", "ORDONNANCE",
+                }:
+                    bucket = "PRIMARY_NORM"
+                elif source_family in {"DECREE", "ORDER"}:
+                    bucket = "IMPLEMENTING_TEXT"
+                elif source_family == "ADMIN_CASELAW":
+                    bucket = "CASE_LAW"
+                elif source_family == "CIRCULAR":
+                    bucket = "INTERPRETIVE"
+                else:
+                    bucket = "OTHER"
+                family_buckets[bucket].append(source)
+
+            # Within each axis, alternate available legal families instead of
+            # filling the semantic budget with dozens of similar source types.
+            # This is only a review-order preference: absence of a family is not
+            # treated as a legal gap, and downstream admissibility remains strict.
+            diversified: list[dict] = []
+            depth = 0
+            while True:
+                added_at_depth = False
+                for family in family_order:
+                    bucket = family_buckets[family]
+                    if depth < len(bucket):
+                        diversified.append(bucket[depth])
+                        added_at_depth = True
+                if not added_at_depth:
+                    break
+                depth += 1
+            per_axis[axis] = diversified
 
     selected: list[dict] = []
     selected_keys: set[str] = set()
