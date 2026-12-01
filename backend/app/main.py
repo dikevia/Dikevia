@@ -315,12 +315,38 @@ async def _private_cig_ingestion_once() -> None:
         logger.error("PRIVATE_CIG_IMPORT_FAILED error_type=%s", type(exc).__name__)
 
 
+async def _log_active_corpus_inventory() -> None:
+    """Identify the database actually serving Render without exposing its DSN."""
+    try:
+        async def sample():
+            async with get_pool().acquire() as conn:
+                return await conn.fetchrow("""
+                    SELECT
+                        (SELECT count(*)::int FROM legal_documents) AS documents,
+                        (SELECT count(*)::int FROM legal_chunks) AS passages,
+                        (SELECT count(*)::int FROM legal_chunks
+                         WHERE embedding_384 IS NOT NULL) AS vectors,
+                        (SELECT count(*)::int FROM legal_documents
+                         WHERE source_id LIKE 'BIP:%') AS private_pdf_documents
+                """)
+        row = await asyncio.wait_for(sample(), timeout=4.0)
+        logger.warning(
+            "DIKEVIA_ACTIVE_CORPUS documents=%s passages=%s vectors=%s private_pdf_documents=%s",
+            row["documents"], row["passages"], row["vectors"], row["private_pdf_documents"],
+        )
+    except Exception as exc:
+        # Never log connection strings, user identifiers or SQL exception bodies.
+        logger.error("DIKEVIA_ACTIVE_CORPUS_UNVERIFIED error_type=%s", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     validate_runtime_configuration(settings)
     await open_pool(settings.database_url, settings.legal_corpus_ingest_database_url, settings.platform_admin_database_url)
     if settings.database_url:
         await assert_runtime_role_is_safe()
+        if settings.app_env != "test":
+            await _log_active_corpus_inventory()
     diagnostics_enabled = settings.app_env != "test" and settings.startup_external_diagnostics_enabled
     diagnostic_tasks = (
         [asyncio.create_task(_startup_external_diagnostics())]
