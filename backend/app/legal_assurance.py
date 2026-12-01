@@ -923,6 +923,15 @@ def validate_claim_evidence(
         if len(matching_sources) != 1:
             invalid.append(f"claim_{index}:source_missing_ineligible_or_ambiguous")
             continue
+        # In compound questions, a source must be deterministically associated
+        # with the exact axis assigned to the claim. Absence of this field keeps
+        # compatibility with standalone validator callers; the orchestrator
+        # populates it for every source whenever mandatory axes exist.
+        if required_axes:
+            source_axis_matches = matching_sources[0]["source"].get("research_axis_matches")
+            if isinstance(source_axis_matches, (list, tuple, set)) and axis not in source_axis_matches:
+                invalid.append(f"claim_{index}:source_not_matched_to_research_axis")
+                continue
         normalized_quote = _normalized_evidence_text(quote)
         normalized_evidence = matching_sources[0]["normalized_evidence"]
         if normalized_quote not in normalized_evidence:
