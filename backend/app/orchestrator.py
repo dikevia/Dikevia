@@ -129,11 +129,21 @@ def _fallback_sources_for_display(sources: list[dict], limit: int = 3) -> list[d
         return []
     selected = []
     seen = set()
-    for source in sources:
+    # Stable ranking: explicit direct relevance precedes unclassified leads.
+    # Never infer legal applicability from relevance alone.
+    ranked = sorted(
+        (source for source in sources if isinstance(source, dict)),
+        key=lambda source: (
+            source.get("semantic_relevance") != "DIRECT",
+            source.get("research_axis_relevant") is not True,
+        ),
+    )
+    for source in ranked:
         if not isinstance(source, dict):
             continue
         if (
-            source.get("research_axis_relevant") is False
+            source.get("semantic_relevance") == "IRRELEVANT"
+            or source.get("research_axis_relevant") is False
             or source.get("topic_relevant") is False
             or source.get("ihts_relevant") is False
         ):
