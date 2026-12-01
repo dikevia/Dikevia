@@ -242,3 +242,47 @@ async def test_irrelevant_verdict_keeps_negative_lexical_baseline_and_unknown_ve
     assert sources[0]["semantic_relevance"] == "IRRELEVANT"
     assert sources[1]["research_axis_relevant"] is False
     assert "semantic_relevance" not in sources[1]
+
+
+@pytest.mark.asyncio
+async def test_semantic_relevance_candidates_are_round_robin_across_research_axes(monkeypatch):
+    captured = {}
+
+    async def fake_evaluator(**kwargs):
+        captured["sources"] = kwargs["sources"]
+        return {}
+
+    monkeypatch.setattr(orchestrator_module, "evaluate_source_relevance", fake_evaluator)
+    sources = [
+        {
+            "source_id": f"axis-a-{index}",
+            "source_type": "LEGIFRANCE_LODA",
+            "title": f"Texte relatif au premier axe {index}",
+            "research_axis_relevant": True,
+            "research_axis_matches": ["axe A"],
+        }
+        for index in range(34)
+    ] + [
+        {
+            "source_id": f"axis-b-{index}",
+            "source_type": "LEGIFRANCE_API",
+            "title": f"Texte relatif au second axe {index}",
+            "research_axis_relevant": True,
+            "research_axis_matches": ["axe B"],
+        }
+        for index in range(4)
+    ]
+
+    await apply_semantic_source_relevance(
+        question="Question juridique composée",
+        research_axes=["axe A", "axe B"],
+        sources=sources,
+    )
+
+    candidate_ids = [item["source_id"] for item in captured["sources"]]
+    assert len(candidate_ids) == 30
+    assert len(set(candidate_ids)) == 30
+    assert all(f"axis-b-{index}" in candidate_ids for index in range(4))
+    # Candidate selection must not discard the other admissible records.
+    assert len(sources) == 38
+    assert all(source["research_axis_relevant"] is True for source in sources)
