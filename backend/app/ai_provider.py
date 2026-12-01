@@ -932,6 +932,10 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                     "extrait": build_legal_evidence_text(
                         s.get("full_text") or s.get("text") or "",
                         s.get("analysis_excerpt") or s.get("excerpt"),
+                        # Preserve the selected legal passage plus bounded
+                        # surroundings; avoid 12k chars per source in huge
+                        # LODA instruments before a second verifier call.
+                        max_chars=8500,
                     ),
                     "statut_source": s.get("source_status"), "type_contenu": s.get("content_kind"),
                     "type_document_local": s.get("local_document_type"), "statut_validation_locale": s.get("validation_status"),
