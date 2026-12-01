@@ -2521,6 +2521,7 @@ async def test_chat_completion_adds_json_mode_only_for_explicitly_supported_prov
             ai_api_base_url=base_url,
             ai_supports_json_mode=supports_json_mode,
             ai_fallback_models="",
+            ai_timeout_seconds=6.0,
         ),
     )
     observed = {}
