@@ -1,0 +1,72 @@
+"""Native UI regression contracts for the premium, source-grounded Juris experience.
+
+These assertions complement the real Android Gradle build; they never replace
+physical-device Auth0 acceptance testing.
+"""
+
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+NATIVE = (
+    ROOT / "android/app/src/main/java/fr/dikevia/commercial"
+    / "feature/home/NativeHomeScreen.kt"
+)
+PREMIUM = (
+    ROOT / "android/app/src/main/java/fr/dikevia/commercial"
+    / "feature/home/PremiumJurisUi.kt"
+)
+ORB = (
+    ROOT / "android/app/src/main/java/fr/dikevia/commercial"
+    / "designsystem/JurisOrb.kt"
+)
+
+
+def test_native_dark_chat_and_drawer_do_not_replace_the_real_orb():
+    home = NATIVE.read_text(encoding="utf-8")
+    premium = PREMIUM.read_text(encoding="utf-8")
+    orb = ORB.read_text(encoding="utf-8")
+
+    assert "PremiumJurisDrawer(" in home
+    assert "PremiumJurisConversation(" in home
+    assert "JurisVisuals.Background" in home
+    assert "InteractiveJurisOrb(state = state, diameter = diameter)" in premium
+    assert "JurisOrbState.SEARCHING" in orb
+    assert "RuntimeShader(ORB_AGSL)" in orb
+    assert "if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)" in orb
+
+
+def test_new_drawer_uses_existing_chat_and_instances_workflows():
+    home = NATIVE.read_text(encoding="utf-8")
+    premium = PREMIUM.read_text(encoding="utf-8")
+    assert "onRefreshHistory = onRefreshChatHistory" in home
+    assert "onOpenChatHistory(conversation)" in home
+    assert "onDeleteConversation = { conversationToDelete = it }" in home
+    assert "onInstance = { code ->" in home
+    assert "instancePanelOpen = true" in home
+    assert "onDefense = {" in home
+    assert "onNewChat()" in home
+    assert "Défense individuelle" in premium
+    # The guided defense entry uses the same Juris conversation, not an unsourced AI route.
+    assert "question = \"Je souhaite préparer la défense" in home
+
+
+def test_native_composer_handles_files_with_explicit_ai_consent():
+    home = NATIVE.read_text(encoding="utf-8")
+    assert "value.isNotEmpty() || attachments.isNotEmpty()" in home
+    assert "(attachments.isEmpty() || confirmLocalDocumentAiTransfer)" in home
+    assert "onConfirmLocalDocumentAiTransferChange" in home
+    assert "attachments.size < 8" in home
+    assert "onCreateZip(attachments.toList())" in home
+    assert "onSendQuestion(" in home
+    assert "onSendQuestion(buildJurisInstancePrompt" in home
+
+
+def test_native_dark_system_bars_and_beta_launcher():
+    activity = (
+        ROOT / "android/app/src/main/java/fr/dikevia/commercial/NativePreviewActivity.kt"
+    ).read_text(encoding="utf-8")
+    gradle = (ROOT / "android/app/build.gradle.kts").read_text(encoding="utf-8")
+    assert "isAppearanceLightStatusBars = false" in activity
+    assert "isAppearanceLightNavigationBars = false" in activity
+    assert 'buildConfigField("boolean", "ENABLE_NATIVE_PREVIEW", "true")' in gradle
