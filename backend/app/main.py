@@ -423,14 +423,20 @@ class _TenantScopedReadConnection:
     transaction; no database connection remains checked out during AI/network
     work between searches.
     """
-    def __init__(self, pool, ctx: TenantContext):
+    def __init__(self, pool, ctx: TenantContext, *, include_private_cig: bool = False):
         self._pool = pool
         self._ctx = ctx
+        # The caller derives this only from the verified founder entitlement.
+        self._include_private_cig = include_private_cig is True
 
     async def fetch(self, query: str, *args):
         async with self._pool.acquire() as conn:
             async with conn.transaction():
                 await _set_tenant_rls_context(conn, self._ctx)
+                await conn.execute(
+                    "SELECT set_config('app.private_cig_corpus',$1,true)",
+                    "on" if self._include_private_cig else "off",
+                )
                 return await conn.fetch(query, *args)
 
 
@@ -1780,7 +1786,7 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
             history = _ai_safe_conversation_history(history_rows)
 
     # No connection or transaction is held while the orchestrator plans or calls providers.
-    scoped_reader = _TenantScopedReadConnection(pool, ctx)
+    scoped_reader = _TenantScopedReadConnection(pool, ctx, include_private_cig=bool(founder))
     explicit_session_sources = []
     if payload.local_document_ids:
         if not payload.confirm_local_document_ai_transfer:
