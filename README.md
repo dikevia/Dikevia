@@ -5,18 +5,23 @@ Assistant juridique spécialisé dans la défense des agents de la fonction publ
 ## Point d'entrée développeur
 
 - [Guide de démarrage développeur](docs/00_DEVELOPMENT_START_HERE.md)
-- [État consolidé du projet](docs/57_ETAT_CONSOLIDE_2026-11-27.md)
+- [Audit transversal vérifié au 1er décembre 2026](docs/63_AUDIT_TRANSVERSAL_2026-12-01.md)
+- [État consolidé historique au 27 novembre](docs/57_ETAT_CONSOLIDE_2026-11-27.md)
 - [Index des documents historiques](docs/ARCHIVE_INDEX.md)
 
 La seule branche de travail est `main`. Les développements utiles sont intégrés directement sur cette branche. Aucune branche parallèle, PR ou fusion globale d'anciennes branches.
 
-## État du dépôt — 27 novembre 2026
+## État du dépôt — 1er décembre 2026
 
-- Dernier contrôle CI complet : [run 46017735647](https://github.com/dikevia/Dikevia/actions/runs/46017735647), **1 494 tests réussis**.
-- Auth0 est le fournisseur d'identité par défaut ; le parcours staging a été vérifié. Le Compose local ne démarre plus Keycloak.
-- Le corpus juridique staging comporte 8 020 chunks vectorisés. La pertinence juridique du moteur hybride n'est pas encore certifiée par le benchmark métier.
-- Aucun paiement n'est activé. Aucun service ou API payant ne doit être activé sans accord explicite.
-- La production reste sur une ancienne branche et n'a pas été modifiée dans cette consolidation.
+- Dernier contrôle CI complet : [run 46638516236](https://github.com/dikevia/Dikevia/actions/runs/46638516236), **1 684 tests réussis et 0 échec**, au commit `987c93e`.
+- Auth0 est le fournisseur d'identité runtime ; aucune dépendance Keycloak n'est requise pour le service principal actuel.
+- Le journal Render du service principal prouve **5 222 documents, 8 802 passages, 8 802 vecteurs**, dont 100 PDF professionnels ajoutés au corpus privé de test fondateur. La justesse des réponses ne découle pas de ce volume.
+- Le moteur combine la recherche locale et des connecteurs officiels, dont PISTE. Aucun corpus distinct de décrets Légifrance importés en permanence n'a été retrouvé dans la branche Neon examinée.
+- Aucun paiement Dikévia activé (`billing_enabled=False` au runtime), mais les coûts et plafonds du fournisseur IA restent à vérifier avant un pilote étendu. Le plafond réel constaté au démarrage Render est `BETA_MAX_USERS=1`.
+- Quatre services web Render Free non suspendus coexistent encore, dont trois historiques ; deux anciens services suivent toujours une ancienne branche avec déploiement automatique. Le service principal utilise `main` en déploiement manuel.
+- Le dépôt est actuellement **public**, et le ZIP de PDF professionnels s'y trouve. Vérifier la réutilisation et la confidentialité avant toute exploitation commerciale.
+- Android `debug` compile en Jetpack Compose ; Android `release` garde la WebView tant que la recette native sur appareils réels n'est pas réalisée. Aucun projet iOS natif n'a été repéré sur `main`.
+- Aucune branche fonctionnelle, ressource payante ni service Render supplémentaire n'a été créé pendant l'audit.
 
 ## Architecture — sources de vérité
 
