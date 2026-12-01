@@ -7,7 +7,8 @@ COPY backend /srv/backend
 COPY frontend /srv/frontend
 COPY corpus_national /srv/corpus_national
 COPY scripts /srv/scripts
-COPY ZipFile_20261130_232628.zip /srv/ZipFile_20261130_232628.zip
+# PDF source archive stays in the controlled repository/workflows, not in the web runtime.
+# Its text and page metadata are already indexed in the existing Neon corpus.
 COPY database /srv/database
 ENV PYTHONPATH=/srv/backend
 EXPOSE 8000
