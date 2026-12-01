@@ -80,3 +80,30 @@ def test_native_benchmark_founder_menu_is_visible_even_without_optional_billing_
     assert "benchmarkProgress.completed < benchmarkProgress.total" in screen
     assert "benchmarkProgress.available &&" in screen
     assert "Accès fondateur non confirmé" in screen
+
+
+def test_native_benchmark_sends_same_embedding_as_normal_chat_and_exports_mode():
+    activity = (JAVA / "NativePreviewActivity.kt").read_text(encoding="utf-8")
+    client = (JAVA / "core" / "api" / "DikeviaApiClient.kt").read_text(
+        encoding="utf-8"
+    )
+    store = (JAVA / "core" / "benchmark" / "NativeFptBenchmark.kt").read_text(
+        encoding="utf-8"
+    )
+    # Both native paths use the same local encoder, without a remote AI call.
+    assert "queryEmbeddingRuntime?.embedBlocking(question.trim())" in activity
+    assert "queryEmbeddingRuntime?.embedBlocking(case.question)" in activity
+    assert "case.question, queryEmbedding = benchmarkEmbedding" in activity
+    benchmark_method = client.split("fun askBenchmark(", 1)[1].split("fun ask(", 1)[0]
+    normal_method = client.split("fun ask(", 1)[1]
+    contract = (
+        'require(queryEmbedding.size == 384 && queryEmbedding.all { it.isFinite() })',
+        'payload.put("query_embedding_model", "Xenova/paraphrase-multilingual-MiniLM-L12-v2")',
+        'payload.put("query_embedding", JSONArray().apply {',
+    )
+    for statement in contract:
+        assert statement in benchmark_method
+        assert statement in normal_method
+    assert '"HYBRID_REQUESTED" else "LEXICAL_FALLBACK"' in activity
+    assert '"benchmark_retrieval_mode"' in store
+    assert '"NOT_RECORDED"' in store
