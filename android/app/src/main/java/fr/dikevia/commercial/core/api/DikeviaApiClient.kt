@@ -222,6 +222,49 @@ class DikeviaApiClient {
         return response.toString(2)
     }
 
+    /**
+     * Authenticates founder status on the API. Client-side visibility is only
+     * an affordance: the server remains the source of truth for entitlements.
+     * The benchmark will not start on an account with billing enabled.
+     */
+    fun verifiedFounderBenchmarkUser(
+        accessToken: String, idToken: String, organizationId: String
+    ): String? {
+        val billing = request(
+            "/api/v1/billing/subscription", "GET",
+            accessToken, idToken, organizationId
+        ) as JSONObject
+        if (!billing.optBoolean("founder_entitlement", false) ||
+            billing.optBoolean("billing_enabled", true)) return null
+        val identity = request(
+            "/api/v1/account/identity", "GET",
+            accessToken, idToken, organizationId
+        ) as JSONObject
+        if (!identity.optBoolean("oidc_identity_verified", false)) return null
+        return identity.optString("user_id").takeIf { id ->
+            runCatching { java.util.UUID.fromString(id) }.isSuccess
+        }
+    }
+
+    /**
+     * Run a single real Juris request, keeping the complete citations for
+     * later legal review. No conversation is reused between benchmark cases.
+     * This method intentionally does not retry POST on HTTP failures.
+     */
+    fun askBenchmark(
+        accessToken: String, idToken: String, organizationId: String, question: String
+    ): JSONObject {
+        require(question.isNotBlank())
+        return request(
+            "/api/v1/chat/ask", "POST", accessToken, idToken,
+            organizationId, JSONObject()
+                .put("question", question)
+                .put("employer", "NATIONAL")
+                .put("public_service", "FPT")
+                .put("confirm_local_document_ai_transfer", false)
+        ) as JSONObject
+    }
+
     fun ask(
         accessToken: String,
         idToken: String,
