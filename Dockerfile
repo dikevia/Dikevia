@@ -7,6 +7,7 @@ COPY backend /srv/backend
 COPY frontend /srv/frontend
 COPY corpus_national /srv/corpus_national
 COPY scripts /srv/scripts
+COPY ZipFile_20261130_232628.zip /srv/ZipFile_20261130_232628.zip
 COPY database /srv/database
 ENV PYTHONPATH=/srv/backend
 EXPOSE 8000
