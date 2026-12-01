@@ -1,0 +1,67 @@
+"""Native Android benchmark uses the real FPT fixture and stays opt-in."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = ROOT / "android" / "app"
+JAVA = APP / "src" / "main" / "java" / "fr" / "dikevia" / "commercial"
+
+
+def test_native_benchmark_bundles_exact_100_canonical_questions():
+    source = json.loads(
+        (ROOT / "docs" / "quality" / "fpt_chatbot_eval_v1.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    native = json.loads(
+        (APP / "src" / "main" / "assets" / "fpt_questions_100.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert native["benchmark"] == "FPT_Juridique_100_Questions"
+    assert native["schema_version"] == "1.0"
+    assert len(source["cases"]) == len(native["cases"]) == 100
+    assert native["cases"] == [
+        {"id": case["id"], "question": case["question"]}
+        for case in source["cases"]
+    ]
+
+
+def test_native_founder_benchmark_never_uses_unverified_or_billed_identity():
+    client = (JAVA / "core" / "api" / "DikeviaApiClient.kt").read_text(
+        encoding="utf-8"
+    )
+    assert '"/api/v1/billing/subscription"' in client
+    assert '"/api/v1/account/identity"' in client
+    assert 'billing.optBoolean("founder_entitlement", false)' in client
+    assert 'billing.optBoolean("billing_enabled", true)' in client
+    assert 'identity.optBoolean("oidc_identity_verified", false)' in client
+    assert '"/api/v1/chat/ask"' in client
+    assert '"confirm_local_document_ai_transfer", false' in client
+
+
+def test_native_benchmark_is_opt_in_resumable_and_never_invents_accuracy():
+    activity = (JAVA / "NativePreviewActivity.kt").read_text(encoding="utf-8")
+    store = (JAVA / "core" / "benchmark" / "NativeFptBenchmark.kt").read_text(
+        encoding="utf-8"
+    )
+    screen = (JAVA / "feature" / "home" / "NativeHomeScreen.kt").read_text(
+        encoding="utf-8"
+    )
+    assert "private fun startBenchmark()" in activity
+    assert "private fun stopBenchmark()" in activity
+    assert "private fun exportBenchmark()" in activity
+    assert "benchmarkStore.readAnswers" in activity
+    assert "benchmarkStore.record" in activity
+    assert "onStartBenchmark = ::startBenchmark" in activity
+    assert "benchmarkProgress.available" in screen
+    assert "onStartBenchmark" in screen
+    assert 'report.toString(2).toByteArray' in store
+    assert 'put("reliability_percent", JSONObject.NULL)' in store
+    assert 'put("legal_validation", "HUMAN_REVIEW_NOT_PERFORMED")' in store
+    assert 'File(context.filesDir,' in store
+    assert "accessToken" not in store
+    assert "idToken" not in store
