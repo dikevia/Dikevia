@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from .cgfp import get_cgfp_article, normalize, search_cgfp as lexical_search
+from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
 
 
 _TOPICS: tuple[dict[str, Any], ...] = (
@@ -518,6 +519,20 @@ _TOPICS: tuple[dict[str, Any], ...] = (
         "exclude_unless_anchor": (),
     },
     {
+        "key": DISABILITY_WORKPLACE_TOPIC["key"],
+        "triggers": DISABILITY_WORKPLACE_TOPIC["triggers"],
+        "expansion": DISABILITY_WORKPLACE_TOPIC["cgfp_expansion"],
+        "anchors": DISABILITY_WORKPLACE_TOPIC["cgfp_anchors"],
+        "boosts": {
+            "handicap": 14.0,
+            "personnes en situation de handicap": 14.0,
+            "mesures appropriees": 11.0,
+            "amenagement de poste": 11.0,
+            "maintien dans l emploi": 9.0,
+        },
+        "exclude_unless_anchor": (),
+    },
+    {
         "key": "egalite_discrimination",
         "triggers": (
             "discrimination", "egalite professionnelle", "egalite femmes hommes",
@@ -651,6 +666,17 @@ def _matching_topics(query: str) -> list[dict[str, Any]]:
         topic for topic in _TOPICS
         if any(normalize(trigger) in folded for trigger in topic["triggers"])
     ]
+    disability_topic = [
+        topic for topic in matched
+        if topic["key"] == DISABILITY_WORKPLACE_TOPIC["key"]
+    ]
+    explicit_equality_issue = any(
+        normalize(marker) in folded
+        for marker in ("discrimination", "egalite professionnelle", "sexisme", "agissement sexiste")
+    )
+    if disability_topic and not explicit_equality_issue:
+        return disability_topic
+
     # Health-related routes are intentionally specific. If the question
     # explicitly names CITIS or therapeutic part-time, do not dilute retrieval
     # with generic leave, working-time or sick-leave expansions.
