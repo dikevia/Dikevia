@@ -97,6 +97,8 @@ class NativePreviewActivity : FragmentActivity() {
     private var savedSessions by mutableStateOf<List<DikeviaInstanceSession>>(emptyList())
     private var chatHistory by mutableStateOf<List<DikeviaConversation>>(emptyList())
     private var loadingChatHistory by mutableStateOf(false)
+    private var historyLoadGeneration = 0L
+    private var sessionLoadGeneration = 0L
     private var savingSession by mutableStateOf(false)
     private var preparingInstance by mutableStateOf(false)
 
@@ -182,11 +184,18 @@ class NativePreviewActivity : FragmentActivity() {
                     if (selectedOrganizationId != organizationId) {
                         selectedOrganizationId = organizationId
                         savedSessions = emptyList()
-                        refreshInstanceSessions(organizationId)
-                        credentials?.let { session -> refreshChatHistory(organizationId, session) }
+                        chatHistory = emptyList()
+                        loadingChatHistory = false
+                        instancePreparation = ""
+                        confirmLocalDocumentAiTransfer = false
+                        historyLoadGeneration += 1
+                        sessionLoadGeneration += 1
                         conversationId = null
                         conversationEpoch += 1
+                        sending = false
                         chatTranscript.clear()
+                        refreshInstanceSessions(organizationId)
+                        credentials?.let { session -> refreshChatHistory(organizationId, session) }
                         chatStatus = "Organisation changée. Une nouvelle conversation sera ouverte."
                     }
                 },
@@ -212,6 +221,13 @@ class NativePreviewActivity : FragmentActivity() {
                             runOnUiThread {
                                 credentials = signedIn
                                 authenticated = true
+                                chatHistory = emptyList()
+                                savedSessions = emptyList()
+                                instancePreparation = ""
+                                confirmLocalDocumentAiTransfer = false
+                                historyLoadGeneration += 1
+                                sessionLoadGeneration += 1
+                                sending = false
                                 chatTranscript.clear()
                                 conversationId = null
                                 conversationEpoch += 1
@@ -228,24 +244,19 @@ class NativePreviewActivity : FragmentActivity() {
                     )
                 },
                 onSignOut = {
+                    // Clear local credentials and sensitive UI immediately, even if the
+                    // identity provider's browser logout cannot be completed.
+                    auth.clearLocalSession()
+                    clearPrivateNativeState()
                     auth.logout(
                         onComplete = {
                             runOnUiThread {
-                                credentials = null
-                                authenticated = false
-                                organizations = emptyList()
-                                selectedOrganizationId = null
-                                savedSessions = emptyList()
-                                conversationId = null
-                                conversationEpoch += 1
-                                chatTranscript.clear()
-                                chatStatus = ""
                                 Toast.makeText(this, "Déconnexion effectuée.", Toast.LENGTH_SHORT).show()
                             }
                         },
                         onError = { message ->
                             runOnUiThread {
-                                chatStatus = message
+                                chatStatus = "Session locale effacée. Déconnexion distante non confirmée."
                                 Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                             }
                         }
@@ -264,6 +275,31 @@ class NativePreviewActivity : FragmentActivity() {
         }
     }
 
+    private fun clearPrivateNativeState() {
+        credentials = null
+        authenticated = false
+        organizations = emptyList()
+        selectedOrganizationId = null
+        savedSessions = emptyList()
+        chatHistory = emptyList()
+        loadingChatHistory = false
+        historyLoadGeneration += 1
+        sessionLoadGeneration += 1
+        instancePreparation = ""
+        preparingInstance = false
+        savingSession = false
+        confirmLocalDocumentAiTransfer = false
+        pendingPdfText = null
+        pendingZipAttachments = emptyList()
+        conversationId = null
+        conversationEpoch += 1
+        chatTranscript.clear()
+        sending = false
+        chatStatus = ""
+        textToSpeech?.stop()
+        speaking = false
+    }
+
     private fun resetConversationForContextChange() {
         conversationId = null
         conversationEpoch += 1
@@ -275,6 +311,9 @@ class NativePreviewActivity : FragmentActivity() {
             try {
                 val result = api.organizations(session.accessToken, session.idToken)
                 runOnUiThread {
+                    if (!authenticated || credentials?.accessToken != session.accessToken) {
+                        return@runOnUiThread
+                    }
                     organizations = result
                     selectedOrganizationId = result.singleOrNull()?.id
                         ?: selectedOrganizationId?.takeIf { id -> result.any { it.id == id } }
@@ -287,6 +326,9 @@ class NativePreviewActivity : FragmentActivity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    if (!authenticated || credentials?.accessToken != session.accessToken) {
+                        return@runOnUiThread
+                    }
                     organizations = emptyList()
                     selectedOrganizationId = null
                     chatStatus = error.message ?: "Impossible de charger vos organisations."
