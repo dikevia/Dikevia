@@ -804,9 +804,27 @@ class NativePreviewActivity : FragmentActivity() {
                         }
                     }
                     val started = SystemClock.elapsedRealtime()
+                    // Use the identical local semantic encoder as normal chat.
+                    // Failed embeddings fall back explicitly to lexical search,
+                    // without creating a fake vector or changing legal evidence.
+                    val benchmarkEmbedding = queryEmbeddingRuntime?.embedBlocking(case.question)
+                    if (stopRequested.get() || !authenticated ||
+                        selectedOrganizationId != organizationId ||
+                        credentials?.accessToken != session.accessToken
+                    ) {
+                        outcome = "Arrêt demandé avant l'appel à Juris."
+                        break
+                    }
                     val response = api.askBenchmark(
                         session.accessToken, session.idToken, organizationId,
-                        case.question
+                        case.question, queryEmbedding = benchmarkEmbedding
+                    )
+                    // Preserve the actual retrieval path used in the test:
+                    // a benchmark must not silently count lexical fallback as
+                    // a successful hybrid retrieval.
+                    response.put(
+                        "benchmark_retrieval_mode",
+                        if (benchmarkEmbedding != null) "HYBRID_REQUESTED" else "LEXICAL_FALLBACK"
                     )
                     // A logout or organisation switch invalidates all further
                     // local writes, even if an in-flight API call just finished.
