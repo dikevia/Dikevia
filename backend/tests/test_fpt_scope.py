@@ -1,6 +1,26 @@
 from app.fpt_scope import classify_public_service_scope
 
 
+def test_rqth_question_rejects_unrelated_fpt_source_and_keeps_disability_evidence():
+    from app.fpt_scope import is_topic_relevant_source
+
+    question = "J'ai une reconnaissance RQTH, puis-je demander un aménagement de poste ?"
+    unrelated = {
+        "title": "Code général de la fonction publique — article R252-44",
+        "excerpt": "Chaque titulaire dispose de deux suppléants au comité social.",
+    }
+    relevant = {
+        "title": "Égalité et handicap dans la fonction publique",
+        "excerpt": (
+            "L'employeur prend les mesures appropriées pour permettre aux personnes "
+            "en situation de handicap de conserver un emploi, notamment par "
+            "l'aménagement du poste et l'adaptation des conditions de travail."
+        ),
+    }
+    assert is_topic_relevant_source(question, unrelated) is False
+    assert is_topic_relevant_source(question, relevant) is True
+
+
 def test_explicit_fpt_source_is_eligible():
     result = classify_public_service_scope({
         "title": "Fonction publique territoriale",
