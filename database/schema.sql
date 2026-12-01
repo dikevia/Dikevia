@@ -266,8 +266,8 @@ CREATE TABLE IF NOT EXISTS legal_chunks (
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(version_id,ordinal)
 );
-CREATE OR REPLACE FUNCTION legal_chunks_set_search_vector() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN NEW.search_vector := to_tsvector('french',public.unaccent(coalesce(NEW.anchor,'') || ' ' || coalesce(NEW.content,''))); RETURN NEW; END; $;
+CREATE OR REPLACE FUNCTION legal_chunks_set_search_vector() RETURNS trigger LANGUAGE plpgsql AS $search_vector_trigger$
+BEGIN NEW.search_vector := to_tsvector('french',public.unaccent(coalesce(NEW.anchor,'') || ' ' || coalesce(NEW.content,''))); RETURN NEW; END; $search_vector_trigger$;
 DROP TRIGGER IF EXISTS legal_chunks_search_vector_trigger ON legal_chunks;
 CREATE TRIGGER legal_chunks_search_vector_trigger BEFORE INSERT OR UPDATE OF anchor,content ON legal_chunks
  FOR EACH ROW EXECUTE FUNCTION legal_chunks_set_search_vector();
