@@ -181,6 +181,31 @@ async def test_chat_request_deadline_returns_explicit_non_verified_response(monk
     assert response.missing_information
 
 
+
+@pytest.mark.asyncio
+async def test_chat_deadline_preserves_documentary_axes_without_verified_conclusion(monkeypatch):
+    from app import orchestrator as orchestrator_module
+    from app.orchestrator import LegalOrchestrator
+    from app.schemas import AskRequest
+
+    async def slow_pipeline(self, request, organization_id, **kwargs):
+        kwargs["partial_axes"].extend(["Conditions statutaires", "Voies de recours"])
+        await orchestrator_module.asyncio.sleep(0.1)
+
+    monkeypatch.setattr(orchestrator_module, "CHAT_REQUEST_DEADLINE_SECONDS", 0.01)
+    monkeypatch.setattr(LegalOrchestrator, "_ask_with_deadline", slow_pipeline)
+    response = await LegalOrchestrator().ask(
+        AskRequest(employer="NATIONAL", question="Quels sont mes droits ?"),
+        organization_id="00000000-0000-0000-0000-000000000001",
+    )
+    assert response.verification_status == "NON_VERIFIE"
+    assert "Conditions statutaires" in response.answer
+    assert "Voies de recours" in response.answer
+    assert "aucune conclusion juridique" in response.answer.lower()
+    assert response.sources == []
+
+
+
 def test_municipal_employment_case_law_is_in_scope():
     result = classify_public_service_scope({
         "source_type": "LEGIFRANCE_CETAT_FULL_TEXT",
