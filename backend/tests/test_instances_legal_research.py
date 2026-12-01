@@ -282,8 +282,16 @@ def test_native_juris_chat_keeps_a_visible_multi_turn_transcript():
         / "fr" / "dikevia" / "commercial" / "NativePreviewActivity.kt"
     ).read_text(encoding="utf-8")
 
+    premium_ui = (
+        root / "android" / "app" / "src" / "main" / "java"
+        / "fr" / "dikevia" / "commercial" / "feature" / "home"
+        / "PremiumJurisUi.kt"
+    ).read_text(encoding="utf-8")
     assert "chatTranscript: List<JurisChatMessage>" in native_ui
-    assert 'if (message.role == "user") "Vous" else "JURIS"' in native_ui
+    assert "messages = chatTranscript" in native_ui
+    assert "messages.forEach { message ->" in premium_ui
+    assert 'val fromUser = message.role == "user"' in premium_ui
+    assert 'if (fromUser) "VOUS" else "✦  JURIS"' in premium_ui
     assert 'chatTranscript.add(JurisChatMessage("user", buildString {' in activity
     assert "append(question.trim())" in activity
     assert 'chatTranscript.add(JurisChatMessage("assistant", renderedAnswer))' in activity
