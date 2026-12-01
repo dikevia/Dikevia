@@ -334,6 +334,11 @@ async def _log_active_corpus_inventory() -> None:
             "DIKEVIA_ACTIVE_CORPUS documents=%s passages=%s vectors=%s private_pdf_documents=%s",
             row["documents"], row["passages"], row["vectors"], row["private_pdf_documents"],
         )
+        logger.warning(
+            "DIKEVIA_PILOT_LIMITS beta_max_users=%s private_instance_mode=%s vector_search_enabled=%s billing_enabled=%s",
+            settings.beta_max_users, settings.private_instance_mode,
+            settings.vector_search_enabled, settings.stripe_billing_enabled,
+        )
     except Exception as exc:
         # Never log connection strings, user identifiers or SQL exception bodies.
         logger.error("DIKEVIA_ACTIVE_CORPUS_UNVERIFIED error_type=%s", type(exc).__name__)

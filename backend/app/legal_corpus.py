@@ -639,10 +639,18 @@ async def search_legal_corpus(
         -- the document's final chunk: it is often unrelated to the user's question.
         -- Bounded authority adjustment: it cannot replace relevance, temporal validity,
         -- public-service scope checks or claim-level evidence validation.
-        SELECT version_id,string_agg(content_chunk,E'\\n\\n' ORDER BY chunk_order) AS content,
-          max(rank * authority_weight) AS rank
+        SELECT version_id,
+          string_agg(
+            CASE WHEN anchor ~ '^page:[0-9]+$'
+                 THEN 'Page ' || substring(anchor from 6) || E': ' || content_chunk
+                 ELSE content_chunk END,
+            E'\\n\\n' ORDER BY chunk_order
+          ) AS content,
+          max(rank * authority_weight) AS rank,
+          min(substring(anchor from '^page:([0-9]+)$')::int) AS page_start,
+          max(substring(anchor from '^page:([0-9]+)$')::int) AS page_end
         FROM (
-          SELECT version_id,content_chunk,rn AS chunk_order,rank,authority_weight
+          SELECT version_id,content_chunk,rn AS chunk_order,rank,authority_weight,anchor
           FROM ranked WHERE rn<=CASE WHEN document_kind='ADMIN_CASELAW' THEN 1 ELSE 2 END
         ) selected_passages
         GROUP BY version_id
@@ -654,7 +662,8 @@ async def search_legal_corpus(
           anchor,content_kind
         FROM ranked ORDER BY version_id,rank DESC,ordinal
       )
-      SELECT metadata.*,selected_chunks.content,selected_chunks.rank
+      SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
+        selected_chunks.page_start,selected_chunks.page_end
       FROM document_metadata metadata JOIN selected_chunks USING(version_id)
       ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
     """, query.strip(), expansion_expression, limit, vector_literal, requested_date)

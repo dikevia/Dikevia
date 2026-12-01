@@ -34,6 +34,8 @@ async def test_legal_corpus_keeps_strict_query_and_adds_or_lexical_fallback():
     assert "c.search_vector @@ st.expansion_query" in conn.query
     assert "0.65 * ts_rank_cd(c.search_vector,st.loose_query)" in conn.query
     assert "c.content_kind='FULL_TEXT'" in conn.query
+    assert "WHEN anchor ~ '^page:[0-9]+$'" in conn.query
+    assert "selected_chunks.page_start,selected_chunks.page_end" in conn.query
     # Private test documents are excluded in both lexical and vector paths.
     assert conn.query.count("current_setting('app.private_cig_corpus',true) = 'on'") == 2
     assert conn.args[0].startswith("J ai une reconnaissance rqth")
