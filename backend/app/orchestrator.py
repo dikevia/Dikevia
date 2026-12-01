@@ -1389,8 +1389,10 @@ class LegalOrchestrator:
         # Bound the complete synchronous chat turn, not only individual Gemini
         # calls. Cancellation propagates to awaited retrieval/provider tasks.
         request_id = str(uuid4())
+        started_at = time.perf_counter()
+        outcome = "ERROR"
         try:
-            return await asyncio.wait_for(
+            result = await asyncio.wait_for(
                 self._ask_with_deadline(
                     request, organization_id, conn=conn,
                     conversation_history=conversation_history,
@@ -1402,7 +1404,10 @@ class LegalOrchestrator:
                 ),
                 timeout=CHAT_REQUEST_DEADLINE_SECONDS,
             )
+            outcome = str(result.verification_status or "UNKNOWN")
+            return result
         except asyncio.TimeoutError:
+            outcome = "TIMEOUT"
             logger.warning(
                 "CHAT_REQUEST_DEADLINE_EXCEEDED request_id=%s deadline_seconds=%s",
                 request_id, CHAT_REQUEST_DEADLINE_SECONDS,
@@ -1420,6 +1425,13 @@ class LegalOrchestrator:
                     "Le traitement a été interrompu par la limite de durée de la requête ; "
                     "les vérifications juridiques n'ont pas toutes pu être achevées."
                 ],
+            )
+        finally:
+            # No question text, source excerpt, token or personal identifier is logged.
+            # This baseline allows a real p50/p95 before promising latency gains.
+            logger.info(
+                "JURIS_TURN_DURATION request_id=%s elapsed_ms=%d outcome=%s",
+                request_id, round((time.perf_counter() - started_at) * 1000), outcome,
             )
 
     async def _ask_with_deadline(
