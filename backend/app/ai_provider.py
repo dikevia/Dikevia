@@ -924,7 +924,15 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         "model": settings.ai_model,
         "temperature": 0.1,
         "messages": [
-            {"role": "system", "content": _system_prompt_for_versant(context.get("versant_fonction_publique", "FPT"))},
+            {"role": "system", "content": _system_prompt_for_versant(context.get("versant_fonction_publique", "FPT")) + (
+                "\nVALIDATION GRADUÉE : lorsque le statut, une condition ou un fait individuel manque, "
+                "formule la règle documentée sous une condition explicite dans le texte de la proposition, "
+                "sans affirmer que cette condition est remplie. Sépare les régimes possibles en propositions autonomes. "
+                "Ne transforme jamais une hypothèse en fait établi. Chaque proposition conditionnelle doit conserver "
+                "sa citation exacte et satisfaire les mêmes exigences de preuve que toute autre proposition. "
+                "Si une sous-question reste sans preuve, conserve les propositions indépendantes étayées et signale la lacune. "
+                "Ne déduis aucun droit individuel d'une source dont le champ ou la version est incompatible."
+            )},
             {"role": "user", "content": json.dumps(redact_provider_payload({
                 "question_actuelle": redact_direct_identifiers(question), "employeur": employer, "date_de_reference_pour_la_recherche": facts_date,
                 "periode_de_la_situation": period or {"exact_date": facts_date},
