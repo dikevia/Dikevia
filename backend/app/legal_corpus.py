@@ -648,7 +648,258 @@ async def search_legal_corpus(
           ) AS content,
           max(rank * authority_weight) AS rank,
           min(substring(anchor from '^page:([0-9]+)$')::int) AS page_start,
-          max(substring(anchor from '^page:([0-9]+)$')::int) AS page_end
+          max(substring(anchor from '^page:([0-9]+)
+        FROM (
+          SELECT version_id,content_chunk,rn AS chunk_order,rank,authority_weight,anchor
+          FROM ranked WHERE rn<=CASE WHEN document_kind='ADMIN_CASELAW' THEN 1 ELSE 2 END
+        ) selected_passages
+        GROUP BY version_id
+      ), document_metadata AS (
+        SELECT DISTINCT ON (version_id) document_id,version_id,source_type,source_id,source_key,
+          source_authority_level,source_registry_status,source_license_name,source_full_text_ingestion_allowed,
+          title,document_kind,official_number,jurisdiction,official_url,signature_date,publication_date,document_status,
+          source_status,raw_metadata,first_seen_at,source_version_id,version_key,valid_from,valid_to,version_status,raw_payload,full_text,text_sha256,
+          anchor,content_kind
+        FROM ranked ORDER BY version_id,rank DESC,ordinal
+      )
+      SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
+        selected_chunks.page_start,selected_chunks.page_end,selected_chunks.page_numbers
+      FROM document_metadata metadata JOIN selected_chunks USING(version_id)
+      ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
+    """, query.strip(), expansion_expression, limit, vector_literal, requested_date)
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["temporal_status"] = temporal_status(item.get("valid_from"), item.get("valid_to"), requested_date,
+            item.get("document_kind"), item.get("signature_date"), item.get("raw_payload"),
+            item.get("version_status"), source_version_id=item.get("source_version_id"))
+        item["requested_date"] = requested_date.isoformat()
+        metadata = item.get("raw_metadata")
+        if isinstance(metadata, str):
+            try:
+                metadata = json.loads(metadata)
+            except (ValueError, TypeError):
+                metadata = {}
+        item["raw_metadata"] = metadata if isinstance(metadata, dict) else {}
+        if item.get("source_type") == "CGFP_SNAPSHOT":
+            item["snapshot_modified_at"] = (
+                item["raw_metadata"].get("snapshot_modified_at")
+                or item["raw_metadata"].get("generated_at")
+            )
+            item["snapshot_verification_status"] = item["raw_metadata"].get("verification_status")
+        item["excerpt"] = item.pop("content")[:8500]
+        item["retrieval_scope"] = (
+            "HYBRID_LEXICAL_VECTOR_RELEVANCE_SELECTED_PASSAGES"
+            if vector_literal is not None and item.get("document_kind") == "ADMIN_CASELAW"
+            else "HYBRID_LEXICAL_VECTOR_SELECTED_PASSAGES"
+            if vector_literal is not None
+            else "RELEVANCE_SELECTED_PASSAGES_FROM_HASH_VERIFIED_FULL_TEXT"
+            if item.get("document_kind") == "ADMIN_CASELAW"
+            else "SELECTED_RELEVANT_PASSAGES_FROM_HASH_VERIFIED_FULL_TEXT"
+        )
+        item["retrieval_mode"] = "HYBRID_LEXICAL_VECTOR" if vector_literal is not None else "LEXICAL_ONLY"
+        full_text = item.pop("full_text")
+        expected_hash = item.get("text_sha256")
+        actual_hash = sha256_text(full_text) if full_text else None
+        hash_verified = bool(expected_hash and actual_hash and expected_hash.strip() == actual_hash)
+        item.pop("raw_payload", None)
+        item["full_text"] = full_text if hash_verified else ""
+        item["official_source"] = item.get("source_status") in {
+            "OFFICIAL_TEXT_RETRIEVED", "OFFICIAL_TEXT_ID_VERIFIED", "OFFICIAL_XML_IMPORTED", "MANUALLY_VERIFIED"}
+        item["citation_integrity"] = {"valid": bool(item["source_id"] and item["source_status"] and hash_verified and item.get("content_kind") == "FULL_TEXT"),
+            "verification_scope": "SOURCE_ID_AND_STORED_VERSION", "text_hash_verified": hash_verified,
+            "temporal_status": item["temporal_status"]}
+        results.append(item)
+    return results)::int) AS page_end,
+          array_agg(DISTINCT substring(anchor from '^page:([0-9]+)
+        FROM (
+          SELECT version_id,content_chunk,rn AS chunk_order,rank,authority_weight,anchor
+          FROM ranked WHERE rn<=CASE WHEN document_kind='ADMIN_CASELAW' THEN 1 ELSE 2 END
+        ) selected_passages
+        GROUP BY version_id
+      ), document_metadata AS (
+        SELECT DISTINCT ON (version_id) document_id,version_id,source_type,source_id,source_key,
+          source_authority_level,source_registry_status,source_license_name,source_full_text_ingestion_allowed,
+          title,document_kind,official_number,jurisdiction,official_url,signature_date,publication_date,document_status,
+          source_status,raw_metadata,first_seen_at,source_version_id,version_key,valid_from,valid_to,version_status,raw_payload,full_text,text_sha256,
+          anchor,content_kind
+        FROM ranked ORDER BY version_id,rank DESC,ordinal
+      )
+      SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
+        selected_chunks.page_start,selected_chunks.page_end
+      FROM document_metadata metadata JOIN selected_chunks USING(version_id)
+      ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
+    """, query.strip(), expansion_expression, limit, vector_literal, requested_date)
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["temporal_status"] = temporal_status(item.get("valid_from"), item.get("valid_to"), requested_date,
+            item.get("document_kind"), item.get("signature_date"), item.get("raw_payload"),
+            item.get("version_status"), source_version_id=item.get("source_version_id"))
+        item["requested_date"] = requested_date.isoformat()
+        metadata = item.get("raw_metadata")
+        if isinstance(metadata, str):
+            try:
+                metadata = json.loads(metadata)
+            except (ValueError, TypeError):
+                metadata = {}
+        item["raw_metadata"] = metadata if isinstance(metadata, dict) else {}
+        if item.get("source_type") == "CGFP_SNAPSHOT":
+            item["snapshot_modified_at"] = (
+                item["raw_metadata"].get("snapshot_modified_at")
+                or item["raw_metadata"].get("generated_at")
+            )
+            item["snapshot_verification_status"] = item["raw_metadata"].get("verification_status")
+        item["excerpt"] = item.pop("content")[:8500]
+        item["retrieval_scope"] = (
+            "HYBRID_LEXICAL_VECTOR_RELEVANCE_SELECTED_PASSAGES"
+            if vector_literal is not None and item.get("document_kind") == "ADMIN_CASELAW"
+            else "HYBRID_LEXICAL_VECTOR_SELECTED_PASSAGES"
+            if vector_literal is not None
+            else "RELEVANCE_SELECTED_PASSAGES_FROM_HASH_VERIFIED_FULL_TEXT"
+            if item.get("document_kind") == "ADMIN_CASELAW"
+            else "SELECTED_RELEVANT_PASSAGES_FROM_HASH_VERIFIED_FULL_TEXT"
+        )
+        item["retrieval_mode"] = "HYBRID_LEXICAL_VECTOR" if vector_literal is not None else "LEXICAL_ONLY"
+        full_text = item.pop("full_text")
+        expected_hash = item.get("text_sha256")
+        actual_hash = sha256_text(full_text) if full_text else None
+        hash_verified = bool(expected_hash and actual_hash and expected_hash.strip() == actual_hash)
+        item.pop("raw_payload", None)
+        item["full_text"] = full_text if hash_verified else ""
+        item["official_source"] = item.get("source_status") in {
+            "OFFICIAL_TEXT_RETRIEVED", "OFFICIAL_TEXT_ID_VERIFIED", "OFFICIAL_XML_IMPORTED", "MANUALLY_VERIFIED"}
+        item["citation_integrity"] = {"valid": bool(item["source_id"] and item["source_status"] and hash_verified and item.get("content_kind") == "FULL_TEXT"),
+            "verification_scope": "SOURCE_ID_AND_STORED_VERSION", "text_hash_verified": hash_verified,
+            "temporal_status": item["temporal_status"]}
+        results.append(item)
+    return results)::int
+                    ORDER BY substring(anchor from '^page:([0-9]+)
+        FROM (
+          SELECT version_id,content_chunk,rn AS chunk_order,rank,authority_weight,anchor
+          FROM ranked WHERE rn<=CASE WHEN document_kind='ADMIN_CASELAW' THEN 1 ELSE 2 END
+        ) selected_passages
+        GROUP BY version_id
+      ), document_metadata AS (
+        SELECT DISTINCT ON (version_id) document_id,version_id,source_type,source_id,source_key,
+          source_authority_level,source_registry_status,source_license_name,source_full_text_ingestion_allowed,
+          title,document_kind,official_number,jurisdiction,official_url,signature_date,publication_date,document_status,
+          source_status,raw_metadata,first_seen_at,source_version_id,version_key,valid_from,valid_to,version_status,raw_payload,full_text,text_sha256,
+          anchor,content_kind
+        FROM ranked ORDER BY version_id,rank DESC,ordinal
+      )
+      SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
+        selected_chunks.page_start,selected_chunks.page_end
+      FROM document_metadata metadata JOIN selected_chunks USING(version_id)
+      ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
+    """, query.strip(), expansion_expression, limit, vector_literal, requested_date)
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["temporal_status"] = temporal_status(item.get("valid_from"), item.get("valid_to"), requested_date,
+            item.get("document_kind"), item.get("signature_date"), item.get("raw_payload"),
+            item.get("version_status"), source_version_id=item.get("source_version_id"))
+        item["requested_date"] = requested_date.isoformat()
+        metadata = item.get("raw_metadata")
+        if isinstance(metadata, str):
+            try:
+                metadata = json.loads(metadata)
+            except (ValueError, TypeError):
+                metadata = {}
+        item["raw_metadata"] = metadata if isinstance(metadata, dict) else {}
+        if item.get("source_type") == "CGFP_SNAPSHOT":
+            item["snapshot_modified_at"] = (
+                item["raw_metadata"].get("snapshot_modified_at")
+                or item["raw_metadata"].get("generated_at")
+            )
+            item["snapshot_verification_status"] = item["raw_metadata"].get("verification_status")
+        item["excerpt"] = item.pop("content")[:8500]
+        item["retrieval_scope"] = (
+            "HYBRID_LEXICAL_VECTOR_RELEVANCE_SELECTED_PASSAGES"
+            if vector_literal is not None and item.get("document_kind") == "ADMIN_CASELAW"
+            else "HYBRID_LEXICAL_VECTOR_SELECTED_PASSAGES"
+            if vector_literal is not None
+            else "RELEVANCE_SELECTED_PASSAGES_FROM_HASH_VERIFIED_FULL_TEXT"
+            if item.get("document_kind") == "ADMIN_CASELAW"
+            else "SELECTED_RELEVANT_PASSAGES_FROM_HASH_VERIFIED_FULL_TEXT"
+        )
+        item["retrieval_mode"] = "HYBRID_LEXICAL_VECTOR" if vector_literal is not None else "LEXICAL_ONLY"
+        full_text = item.pop("full_text")
+        expected_hash = item.get("text_sha256")
+        actual_hash = sha256_text(full_text) if full_text else None
+        hash_verified = bool(expected_hash and actual_hash and expected_hash.strip() == actual_hash)
+        item.pop("raw_payload", None)
+        item["full_text"] = full_text if hash_verified else ""
+        item["official_source"] = item.get("source_status") in {
+            "OFFICIAL_TEXT_RETRIEVED", "OFFICIAL_TEXT_ID_VERIFIED", "OFFICIAL_XML_IMPORTED", "MANUALLY_VERIFIED"}
+        item["citation_integrity"] = {"valid": bool(item["source_id"] and item["source_status"] and hash_verified and item.get("content_kind") == "FULL_TEXT"),
+            "verification_scope": "SOURCE_ID_AND_STORED_VERSION", "text_hash_verified": hash_verified,
+            "temporal_status": item["temporal_status"]}
+        results.append(item)
+    return results)::int)
+            FILTER (WHERE anchor ~ '^page:[0-9]+
+        FROM (
+          SELECT version_id,content_chunk,rn AS chunk_order,rank,authority_weight,anchor
+          FROM ranked WHERE rn<=CASE WHEN document_kind='ADMIN_CASELAW' THEN 1 ELSE 2 END
+        ) selected_passages
+        GROUP BY version_id
+      ), document_metadata AS (
+        SELECT DISTINCT ON (version_id) document_id,version_id,source_type,source_id,source_key,
+          source_authority_level,source_registry_status,source_license_name,source_full_text_ingestion_allowed,
+          title,document_kind,official_number,jurisdiction,official_url,signature_date,publication_date,document_status,
+          source_status,raw_metadata,first_seen_at,source_version_id,version_key,valid_from,valid_to,version_status,raw_payload,full_text,text_sha256,
+          anchor,content_kind
+        FROM ranked ORDER BY version_id,rank DESC,ordinal
+      )
+      SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
+        selected_chunks.page_start,selected_chunks.page_end
+      FROM document_metadata metadata JOIN selected_chunks USING(version_id)
+      ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
+    """, query.strip(), expansion_expression, limit, vector_literal, requested_date)
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["temporal_status"] = temporal_status(item.get("valid_from"), item.get("valid_to"), requested_date,
+            item.get("document_kind"), item.get("signature_date"), item.get("raw_payload"),
+            item.get("version_status"), source_version_id=item.get("source_version_id"))
+        item["requested_date"] = requested_date.isoformat()
+        metadata = item.get("raw_metadata")
+        if isinstance(metadata, str):
+            try:
+                metadata = json.loads(metadata)
+            except (ValueError, TypeError):
+                metadata = {}
+        item["raw_metadata"] = metadata if isinstance(metadata, dict) else {}
+        if item.get("source_type") == "CGFP_SNAPSHOT":
+            item["snapshot_modified_at"] = (
+                item["raw_metadata"].get("snapshot_modified_at")
+                or item["raw_metadata"].get("generated_at")
+            )
+            item["snapshot_verification_status"] = item["raw_metadata"].get("verification_status")
+        item["excerpt"] = item.pop("content")[:8500]
+        item["retrieval_scope"] = (
+            "HYBRID_LEXICAL_VECTOR_RELEVANCE_SELECTED_PASSAGES"
+            if vector_literal is not None and item.get("document_kind") == "ADMIN_CASELAW"
+            else "HYBRID_LEXICAL_VECTOR_SELECTED_PASSAGES"
+            if vector_literal is not None
+            else "RELEVANCE_SELECTED_PASSAGES_FROM_HASH_VERIFIED_FULL_TEXT"
+            if item.get("document_kind") == "ADMIN_CASELAW"
+            else "SELECTED_RELEVANT_PASSAGES_FROM_HASH_VERIFIED_FULL_TEXT"
+        )
+        item["retrieval_mode"] = "HYBRID_LEXICAL_VECTOR" if vector_literal is not None else "LEXICAL_ONLY"
+        full_text = item.pop("full_text")
+        expected_hash = item.get("text_sha256")
+        actual_hash = sha256_text(full_text) if full_text else None
+        hash_verified = bool(expected_hash and actual_hash and expected_hash.strip() == actual_hash)
+        item.pop("raw_payload", None)
+        item["full_text"] = full_text if hash_verified else ""
+        item["official_source"] = item.get("source_status") in {
+            "OFFICIAL_TEXT_RETRIEVED", "OFFICIAL_TEXT_ID_VERIFIED", "OFFICIAL_XML_IMPORTED", "MANUALLY_VERIFIED"}
+        item["citation_integrity"] = {"valid": bool(item["source_id"] and item["source_status"] and hash_verified and item.get("content_kind") == "FULL_TEXT"),
+            "verification_scope": "SOURCE_ID_AND_STORED_VERSION", "text_hash_verified": hash_verified,
+            "temporal_status": item["temporal_status"]}
+        results.append(item)
+    return results) AS page_numbers
         FROM (
           SELECT version_id,content_chunk,rn AS chunk_order,rank,authority_weight,anchor
           FROM ranked WHERE rn<=CASE WHEN document_kind='ADMIN_CASELAW' THEN 1 ELSE 2 END
