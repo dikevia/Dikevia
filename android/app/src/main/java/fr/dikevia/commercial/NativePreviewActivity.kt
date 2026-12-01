@@ -1,6 +1,7 @@
 package fr.dikevia.commercial
 
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.core.view.WindowCompat
 import android.widget.Toast
 import android.graphics.Paint
@@ -21,11 +22,15 @@ import fr.dikevia.commercial.core.api.DikeviaOrganization
 import fr.dikevia.commercial.core.api.DikeviaInstanceSession
 import fr.dikevia.commercial.core.api.DikeviaConversation
 import fr.dikevia.commercial.core.auth.Auth0NativeAuth
+import fr.dikevia.commercial.core.benchmark.NativeFptBenchmark
+import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
+import fr.dikevia.commercial.core.api.DikeviaApiException
 import fr.dikevia.commercial.feature.home.NativeHomeScreen
 import fr.dikevia.commercial.feature.home.JurisChatMessage
 import fr.dikevia.commercial.feature.home.JurisChatAttachment
 import com.auth0.android.result.Credentials
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -44,6 +49,27 @@ class NativePreviewActivity : FragmentActivity() {
     private var speaking by mutableStateOf(false)
     private var pendingPdfText: String? = null
     private var pendingZipAttachments: List<JurisChatAttachment> = emptyList()
+    private val benchmarkStore by lazy { NativeFptBenchmark(this) }
+    private var benchmarkProgress by mutableStateOf(FptBenchmarkProgress())
+    private var benchmarkUserId: String? = null
+    private var benchmarkStopFlag = AtomicBoolean(false)
+    private var pendingBenchmarkExport: ByteArray? = null
+    private val createBenchmarkReport = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val snapshot = pendingBenchmarkExport
+        pendingBenchmarkExport = null
+        if (uri != null && snapshot != null) {
+            runCatching {
+                contentResolver.openOutputStream(uri)?.use { it.write(snapshot) }
+                    ?: error("Impossible d'écrire le rapport.")
+            }.onSuccess {
+                Toast.makeText(this, "Rapport des réponses exporté.", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(this, "Échec de l'export du benchmark.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     private val createZip = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val files = pendingZipAttachments
         pendingZipAttachments = emptyList()
@@ -185,6 +211,9 @@ class NativePreviewActivity : FragmentActivity() {
                 onConfirmLocalDocumentAiTransferChange = { confirmLocalDocumentAiTransfer = it },
                 onSelectOrganization = { organizationId ->
                     if (selectedOrganizationId != organizationId) {
+                        benchmarkStopFlag.set(true)
+                        benchmarkProgress = FptBenchmarkProgress()
+                        benchmarkUserId = null
                         selectedOrganizationId = organizationId
                         savedSessions = emptyList()
                         chatHistory = emptyList()
@@ -198,7 +227,10 @@ class NativePreviewActivity : FragmentActivity() {
                         sending = false
                         chatTranscript.clear()
                         refreshInstanceSessions(organizationId)
-                        credentials?.let { session -> refreshChatHistory(organizationId, session) }
+                        credentials?.let { session ->
+                            refreshChatHistory(organizationId, session)
+                            refreshBenchmarkAccess(organizationId, session)
+                        }
                         chatStatus = "Organisation changée. Une nouvelle conversation sera ouverte."
                     }
                 },
@@ -224,6 +256,9 @@ class NativePreviewActivity : FragmentActivity() {
                             runOnUiThread {
                                 credentials = signedIn
                                 authenticated = true
+                                benchmarkStopFlag.set(true)
+                                benchmarkProgress = FptBenchmarkProgress()
+                                benchmarkUserId = null
                                 chatHistory = emptyList()
                                 savedSessions = emptyList()
                                 instancePreparation = ""
@@ -270,7 +305,11 @@ class NativePreviewActivity : FragmentActivity() {
                 onStopReading = { textToSpeech?.stop(); speaking = false },
                 isSpeaking = speaking,
                 onExportPdf = ::exportAnswerPdf,
-                onCreateZip = ::createAttachmentZip
+                onCreateZip = ::createAttachmentZip,
+                benchmarkProgress = benchmarkProgress,
+                onStartBenchmark = ::startBenchmark,
+                onStopBenchmark = ::stopBenchmark,
+                onExportBenchmark = ::exportBenchmark
             )
         }
         if (BuildConfig.FLAVOR != "admin") {
@@ -279,6 +318,10 @@ class NativePreviewActivity : FragmentActivity() {
     }
 
     private fun clearPrivateNativeState() {
+        benchmarkStopFlag.set(true)
+        benchmarkProgress = FptBenchmarkProgress()
+        benchmarkUserId = null
+        pendingBenchmarkExport = null
         credentials = null
         authenticated = false
         organizations = emptyList()
@@ -321,7 +364,11 @@ class NativePreviewActivity : FragmentActivity() {
                     organizations = result
                     selectedOrganizationId = result.singleOrNull()?.id
                         ?: selectedOrganizationId?.takeIf { id -> result.any { it.id == id } }
-                    selectedOrganizationId?.let { refreshInstanceSessions(it, session); refreshChatHistory(it, session) }
+                    selectedOrganizationId?.let {
+                        refreshInstanceSessions(it, session)
+                        refreshChatHistory(it, session)
+                        refreshBenchmarkAccess(it, session)
+                    }
                     chatStatus = when {
                         result.isEmpty() -> "Aucune organisation active n'est rattachée à ce compte. Contactez l'administrateur."
                         result.size > 1 && selectedOrganizationId == null -> "Sélectionnez l'organisation à utiliser."
@@ -553,6 +600,10 @@ class NativePreviewActivity : FragmentActivity() {
     }
 
     private fun sendQuestion(question: String, attachments: List<JurisChatAttachment>) {
+        if (benchmarkProgress.running) {
+            chatStatus = "Benchmark FPT en cours. Arrêtez-le avant d'ouvrir une nouvelle recherche."
+            return
+        }
         if (BuildConfig.FLAVOR == "admin") {
             chatStatus = "L'application Administration ne donne pas accès à JURIS."
             return
@@ -761,6 +812,7 @@ class NativePreviewActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        benchmarkStopFlag.set(true)
         textToSpeech?.stop()
         textToSpeech?.shutdown()
         queryEmbeddingRuntime?.dispose()
