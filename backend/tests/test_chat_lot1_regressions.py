@@ -116,7 +116,10 @@ def test_chat_ask_does_not_hold_a_transaction_during_orchestration():
     ask_source = ast.get_source_segment(source, ask_node)
     assert "Depends(get_tenant_identity)" in ask_source
     assert "async with conn.transaction()" in ask_source
-    assert "scoped_reader = _TenantScopedReadConnection(pool, ctx)" in ask_source
+    assert "scoped_reader = _TenantScopedReadConnection(" in ask_source
+    assert "include_private_cig=bool(private_cig_founder_access)" in ask_source
+    assert "oidc_issuer=$2" in ask_source
+    assert "oidc_subject=$3" in ask_source
     assert "orchestrator.ask(" in ask_source
     assert "ctx.conn" not in ask_source
     # The route has two short DB transactions, with the external orchestration
@@ -198,9 +201,17 @@ async def test_tenant_scoped_read_adapter_applies_all_rls_gucs_and_releases_conn
     assert events[0:2] == ["acquire", "transaction_enter"]
     configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
     assert [event[2] for event in configured] == [
-        "issuer-A", "subject-A", "org-A", "user-A"
+        "issuer-A", "subject-A", "org-A", "user-A", "off"
     ]
     assert events[-3:] == [("fetch", "SELECT 1", (42,)), "transaction_exit", "release"]
+
+    events.clear()
+    await _TenantScopedReadConnection(
+        Pool(), context, include_private_cig=True,
+    ).fetch("SELECT 1", 42)
+    configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
+    assert configured[-1][2] == "on"
+    assert "app.private_cig_corpus" in configured[-1][1]
 
 
 def test_chat_orchestration_failure_response_is_safe_and_non_verified():
