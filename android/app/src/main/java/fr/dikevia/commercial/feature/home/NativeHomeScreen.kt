@@ -445,10 +445,10 @@ fun NativeHomeScreen(
     onCreateZip: (List<JurisChatAttachment>) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var question by remember { mutableStateOf("") }
-    var attachments by remember { mutableStateOf<List<JurisChatAttachment>>(emptyList()) }
-    var attachmentError by remember { mutableStateOf("") }
-    var voiceMode by remember { mutableStateOf(false) }
+    var question by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
+    var attachments by remember(authenticated, selectedOrganizationId) { mutableStateOf<List<JurisChatAttachment>>(emptyList()) }
+    var attachmentError by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
+    var voiceMode by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var selectedInstance by remember { mutableStateOf<String?>(null) }
@@ -466,7 +466,8 @@ fun NativeHomeScreen(
     val chatScrollState = rememberScrollState()
     val attachmentScope = rememberCoroutineScope()
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) attachmentScope.launch {
+        val organizationAtSelection = selectedOrganizationId
+        if (authenticated && organizationAtSelection != null && uris.isNotEmpty()) attachmentScope.launch {
             val (loaded, problems) = withContext(Dispatchers.IO) {
                 val results = uris.map { uri ->
                     runCatching {
@@ -507,6 +508,8 @@ fun NativeHomeScreen(
                 results.mapNotNull { it.getOrNull() } to
                     results.mapNotNull { it.exceptionOrNull()?.message }
             }
+            // A picker can return after sign-out or an organization switch.
+            if (!authenticated || selectedOrganizationId != organizationAtSelection) return@launch
             val combined = attachments.toMutableList()
             var skipped = 0
             loaded.forEach { item ->
@@ -526,11 +529,12 @@ fun NativeHomeScreen(
             ).distinct().take(2).joinToString(" · ")
         }
     }
-    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingPhotoUri by remember(authenticated, selectedOrganizationId) { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val uri = pendingPhotoUri
         pendingPhotoUri = null
-        if (success && uri != null) attachmentScope.launch {
+        val organizationAtCapture = selectedOrganizationId
+        if (authenticated && organizationAtCapture != null && success && uri != null) attachmentScope.launch {
             val photoResult = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openInputStream(uri)?.use { input ->
@@ -550,6 +554,7 @@ fun NativeHomeScreen(
                     } ?: error("Impossible de lire la photo.")
                 }
             }
+            if (!authenticated || selectedOrganizationId != organizationAtCapture) return@launch
             val photo = photoResult.getOrNull()
             if (photo != null && photo.isNotEmpty() &&
                 attachments.size < 8 &&
@@ -612,7 +617,7 @@ fun NativeHomeScreen(
     LaunchedEffect(chatTranscript.size, sending) {
         chatScrollState.animateScrollTo(chatScrollState.maxValue)
     }
-    var lastAutoSpoken by remember { mutableStateOf("") }
+    var lastAutoSpoken by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     LaunchedEffect(chatTranscript.lastOrNull()?.content, voiceMode) {
         val latest = chatTranscript.lastOrNull()
         if (voiceMode && latest?.role == "assistant" && latest.content != lastAutoSpoken) {
@@ -652,11 +657,20 @@ fun NativeHomeScreen(
                         onNewChat = {
                             onNewChat()
                             selectedInstance = null
+                            question = ""
+                            attachments = emptyList()
+                            attachmentError = ""
+                            voiceMode = false
+                            onConfirmLocalDocumentAiTransferChange(false)
                             drawerScope.launch { drawerState.close() }
                         },
                         onDefense = {
                             onNewChat()
                             selectedInstance = null
+                            attachments = emptyList()
+                            attachmentError = ""
+                            voiceMode = false
+                            onConfirmLocalDocumentAiTransferChange(false)
                             question = "Je souhaite préparer la défense d'un agent territorial. Voici les faits et les dates : "
                             drawerScope.launch { drawerState.close() }
                         },
@@ -676,6 +690,11 @@ fun NativeHomeScreen(
                         },
                         onOpenConversation = { conversation ->
                             selectedInstance = null
+                            question = ""
+                            attachments = emptyList()
+                            attachmentError = ""
+                            voiceMode = false
+                            onConfirmLocalDocumentAiTransferChange(false)
                             onOpenChatHistory(conversation)
                             drawerScope.launch { drawerState.close() }
                         },
