@@ -797,104 +797,104 @@ class LegifranceConnector:
                     article_id, type(exc).__name__,
                 )
                 return None
-        returned_ids = self._find_article_ids(detail)
-        text = self._extract_text(detail)
-        # Temporary shape-only diagnostics: never log article text or credentials.
-        text_fields = []
-        for node in self._walk_dicts(detail):
-            for key, value in node.items():
-                if isinstance(value, str) and key.lower() in {
-                    "texte", "text", "contenu", "content", "textehtml", "contenuhtml"
-                }:
-                    text_fields.append({"key": key, "length": len(value)})
-        logger.warning(
-            "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE id=%s top_keys=%s returned_ids=%s extracted_text_length=%d text_fields=%s",
-            article_id, sorted(detail.keys()), returned_ids, len(text),
-            json.dumps(text_fields[:20], ensure_ascii=False),
-        )
-        if article_id not in returned_ids or not text:
+            returned_ids = self._find_article_ids(detail)
+            text = self._extract_text(detail)
+            # Temporary shape-only diagnostics: never log article text or credentials.
+            text_fields = []
+            for node in self._walk_dicts(detail):
+                for key, value in node.items():
+                    if isinstance(value, str) and key.lower() in {
+                        "texte", "text", "contenu", "content", "textehtml", "contenuhtml"
+                    }:
+                        text_fields.append({"key": key, "length": len(value)})
             logger.warning(
-                "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_REJECTED id=%s id_match=%s text_present=%s",
-                article_id, article_id in returned_ids, bool(text),
+                "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE id=%s top_keys=%s returned_ids=%s extracted_text_length=%d text_fields=%s",
+                article_id, sorted(detail.keys()), returned_ids, len(text),
+                json.dumps(text_fields[:20], ensure_ascii=False),
             )
-            return None
-        matching_article_nodes = [
-            node for node in self._walk_dicts(detail)
-            if self._first_value(node, ("id", "idarticle", "id_article")) == article_id
-        ]
-        # Prefer the matching article object that actually carries its metadata.
-        article_metadata = next(
-            (node for node in matching_article_nodes
-             if self._first_value(node, ("num", "numero", "numArticle"))),
-            matching_article_nodes[0] if matching_article_nodes else {},
-        )
-        raw_num = self._first_value(article_metadata, ("num", "numero", "numArticle"))
-        article_ref = re.sub(r"[^A-Z0-9-]", "", raw_num.upper()) if raw_num else None
-        article_label = re.sub(r"[.\s]+", "", raw_num.upper()) if raw_num else None
-        code_name = self._first_value(
-            article_metadata, ("nomCode", "titreCode", "codeName", "nameCode")
-        )
-        logger.warning(
-            "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_METADATA id=%s num=%s normalized_num=%s code_name=%s",
-            article_id, raw_num, article_ref, code_name,
-        )
-        # The search result already supplied this exact LEGIARTI id.
-        # If getArticle omits num, retain the id-bound result but mark its
-        # article number as unverified; an explicit conflicting num is rejected.
-        if requested_ref and article_ref and article_ref != requested_ref:
+            if article_id not in returned_ids or not text:
+                logger.warning(
+                    "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_REJECTED id=%s id_match=%s text_present=%s",
+                    article_id, article_id in returned_ids, bool(text),
+                )
+                return None
+            matching_article_nodes = [
+                node for node in self._walk_dicts(detail)
+                if self._first_value(node, ("id", "idarticle", "id_article")) == article_id
+            ]
+            # Prefer the matching article object that actually carries its metadata.
+            article_metadata = next(
+                (node for node in matching_article_nodes
+                 if self._first_value(node, ("num", "numero", "numArticle"))),
+                matching_article_nodes[0] if matching_article_nodes else {},
+            )
+            raw_num = self._first_value(article_metadata, ("num", "numero", "numArticle"))
+            article_ref = re.sub(r"[^A-Z0-9-]", "", raw_num.upper()) if raw_num else None
+            article_label = re.sub(r"[.\s]+", "", raw_num.upper()) if raw_num else None
+            code_name = self._first_value(
+                article_metadata, ("nomCode", "titreCode", "codeName", "nameCode")
+            )
             logger.warning(
-                "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_REJECTED_REFERENCE id=%s requested_num=%s returned_num=%s",
-                article_id, requested_ref, article_ref,
+                "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_METADATA id=%s num=%s normalized_num=%s code_name=%s",
+                article_id, raw_num, article_ref, code_name,
             )
-            return None
-        if requested_ref and not article_ref:
-            logger.warning(
-                "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_ID_FALLBACK id=%s requested_num=%s",
-                article_id, requested_ref,
-            )
-        valid_from = self._iso_date(self._first_value(
-            article_metadata, ("dateDebut", "dateDebutVersion", "dateEffet", "dateDebutApplication")
-        ))
-        valid_to = self._iso_date(self._first_value(
-            article_metadata, ("dateFin", "dateFinVersion", "dateFinApplication")
-        ))
-        # DATE_VERSION is the primary temporal selector. If the consulted
-        # article also exposes explicit validity bounds, they must not
-        # contradict the requested date; reject rather than label a
-        # contradictory snapshot as applicable.
-        if (
-            (valid_from is not None and valid_from > effective_date)
-            or (valid_to is not None and valid_to < effective_date)
-        ):
-            logger.warning(
-                "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_REJECTED_DATE id=%s requested_date=%s valid_from=%s valid_to=%s",
-                article_id, effective_date.isoformat(),
-                valid_from.isoformat() if valid_from else None,
-                valid_to.isoformat() if valid_to else None,
-            )
-            return None
-        return {
-            "source_type": "LEGIFRANCE_API", "source_id": article_id, "article": article_label,
-            "article_id": article_id, "source_version_id": article_id,
-            "title": f"{code_name or settings.legifrance_code_name} — {article_label or article_id}",
-            "text": text[:20000],
-            "excerpt": self._relevant_excerpt(text, query.strip(), max_chars=1800),
-            "analysis_excerpt": self._relevant_excerpt(text, query.strip(), max_chars=8000),
-            "effective_date_requested": effective_date.isoformat(),
-            "requested_effective_date": effective_date.isoformat(),
-            "valid_from": valid_from.isoformat() if valid_from else None,
-            "valid_to": valid_to.isoformat() if valid_to else None,
-            "version_status": "IN_FORCE_ON_REQUESTED_DATE",
-            "version_key": f"{article_id}:{effective_date.isoformat()}",
-            "raw_version_payload": {
-                "requested_date": effective_date.isoformat(),
-                "date_filter": "CODE_DATE/DATE_VERSION",
-                "matching_consulted_id": article_id,
-                "api_method": "/consult/getArticle",
-            },
-            "official_source": True,
-            "source_url": "https://www.legifrance.gouv.fr/",
-        }
+            # The search result already supplied this exact LEGIARTI id.
+            # If getArticle omits num, retain the id-bound result but mark its
+            # article number as unverified; an explicit conflicting num is rejected.
+            if requested_ref and article_ref and article_ref != requested_ref:
+                logger.warning(
+                    "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_REJECTED_REFERENCE id=%s requested_num=%s returned_num=%s",
+                    article_id, requested_ref, article_ref,
+                )
+                return None
+            if requested_ref and not article_ref:
+                logger.warning(
+                    "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_ID_FALLBACK id=%s requested_num=%s",
+                    article_id, requested_ref,
+                )
+            valid_from = self._iso_date(self._first_value(
+                article_metadata, ("dateDebut", "dateDebutVersion", "dateEffet", "dateDebutApplication")
+            ))
+            valid_to = self._iso_date(self._first_value(
+                article_metadata, ("dateFin", "dateFinVersion", "dateFinApplication")
+            ))
+            # DATE_VERSION is the primary temporal selector. If the consulted
+            # article also exposes explicit validity bounds, they must not
+            # contradict the requested date; reject rather than label a
+            # contradictory snapshot as applicable.
+            if (
+                (valid_from is not None and valid_from > effective_date)
+                or (valid_to is not None and valid_to < effective_date)
+            ):
+                logger.warning(
+                    "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_REJECTED_DATE id=%s requested_date=%s valid_from=%s valid_to=%s",
+                    article_id, effective_date.isoformat(),
+                    valid_from.isoformat() if valid_from else None,
+                    valid_to.isoformat() if valid_to else None,
+                )
+                return None
+            return {
+                "source_type": "LEGIFRANCE_API", "source_id": article_id, "article": article_label,
+                "article_id": article_id, "source_version_id": article_id,
+                "title": f"{code_name or settings.legifrance_code_name} — {article_label or article_id}",
+                "text": text[:20000],
+                "excerpt": self._relevant_excerpt(text, query.strip(), max_chars=1800),
+                "analysis_excerpt": self._relevant_excerpt(text, query.strip(), max_chars=8000),
+                "effective_date_requested": effective_date.isoformat(),
+                "requested_effective_date": effective_date.isoformat(),
+                "valid_from": valid_from.isoformat() if valid_from else None,
+                "valid_to": valid_to.isoformat() if valid_to else None,
+                "version_status": "IN_FORCE_ON_REQUESTED_DATE",
+                "version_key": f"{article_id}:{effective_date.isoformat()}",
+                "raw_version_payload": {
+                    "requested_date": effective_date.isoformat(),
+                    "date_filter": "CODE_DATE/DATE_VERSION",
+                    "matching_consulted_id": article_id,
+                    "api_method": "/consult/getArticle",
+                },
+                "official_source": True,
+                "source_url": "https://www.legifrance.gouv.fr/",
+            }
 
         get_article_calls = len(article_ids)
         consulted = await asyncio.gather(
