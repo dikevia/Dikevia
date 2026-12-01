@@ -67,6 +67,20 @@ async def apply(items, dsn, *, private_test_only=False):
                 raise ValueError("Commercial CIG import requires verified source rights and commercial reuse permission")
             for item, pages in items:
                 if private_test_only:
+                    # Repeated cold starts must not erase already-indexed passages
+                    # (or their eventual embeddings) for an unchanged PDF.
+                    previous = await conn.fetchrow("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM legal_documents d
+                            JOIN legal_document_versions v ON v.document_id=d.id
+                            JOIN legal_chunks c ON c.version_id=v.id
+                            WHERE d.source_type=$1 AND d.source_id=$2
+                              AND v.version_key=$3
+                              AND d.raw_metadata ->> 'private_test_only'='true'
+                        ) AS already_imported
+                    """, item["source_type"], item["source_id"], item["version_key"])
+                    if previous and previous["already_imported"]:
+                        continue
                     item["raw_metadata"].update(
                         source_registry_status="CONDITIONAL",
                         reuse_status="PRIVATE_TEST_NOT_VERIFIED",
