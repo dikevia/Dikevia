@@ -1891,6 +1891,24 @@ class LegalOrchestrator:
             search_started_at = time.perf_counter()
             results_by_query: list[list[dict]] = []
             any_failed = False
+            if include_vector and settings.vector_search_enabled and request.query_embedding is not None:
+                try:
+                    vector_results = await search_legal_corpus(
+                        conn, request.question, effective_date,
+                        limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
+                        query_embedding=request.query_embedding,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Recherche vectorielle Neon indisponible (request_id=%s error_type=%s)",
+                        request_id, type(exc).__name__,
+                    )
+                    any_failed = True
+                else:
+                    if isinstance(vector_results, list):
+                        results_by_query.append(vector_results)
+                    else:
+                        any_failed = True
             for query in queries:
                 try:
                     result = await search_legal_corpus(
@@ -1908,24 +1926,6 @@ class LegalOrchestrator:
                         any_failed = True
                         result = []
                     results_by_query.append(result)
-            if include_vector and settings.vector_search_enabled and request.query_embedding is not None:
-                try:
-                    vector_results = await search_legal_corpus(
-                        conn, request.question, effective_date,
-                        limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
-                        query_embedding=request.query_embedding,
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "Recherche vectorielle Neon indisponible (request_id=%s error_type=%s)",
-                        request_id, type(exc).__name__,
-                    )
-                    any_failed = True
-                else:
-                    if isinstance(vector_results, list):
-                        results_by_query.insert(0, vector_results)
-                    else:
-                        any_failed = True
             logger.info(
                 "JURIS_NEON_RETRIEVAL request_id=%s queries=%d hits=%d elapsed_ms=%d",
                 request_id, len(queries), sum(map(len, results_by_query)),
