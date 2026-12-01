@@ -52,8 +52,12 @@ async def test_explicit_rqth_research_filters_broad_or_and_vector_results_by_dis
     )
     assert "AS topic_anchor_query" in conn.query
     assert "rqth | handicap | handicape" in conn.query
-    # The same gate applies to lexical and vector candidates; no extra AI call.
-    assert conn.query.count("c.search_vector @@ st.topic_anchor_query") == 2
+    # Lexical anchors constrain lexical recall only; vector recall stays independent.
+    assert conn.query.count("c.search_vector @@ st.topic_anchor_query") == 1
+    vector_sql = conn.query.split("), vector_ranked AS (", 1)[1].split("), candidate_scores AS (", 1)[0]
+    assert "topic_anchor_query" not in vector_sql
+    assert "private_test_only" in vector_sql
+    assert "v.valid_from" in vector_sql and "v.valid_to" in vector_sql
     assert "st.topic_anchor_query IS NULL" in conn.query
     # The initial question, its curated expansion, and query vector stay intact.
     assert conn.args[0].startswith("J ai une reconnaissance RQTH")
