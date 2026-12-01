@@ -653,6 +653,8 @@ def _expand_legal_query(query: str) -> str:
     for colloquial, legal in _LEGAL_QUERY_ALIASES:
         if re.search(r"(?<![a-z0-9])" + re.escape(normalize(colloquial)) + r"(?![a-z0-9])", folded):
             additions.append(legal)
+    if any(normalize(trigger) in folded for trigger in DISABILITY_WORKPLACE_TOPIC["triggers"]):
+        additions.append(DISABILITY_WORKPLACE_TOPIC["cgfp_expansion"])
     # Public-service vocabulary expands retrieval but never establishes scope,
     # legal applicability, or the validity of the reference_leads in the JSON.
     additions.extend(_expand_from_public_service_referentiel(folded))
