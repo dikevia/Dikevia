@@ -83,6 +83,16 @@ def test_local_attachment_bytes_are_scoped_to_account_and_organization():
         "voiceMode",
         "pendingPhotoUri",
         "lastAutoSpoken",
+        "selectedInstance",
+        "instanceObjet",
+        "instanceAgenda",
+        "sessionTitle",
+        "sessionDate",
+        "sessionMinutes",
+        "openedSession",
+        "instancePanelOpen",
+        "contextPanelOpen",
+        "conversationToDelete",
     ):
         assert f"var {state} by remember(authenticated, selectedOrganizationId)" in screen
     assert "selectedOrganizationId != organizationAtSelection" in screen
