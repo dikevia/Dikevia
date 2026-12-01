@@ -106,25 +106,29 @@ async def answer_short_nbi_definition(
 
     outcomes: dict[str, object] = {}
     if tasks:
-        completed, pending = await asyncio.wait(
-            set(tasks.values()), timeout=max(0.01, timeout_seconds),
-            return_when=asyncio.ALL_COMPLETED,
-        )
-        for name, task in tasks.items():
-            if task in completed:
-                try:
-                    outcomes[name] = task.result()
-                except Exception as exc:
-                    logger.warning(
-                        "JURIS_FAST_DEFINITION_SOURCE_FAILED source=%s error_type=%s",
-                        name, type(exc).__name__,
-                    )
-            else:
-                logger.warning("JURIS_FAST_DEFINITION_SOURCE_TIMEOUT source=%s", name)
-        for task in pending:
-            task.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
+        try:
+            completed, _ = await asyncio.wait(
+                set(tasks.values()), timeout=max(0.01, timeout_seconds),
+                return_when=asyncio.ALL_COMPLETED,
+            )
+            for name, task in tasks.items():
+                if task in completed:
+                    try:
+                        outcomes[name] = task.result()
+                    except Exception as exc:
+                        logger.warning(
+                            "JURIS_FAST_DEFINITION_SOURCE_FAILED source=%s error_type=%s",
+                            name, type(exc).__name__,
+                        )
+                else:
+                    logger.warning("JURIS_FAST_DEFINITION_SOURCE_TIMEOUT source=%s", name)
+        finally:
+            # Also cancel outstanding subtasks if the outer 65s deadline
+            # cancels this coroutine; do not leak requests or database work.
+            for task in tasks.values():
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks.values(), return_exceptions=True)
 
     official = _official_nbi_article(outcomes.get("piste"))
     stored = _stored_nbi_article(outcomes.get("neon"))
