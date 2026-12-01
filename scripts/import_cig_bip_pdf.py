@@ -36,9 +36,9 @@ def prepare(path):
                 if pdf.needs_pass or len(pdf) > 2000:
                     raise ValueError("Unsupported PDF")
                 pages = [clean_text(p.get_text() or "") for p in pdf]
+                title = str((pdf.metadata or {}).get("title") or Path(entry.filename).stem)
             if not pages or not all(pages):
                 raise ValueError("Missing page text: " + entry.filename)
-            title = str((pdf.metadata or {}).get("/Title") or Path(entry.filename).stem)
             items.append((dict(source_type="INSTITUTIONAL_GUIDANCE",
                 source_key="CIG_PETITE_COURONNE", source_id="BIP:"+digest,
                 title=title[:1000], document_kind="PROFESSIONAL_GUIDANCE",
