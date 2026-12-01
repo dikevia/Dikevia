@@ -218,11 +218,26 @@ jobs:
           assert status["release_status"] == "BLOCKED_PENDING_LEGAL_VALIDATION"
           print("Legal release remains blocked until real answers and human review have been completed.")
           PY
-      - name: Publish legal release readiness report
+      - name: Audit FPT benchmark candidate source precision
+        run: |
+          python scripts/audit_fpt_benchmark_sources.py \
+            --dataset docs/quality/fpt_chatbot_eval_v1.json \
+            --out legal-source-candidate-audit.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("legal-source-candidate-audit.json").read_text(encoding="utf-8"))
+          assert report["summary"]["questions"] == 100
+          assert report["legal_reliability_percent"] is None
+          assert report["juris_answers_evaluated"] == 0
+          PY
+      - name: Publish legal release readiness and source precision audit
         uses: actions/upload-artifact@v7
         with:
           name: dikevia-legal-release-readiness
-          path: legal-release-readiness.json
+          path: |
+            legal-release-readiness.json
+            legal-source-candidate-audit.json
           if-no-files-found: error
           retention-days: 14
       - name: Validate shell scripts
