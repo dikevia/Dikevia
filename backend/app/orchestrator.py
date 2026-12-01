@@ -348,6 +348,13 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
         "indemnite de fonctions",
     )):
         return [f"article L714-{number}" for number in range(4, 9)]
+    if any(marker in folded for marker in (
+        "accident de service", "accident de travail", "accident du travail",
+        "chute au travail", "chute pendant le service", "tombe au travail",
+        "tombee au travail", "blesse au travail", "blessee au travail",
+        "glisse au travail", "imputable au service", "citis",
+    )):
+        return ["article L822-18", "article L822-21"]
     if not any(marker in folded for marker in (
         "conge de maladie ordinaire", "maladie ordinaire",
         "conge maladie", "conge de maladie",
