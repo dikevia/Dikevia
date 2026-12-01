@@ -1891,9 +1891,18 @@ class LegalOrchestrator:
             search_started_at = time.perf_counter()
             results_by_query: list[list[dict]] = []
             any_failed = False
-            if include_vector and settings.vector_search_enabled and request.query_embedding is not None:
+            vector_requested = bool(include_vector and settings.vector_search_enabled and request.query_embedding is not None)
+            vector_completed = False
+            retrieval_deadline = asyncio.get_running_loop().time() + max(0.1, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - 0.25)
+
+            async def bounded_search(*args, **kwargs):
+                remaining = retrieval_deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError()
+                return await asyncio.wait_for(search_legal_corpus(*args, **kwargs), timeout=remaining)
+            if vector_requested:
                 try:
-                    vector_results = await search_legal_corpus(
+                    vector_results = await bounded_search(
                         conn, request.question, effective_date,
                         limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
                         query_embedding=request.query_embedding,
@@ -1907,11 +1916,16 @@ class LegalOrchestrator:
                 else:
                     if isinstance(vector_results, list):
                         results_by_query.append(vector_results)
+                        vector_completed = True
                     else:
                         any_failed = True
             for query in queries:
+                if asyncio.get_running_loop().time() >= retrieval_deadline:
+                    any_failed = True
+                    results_by_query.append([])
+                    continue
                 try:
-                    result = await search_legal_corpus(
+                    result = await bounded_search(
                         conn, query, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
                     )
                 except Exception as exc:
@@ -1926,6 +1940,10 @@ class LegalOrchestrator:
                         any_failed = True
                         result = []
                     results_by_query.append(result)
+            logger.info(
+                "JURIS_VECTOR_RETRIEVAL request_id=%s requested=%s completed=%s",
+                request_id, vector_requested, vector_completed,
+            )
             logger.info(
                 "JURIS_NEON_RETRIEVAL request_id=%s queries=%d hits=%d elapsed_ms=%d",
                 request_id, len(queries), sum(map(len, results_by_query)),
