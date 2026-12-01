@@ -114,20 +114,33 @@ async def answer_short_nbi_definition(
     outcomes: dict[str, object] = {}
     if tasks:
         try:
-            completed, _ = await asyncio.wait(
-                set(tasks.values()), timeout=max(0.01, timeout_seconds),
-                return_when=asyncio.ALL_COMPLETED,
-            )
+            pending = set(tasks.values())
+            deadline = asyncio.get_running_loop().time() + max(0.01, timeout_seconds)
+            while pending:
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    break
+                completed, pending = await asyncio.wait(
+                    pending, timeout=remaining,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                for name, task in tasks.items():
+                    if task in completed:
+                        try:
+                            outcomes[name] = task.result()
+                        except Exception as exc:
+                            logger.warning(
+                                "JURIS_FAST_DEFINITION_SOURCE_FAILED source=%s error_type=%s",
+                                name, type(exc).__name__,
+                            )
+                # A date-verified official article is sufficient for this
+                # narrow definition. Do not wait for a slower local copy.
+                if _official_nbi_article(outcomes.get("piste")) is not None:
+                    break
+                if not completed:
+                    break
             for name, task in tasks.items():
-                if task in completed:
-                    try:
-                        outcomes[name] = task.result()
-                    except Exception as exc:
-                        logger.warning(
-                            "JURIS_FAST_DEFINITION_SOURCE_FAILED source=%s error_type=%s",
-                            name, type(exc).__name__,
-                        )
-                else:
+                if task in pending and _official_nbi_article(outcomes.get("piste")) is None:
                     logger.warning("JURIS_FAST_DEFINITION_SOURCE_TIMEOUT source=%s", name)
         finally:
             # Also cancel outstanding subtasks if the outer 65s deadline
