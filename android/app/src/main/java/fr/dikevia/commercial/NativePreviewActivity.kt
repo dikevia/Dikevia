@@ -158,6 +158,7 @@ class NativePreviewActivity : FragmentActivity() {
                         employerDetails = ""
                         conversationId = null
                         conversationEpoch += 1
+                        sending = false
                         chatTranscript.clear()
                         chatStatus = "Versant modifié. Une nouvelle conversation sera ouverte."
                     }
@@ -168,6 +169,7 @@ class NativePreviewActivity : FragmentActivity() {
                         employer = it
                         conversationId = null
                         conversationEpoch += 1
+                        sending = false
                         chatTranscript.clear()
                     }
                 },
@@ -176,6 +178,7 @@ class NativePreviewActivity : FragmentActivity() {
                     employerDetails = it
                     conversationId = null
                     conversationEpoch += 1
+                    sending = false
                     chatTranscript.clear()
                 },
                 confirmLocalDocumentAiTransfer = confirmLocalDocumentAiTransfer,
@@ -303,6 +306,7 @@ class NativePreviewActivity : FragmentActivity() {
     private fun resetConversationForContextChange() {
         conversationId = null
         conversationEpoch += 1
+        sending = false
         chatTranscript.clear()
     }
 
@@ -572,17 +576,33 @@ class NativePreviewActivity : FragmentActivity() {
                     enrichedQuestion += "\n\nPIÈCES JOINTES TRANSMISES ET TEXTE EXTRAIT :\n$extracted\n\nAnalyse ces pièces dans le cadre de ma question. Distingue les éléments lisibles des éléments non extraits. N'invente pas le contenu des fichiers."
                 }
                 runOnUiThread {
-                    chatStatus = "Préparation de la recherche sémantique sur cet appareil (premier chargement possible)…"
+                    if (selectedOrganizationId == organizationId &&
+                        publicService == selectedVersant &&
+                        conversationEpoch == conversationEpochAtSend &&
+                        credentials?.accessToken == session.accessToken
+                    ) chatStatus = "Préparation de la recherche sémantique sur cet appareil (premier chargement possible)…"
                 }
                 val queryEmbedding = queryEmbeddingRuntime?.embedBlocking(question.trim())
                 runOnUiThread {
-                    chatStatus = if (queryEmbedding != null) {
-                        "Recherche juridique lexicale et vectorielle en cours…"
-                    } else {
-                        "Moteur sémantique indisponible : recherche lexicale de secours…"
+                    if (selectedOrganizationId == organizationId &&
+                        publicService == selectedVersant &&
+                        conversationEpoch == conversationEpochAtSend &&
+                        credentials?.accessToken == session.accessToken
+                    ) {
+                        chatStatus = if (queryEmbedding != null) {
+                            "Recherche juridique lexicale et vectorielle en cours…"
+                        } else {
+                            "Moteur sémantique indisponible : recherche lexicale de secours…"
+                        }
                     }
                 }
-                runOnUiThread { chatStatus = "JURIS traite les éléments et vérifie les sources…" }
+                runOnUiThread {
+                    if (selectedOrganizationId == organizationId &&
+                        publicService == selectedVersant &&
+                        conversationEpoch == conversationEpochAtSend &&
+                        credentials?.accessToken == session.accessToken
+                    ) chatStatus = "JURIS traite les éléments et vérifie les sources…"
+                }
                 val answer = api.ask(
                     session.accessToken,
                     session.idToken,
@@ -595,8 +615,12 @@ class NativePreviewActivity : FragmentActivity() {
                     queryEmbedding = queryEmbedding
                 )
                 runOnUiThread {
+                    if (selectedOrganizationId != organizationId ||
+                        publicService != selectedVersant ||
+                        conversationEpoch != conversationEpochAtSend ||
+                        credentials?.accessToken != session.accessToken
+                    ) return@runOnUiThread
                     sending = false
-                    if (selectedOrganizationId != organizationId || publicService != selectedVersant || conversationEpoch != conversationEpochAtSend) return@runOnUiThread
                     conversationId = answer.conversationId
                     val renderedAnswer = buildString {
                         append(answer.answer)
@@ -615,8 +639,12 @@ class NativePreviewActivity : FragmentActivity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    sending = false
-                    if (selectedOrganizationId == organizationId && publicService == selectedVersant && conversationEpoch == conversationEpochAtSend) {
+                    if (selectedOrganizationId == organizationId &&
+                        publicService == selectedVersant &&
+                        conversationEpoch == conversationEpochAtSend &&
+                        credentials?.accessToken == session.accessToken
+                    ) {
+                        sending = false
                         val message = error.message ?: "Le service JURIS est momentanément indisponible."
                         chatTranscript.add(JurisChatMessage("assistant", "La demande n'a pas pu être traitée : $message"))
                         chatStatus = message
