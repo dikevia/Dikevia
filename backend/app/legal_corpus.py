@@ -595,10 +595,8 @@ async def search_legal_corpus(
         FROM legal_chunks c
         JOIN legal_document_versions v ON v.id=c.version_id
         JOIN legal_documents d ON d.id=v.document_id
-        CROSS JOIN search_terms st
+        -- Vector recall is independent of lexical topic anchors.
         WHERE $4::vector IS NOT NULL
-          AND (st.topic_anchor_query IS NULL
-               OR c.search_vector @@ st.topic_anchor_query)
           AND (coalesce(d.raw_metadata ->> 'private_test_only','false') != 'true'
                OR current_setting('app.private_cig_corpus',true) = 'on')
           AND (v.valid_from IS NULL OR v.valid_from <= $5::date)
