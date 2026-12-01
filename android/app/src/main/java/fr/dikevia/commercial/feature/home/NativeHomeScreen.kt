@@ -447,6 +447,7 @@ fun NativeHomeScreen(
 ) {
     var question by remember { mutableStateOf("") }
     var attachments by remember { mutableStateOf<List<JurisChatAttachment>>(emptyList()) }
+    var attachmentError by remember { mutableStateOf("") }
     var voiceMode by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -466,13 +467,22 @@ fun NativeHomeScreen(
     val attachmentScope = rememberCoroutineScope()
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) attachmentScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                uris.mapNotNull { uri ->
+            val (loaded, problems) = withContext(Dispatchers.IO) {
+                val results = uris.map { uri ->
                     runCatching {
-                        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: "piece_jointe"
-                        require(isSupportedChatAttachment(name)) { "Format non pris en charge : $name" }
-                        val maxBytes = if (name.endsWith(".zip", ignoreCase = true)) 60 * 1024 * 1024 else 20 * 1024 * 1024
+                        val name = context.contentResolver.query(
+                            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: "piece_jointe"
+                        require(isSupportedChatAttachment(name)) {
+                            "Format non pris en charge : " + name
+                        }
+                        val maxBytes = if (name.endsWith(".zip", ignoreCase = true)) {
+                            60 * 1024 * 1024
+                        } else {
+                            20 * 1024 * 1024
+                        }
                         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
                             val output = java.io.ByteArrayOutputStream()
                             val buffer = ByteArray(16 * 1024)
@@ -481,21 +491,39 @@ fun NativeHomeScreen(
                                 val count = input.read(buffer)
                                 if (count < 0) break
                                 total += count
-                                require(total <= maxBytes) { "Fichier trop volumineux : $name" }
+                                require(total <= maxBytes) { "Fichier trop volumineux : " + name }
                                 output.write(buffer, 0, count)
                             }
                             output.toByteArray()
-                        } ?: error("Impossible de lire $name")
-                        require(bytes.isNotEmpty()) { "Fichier vide : $name" }
-                        JurisChatAttachment(name, context.contentResolver.getType(uri) ?: "application/octet-stream", bytes)
-                    }.getOrNull()
+                        } ?: error("Impossible de lire " + name)
+                        require(bytes.isNotEmpty()) { "Fichier vide : " + name }
+                        JurisChatAttachment(
+                            name,
+                            context.contentResolver.getType(uri) ?: "application/octet-stream",
+                            bytes
+                        )
+                    }
                 }
+                results.mapNotNull { it.getOrNull() } to
+                    results.mapNotNull { it.exceptionOrNull()?.message }
             }
             val combined = attachments.toMutableList()
+            var skipped = 0
             loaded.forEach { item ->
-                if (combined.size < 8 && combined.sumOf { it.bytes.size } + item.bytes.size <= 60 * 1024 * 1024) combined.add(item)
+                if (combined.size < 8 &&
+                    combined.sumOf { it.bytes.size } + item.bytes.size <= 60 * 1024 * 1024
+                ) {
+                    combined.add(item)
+                } else {
+                    skipped++
+                }
             }
             attachments = combined
+            attachmentError = (
+                problems + if (skipped > 0) listOf(
+                    "Limite de 8 pièces ou 60 Mo au total atteinte : " + skipped + " pièce(s) ignorée(s)."
+                ) else emptyList()
+            ).distinct().take(2).joinToString(" · ")
         }
     }
     var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
@@ -503,11 +531,37 @@ fun NativeHomeScreen(
         val uri = pendingPhotoUri
         pendingPhotoUri = null
         if (success && uri != null) attachmentScope.launch {
-            val photo = withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            val photoResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 20 * 1024 * 1024) {
+                                "Photo trop volumineuse (20 Mo maximum)."
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    } ?: error("Impossible de lire la photo.")
+                }
             }
-            if (photo != null && photo.isNotEmpty()) {
-                attachments = (attachments + JurisChatAttachment("photo_${System.currentTimeMillis()}.jpg", "image/jpeg", photo)).take(8)
+            val photo = photoResult.getOrNull()
+            if (photo != null && photo.isNotEmpty() &&
+                attachments.size < 8 &&
+                attachments.sumOf { it.bytes.size } + photo.size <= 60 * 1024 * 1024
+            ) {
+                attachments = attachments + JurisChatAttachment(
+                    "photo_" + System.currentTimeMillis() + ".jpg", "image/jpeg", photo
+                )
+                attachmentError = ""
+            } else {
+                attachmentError = photoResult.exceptionOrNull()?.message
+                    ?: "Photo non ajoutée : limite de 8 pièces ou 60 Mo au total atteinte."
             }
         }
     }
@@ -726,6 +780,20 @@ fun NativeHomeScreen(
                                 .padding(11.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (attachmentError.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        attachmentError,
+                                        modifier = Modifier.weight(1f),
+                                        color = Color(0xFFFFC5B1),
+                                        fontSize = 12.sp,
+                                        maxLines = 3
+                                    )
+                                    TextButton(onClick = { attachmentError = "" }) {
+                                        Text("Fermer", color = JurisVisuals.Accent)
+                                    }
+                                }
+                            }
                             if (attachments.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
