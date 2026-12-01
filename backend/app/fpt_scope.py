@@ -943,9 +943,11 @@ def is_topic_relevant_source(
 
     # A specific disability/accommodation question must be supported by a passage
     # that addresses disability, appropriate measures or workplace adaptation.
+    other_question_topics = question_topics - {DISABILITY_WORKPLACE_TOPIC["scope_key"]}
     if (
         DISABILITY_WORKPLACE_TOPIC["scope_key"] in question_topics
         and DISABILITY_WORKPLACE_TOPIC["scope_key"] not in source_topics
+        and not (other_question_topics & source_topics)
     ):
         return False
 
