@@ -89,6 +89,7 @@ def build_readiness(
 ) -> dict[str, Any]:
     cases = validate_dataset(dataset_path)
     manifest = load_json(dataset_path)
+    raw_by_id = {case["id"]: case for case in manifest["cases"]}
     if dimensions_for_dataset(manifest) != CANONICAL_DIMENSIONS:
         raise ValueError("Le rapport de recette exige le référentiel canonique FPT schema 1.0")
     expected = set(expected_ids_for_dataset(manifest))
@@ -108,7 +109,7 @@ def build_readiness(
         domain = str(case["category"])
         response = responses.get(case_id)
         review = reviews.get(case_id)
-        gold = _has_human_gold_reference(case)
+        gold = _has_human_gold_reference(raw_by_id[case_id])
         answer = response is not None and _response_complete(response)
         checked = review is not None and _human_review_complete(review)
         critical = checked and review["severite"] == "critique"
