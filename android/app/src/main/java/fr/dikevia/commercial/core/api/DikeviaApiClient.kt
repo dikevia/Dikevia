@@ -234,8 +234,13 @@ class DikeviaApiClient {
             "/api/v1/billing/subscription", "GET",
             accessToken, idToken, organizationId
         ) as JSONObject
+        // On private instances this flag is present. On standard instances,
+        // /billing/subscription historically omits it even for free founders.
+        // Missing is not the same as "billing enabled"; founder entitlement
+        // is independently resolved by the authenticated server endpoint.
         if (!billing.optBoolean("founder_entitlement", false) ||
-            billing.optBoolean("billing_enabled", true)) return null
+            (billing.has("billing_enabled") &&
+                billing.optBoolean("billing_enabled", true))) return null
         val identity = request(
             "/api/v1/account/identity", "GET",
             accessToken, idToken, organizationId
