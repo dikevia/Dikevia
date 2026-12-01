@@ -2381,6 +2381,7 @@ class LegalOrchestrator:
                         "content_kind": item.get("content_kind"), "excerpt": item.get("excerpt"),
                         # Preserve selected PDF page citations in the API evidence.
                         "page_start": item.get("page_start"), "page_end": item.get("page_end"),
+                        "page_numbers": item.get("page_numbers"),
                         "retrieval_scope": item.get("retrieval_scope"),
                         "text": item.get("excerpt") or "", "full_text": item.get("full_text") or "",
                         "official_url": item.get("official_url"),
