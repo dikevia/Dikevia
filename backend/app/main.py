@@ -297,6 +297,24 @@ async def _startup_ai_provider_diagnostic() -> None:
         )
 
 
+async def _private_cig_ingestion_once() -> None:
+    """Explicit, private-only CIG test import. Never certifies commercial reuse."""
+    try:
+        from scripts.import_cig_bip_pdf import prepare, apply
+        archive = Path(__file__).resolve().parents[2] / "ZipFile_20261130_232628.zip"
+        dsn = os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", "")
+        if not dsn:
+            logger.error("PRIVATE_CIG_IMPORT_SKIPPED reason=MISSING_INGEST_DSN")
+            return
+        items = await asyncio.to_thread(prepare, archive)
+        logger.warning("PRIVATE_CIG_IMPORT_START documents=%s", len(items))
+        await apply(items, dsn, private_test_only=True)
+        logger.warning("PRIVATE_CIG_IMPORT_COMPLETE documents=%s scope=FOUNDER_ONLY", len(items))
+    except Exception as exc:
+        # Never log connection strings, titles, document text or exception payload.
+        logger.error("PRIVATE_CIG_IMPORT_FAILED error_type=%s", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     validate_runtime_configuration(settings)
@@ -308,6 +326,10 @@ async def lifespan(app: FastAPI):
         [asyncio.create_task(_startup_external_diagnostics())]
         if diagnostics_enabled else []
     )
+    # Explicit operator opt-in, off by default. Import happens only on the
+    # configured ingestion database, and chunks stay invisible to non-founders.
+    if os.environ.get("CIG_PRIVATE_TEST_INGEST_ON_STARTUP") == "1":
+        diagnostic_tasks.append(asyncio.create_task(_private_cig_ingestion_once()))
     try:
         yield
     finally:
