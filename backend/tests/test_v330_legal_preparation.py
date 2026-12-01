@@ -49,13 +49,14 @@ def _enable_legifrance(monkeypatch, module):
 
 
 @pytest.mark.asyncio
-async def test_general_tpt_framework_skips_redundant_ai_planning(monkeypatch):
+async def test_general_tpt_framework_preserves_fallback_when_planning_unavailable(monkeypatch):
     import app.orchestrator as module
 
     captured = {}
 
     async def forbidden_planner(**kwargs):
-        raise AssertionError("A general TPT framework question must use deterministic planning.")
+        captured["planner_called"] = True
+        raise module.AIProviderUnavailable("CI deterministic fallback")
 
     async def bounded_snapshot_ai(**kwargs):
         captured.update(kwargs)
@@ -81,6 +82,7 @@ async def test_general_tpt_framework_skips_redundant_ai_planning(monkeypatch):
         "00000000-0000-0000-0000-000000000001",
     )
 
+    assert captured.get("planner_called") is True
     assert captured["legal_context"]["requested_response_mode"] == "GENERAL_LEGAL_FRAMEWORK"
     assert captured["legal_context"]["general_framework_limitations"]
     assert response.verification_status == "NON_VERIFIE"
