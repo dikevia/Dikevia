@@ -418,6 +418,7 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
     )
 
     models = [(primary_model, 2)] + [(model, 1) for model in fallback_models]
+    deadline = time.monotonic() + min(6.0, float(settings.ai_timeout_seconds)) if _is_gemini_provider() else None
     response = None
     for model_index, (model, max_attempts) in enumerate(models):
         if _is_gemini_provider() and model:
@@ -441,7 +442,19 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
         response = None
         for attempt in range(max_attempts):
             try:
-                response = await client.post(url, headers=headers, json=request_payload)
+                if deadline is None:
+                    response = await client.post(url, headers=headers, json=request_payload)
+                else:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise httpx.TimeoutException("Budget Gemini épuisé.")
+                    try:
+                        response = await asyncio.wait_for(
+                            client.post(url, headers=headers, json=request_payload),
+                            timeout=remaining,
+                        )
+                    except asyncio.TimeoutError as exc:
+                        raise httpx.TimeoutException("Budget Gemini épuisé.") from exc
                 last_timeout = None
             except httpx.TimeoutException as exc:
                 # A timeout is a per-model failure, not a transient response:
