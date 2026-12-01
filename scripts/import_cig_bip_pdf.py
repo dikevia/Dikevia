@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "scripts"))
 from app.legal_corpus import clean_text, split_text, upsert_legal_document
 from import_service_public_to_legal_corpus import validate_ingest_dsn
-from pypdf import PdfReader
+import fitz
 
 def prepare(path):
     items = []
@@ -32,10 +32,10 @@ def prepare(path):
             if digest in seen:
                 raise ValueError("Duplicate PDF")
             seen.add(digest)
-            pdf = PdfReader(io.BytesIO(raw))
-            if pdf.is_encrypted or len(pdf.pages) > 2000:
-                raise ValueError("Unsupported PDF")
-            pages = [clean_text(p.extract_text() or "") for p in pdf.pages]
+            with fitz.open(stream=raw, filetype="pdf") as pdf:
+                if pdf.needs_pass or len(pdf) > 2000:
+                    raise ValueError("Unsupported PDF")
+                pages = [clean_text(p.get_text() or "") for p in pdf]
             if not pages or not all(pages):
                 raise ValueError("Missing page text: " + entry.filename)
             title = str((pdf.metadata or {}).get("/Title") or Path(entry.filename).stem)
