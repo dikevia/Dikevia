@@ -395,7 +395,7 @@ def expand_legal_query(query: str, max_variants: int = 6) -> list[str]:
 
     if any(
         re.search(
-            r"(?<!\\w)" + re.escape(_normalize_legal_phrase(trigger)) + r"(?!\\w)",
+            r"(?<!\w)" + re.escape(_normalize_legal_phrase(trigger)) + r"(?!\w)",
             normalized,
         )
         for trigger in DISABILITY_WORKPLACE_TOPIC["triggers"]
