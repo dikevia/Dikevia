@@ -1101,3 +1101,58 @@ def test_claim_evidence_accepts_source_mapped_to_the_claims_own_axis():
     assert result["valid"] is True
     assert result["claim_count"] == 1
     assert result["uncovered_axes"] == [axis_sick_leave]
+
+
+def test_axis_coverage_distinguishes_retrieval_admissibility_and_supported_claims():
+    from app.legal_assurance import validate_claim_evidence
+
+    supported_axis = "maintien dans l'emploi"
+    inadmissible_axis = "procédure disciplinaire"
+    missing_axis = "rémunération"
+    source = _verified_evidence_source()
+    source["research_axis_matches"] = [supported_axis]
+
+    inadmissible_source = _verified_evidence_source(
+        source_id="SRC-INADMISSIBLE-123",
+        citation_integrity={"valid": False},
+    )
+    inadmissible_source["research_axis_matches"] = [inadmissible_axis]
+
+    result = validate_claim_evidence({
+        "claims": [{
+            "text": "L'autorité territoriale veille à la santé et à la sécurité des agents.",
+            "source_id": source["source_id"],
+            "quote": source["excerpt"],
+            "axis": supported_axis,
+        }],
+        "uncovered_axes": [inadmissible_axis, missing_axis],
+    }, [source, inadmissible_source], required_axes=[
+        supported_axis, inadmissible_axis, missing_axis,
+    ])
+
+    assert result["valid"] is True
+    assert result["partial"] is True
+    assert result["uncovered_axes"] == [inadmissible_axis, missing_axis]
+    assert result["axis_coverage"] == [
+        {
+            "axis": supported_axis,
+            "status": "CLAIM_SUPPORTED",
+            "matched_source_count": 1,
+            "admissible_source_count": 1,
+            "supported_claim_count": 1,
+        },
+        {
+            "axis": inadmissible_axis,
+            "status": "SOURCES_FOUND_BUT_NOT_ADMISSIBLE",
+            "matched_source_count": 1,
+            "admissible_source_count": 0,
+            "supported_claim_count": 0,
+        },
+        {
+            "axis": missing_axis,
+            "status": "NO_RELEVANT_SOURCE_FOUND",
+            "matched_source_count": 0,
+            "admissible_source_count": 0,
+            "supported_claim_count": 0,
+        },
+    ]
