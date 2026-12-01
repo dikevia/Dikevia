@@ -2998,6 +2998,9 @@ class LegalOrchestrator:
                     "title": item.get("title"),
                     "article": item.get("article"),
                     "official_number": item.get("official_number"),
+                    "excerpt": (str(item.get("excerpt") or "")[:1200]
+                                if item.get("semantic_relevance") == "DIRECT"
+                                and _citation_is_valid(item) else None),
                     "reference_role": "DOCUMENTARY_LEAD_ONLY",
                     "analysis_eligible": False,
                     "claim_eligible": False,
@@ -3005,6 +3008,8 @@ class LegalOrchestrator:
                 for item in _fallback_sources_for_display([
                     source for source in sources
                     if source.get("source_type") in public_types
+                    and not source.get("private_test_only")
+                    and source.get("content_kind") != "METADATA"
                     and source.get("source_id")
                     and source.get("title")
                 ])
