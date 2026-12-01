@@ -2568,6 +2568,18 @@ class LegalOrchestrator:
             usage_events=ai_usage_events,
         )
 
+        # Keep a deterministic source-to-axis map for compound questions.
+        # Overall relevance to at least one topic is not enough to support a
+        # claim assigned to another topic. This mapping never upgrades source
+        # authority, temporal status, citation integrity or claim eligibility.
+        if research_axes:
+            for source in sources:
+                source["research_axis_matches"] = [
+                    axis for axis in research_axes
+                    if _source_relevant_for_target(
+                        [axis], source, request.public_service,
+                    )
+                ]
 
         # A direct request for the text/content of a numbered CGFP article is an
         # exact-reference lookup. If that article was not independently retrieved,
