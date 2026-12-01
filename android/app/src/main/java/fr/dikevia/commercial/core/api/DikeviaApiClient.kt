@@ -267,9 +267,20 @@ class DikeviaApiClient {
                 for (index in 0 until sources.length()) {
                     val source = sources.optJSONObject(index) ?: continue
                     val title = source.optString("title").takeIf { it.isNotBlank() } ?: continue
+                    // The backend returns only the pages whose passages were selected.
+                    // A min/max range could incorrectly imply intermediate PDF pages were used.
+                    val exactPages = source.optJSONArray("page_numbers")?.let { values ->
+                        (0 until values.length())
+                            .map { values.optInt(it, 0) }
+                            .filter { it > 0 }
+                            .distinct()
+                            .sorted()
+                    }.orEmpty()
                     val firstPage = source.optInt("page_start", 0)
                     val lastPage = source.optInt("page_end", 0)
                     val pageLabel = when {
+                        exactPages.size > 1 -> " (pages ${exactPages.joinToString(", ")})"
+                        exactPages.size == 1 -> " (page ${exactPages.first()})"
                         firstPage <= 0 -> ""
                         lastPage > firstPage -> " (pages $firstPage à $lastPage)"
                         else -> " (page $firstPage)"
