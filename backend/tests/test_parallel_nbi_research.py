@@ -57,6 +57,11 @@ class VerifiedPiste:
     "C'est quoi une NBI ?",
     "Qu'est-ce que la NBI ?",
     "Définition de la nouvelle bonification indiciaire",
+    "Que veut dire NBI ?",
+    "NBI c'est quoi ?",
+    "NBI définition",
+    "Quelle est la définition de la NBI ?",
+    "Nouvelle bonification indiciaire",
 ])
 def test_short_nbi_general_definition_recognized(question):
     assert fast_definitions.is_short_nbi_definition(question, public_service="FPT")
@@ -68,6 +73,12 @@ def test_short_nbi_general_definition_recognized(question):
     "Combien de NBI vais-je toucher ?",
     "C'est quoi une NBI dans mon cas ?",
     "Je conteste un refus de NBI",
+    "C'est quoi une NBI pour un contractuel ?",
+    "Qu'est-ce que la NBI dans mon cas ?",
+    "Définition de la NBI si mon employeur refuse de payer",
+    "Une NBI dans mon poste est-elle obligatoire ?",
+    "C'est quoi la NBI rétroactive ?",
+    "Une NBI, qui y a droit ?",
 ])
 def test_personal_case_or_amount_never_uses_generic_definition(question):
     assert not fast_definitions.is_short_nbi_definition(question, public_service="FPT")
