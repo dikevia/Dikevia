@@ -448,6 +448,9 @@ class NativePreviewActivity : FragmentActivity() {
             try {
                 api.deleteChatConversation(session.accessToken, session.idToken, organizationId, item.id)
                 runOnUiThread {
+                    if (selectedOrganizationId != organizationId ||
+                        credentials?.accessToken != session.accessToken
+                    ) return@runOnUiThread
                     chatHistory = chatHistory.filterNot { it.id == item.id }
                     if (conversationId == item.id) {
                         conversationId = null
@@ -457,7 +460,11 @@ class NativePreviewActivity : FragmentActivity() {
                     chatStatus = "Discussion supprimée."
                 }
             } catch (error: Exception) {
-                runOnUiThread { chatStatus = error.message ?: "La suppression a échoué." }
+                runOnUiThread {
+                    if (selectedOrganizationId == organizationId &&
+                        credentials?.accessToken == session.accessToken
+                    ) chatStatus = error.message ?: "La suppression a échoué."
+                }
             }
         }
     }
@@ -481,15 +488,21 @@ class NativePreviewActivity : FragmentActivity() {
                 )
                 runOnUiThread {
                     savingSession = false
-                    if (selectedOrganizationId == organizationId) {
+                    if (selectedOrganizationId == organizationId &&
+                        credentials?.accessToken == session.accessToken
+                    ) {
                         savedSessions = listOf(created) + savedSessions.filterNot { it.id == created.id }
                         chatStatus = "Séance enregistrée. Tu peux la retrouver dans tes dossiers."
                     }
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    savingSession = false
-                    chatStatus = error.message ?: "L'enregistrement de la séance a échoué."
+                    if (selectedOrganizationId == organizationId &&
+                        credentials?.accessToken == session.accessToken
+                    ) {
+                        savingSession = false
+                        chatStatus = error.message ?: "L'enregistrement de la séance a échoué."
+                    }
                 }
             }
         }
@@ -519,15 +532,21 @@ class NativePreviewActivity : FragmentActivity() {
                     meetingDate
                 )
                 runOnUiThread {
+                    if (selectedOrganizationId != organizationId ||
+                        credentials?.accessToken != session.accessToken
+                    ) return@runOnUiThread
                     preparingInstance = false
-                    if (selectedOrganizationId != organizationId) return@runOnUiThread
                     instancePreparation = result
                     chatStatus = "Préparation terminée. Les pistes et sources doivent être vérifiées avant la séance."
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    preparingInstance = false
-                    chatStatus = error.message ?: "La préparation de l'instance a échoué."
+                    if (selectedOrganizationId == organizationId &&
+                        credentials?.accessToken == session.accessToken
+                    ) {
+                        preparingInstance = false
+                        chatStatus = error.message ?: "La préparation de l'instance a échoué."
+                    }
                 }
             }
         }
