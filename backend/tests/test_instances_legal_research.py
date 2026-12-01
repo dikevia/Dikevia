@@ -344,8 +344,8 @@ def test_android_instance_form_separates_context_and_agenda_before_shared_juris_
     )
     source = native.read_text(encoding="utf-8")
 
-    assert 'var instanceObjet by remember { mutableStateOf("") }' in source
-    assert 'var instanceAgenda by remember { mutableStateOf("") }' in source
+    assert 'var instanceObjet by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }' in source
+    assert 'var instanceAgenda by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }' in source
     assert 'Text("Objet et contexte de la séance")' in source
     assert 'Text("Ordre du jour et points à examiner")' in source
     assert 'append("OBJET ET CONTEXTE :\\n")' in source
