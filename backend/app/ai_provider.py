@@ -402,7 +402,7 @@ _gemini_quota_cooldowns: dict[str, float] = {}
 _gemini_quota_lock = threading.Lock()
 
 
-async def _post_chat_completion(client, url: str, *, headers: dict, payload: dict):
+async def _post_chat_completion(client, url: str, *, headers: dict, payload: dict, budget_seconds: float = 6.0):
     """Retry transient failures and fail over on model-specific capacity/quota errors.
 
     Authentication and unrelated route/request errors are never retried or redirected.
@@ -418,7 +418,7 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
     )
 
     models = [(primary_model, 2)] + [(model, 1) for model in fallback_models]
-    budget = min(6.0, float(settings.ai_timeout_seconds)) if _is_gemini_provider() else None
+    budget = min(budget_seconds, float(settings.ai_timeout_seconds)) if _is_gemini_provider() else None
     deadline = time.monotonic() + budget if budget is not None else None
     response = None
     for model_index, (model, max_attempts) in enumerate(models):
@@ -786,7 +786,7 @@ async def evaluate_source_relevance(*, question: str, research_axes: list[str], 
     data = None
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_chat_completion(client, _provider_api_base() + "/chat/completions", headers=headers, payload=payload)
+            response = await _post_chat_completion(client, _provider_api_base() + "/chat/completions", headers=headers, payload=payload, budget_seconds=5.0)
             response.raise_for_status()
             data = response.json()
         content = data["choices"][0]["message"]["content"]
@@ -878,7 +878,7 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
     data = None
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_chat_completion(client, base + "/chat/completions", headers=headers, payload=payload)
+            response = await _post_chat_completion(client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=7.0)
             response.raise_for_status()
             data = response.json()
         content = data["choices"][0]["message"]["content"]
@@ -987,7 +987,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
     headers = {"Authorization": f"Bearer {settings.ai_api_key}", "Content-Type": "application/json"}
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_chat_completion(client, base + "/chat/completions", headers=headers, payload=payload)
+            response = await _post_chat_completion(client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=16.0)
             response.raise_for_status()
             data = response.json()
         content = data["choices"][0]["message"]["content"]
@@ -1450,7 +1450,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
             response = await _post_chat_completion(client, _provider_api_base() + "/chat/completions",
-                                         headers=headers, payload=payload)
+                                         headers=headers, payload=payload, budget_seconds=10.0)
             response.raise_for_status()
             data = response.json()
         content = data["choices"][0]["message"]["content"]
