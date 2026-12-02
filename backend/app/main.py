@@ -322,6 +322,8 @@ async def _log_active_corpus_inventory() -> None:
             async with get_pool().acquire() as conn:
                 return await conn.fetchrow("""
                     SELECT
+                        current_database() AS database_name,
+                        to_regclass('public.chat_daily_question_usage') IS NOT NULL AS daily_quota_table,
                         (SELECT count(*)::int FROM legal_documents) AS documents,
                         (SELECT count(*)::int FROM legal_chunks) AS passages,
                         (SELECT count(*)::int FROM legal_chunks
@@ -330,6 +332,17 @@ async def _log_active_corpus_inventory() -> None:
                          WHERE source_id LIKE 'BIP:%') AS private_pdf_documents
                 """)
         row = await asyncio.wait_for(sample(), timeout=4.0)
+        host = urlparse(settings.database_url).hostname
+        if host and host.endswith(".neon.tech"):
+            endpoint, domain = host.split(".", 1)
+            endpoint = endpoint.removesuffix("-pooler")
+            fingerprint = hashlib.sha256(
+                f"{endpoint}.{domain}/{row['database_name']}".encode("utf-8")
+            ).hexdigest()
+            logger.warning(
+                "DIKEVIA_NEON_DATABASE fingerprint=%s daily_quota_table=%s revision=%s",
+                fingerprint, row["daily_quota_table"], os.getenv("RENDER_GIT_COMMIT", "unknown"),
+            )
         logger.warning(
             "DIKEVIA_ACTIVE_CORPUS documents=%s passages=%s vectors=%s private_pdf_documents=%s",
             row["documents"], row["passages"], row["vectors"], row["private_pdf_documents"],
@@ -1895,6 +1908,7 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
         )
         result = failure
     result.conversation_id = conversation_id
+    legacy_status = result.for_client(False).verification_status
 
     # Persist the generated answer and usage in a second short transaction.
     async with pool.acquire() as conn:
@@ -1910,7 +1924,8 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
             await conn.execute("""INSERT INTO chat_messages(organization_id,conversation_id,user_id,role,content,metadata)
                 VALUES($1::uuid,$2::uuid,$3::uuid,'assistant',$4,$5::jsonb)""", ctx.organization_id,
                 str(conversation_id), ctx.user_id, result.answer,
-                json.dumps({"verification_status": result.verification_status,
+                json.dumps({"verification_status": legacy_status,
+                    "legal_verification_status": result.verification_status,
                     "contains_local_documents": any(
                         source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}
                         for source in result.sources
@@ -1926,7 +1941,7 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                 WHERE id=$1::uuid AND organization_id=$2::uuid AND user_id=$3::uuid""",
                 str(conversation_id), ctx.organization_id, ctx.user_id,
             )
-    return result
+    return result.for_client(payload.supports_conditional_status)
 
 @app.get("/api/v1/integrations/legifrance/status", dependencies=[Depends(require_syndicate_subscription)])
 async def legifrance_status(ctx: TenantContext = Depends(get_tenant_context)):

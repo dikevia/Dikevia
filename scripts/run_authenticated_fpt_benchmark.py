@@ -58,6 +58,7 @@ def build_request(
     body = {
         "question": question,
         "public_service": "FPT",
+        "supports_conditional_status": True,
         "employer": "NATIONAL",
     }
     return urllib.request.Request(
@@ -112,7 +113,7 @@ def read_previous(path: Path) -> dict[str, dict]:
 
 def record_answer(case_id: str, question: str, payload: dict, elapsed_ms: int) -> dict:
     status = payload.get("verification_status")
-    if status not in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "NON_VERIFIE"}:
+    if status not in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"}:
         raise ValueError("Statut de vérification inattendu.")
     answer = payload.get("answer")
     sources = payload.get("sources")

@@ -3287,6 +3287,7 @@ class LegalOrchestrator:
 
         ai_sources: list[dict] = []
         ai_usage = None
+        has_supported_condition = False
         if not (usable_official or usable_permanent or usable_local or usable_snapshot_fallback):
             ai_answer = None
             missing.insert(
@@ -3614,6 +3615,7 @@ class LegalOrchestrator:
                                     )
                                 if rendered_claims and claims:
                                     ai_answer = "\n".join(rendered_claims).strip()
+                                    has_supported_condition = any(claim.get("condition") for claim in claims)
                                     if ai_usage is not None:
                                         ai_usage["outcome"] = (
                                             "ANSWERED_WITH_PARTIAL_VERIFIED_CLAIMS"
@@ -3771,9 +3773,12 @@ class LegalOrchestrator:
                 source["text"] = source.get("excerpt") or source["text"][:1800]
         if ai_usage is not None:
             ai_usage_events.append(dict(ai_usage))
+        verification_status = "NON_VERIFIE"
+        if ai_answer:
+            verification_status = "CONDITIONNEL" if has_supported_condition else "PARTIELLEMENT_VERIFIE"
         return AskResponse(
             request_id=request_id,
-            verification_status="PARTIELLEMENT_VERIFIE" if ai_answer else "NON_VERIFIE",
+            verification_status=verification_status,
             answer=answer, sources=sources, missing_information=missing, ai_usage=ai_usage,
             ai_usage_events=ai_usage_events,
             clarification_question=clarification_question if not ai_answer else None,

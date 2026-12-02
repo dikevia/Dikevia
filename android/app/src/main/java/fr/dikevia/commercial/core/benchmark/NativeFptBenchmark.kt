@@ -81,7 +81,7 @@ class NativeFptBenchmark(private val context: Context) {
                 require(record.getString("question") == knownQuestions[id]?.question)
                 require(record.optString("answer").isNotBlank())
                 require(record.optString("verification_status") in
-                    setOf("VERIFIE", "PARTIELLEMENT_VERIFIE", "NON_VERIFIE"))
+                    setOf("VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"))
                 require(record.optJSONArray("sources") != null)
                 answers.add(record)
             }
@@ -101,7 +101,7 @@ class NativeFptBenchmark(private val context: Context) {
         val records = readAnswers(userId, organizationId)
         require(records.none { it.getString("id") == item.id }) { "Cas déjà enregistré." }
         val status = response.optString("verification_status")
-        require(status in setOf("VERIFIE", "PARTIELLEMENT_VERIFIE", "NON_VERIFIE"))
+        require(status in setOf("VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"))
         val answer = response.optString("answer").trim()
         require(answer.isNotEmpty()) { "Réponse Juris vide." }
         val sources = response.optJSONArray("sources") ?: error("Sources manquantes.")

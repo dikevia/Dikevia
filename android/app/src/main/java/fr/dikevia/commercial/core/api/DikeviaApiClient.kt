@@ -269,6 +269,7 @@ class DikeviaApiClient {
             .put("employer", "NATIONAL")
             .put("public_service", "FPT")
             .put("confirm_local_document_ai_transfer", false)
+            .put("supports_conditional_status", true)
         // Match normal native chat: same model identifier, dimensions, and
         // float serialization. The API validates the model and vector again.
         if (queryEmbedding != null) {
@@ -304,6 +305,7 @@ class DikeviaApiClient {
             .put("public_service", publicService)
             .put("question", question)
             .put("confirm_local_document_ai_transfer", confirmLocalDocumentAiTransfer)
+            .put("supports_conditional_status", true)
         if (!conversationId.isNullOrBlank()) payload.put("conversation_id", conversationId)
         if (queryEmbedding != null) {
             require(queryEmbedding.size == 384 && queryEmbedding.all { it.isFinite() }) {

@@ -28,7 +28,7 @@ DEFAULT_DATASET = (
     / "docs" / "quality" / "fpt_chatbot_eval_v1.json"
 )
 
-_ALLOWED_VERIFICATION = {"VERIFIE", "PARTIELLEMENT_VERIFIE", "NON_VERIFIE"}
+_ALLOWED_VERIFICATION = {"VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"}
 _ALLOWED_SEVERITY = {"conforme", "mineur", "majeur", "critique"}
 
 

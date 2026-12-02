@@ -704,7 +704,11 @@ class NativePreviewActivity : FragmentActivity() {
                         }
                     }
                     chatTranscript.add(JurisChatMessage("assistant", renderedAnswer))
-                    chatStatus = "Statut de vérification : ${answer.verificationStatus}"
+                    chatStatus = if (answer.verificationStatus == "CONDITIONNEL") {
+                        "Statut de vérification : sous condition"
+                    } else {
+                        "Statut de vérification : ${answer.verificationStatus}"
+                    }
                     refreshChatHistory(organizationId, session)
                 }
             } catch (error: Exception) {

@@ -197,7 +197,14 @@ def test_fresh_schema_accepts_cgfp_snapshot_source_type():
 
 
 @pytest.mark.asyncio
-async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(monkeypatch):
+@pytest.mark.parametrize(("condition", "supported", "expected_status"), [
+    (None, True, "PARTIELLEMENT_VERIFIE"),
+    ("l’agent relève effectivement de la fonction publique territoriale", True, "CONDITIONNEL"),
+    ("l’agent relève effectivement de la fonction publique territoriale", False, "NON_VERIFIE"),
+])
+async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(
+    monkeypatch, condition, supported, expected_status,
+):
     import app.orchestrator as module
 
     _enable_legifrance(monkeypatch, module)
@@ -242,13 +249,24 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(mo
             "Le décret n° 2024-100 doit être vérifié au regard de la situation exposée.",
             kwargs.get("legal_context"),
         )
+        if condition:
+            payload = json.loads(captured["raw"])
+            payload["claims"][0]["condition"] = condition
+            captured["raw"] = json.dumps(payload)
         return captured["raw"]
+
+    async def verify_entailment(**kwargs):
+        claim = kwargs["claims"][0]
+        if condition:
+            assert claim["condition"] == condition
+            assert claim["text"].startswith(f"Si {condition}, ")
+        return {"valid": supported, "supported_claim_indices": [0] if supported else []}
 
     monkeypatch.setattr(module.legifrance, "search_code_articles", no_code_articles)
     monkeypatch.setattr(module.legifrance, "search_regulatory_texts", regulatory_texts)
     monkeypatch.setattr(module.case_law_connector, "search", no_case_law)
     monkeypatch.setattr(module, "analyze_question", fake_ai)
-    monkeypatch.setattr(module, "verify_claim_entailment", lambda **kwargs: _always_supported(kwargs))
+    monkeypatch.setattr(module, "verify_claim_entailment", verify_entailment)
 
     response = await LegalOrchestrator().ask(
         AskRequest(employer="NATIONAL", facts_date="2024-06-01",
@@ -279,8 +297,18 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(mo
         "validation": debug_validation,
         "sources": source_diagnostics,
     }
-    assert response.verification_status == "PARTIELLEMENT_VERIFIE", response.missing_information
-    assert response.answer.startswith("Le décret n° 2024-100")
+    assert response.verification_status == expected_status, response.missing_information
+    assert response.for_client(True).verification_status == expected_status
+    assert response.for_client(False).verification_status == (
+        "PARTIELLEMENT_VERIFIE" if expected_status == "CONDITIONNEL" else expected_status
+    )
+    if not supported:
+        assert "Hypothèse conditionnelle" not in response.answer
+        assert "[source:" not in response.answer
+        return
+    assert response.answer.startswith(
+        f"Hypothèse conditionnelle — Si {condition}" if condition else "Le décret n° 2024-100"
+    )
     assert "Voici ce que les textes permettent de comprendre" not in response.answer
     loda_response = next(s for s in response.sources if s["source_type"] == "LEGIFRANCE_LODA")
     assert loda_response["version_role"] == "FACTS_DATE_VERSION"

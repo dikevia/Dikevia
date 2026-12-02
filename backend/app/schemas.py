@@ -16,6 +16,7 @@ class AskRequest(BaseModel):
     situation_ongoing: bool = False
     question: str = Field(min_length=1, max_length=5000)
     confirm_local_document_ai_transfer: bool = False
+    supports_conditional_status: bool = False
     local_document_ids: list[UUID] = Field(default_factory=list, max_length=20)
     # The model identifier travels with the vector so incompatible client encoders fail closed.
     query_embedding_model: Literal["Xenova/paraphrase-multilingual-MiniLM-L12-v2"] | None = None
@@ -85,7 +86,7 @@ class WorkContextUpdate(BaseModel):
 class AskResponse(BaseModel):
     request_id: str
     conversation_id: UUID | None = None
-    verification_status: Literal["VERIFIE", "PARTIELLEMENT_VERIFIE", "NON_VERIFIE"]
+    verification_status: Literal["VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"]
     answer: str
     clarification_question: str | None = None
     sources: list[dict] = Field(default_factory=list)
@@ -94,6 +95,12 @@ class AskResponse(BaseModel):
     # Internal metering data; excluded from every public API serialization.
     ai_usage: dict | None = Field(default=None, exclude=True)
     ai_usage_events: list[dict] = Field(default_factory=list, exclude=True)
+
+    def for_client(self, supports_conditional_status: bool) -> "AskResponse":
+        if self.verification_status == "CONDITIONNEL" and not supports_conditional_status:
+            return self.model_copy(update={"verification_status": "PARTIELLEMENT_VERIFIE"})
+        return self
+
 
 class InvitationCreate(BaseModel):
     email: EmailStr
