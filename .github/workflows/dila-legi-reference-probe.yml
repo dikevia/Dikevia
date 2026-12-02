@@ -1,0 +1,136 @@
+name: DILA LEGI - exact reference probe
+# Public official archive, no database, no credentials, no persistent artifacts.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dila-legi-reference-probe.yml']
+permissions:
+  contents: read
+concurrency:
+  group: dila-legi-reference-probe
+  cancel-in-progress: true
+jobs:
+  probe:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Download bounded official DILA snapshot
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --connect-timeout 20 --max-time 600 --max-filesize 1600000000 \
+            --proto '=https' --output /tmp/dila-legi.tar.gz \
+            'https://echanges.dila.gouv.fr/OPENDATA/LEGI/Freemium_legi_global_20261108-140000.tar.gz'
+          sha256sum /tmp/dila-legi.tar.gz
+      - name: Inspect exact official article identifiers without extracting the archive
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import tarfile
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          fixture = json.loads(Path("docs/quality/fpt_chatbot_eval_v1.json").read_text(encoding="utf-8"))
+          targets = set()
+          for case in fixture["cases"]:
+              for source in case.get("candidate_sources", []):
+                  url = source.get("url") or ""
+                  if url.startswith("https://www.legifrance.gouv.fr/"):
+                      targets.update(re.findall(r"LEGIARTI[0-9]{12}", url))
+          if not 1 <= len(targets) <= 100:
+              raise RuntimeError("Unexpected target count")
+
+          results = {}
+          malformed = []
+          members = 0
+          archive = "/tmp/dila-legi.tar.gz"
+          # Streaming read only: never extract archive paths or follow links.
+          with tarfile.open(archive, mode="r|gz") as stream:
+              for member in stream:
+                  members += 1
+                  if not member.isfile():
+                      continue
+                  name = member.name.rsplit("/", 1)[-1]
+                  match = re.fullmatch(r"(LEGIARTI[0-9]{12})\.xml", name)
+                  if not match or match[1] not in targets:
+                      continue
+                  identifier = match[1]
+                  if member.size > 2000000 or identifier in results:
+                      malformed.append(identifier)
+                      continue
+                  handle = stream.extractfile(member)
+                  if handle is None:
+                      malformed.append(identifier)
+                      continue
+                  raw = handle.read(2000001)
+                  # ElementTree does not fetch external DTDs. Reject custom
+                  # entities entirely; do not resolve links or external data.
+                  if b"<!ENTITY" in raw.upper():
+                      malformed.append(identifier)
+                      continue
+                  try:
+                      root = ET.fromstring(raw)
+                  except ET.ParseError:
+                      malformed.append(identifier)
+                      continue
+                  if root.tag != "ARTICLE":
+                      malformed.append(identifier)
+                      continue
+                  common = root.find("./META/META_COMMUN")
+                  meta = root.find("./META/META_SPEC/META_ARTICLE")
+                  if common is None or meta is None or common.findtext("ID") != identifier:
+                      malformed.append(identifier)
+                      continue
+                  body = root.find("./BLOC_TEXTUEL/CONTENU")
+                  text = " ".join(" ".join(body.itertext()).split()) if body is not None else ""
+                  if not text:
+                      malformed.append(identifier)
+                      continue
+                  context = root.find("./CONTEXTE/TEXTE")
+                  results[identifier] = {
+                      "id": identifier,
+                      "number": meta.findtext("NUM"),
+                      "state": meta.findtext("ETAT"),
+                      "valid_from_raw": meta.findtext("DATE_DEBUT"),
+                      "valid_to_raw": meta.findtext("DATE_FIN"),
+                      "parent_cid": context.get("cid") if context is not None else None,
+                      "text_chars": len(text),
+                      "xml_sha256": hashlib.sha256(raw).hexdigest(),
+                  }
+                  # This is only an identity and schema probe, not a full scan.
+                  # Stop once all exact article versions have been found.
+                  if len(results) == len(targets):
+                      break
+
+          report = {
+              "status": "HISTORICAL_SNAPSHOT_REFERENCE_PROBE",
+              "snapshot": "2026-11-08T14:00:00",
+              "target_count": len(targets),
+              "matched_count": len(results),
+              "members_scanned": members,
+              "archive_bytes": os.path.getsize(archive),
+              "found": sorted(results.values(), key=lambda row: row["id"]),
+              "not_found_in_scan": sorted(targets - set(results)),
+              "malformed_or_duplicate": sorted(set(malformed)),
+              "database_writes": 0,
+              "daily_updates_applied": False,
+              "current_applicability_certified": False,
+          }
+          print(json.dumps(report, ensure_ascii=False, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("## DILA official snapshot reference probe\n\n")
+              handle.write(f"Found {len(results)} of {len(targets)} requested official article-version IDs.\n\n")
+              handle.write("Historical snapshot only; no daily updates applied, no current applicability certification, no database writes.\n")
+          if not results:
+              raise RuntimeError("No exact official XML identity matched")
+          PY
+      - name: Remove temporary archive
+        if: always()
+        run: rm -f /tmp/dila-legi.tar.gz
