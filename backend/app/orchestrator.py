@@ -2096,8 +2096,8 @@ class LegalOrchestrator:
         ) -> bool:
             """Search Neon independently of PISTE; preserve tenant RLS context.
 
-            Queries on one asyncpg connection stay sequential. PISTE runs on
-            separate HTTP connections while this task is awaiting PostgreSQL.
+            Raw asyncpg connections stay sequential. The tenant-scoped pool
+            adapter allows at most two independent read transactions per turn.
             """
             if conn is None:
                 return False
@@ -2114,47 +2114,59 @@ class LegalOrchestrator:
                 if remaining <= 0:
                     raise asyncio.TimeoutError()
                 return await asyncio.wait_for(search_legal_corpus(*args, **kwargs), timeout=remaining)
-            if vector_requested:
-                try:
-                    vector_results = await bounded_search(
-                        conn, request.question, effective_date,
-                        limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
-                        query_embedding=request.query_embedding,
-                        stage_cap=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS * 0.4 if queries else None,
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "Recherche vectorielle Neon indisponible (request_id=%s error_type=%s)",
-                        request_id, type(exc).__name__,
-                    )
-                    any_failed = True
-                else:
-                    if isinstance(vector_results, list):
-                        results_by_query.append(vector_results)
-                        vector_completed = True
-                    else:
+            # Keep stable axis order and save each finished batch immediately,
+            # even if a sibling lookup expires. A raw connection stays sequential.
+            jobs = ([(request.question, True)] if vector_requested else []) + [
+                (query, False) for query in queries
+            ]
+            offset = len(results_by_query)
+            results_by_query.extend([] for _ in jobs)
+            completed = [False] * len(jobs)
+            concurrency = (
+                2 if getattr(conn, "supports_parallel_corpus_reads", False) is True else 1
+            )
+            gate = asyncio.Semaphore(concurrency)
+
+            async def run_indexed_job(index, query, use_vector):
+                nonlocal any_failed
+                async with gate:
+                    if asyncio.get_running_loop().time() >= retrieval_deadline:
                         any_failed = True
-            for query in queries:
-                if asyncio.get_running_loop().time() >= retrieval_deadline:
-                    any_failed = True
-                    results_by_query.append([])
-                    continue
-                try:
-                    result = await bounded_search(
-                        conn, query, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "Recherche Neon indisponible (request_id=%s error_type=%s)",
-                        request_id, type(exc).__name__,
-                    )
-                    any_failed = True
-                    results_by_query.append([])
-                else:
+                        return
+                    try:
+                        if use_vector:
+                            result = await bounded_search(
+                                conn, query, effective_date,
+                                limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
+                                query_embedding=request.query_embedding,
+                                stage_cap=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS * 0.4 if queries else None,
+                            )
+                        else:
+                            result = await bounded_search(
+                                conn, query, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
+                            )
+                    except Exception as exc:
+                        logger.warning(
+                            "Recherche Neon indisponible (request_id=%s vector=%s error_type=%s)",
+                            request_id, use_vector, type(exc).__name__,
+                        )
+                        any_failed = True
+                        return
                     if not isinstance(result, list):
                         any_failed = True
-                        result = []
-                    results_by_query.append(result)
+                        return
+                    results_by_query[offset + index] = result
+                    completed[index] = True
+
+            if concurrency == 1:
+                for index, (query, use_vector) in enumerate(jobs):
+                    await run_indexed_job(index, query, use_vector)
+            else:
+                await asyncio.gather(*(
+                    run_indexed_job(index, query, use_vector)
+                    for index, (query, use_vector) in enumerate(jobs)
+                ))
+            vector_completed = bool(vector_requested and completed and completed[0])
             logger.info(
                 "JURIS_VECTOR_RETRIEVAL request_id=%s requested=%s completed=%s",
                 request_id, vector_requested, vector_completed,
