@@ -10,6 +10,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urljoin
 
@@ -20,6 +21,7 @@ import logging
 from .config import settings
 
 TOKEN_TTL_SAFETY_SECONDS = 60
+PISTE_SEARCH_QUOTA_COOLDOWN_SECONDS = 60.0
 ARTICLE_ID_RE = re.compile(r"^LEGIARTI\d{12}$")
 logger = logging.getLogger("dikevia.legifrance")
 
@@ -96,6 +98,22 @@ def _loda_version_status(value: Any) -> str:
     return "IN_FORCE" if normalized == "VIGUEUR" else "UNKNOWN"
 
 
+def _search_retry_delay(response: httpx.Response) -> float:
+    """Honor Retry-After (seconds or HTTP date); default to a short cooldown."""
+    value = response.headers.get("Retry-After", "").strip()
+    if value.isascii() and value.isdecimal() and len(value) <= 10:
+        return max(1.0, float(value))
+    if value:
+        try:
+            retry_at = parsedate_to_datetime(value)
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            return max(1.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return PISTE_SEARCH_QUOTA_COOLDOWN_SECONDS
+
+
 class LegifranceUnavailable(RuntimeError):
     """PISTE non configuré, inaccessible ou réponse inexploitable."""
 
@@ -110,6 +128,8 @@ class LegifranceConnector:
         # upstream pressure and ensure concurrent requests share one OAuth refresh.
         self._token_refresh_lock = asyncio.Lock()
         self._request_semaphore = asyncio.Semaphore(4)
+        # Search quotas may be exhausted while direct article consultations still work.
+        self._search_quota_until = 0.0
 
     @asynccontextmanager
     async def connection_pool(self):
@@ -204,8 +224,15 @@ class LegifranceConnector:
 
     async def _request(self, method: str, path: str, *, json_body: dict | None = None) -> dict:
         # Bound concurrent PISTE traffic across all parallel research axes.
+        is_search = path.lstrip("/") == "search"
         async with self._request_semaphore:
+            # Recheck inside the semaphore so queued calls do not hit an exhausted quota.
+            if is_search and time.monotonic() < self._search_quota_until:
+                logger.info("PISTE_SEARCH_QUOTA_COOLDOWN")
+                raise LegifranceUnavailable("Recherche PISTE temporairement limitée (HTTP 429).")
             token = await self._get_token()
+            if is_search and time.monotonic() < self._search_quota_until:
+                raise LegifranceUnavailable("Recherche PISTE temporairement limitée (HTTP 429).")
             url = urljoin(self.api_base, path.lstrip("/"))
             try:
                 async with self._http_client() as client:
@@ -230,6 +257,10 @@ class LegifranceConnector:
             except httpx.HTTPStatusError as exc:
                 # Keep OAuth/API secrets and response bodies out of logs.
                 logger.warning("PISTE_API_HTTP_FAILURE endpoint=%s status=%d", path, exc.response.status_code)
+                if is_search and exc.response.status_code == 429:
+                    delay = _search_retry_delay(exc.response)
+                    self._search_quota_until = max(self._search_quota_until, time.monotonic() + delay)
+                    logger.warning("PISTE_SEARCH_QUOTA_OPEN retry_after_seconds=%.0f", delay)
                 raise LegifranceUnavailable(
                     f"Refus API Légifrance (HTTP {exc.response.status_code}) sur {path}."
                 ) from exc
