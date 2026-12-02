@@ -231,6 +231,7 @@ async def test_neon_timeout_preserves_batches_from_completed_queries(monkeypatch
     assert len(calls) == 2
     assert captured == [first]
     assert response.verification_status == "NON_VERIFIE"
+    assert response.retrieval_mode == "LEXICAL"
     assert response.diagnostic_reason == "NO_ADMISSIBLE_SOURCE"
     assert "diagnostic_reason" not in response.model_dump()
     assert "JURIS_NEON_RETRIEVAL_TIMEOUT" in caplog.text
@@ -371,6 +372,47 @@ async def test_scoped_neon_retrieval_overlaps_two_reads_and_preserves_axis_order
     )
     assert peak == 2
     assert captured == [str(i) for i in range(len(calls))]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vector_succeeds", [True, False])
+async def test_reports_completed_vector_branch_for_long_native_question(monkeypatch, vector_succeeds):
+    from app.ai_provider import LegalResearchPlan
+    from app.schemas import AskRequest
+
+    vector = [1.0] + [0.0] * 383
+    vector_queries = []
+
+    async def plan(**kwargs):
+        return LegalResearchPlan(queries=["évaluation professionnelle territoriale"], legal_issues=[])
+
+    async def search(conn, query, *args, **kwargs):
+        if kwargs.get("query_embedding") is not None:
+            assert kwargs["query_embedding"] == vector
+            vector_queries.append(query)
+            if not vector_succeeds:
+                raise TimeoutError
+        return []
+
+    monkeypatch.setattr(orchestrator, "plan_legal_research", plan)
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", search)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(orchestrator.settings, "vector_search_enabled", True)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: False))
+    question = "Comment obtenir une révision du compte rendu de mon évaluation ? " * 9
+
+    response = await orchestrator.LegalOrchestrator().ask(
+        AskRequest(
+            question=question.strip(),
+            query_embedding_model="Xenova/paraphrase-multilingual-MiniLM-L12-v2",
+            query_embedding=vector,
+        ),
+        "00000000-0000-0000-0000-000000000001",
+        conn=object(),
+    )
+
+    assert vector_queries == [question[:500]]
+    assert response.retrieval_mode == ("HYBRID" if vector_succeeds else "LEXICAL_FALLBACK")
 
 
 @pytest.mark.parametrize("question,article", [

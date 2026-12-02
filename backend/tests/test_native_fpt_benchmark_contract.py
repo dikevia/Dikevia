@@ -105,5 +105,9 @@ def test_native_benchmark_sends_same_embedding_as_normal_chat_and_exports_mode()
         assert statement in benchmark_method
         assert statement in normal_method
     assert '"HYBRID_REQUESTED" else "LEXICAL_FALLBACK"' in activity
+    assert 'awaitReadyBlocking()' in activity
+    assert 'response.optString("retrieval_mode")' in store
+    assert 'response.optBoolean("deadline_exceeded")' in store
+    assert 'fpt_legal_benchmark_v2_' in store
     assert '"benchmark_retrieval_mode"' in store
     assert '"NOT_RECORDED"' in store

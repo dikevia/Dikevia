@@ -20,6 +20,25 @@ def test_relevant_source_for_same_legal_topic_is_kept():
     assert is_topic_relevant_source(question, source) is True
 
 
+def test_relevance_folds_long_documents_once_for_independent_axes(monkeypatch):
+    from app import fpt_scope
+
+    inputs = []
+    original_fold = fpt_scope._fold
+
+    def count_fold(value):
+        if len(value) > 4000:
+            inputs.append(value)
+        return original_fold(value)
+
+    monkeypatch.setattr(fpt_scope, "_fold", count_fold)
+    source = dict(title="Aménagement raisonnable du poste", text="L'accès au poste des agents handicapés. " * 200)
+    profile = fpt_scope.SourceTopicEvidence(source)
+    assert is_topic_relevant_source("Puis-je demander un aménagement du poste avec une RQTH ?", source, topic_evidence=profile)
+    assert not is_topic_relevant_source("Puis-je toucher la NBI ?", source, topic_evidence=profile)
+    assert len(inputs) == 1
+
+
 @pytest.mark.parametrize("value", [
     "\tCode général — L. 822-3 : demi-traitement\n",
     "Déjà vu, e\u0301 et a\u1ab0b, ＡＢＣ Ⅲ, ﬀ, ß, 中文",

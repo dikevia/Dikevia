@@ -50,6 +50,32 @@ class PersonalUserContext:
     conn: object
 
 
+async def search_personal_document_hits(conn, owner_user_id: str, queries: list[str]):
+    """Fetch the top results of each axis in a single owner-scoped transaction."""
+    if not queries:
+        return []
+    return await conn.fetch(
+        """WITH axes AS (
+               SELECT ordinality,plainto_tsquery('french',query) terms
+               FROM unnest($2::text[]) WITH ORDINALITY AS input(query,ordinality)
+           )
+           SELECT hit.* FROM axes
+           CROSS JOIN LATERAL (
+               SELECT id,title,document_type,collectivity_scope,validation_status,
+                      effective_from,effective_to,created_at,
+                      ts_rank(search_vector,axes.terms) relevance,
+                      ts_headline('french',extracted_text,axes.terms,
+                        'MaxWords=90,MinWords=20,ShortWord=2,HighlightAll=false') excerpt
+               FROM personal_documents
+               WHERE owner_user_id=$1::uuid AND scan_status='CLEAN'
+                 AND extraction_status='EXTRACTED' AND search_vector @@ axes.terms
+               ORDER BY relevance DESC,created_at DESC LIMIT $3
+           ) hit
+           ORDER BY axes.ordinality,hit.relevance DESC,hit.created_at DESC""",
+        owner_user_id, [query[:500] for query in queries], 5,
+    )
+
+
 async def get_personal_user_context(principal: Principal = Depends(get_principal)):
     """Resolve the owner by verified OIDC issuer+subject; never by email or organisation name."""
     async with get_pool().acquire() as conn:

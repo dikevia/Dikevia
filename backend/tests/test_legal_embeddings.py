@@ -77,11 +77,15 @@ const fs = require('node:fs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const messages = [];
 const seen = [];
+let initializations = 0;
+let finishInitialization;
 const self = { postMessage: value => messages.push(value) };
 const pipeline = async (task, model, options) => {
-  if (task !== 'feature-extraction' || model !== 'Xenova/paraphrase-multilingual-MiniLM-L12-v2' || options.quantized !== false) {
+  if (task !== 'feature-extraction' || model !== 'Xenova/paraphrase-multilingual-MiniLM-L12-v2' || options.dtype !== 'q8') {
     throw new Error('Unexpected model contract');
   }
+  initializations++;
+  await new Promise(resolve => { finishInitialization = resolve; });
   return async (segment, settings) => {
     if (settings.pooling !== 'mean' || settings.normalize !== false) throw new Error('Unexpected pooling contract');
     seen.push(segment);
@@ -93,8 +97,12 @@ const env = { allowLocalModels: true, useBrowserCache: false, backends: { onnx: 
 new Function("self", "env", "pipeline", "Float32Array", "Math", "String", "Number", "Array", input.worker)(self, env, pipeline, Float32Array, Math, String, Number, Array);
 (async () => {
   const handler = self.onmessage;
+  const warmup = handler({ data: { warmup: true } });
+  if (messages.length) throw new Error('Runtime reported ready before model initialization');
+  finishInitialization();
+  await warmup;
   await handler({ data: { id: 17, text: input.sample } });
-  process.stdout.write(JSON.stringify({ seen, message: messages[0] }));
+  process.stdout.write(JSON.stringify({ seen, messages, initializations }));
 })().catch(error => { process.stderr.write(String(error)); process.exit(1); });
 """
     result = subprocess.run(
@@ -117,8 +125,11 @@ new Function("self", "env", "pipeline", "Float32Array", "Math", "String", "Numbe
             for i in range(384)
         ])
     expected = MODULE.normalized_mean(vectors)
-    actual = payload["message"]["embedding"]
-    assert payload["message"]["id"] == 17
+    warmup, result = payload["messages"]
+    assert warmup == {"type": "ready"}
+    assert payload["initializations"] == 1
+    actual = result["embedding"]
+    assert result["id"] == 17
     assert len(actual) == 384
     assert max(abs(left - right) for left, right in zip(actual, expected)) < 1e-6
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import cached_property
 from typing import Any
 
 from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
@@ -59,6 +60,7 @@ _FPH_MARKERS = (
 
 _FPE_MARKERS = (
     "fonction publique de l etat",
+    "fonction publique d etat",
     "fonctionnaire de l etat",
     "fonctionnaires de l etat",
     "agent de l etat",
@@ -822,8 +824,71 @@ def _matched_topic_families(value: str, *, folded: str | None = None) -> set[str
     return matched
 
 
+class SourceTopicEvidence:
+    """Reuse document classification within a turn across its search axes."""
+
+    def __init__(self, source: dict[str, Any]):
+        self.source = source
+
+    @cached_property
+    def features(self) -> tuple[set[str], bool, str]:
+        source = self.source
+        source_text = " ".join(str(source.get(key) or "") for key in (
+            "title", "article", "official_number", "excerpt", "text", "full_text"
+        ))
+        source_text_folded = _fold(source_text[:500_000])
+        source_topics = _matched_topic_families(
+            source_text[:500_000], folded=source_text_folded,
+        )
+        report_context_markers = (
+            "communication des documents", "communication des pieces",
+            "acces aux documents administratifs", "droit d acces aux documents",
+            "observations ecrites", "presenter des observations",
+            "respect du contradictoire", "procedure contradictoire",
+            "droit d etre entendu", "consultation des pieces",
+        )
+        unclassified_report_context = (
+            not source_topics
+            and any(_fold(marker) in source_text_folded for marker in report_context_markers)
+        )
+        source_article_ref = _fold(str(source.get("article") or source.get("article_id") or ""))
+        source_article_number_raw = " ".join(
+            str(source.get(key) or "") for key in ("article", "article_id", "article_number")
+        )
+        source_article_number_match = re.search(r"\b(14|15)\b", _fold(source_article_number_raw))
+        source_article_number = source_article_number_match.group(1) if source_article_number_match else ""
+        source_title_folded = _fold(str(source.get("title") or ""))
+        if (
+            source_title_folded.startswith("code general de la fonction publique")
+            and source_article_ref in {f"l822 {number}" for number in range(1, 6)}
+        ):
+            source_topics.add("ORDINARY_SICK_LEAVE")
+        if (
+            source_title_folded.startswith("code general de la fonction publique")
+            and source_article_ref in {f"l823 {number}" for number in range(1, 7)}
+        ):
+            source_topics.add("THERAPEUTIC_PART_TIME")
+        if "loi n 2017 1837" in source_title_folded and "article 115" in _fold(source_text):
+            source_topics.add("ORDINARY_SICK_LEAVE")
+        cmo_pay_evidence = (
+            source_article_ref in {f"l822 {number}" for number in range(1, 6)}
+            or (
+                ("decret n 87 602" in source_title_folded or "decret 87 602" in source_title_folded)
+                and source_article_number in {"14", "15"}
+            )
+            or (
+                ("loi n 2017 1837" in source_title_folded or "loi 2017 1837" in source_title_folded)
+                and source_article_ref in {"115", "article 115"}
+            )
+        )
+        if cmo_pay_evidence:
+            source_topics.add("ORDINARY_SICK_LEAVE")
+        return source_topics, unclassified_report_context, source_title_folded
+
+
 def is_topic_relevant_source(
     question: str, source: dict[str, Any], target_versant: str = "FPT",
+    *, topic_evidence: SourceTopicEvidence | None = None,
 ) -> bool:
     """Reject only a source clearly belonging to another recognized topic family.
 
@@ -833,57 +898,12 @@ def is_topic_relevant_source(
     question_topics = _matched_topic_families(question)
     if not question_topics:
         return True
-    source_text = " ".join(str(source.get(key) or "") for key in (
-        "title", "article", "official_number", "excerpt", "text", "full_text"
-    ))
-    source_text_folded = _fold(source_text[:500_000])
-    source_topics = _matched_topic_families(
-        source_text[:500_000], folded=source_text_folded,
-    )
-    report_context_markers = (
-        "communication des documents", "communication des pieces",
-        "acces aux documents administratifs", "droit d acces aux documents",
-        "observations ecrites", "presenter des observations",
-        "respect du contradictoire", "procedure contradictoire",
-        "droit d etre entendu", "consultation des pieces",
-    )
+    source_topics, unclassified_report_context, source_title_folded = (
+        topic_evidence or SourceTopicEvidence(source)
+    ).features
     unclassified_report_context = (
-        "REPORT_HIERARCHICAL_CONTESTATION" in question_topics
-        and not source_topics
-        and any(_fold(marker) in source_text_folded for marker in report_context_markers)
+        "REPORT_HIERARCHICAL_CONTESTATION" in question_topics and unclassified_report_context
     )
-    source_article_ref = _fold(str(source.get("article") or source.get("article_id") or ""))
-    source_article_number_raw = " ".join(
-        str(source.get(key) or "") for key in ("article", "article_id", "article_number")
-    )
-    source_article_number_match = re.search(r"\b(14|15)\b", _fold(source_article_number_raw))
-    source_article_number = source_article_number_match.group(1) if source_article_number_match else ""
-    source_title_folded = _fold(str(source.get("title") or ""))
-    if (
-        source_title_folded.startswith("code general de la fonction publique")
-        and source_article_ref in {f"l822 {number}" for number in range(1, 6)}
-    ):
-        source_topics.add("ORDINARY_SICK_LEAVE")
-    if (
-        source_title_folded.startswith("code general de la fonction publique")
-        and source_article_ref in {f"l823 {number}" for number in range(1, 7)}
-    ):
-        source_topics.add("THERAPEUTIC_PART_TIME")
-    if "loi n 2017 1837" in source_title_folded and "article 115" in _fold(source_text):
-        source_topics.add("ORDINARY_SICK_LEAVE")
-    cmo_pay_evidence = (
-        source_article_ref in {f"l822 {number}" for number in range(1, 6)}
-        or (
-            ("decret n 87 602" in source_title_folded or "decret 87 602" in source_title_folded)
-            and source_article_number in {"14", "15"}
-        )
-        or (
-            ("loi n 2017 1837" in source_title_folded or "loi 2017 1837" in source_title_folded)
-            and source_article_ref in {"115", "article 115"}
-        )
-    )
-    if cmo_pay_evidence:
-        source_topics.add("ORDINARY_SICK_LEAVE")
     # A therapeutic part-time question is narrower than ordinary part-time
     # work. Generic time-work guides and ordinary part-time provisions are not
     # evidence for the therapeutic scheme unless the source itself addresses TPT.

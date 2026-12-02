@@ -306,6 +306,22 @@ def test_claim_evidence_rejects_unsupported_numeric_or_date_details():
     assert "claim_0:unsupported_numeric_or_date_detail" in result["invalid_claims"]
 
 
+def test_untransmitted_quote_is_rejected_without_discarding_an_independent_valid_claim():
+    from app.legal_assurance import validate_claim_evidence
+
+    shown = "L'autorité territoriale veille à la santé des agents."
+    hidden = "L'autorité territoriale organise une consultation avant toute décision."
+    source = _verified_evidence_source(excerpt=f"{shown} {hidden}", text=f"{shown} {hidden}")
+    payload = {"claims": [
+        {"text": shown, "quote": shown, "source_id": source["source_id"]},
+        {"text": hidden, "quote": hidden, "source_id": source["source_id"]},
+    ]}
+    result = validate_claim_evidence(payload, [source], transmitted_excerpts={source["source_id"]: shown})
+    assert result["valid"] is True
+    assert [claim["text"] for claim in result["claims"]] == [shown]
+    assert result["invalid_claims"] == ["claim_1:quote_not_in_transmitted_excerpt"]
+
+
 @pytest.mark.parametrize(("count", "day", "expected"), [
     ("au-delà de 90 jours", "91ᵉ", True),
     ("dès le 91e jour", "91ᵉ", True),

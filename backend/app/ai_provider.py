@@ -20,6 +20,7 @@ from .config import settings
 from .legal_qualification import RECENT_USER_CONTEXT_LIMIT
 from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
 from .ai_privacy import redact_direct_identifiers, redact_provider_payload
+from .legal_assurance import prepare_claim_sources
 
 logger = logging.getLogger(__name__)
 
@@ -338,6 +339,8 @@ class AIAnalysisResult:
     completion_tokens: int | None = None
     total_tokens: int | None = None
     transmitted_source_ids: tuple[str, ...] | None = None
+    transmitted_excerpts: dict[str, str] | None = None
+    research_axis_labels: dict[str, str] | None = None
 
 
 def _nonnegative_token_count(value):
@@ -537,7 +540,9 @@ def _planner_evidence_records(retrieved_evidence):
     return [
         item for item in retrieved_evidence
         if isinstance(item, dict)
-        and item.get("source_type") not in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"}
+        and item.get("source_type") not in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}
+        and not item.get("private_test_only")
+        and not _as_mapping(item.get("raw_metadata")).get("private_test_only")
         and any(
             isinstance(item.get(field), str) and item[field].strip()
             for field in ("excerpt", "text", "full_text")
@@ -723,6 +728,21 @@ def parse_structured_answer(content: Any) -> dict | None:
     except (TypeError, ValueError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def parse_generated_claims(content: Any, axis_labels: dict[str, str] | None = None) -> dict | None:
+    payload = parse_structured_answer(content)
+    if not payload or not axis_labels:
+        return payload
+    for claim in payload.get("claims", []) if isinstance(payload.get("claims"), list) else []:
+        if isinstance(claim, dict):
+            axis = claim.get("axis")
+            claim["axis"] = axis_labels.get(axis) if isinstance(axis, str) else None
+    if isinstance(payload.get("uncovered_axes"), list):
+        payload["uncovered_axes"] = [
+            axis_labels.get(axis) if isinstance(axis, str) else None for axis in payload["uncovered_axes"]
+        ]
+    return payload
 
 
 def validate_source_relevance_verdicts(payload, sources: list[dict]) -> dict[str, str]:
@@ -942,6 +962,26 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
     base = _provider_api_base()
     if not base:
         return None
+    axes = context.get("axes_recherche_documentaire")
+    axis_labels = {
+        f"AXE_{index}": label
+        for index, label in enumerate(axes if isinstance(axes, list) else [], start=1)
+        if isinstance(label, str)
+    }
+    wire_context = context
+    if axis_labels:
+        wire_context = {**context, "axes_recherche_documentaire": list(axis_labels), "libelles_axes_recherche": axis_labels}
+    eligible_sources, _ = prepare_claim_sources(sources, context.get("versant_fonction_publique", "FPT"))
+
+    def citable_axes(source: dict) -> list[str]:
+        if len(eligible_sources.get(source.get("source_id"), [])) != 1:
+            return []
+        matches = source.get("research_axis_matches")
+        return [
+            key for key, label in axis_labels.items()
+            if not isinstance(matches, (list, tuple, set)) or label in matches
+        ]
+
     payload = {
         "model": settings.ai_model,
         "temperature": 0.1,
@@ -953,12 +993,18 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 "Ne transforme jamais une hypothèse en fait établi. Chaque proposition conditionnelle doit conserver "
                 "sa citation exacte et satisfaire les mêmes exigences de preuve que toute autre proposition. "
                 "Si une sous-question reste sans preuve, conserve les propositions indépendantes étayées et signale la lacune. "
-                "Ne déduis aucun droit individuel d'une source dont le champ ou la version est incompatible."
+                "Ne déduis aucun droit individuel d'une source dont le champ ou la version est incompatible. "
+                "Pour chaque proposition, choisis d'abord un extrait qui démontre la règle. Utilise uniquement une source avec "
+                "admissible_pour_citation vrai. Renseigne axis avec un identifiant présent dans axes_citables et lis le libellé "
+                "correspondant dans libelles_axes_recherche. Sans axe imposé, laisse axis vide. Recopie un seul passage continu "
+                "de l'extrait affiché, sans crochets ajoutés ni points de suspension. Sépare règle, conséquence et démarche "
+                "lorsqu'elles reposent sur des preuves différentes. Donne la conséquence et toute démarche qui découle du texte, "
+                "en distinguant ce qui est établi des conditions à vérifier."
             )},
             {"role": "user", "content": json.dumps(redact_provider_payload({
                 "question_actuelle": redact_direct_identifiers(question), "employeur": employer, "date_de_reference_pour_la_recherche": facts_date,
                 "periode_de_la_situation": period or {"exact_date": facts_date},
-                "qualification_juridique_pre_recherche": context,
+                "qualification_juridique_pre_recherche": wire_context,
                 "contexte_conversationnel_juridique": context.get("contexte_conversationnel_juridique", {}),
                 "contexte_questions_utilisateur": [{"content": redact_direct_identifiers(str(m.get("content", "")))[:1200]} for m in history_records[-12:] if m.get("role") == "user"],
                 "contexte_reponse_precedente_non_source": [
@@ -967,6 +1013,8 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 ][-1:],
                 "extraits_documentaires_valides": [{
                     "type_source": s.get("source_type"), "identifiant_source": s.get("source_id"),
+                    "admissible_pour_citation": len(eligible_sources.get(s.get("source_id"), [])) == 1,
+                    "axes_citables": citable_axes(s),
                     "titre": s.get("title"), "article": s.get("article"),
                     "famille_source": _as_mapping(s.get("legal_assurance")).get("source_family"),
                     "qualification_source": _as_mapping(s.get("legal_assurance")).get("source_family_label"),
@@ -1040,6 +1088,12 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 source["identifiant_source"] for source in wire_sources
                 if isinstance(source.get("identifiant_source"), str)
             ),
+            transmitted_excerpts={
+                source["identifiant_source"]: source["extrait"]
+                for source in wire_sources
+                if isinstance(source.get("identifiant_source"), str) and isinstance(source.get("extrait"), str)
+            },
+            research_axis_labels=axis_labels,
         )
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         _log_provider_failure("answer_generation", exc)

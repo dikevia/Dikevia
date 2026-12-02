@@ -101,3 +101,13 @@ def test_reranking_matches_plural_question_to_singular_legal_source():
     ranked = rerank_legal_evidence_sources(sources, question=question)
 
     assert ranked[0]["source_id"] == "annual-leave"
+
+
+def test_reranking_prefers_a_complete_legal_expression_to_scattered_terms():
+    scattered = {"title": "Bonification territoriale. Nouvelle grille indiciaire."}
+    complete = {"title": "Nouvelle bonification indiciaire territoriale."}
+    ranked = rerank_legal_evidence_sources(
+        [scattered, complete],
+        question="Comment demander la nouvelle bonification indiciaire ?",
+    )
+    assert ranked == [complete, scattered]

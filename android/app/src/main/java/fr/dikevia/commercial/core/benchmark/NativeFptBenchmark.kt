@@ -41,7 +41,7 @@ class NativeFptBenchmark(private val context: Context) {
         val hashed = MessageDigest.getInstance("SHA-256")
             .digest(scope.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        return File(context.filesDir, "fpt_legal_benchmark_v1_${hashed}.jsonl")
+        return File(context.filesDir, "fpt_legal_benchmark_v2_${hashed}.jsonl")
     }
 
     fun questions(): List<FptBenchmarkQuestion> {
@@ -111,6 +111,13 @@ class NativeFptBenchmark(private val context: Context) {
             .put("answer", answer)
             .put("verification_status", status)
             .put("sources", JSONArray(sources.toString()))
+            .put("retrieval_mode", response.optString("retrieval_mode").takeIf {
+                it in setOf("HYBRID", "LEXICAL", "LEXICAL_FALLBACK", "NOT_RUN")
+            } ?: JSONObject.NULL)
+            .put("revision", response.optString("revision").takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+            .put("deadline_exceeded", if (response.has("deadline_exceeded")) {
+                response.optBoolean("deadline_exceeded")
+            } else JSONObject.NULL)
             .put(
                 "benchmark_retrieval_mode",
                 response.optString("benchmark_retrieval_mode").takeIf {

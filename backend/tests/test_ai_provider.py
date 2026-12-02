@@ -225,6 +225,49 @@ def test_claim_evidence_requires_exact_quote_from_the_exact_eligible_source():
     assert result["claim_count"] == 1
 
 
+@pytest.mark.asyncio
+async def test_generation_replay_preserves_supported_claim_and_labels_wire_eligibility(monkeypatch):
+    import httpx
+    from app import ai_provider
+    from app.legal_assurance import validate_claim_evidence
+
+    axis = "Demande de repos compensateur pour agent@example.test"
+    normative = _claim_source(requested_effective_date="2026-12-02", research_axis_matches=[axis])
+    guide = _claim_source(
+        source_id="guide-public", source_type="SERVICE_PUBLIC_PART",
+        requested_effective_date="2026-12-02", claim_eligible=False,
+        reference_role="NON_NORMATIVE_CONTEXT_ONLY",
+    )
+    claims = [
+        {"source_id": normative["source_id"], "axis": "AXE_1", "text": normative["excerpt"], "quote": normative["excerpt"]},
+        {"source_id": guide["source_id"], "axis": "AXE_1", "text": guide["excerpt"], "quote": guide["excerpt"]},
+    ]
+
+    async def simulated_provider(client, url, *, payload, **kwargs):
+        wire = json.loads(payload["messages"][1]["content"])
+        assert "agent@example.test" not in payload["messages"][1]["content"]
+        assert wire["qualification_juridique_pre_recherche"]["axes_recherche_documentaire"] == ["AXE_1"]
+        sent = wire["extraits_documentaires_valides"]
+        assert [(item["admissible_pour_citation"], item["axes_citables"]) for item in sent] == [(True, ["AXE_1"]), (False, [])]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "choices": [{"message": {"content": json.dumps({"claims": claims, "uncovered_axes": []})}}],
+        })
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-key")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(ai_provider, "_post_chat_completion", simulated_provider)
+    result = await analyze_question(
+        question="Comment récupérer mes heures ?", employer="NATIONAL", facts_date="2026-12-02",
+        sources=[normative, guide], legal_context={"axes_recherche_documentaire": [axis]},
+    )
+    assert json.loads(result.content)["claims"] == claims
+    parsed = ai_provider.parse_generated_claims(result.content, result.research_axis_labels)
+    checked = validate_claim_evidence(parsed, [normative, guide], [axis], transmitted_excerpts=result.transmitted_excerpts)
+    assert [claim["source_id"] for claim in checked["claims"]] == [normative["source_id"]]
+    assert checked["invalid_claims"] == ["claim_1:source_missing_ineligible_or_ambiguous"]
+
+
 def test_later_administrative_case_law_is_interpretative_but_not_claim_evidence():
     from app.legal_assurance import classify_legal_source, validate_claim_evidence
 
@@ -1143,6 +1186,20 @@ async def test_research_planner_is_disabled_without_provider_credentials(monkeyp
         question="Question juridique inédite",
         employer="NATIONAL",
     ) is None
+
+
+def test_refinement_context_excludes_private_documents_even_if_retrieved():
+    from app.ai_provider import _planner_evidence_records
+
+    public = {"source_type": "LEGIFRANCE_LODA", "excerpt": "Passage législatif public."}
+    private = [
+        {"source_type": "PERSONAL_DOCUMENT", "excerpt": "Document personnel."},
+        {"source_type": "LOCAL_COLLECTIVITY_DOCUMENT", "excerpt": "Document de l'organisation."},
+        {"source_type": "INSTITUTIONAL_GUIDANCE", "excerpt": "Corpus réservé.", "private_test_only": True},
+        {"source_type": "INSTITUTIONAL_GUIDANCE", "excerpt": "Corpus réservé.",
+         "raw_metadata": {"private_test_only": True}},
+    ]
+    assert _planner_evidence_records([*private, public]) == [public]
 
 
 def test_research_planner_is_not_an_article_or_problem_template_catalog():

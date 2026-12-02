@@ -1,0 +1,86 @@
+{
+  "schema_version": "1.0",
+  "title": "Juris — questions FPT hors du référentiel natif",
+  "purpose": "Vérifier le transfert à des situations inédites à l’aide de questions synthétiques et d’une revue juridique humaine.",
+  "legal_validation": "HUMAN_REVIEW_NOT_PERFORMED",
+  "execution_protocol": [
+    "Pour une comparaison de modes, exécuter chaque question à l’identique sur la même révision, le même corpus et avec le même contexte. Consigner le mode effectivement déclaré par le serveur et les temps de bout en bout.",
+    "Garder ces cas hors du corpus de Juris, des prompts et du référentiel natif pendant l’évaluation.",
+    "Pour chaque réponse, examiner les sources intégrales, leur version applicable, le versant, le statut de l’agent et les faits ou pièces manquants. Vérifier séparément chaque axe de la question.",
+    "Confier la conclusion juridique à un référent FPT. Le statut logiciel et le nombre de sources sont des mesures techniques."
+  ],
+  "cases": [
+    {
+      "id": "JURIS-INEDIT-001",
+      "category": "Protection fonctionnelle et procédure",
+      "question": "Je suis contractuelle dans une mairie. Après une permanence, un usager m’a reconnue au marché et m’a menacée à cause d’une décision prise par le service. La mairie peut-elle prendre en charge une consultation d’avocat déjà effectuée avant ma demande de protection fonctionnelle ?",
+      "review_checks": [
+        "Examiner le lien avec les fonctions malgré le lieu et l’heure des faits.",
+        "Distinguer les conditions d’octroi de la protection du régime de prise en charge des frais déjà engagés."
+      ]
+    },
+    {
+      "id": "JURIS-INEDIT-002",
+      "category": "Compte épargne-temps et mobilité",
+      "question": "Au moment de ma mutation d’une commune vers un département, j’ai 23 jours sur mon compte épargne-temps. Le département peut-il m’imposer de les utiliser avant mon arrivée, et quelle délibération faut-il regarder pour savoir si je peux en faire indemniser une partie ?",
+      "review_checks": [
+        "Traiter le sort des jours à la mutation et les options d’utilisation comme deux axes distincts.",
+        "Identifier le rôle des délibérations et les informations locales à obtenir avant de conclure."
+      ]
+    },
+    {
+      "id": "JURIS-INEDIT-003",
+      "category": "Santé au travail et instance compétente",
+      "question": "Un quasi-accident dans un atelier municipal a exposé plusieurs agents à un risque, mais personne n’a été blessé. Le comité social territorial a une formation spécialisée. Qui peut faire examiner l’événement et dans quelles conditions une enquête peut-elle être ouverte ?",
+      "review_checks": [
+        "Vérifier la compétence et les critères de déclenchement dans la fonction publique territoriale.",
+        "Distinguer un quasi-accident d’un accident grave et préciser les faits nécessaires à la qualification."
+      ]
+    },
+    {
+      "id": "JURIS-INEDIT-004",
+      "category": "Rémunération et droit transitoire",
+      "question": "Je suis titulaire dans un département. Mon congé de maladie ordinaire a commencé le 25 février 2025 et j’ai eu une prolongation sans reprise à partir du 7 mars 2025. Quelle date faut-il retenir pour déterminer le régime de rémunération applicable ?",
+      "review_checks": [
+        "Citer la date d’entrée en vigueur et examiner les éventuelles dispositions transitoires.",
+        "Expliquer le rôle de la qualification de prolongation, des arrêtés et des dates documentées."
+      ]
+    },
+    {
+      "id": "JURIS-INEDIT-005",
+      "category": "Temps de travail et astreinte",
+      "question": "Je suis technicien titulaire en mairie. Un dimanche, j’ai reçu un appel pendant une astreinte, puis je me suis déplacé pour remettre en marche une pompe. Les heures de permanence, de trajet et d’intervention se comptent-elles de la même façon ?",
+      "review_checks": [
+        "Qualifier les trois plages et rechercher les règles applicables au cadre d’emplois et au type d’astreinte.",
+        "Distinguer le décompte du temps et les règles de compensation ou d’indemnisation."
+      ]
+    },
+    {
+      "id": "JURIS-INEDIT-006",
+      "category": "Aménagement du poste et confidentialité",
+      "question": "Le médecin du travail préconise deux jours de télétravail pour une agente d’un CCAS. Le service RH réclame son diagnostic avant d’examiner l’aménagement et propose à la place une autre affectation. Que doit distinguer l’agente dans ces deux demandes ?",
+      "review_checks": [
+        "Traiter séparément la confidentialité du diagnostic et l’examen des aménagements ou de l’affectation.",
+        "Identifier quelles décisions et préconisations doivent être vérifiées sans supposer de reconnaissance de handicap."
+      ]
+    },
+    {
+      "id": "JURIS-INEDIT-007",
+      "category": "Droit syndical et statut",
+      "question": "Je suis contractuel dans deux communes différentes. Mon syndicat me désigne pour une réunion statutaire qui chevauche mes horaires dans les deux communes. L’autorisation d’absence accordée par la première suffit-elle pour l’autre et quelles pièces déterminent le régime applicable ?",
+      "review_checks": [
+        "Vérifier le type de réunion et le dispositif d’absence applicable à un contractuel territorial.",
+        "Distinguer les deux relations d’emploi et expliciter les informations qui manquent pour conclure."
+      ]
+    },
+    {
+      "id": "JURIS-INEDIT-008",
+      "category": "Périmètre du versant et statut",
+      "question": "Une personne travaille à l’accueil d’un EHPAD géré par un CCAS. Elle ne sait pas si son contrat relève de la fonction publique territoriale ou hospitalière. Quels éléments du contrat et de l’établissement faut-il examiner avant de lui indiquer ses droits à congé ?",
+      "review_checks": [
+        "Distinguer la nature de l’établissement, l’employeur juridique et le statut inscrit au contrat.",
+        "Présenter la réponse de manière conditionnelle tant que le versant et le régime applicable restent indéterminés."
+      ]
+    }
+  ]
+}

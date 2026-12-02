@@ -1120,6 +1120,45 @@ async def test_code_article_consultations_are_parallel_bounded_and_stably_ordere
 
 
 @pytest.mark.asyncio
+async def test_loda_consultations_are_parallel_bounded_and_stably_ordered(monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
+    monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
+    ids = [f"LEGITEXT00000000000{i}" for i in range(6)]
+    active = 0
+    peak = 0
+
+    async def handler(request):
+        nonlocal active, peak
+        if request.url.path == "/api/oauth/token":
+            return httpx.Response(200, json={"access_token": "unit-token", "expires_in": 3600})
+        if request.url.path.endswith("/search"):
+            return httpx.Response(200, json={"results": [{
+                "id": identifier, "titre": "Décret n° 87-602 de test", "etat": "VIGUEUR",
+            } for identifier in ids]})
+        assert request.url.path.endswith("/consult/legiPart")
+        identifier = json.loads(request.content)["textId"]
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(0.03 if identifier == ids[0] else 0.01)
+            if identifier == ids[1]:
+                raise httpx.ReadTimeout("Consultation timed out", request=request)
+            return httpx.Response(200, json={
+                "textId": identifier,
+                "texte": "Ce texte réglementaire décrit les conditions de travail des agents territoriaux. " * 3,
+            })
+        finally:
+            active -= 1
+
+    connector = LegifranceConnector(transport=httpx.MockTransport(handler))
+    results = await connector.search_regulatory_texts("décret n° 87-602", date(2026, 12, 2), 6)
+    assert 1 < peak <= 4
+    assert [row["source_id"] for row in results] == [ids[0], *ids[2:]]
+
+
+@pytest.mark.asyncio
 async def test_code_article_one_failed_consultation_does_not_discard_verified_siblings(monkeypatch):
     monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
     monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")

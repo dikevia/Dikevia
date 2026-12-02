@@ -16,7 +16,12 @@
     worker = new Worker("/static/legal-embedding-worker.js", { type: "module" });
     worker.onmessage = (event) => {
       const result = event.data || {};
-      if (window.AndroidEmbedding && Number.isInteger(result.id)) {
+      if (!window.AndroidEmbedding) return;
+      if (result.type === "ready") {
+        window.AndroidEmbedding.onReady();
+      } else if (result.type === "initialization_failed") {
+        window.AndroidEmbedding.onRuntimeError("MODEL_INITIALIZATION_FAILED");
+      } else if (Number.isInteger(result.id)) {
         window.AndroidEmbedding.onResult(String(result.id), JSON.stringify(result));
       }
     };
@@ -31,7 +36,7 @@
       }
       worker.postMessage({ id, text });
     };
-    if (window.AndroidEmbedding) window.AndroidEmbedding.onReady();
+    worker.postMessage({ warmup: true });
   } catch (error) {
     if (window.AndroidEmbedding) {
       window.AndroidEmbedding.onRuntimeError(String(error && error.message || error));

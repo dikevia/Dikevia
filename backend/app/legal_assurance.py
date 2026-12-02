@@ -393,17 +393,25 @@ def _normalize_french_rerank_token(token: str) -> str:
     return token
 
 
-def _rerank_tokens(value: object) -> set[str]:
+def _rerank_terms(value: object) -> list[str]:
     folded = unicodedata.normalize("NFKD", str(value or "").casefold())
     folded = "".join(char for char in folded if not unicodedata.combining(char))
     tokens = re.findall(r"[a-z0-9]{3,}", folded)
-    return {
+    return [
         normalized
         for token in tokens
         if token not in _RERANK_STOPWORDS
         for normalized in [_normalize_french_rerank_token(token)]
         if normalized and normalized not in _RERANK_STOPWORDS
-    }
+    ]
+
+
+def _rerank_tokens(value: object) -> set[str]:
+    return set(_rerank_terms(value))
+
+
+def _rerank_phrases(terms: list[str]) -> set[tuple[str, ...]]:
+    return set(zip(terms, terms[1:])) | set(zip(terms, terms[1:], terms[2:]))
 
 
 def rerank_legal_evidence_sources(
@@ -424,14 +432,18 @@ def rerank_legal_evidence_sources(
     if len(records) < 2:
         return list(records)
 
-    question_tokens = _rerank_tokens(question)
-    axis_tokens = set().union(*(
-        _rerank_tokens(axis) for axis in (research_axes or []) if isinstance(axis, str)
-    )) if research_axes else set()
-    query_tokens = question_tokens | axis_tokens
+    question_terms = _rerank_terms(question)
+    question_tokens = set(question_terms)
+    query_tokens = set(question_tokens)
+    query_phrases = _rerank_phrases(question_terms)
+    for axis in research_axes or []:
+        if isinstance(axis, str):
+            axis_terms = _rerank_terms(axis)
+            query_tokens.update(axis_terms)
+            query_phrases.update(_rerank_phrases(axis_terms))
 
-    def score(source: dict[str, Any]) -> tuple[float, float, int, int, int]:
-        title_tokens = _rerank_tokens(" ".join(str(source.get(key) or "") for key in (
+    def score(source: dict[str, Any]) -> tuple[float, float, int, int, int, int]:
+        title_terms = _rerank_terms(" ".join(str(source.get(key) or "") for key in (
             "title", "article", "article_id", "official_number",
         )))
         excerpt = " ".join(str(source.get(key) or "") for key in (
@@ -439,11 +451,14 @@ def rerank_legal_evidence_sources(
         ))
         if not excerpt.strip():
             excerpt = str(source.get("text") or source.get("full_text") or "")[:5000]
-        excerpt_tokens = _rerank_tokens(excerpt[:12000])
-        title_match = len(title_tokens & query_tokens) / max(1, len(query_tokens))
+        excerpt_terms = _rerank_terms(excerpt[:12000])
+        excerpt_tokens = set(excerpt_terms)
+        title_match = len(set(title_terms) & query_tokens) / max(1, len(query_tokens))
         excerpt_match = len(excerpt_tokens & query_tokens) / max(1, len(query_tokens))
         question_match = len(excerpt_tokens & question_tokens) / max(1, len(question_tokens))
         topical_fit = (title_match * 2.0) + excerpt_match + (question_match * 0.5)
+        phrase_match = 2 * len(query_phrases & _rerank_phrases(title_terms))
+        phrase_match += len(query_phrases & _rerank_phrases(excerpt_terms))
 
         temporal = str(source.get("temporal_status") or "")
         if source.get("version_matches_facts_date") is True:
@@ -472,7 +487,8 @@ def rerank_legal_evidence_sources(
             authority_score = min(100, max(0, int(assurance.get("review_priority") or 0)))
         except (TypeError, ValueError):
             authority_score = 0
-        return (topical_fit, question_match, temporal_score, integrity_score + content_score, authority_score)
+        return (topical_fit, question_match, temporal_score, integrity_score + content_score,
+                phrase_match, authority_score)
 
     indexed = list(enumerate(records))
     indexed.sort(key=lambda pair: score(pair[1]), reverse=True)
@@ -715,40 +731,11 @@ def _evidence_tokens(value: Any) -> set[str]:
     return tokens - _EVIDENCE_STOPWORDS
 
 
-def validate_claim_evidence(
-    payload: Any, sources: list[dict[str, Any]], required_axes: list[str] | None = None,
-    facts_period: dict[str, Any] | None = None, public_service: str = "FPT",
-) -> dict[str, Any]:
-    """Fail closed unless each generated legal claim quotes its own eligible source.
-
-    This verifies exact quote provenance, source identity, date/scope eligibility and
-    simple numeric/date consistency. It does not prove semantic entailment; human
-    legal review remains necessary for the interpretation of each quoted passage.
-    """
-    if not isinstance(payload, dict) or not isinstance(payload.get("claims"), list):
-        return {
-            "valid": False, "claims": [],
-            "invalid_claims": ["structured_claims_missing_or_invalid"],
-            "verification_scope": "EXACT_QUOTE_SOURCE_DATE_SCOPE_NUMERIC_AND_LEXICAL_RELEVANCE_CHECKS",
-        }
-
-    required_axes = [
-        axis for axis in (required_axes if isinstance(required_axes, (list, tuple)) else [])
-        if isinstance(axis, str) and axis.strip()
-    ]
-    facts_period = facts_period if isinstance(facts_period, dict) else {}
+def prepare_claim_sources(source_records, public_service: str):
+    """Apply the same admissibility checks for generation and claim validation."""
     selected_versant = str(public_service or "FPT").upper()
     if selected_versant not in {"FPT", "FPE", "FPH"}:
         selected_versant = "FPT"
-    source_records = sources if isinstance(sources, (list, tuple)) else []
-    raw_claims = payload["claims"]
-    if len(raw_claims) > 12:
-        return {
-            "valid": False, "claims": [],
-            "invalid_claims": ["too_many_claims"],
-            "verification_scope": "EXACT_QUOTE_SOURCE_DATE_SCOPE_AND_NUMERIC_CHECKS",
-        }
-
     eligible_statuses = {
         "IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE",
         "DECISION_AVAILABLE_BY_REQUESTED_DATE",
@@ -897,6 +884,43 @@ def validate_claim_evidence(
             "normalized_evidence": normalized_evidence,
         })
 
+    return eligible_by_id, temporal_reservations
+
+
+def validate_claim_evidence(
+    payload: Any, sources: list[dict[str, Any]], required_axes: list[str] | None = None,
+    facts_period: dict[str, Any] | None = None, public_service: str = "FPT",
+    *, transmitted_excerpts: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Fail closed unless each generated legal claim quotes its own eligible source.
+
+    This verifies exact quote provenance, source identity, date/scope eligibility and
+    simple numeric/date consistency. It does not prove semantic entailment; human
+    legal review remains necessary for the interpretation of each quoted passage.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("claims"), list):
+        return {
+            "valid": False, "claims": [],
+            "invalid_claims": ["structured_claims_missing_or_invalid"],
+            "verification_scope": "EXACT_QUOTE_SOURCE_DATE_SCOPE_NUMERIC_AND_LEXICAL_RELEVANCE_CHECKS",
+        }
+
+    required_axes = [
+        axis for axis in (required_axes if isinstance(required_axes, (list, tuple)) else [])
+        if isinstance(axis, str) and axis.strip()
+    ]
+    facts_period = facts_period if isinstance(facts_period, dict) else {}
+    source_records = sources if isinstance(sources, (list, tuple)) else []
+    raw_claims = payload["claims"]
+    if len(raw_claims) > 12:
+        return {
+            "valid": False, "claims": [],
+            "invalid_claims": ["too_many_claims"],
+            "verification_scope": "EXACT_QUOTE_SOURCE_DATE_SCOPE_AND_NUMERIC_CHECKS",
+        }
+
+    eligible_by_id, temporal_reservations = prepare_claim_sources(source_records, public_service)
+
     validated: list[dict[str, str]] = []
     invalid: list[str] = []
     for index, item in enumerate(raw_claims):
@@ -950,6 +974,11 @@ def validate_claim_evidence(
                 invalid.append(f"claim_{index}:source_not_matched_to_research_axis")
                 continue
         normalized_quote = _normalized_evidence_text(quote)
+        if transmitted_excerpts is not None and normalized_quote not in _normalized_evidence_text(
+            transmitted_excerpts.get(source_id)
+        ):
+            invalid.append(f"claim_{index}:quote_not_in_transmitted_excerpt")
+            continue
         normalized_evidence = matching_sources[0]["normalized_evidence"]
         if normalized_quote not in normalized_evidence:
             invalid.append(f"claim_{index}:quote_not_exactly_found_in_source")

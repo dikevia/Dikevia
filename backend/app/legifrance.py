@@ -701,16 +701,14 @@ class LegifranceConnector:
             "DIKEVIA_DIAGNOSTIC PISTE_LODA_SEARCH response_keys=%s result_count=%d sample_keys=%s identifier_samples=%s candidate_count=%d",
             top_keys, result_count, sample_keys, identifier_samples, len(records),
         )
-        output = []
-        consultation_failures = []
-        for record in records:
+
+        async def consult_one_text(record: dict) -> dict | LegifranceUnavailable | None:
             identifier = record["_resolved_text_id"]
             try:
                 detail = await self._request("POST", "/consult/legiPart", json_body={"date": stamp, "textId": identifier})
             except LegifranceUnavailable as exc:
-                consultation_failures.append(exc)
                 logger.warning("PISTE_LODA_CONSULT_FAILED id=%s error_type=%s", identifier, type(exc).__name__)
-                continue
+                return exc
             returned_ids = [
                 raw_id.split("_", 1)[0]
                 for node in self._walk_dicts(detail)
@@ -724,7 +722,7 @@ class LegifranceConnector:
                 identifier, id_matches, len(text), id_matches and text_valid,
             )
             if not id_matches or not text_valid:
-                continue
+                return None
             title = nested_value(record, ("titre", "titreTexte", "title", "intitule")) or identifier
             title_number = re.search(r"\b(?:n[°ºo]?\s*)?(\d{2,4}-\d{1,4})\b", title, re.I)
             number = (
@@ -748,10 +746,10 @@ class LegifranceConnector:
                     valid_from.isoformat() if valid_from else None,
                     valid_to.isoformat() if valid_to else None,
                 )
-                continue
+                return None
             nature = nested_value(record, ("nature", "natureTexte", "typeTexte"))
             kind = _loda_document_kind(nature, title, number)
-            output.append({"source_type": "LEGIFRANCE_LODA", "source_id": identifier,
+            return {"source_type": "LEGIFRANCE_LODA", "source_id": identifier,
                 "title": title, "document_kind": kind, "nature": nature, "official_number": number, "nor": nor,
                 "publisher": nested_value(record, ("emetteur", "ministere", "autorite")),
                 "official_url": f"https://www.legifrance.gouv.fr/loda/id/{identifier}",
@@ -769,10 +767,14 @@ class LegifranceConnector:
                     "requested_date": effective_date.isoformat(),
                     "date_filter": "DATE_VERSION",
                     "matching_consulted_id": identifier,
-                    "api_method": "/consult/legiPart"}})
-        if records and len(consultation_failures) == len(records):
-            raise LegifranceUnavailable("Toutes les consultations LODA ont échoué.") from consultation_failures[0]
-        return output
+                    "api_method": "/consult/legiPart"}}
+
+        # _request bounds concurrency across all PISTE searches. Gather keeps
+        # search order and propagates cancellation to running and queued consultations.
+        consulted = await asyncio.gather(*(consult_one_text(record) for record in records))
+        if consulted and all(isinstance(item, LegifranceUnavailable) for item in consulted):
+            raise LegifranceUnavailable("Toutes les consultations LODA ont échoué.") from consulted[0]
+        return [item for item in consulted if isinstance(item, dict)]
 
     async def search_code_articles(self, query: str, effective_date: date, *, code_name: str | None = None) -> list[dict]:
         if not query or len(query.strip()) < 2 or len(query) > 500:

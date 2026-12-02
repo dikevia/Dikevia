@@ -1,5 +1,7 @@
 import inspect
 
+import pytest
+
 from app.main import app
 from app.personal_documents import (
     get_personal_user_context,
@@ -82,12 +84,13 @@ def test_personal_zip_import_streams_entries_and_scans_with_bounded_concurrency(
 
 def test_personal_documents_are_retrieved_only_with_verified_owner_scope():
     from app.orchestrator import LegalOrchestrator
+    from app.personal_documents import search_personal_document_hits
     from app.main import _ai_safe_conversation_history
     import inspect
 
     source = inspect.getsource(LegalOrchestrator._ask_with_deadline)
     assert "personal_user_id" in source
-    assert "owner_user_id=$1::uuid" in source
+    assert "owner_user_id=$1::uuid" in inspect.getsource(search_personal_document_hits)
     assert "PERSONAL_DOCUMENT" in source
     assert "claim_eligible" in source
     assert "sources.extend(personal_sources)" in source
@@ -101,3 +104,21 @@ def test_personal_documents_are_retrieved_only_with_verified_owner_scope():
         },
     }])
     assert history == []
+
+
+@pytest.mark.asyncio
+async def test_personal_search_batches_all_axes_in_one_owner_scoped_query():
+    from app.personal_documents import search_personal_document_hits
+
+    class Connection:
+        async def fetch(self, sql, *args):
+            calls.append((sql, args))
+            return []
+
+    calls = []
+    owner = "00000000-0000-0000-0000-000000000001"
+    await search_personal_document_hits(Connection(), owner, ["dépôt dossier", "recours administratif"])
+    assert len(calls) == 1
+    sql, args = calls[0]
+    assert "scan_status='CLEAN'" in sql and "extraction_status='EXTRACTED'" in sql
+    assert args == (owner, ["dépôt dossier", "recours administratif"], 5)

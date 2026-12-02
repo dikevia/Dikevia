@@ -787,6 +787,10 @@ class NativePreviewActivity : FragmentActivity() {
                 val finished = benchmarkStore.readAnswers(userId, organizationId)
                     .map { it.getString("id") }.toMutableSet()
                 completed = finished.size
+                if (completed < allCases.size && !stopRequested.get()) {
+                    // Model initialization is a one-time cost outside the per-question timings.
+                    queryEmbeddingRuntime?.awaitReadyBlocking()
+                }
                 for (case in allCases) {
                     if (stopRequested.get() || !authenticated ||
                         selectedOrganizationId != organizationId ||

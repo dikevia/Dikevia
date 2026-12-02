@@ -38,6 +38,7 @@ class NativeQueryEmbeddingRuntime(
     private val sequence = AtomicLong(1L)
     private val pending = ConcurrentHashMap<Long, CompletableFuture<List<Float>?>>()
     private val texts = ConcurrentHashMap<Long, String>()
+    private val readiness = CompletableFuture<Boolean>()
     @Volatile private var pageReady = false
     @Volatile private var runtimeDisabled = false
     @Volatile private var disposed = false
@@ -62,14 +63,6 @@ class NativeQueryEmbeddingRuntime(
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val requested = request?.url ?: return true
                 return requested.scheme != "https" || requested.host != URI(origin).host
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                if (url?.startsWith("$origin/static/native-embedding.html") == true) {
-                    pageReady = true
-                    texts.keys.toList().forEach(::dispatch)
-                }
             }
 
             override fun onReceivedError(
@@ -98,6 +91,13 @@ class NativeQueryEmbeddingRuntime(
         }
     }
 
+    @Throws(InterruptedException::class)
+    fun awaitReadyBlocking(): Boolean = try {
+        readiness.get(45, TimeUnit.SECONDS)
+    } catch (_: java.util.concurrent.TimeoutException) {
+        false
+    }
+
     init {
         main.post {
             if (!disposed) {
@@ -120,6 +120,9 @@ class NativeQueryEmbeddingRuntime(
         return try {
             // Bound client-side preparation; the API can fall back to lexical retrieval.
             future.get(2_500, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
         } catch (_: Exception) {
             null
         } finally {
@@ -130,7 +133,7 @@ class NativeQueryEmbeddingRuntime(
 
     private fun dispatch(id: Long) {
         if (!pageReady || runtimeDisabled || disposed) return
-        val text = texts[id] ?: return
+        val text = texts.remove(id) ?: return
         val script = "window.generateDikeviaEmbedding($id, ${JSONObject.quote(text)});"
         webView.evaluateJavascript(script) { result ->
             if (result != null && result.startsWith("\"Error")) {
@@ -144,7 +147,9 @@ class NativeQueryEmbeddingRuntime(
         @JavascriptInterface
         fun onReady() {
             main.post {
+                if (runtimeDisabled || disposed) return@post
                 pageReady = true
+                readiness.complete(true)
                 texts.keys.toList().forEach(::dispatch)
             }
         }
@@ -170,15 +175,15 @@ class NativeQueryEmbeddingRuntime(
                 }
                 val vector = buildList {
                     for (index in 0 until array.length()) {
-                        val value = array.optDouble(index, Double.NaN)
+                        val value = array.optDouble(index, Double.NaN).toFloat()
                         if (!value.isFinite()) {
                             future.complete(null)
                             return
                         }
-                        add(value.toFloat())
+                        add(value)
                     }
                 }
-                future.complete(vector.takeIf { it.size == 384 })
+                future.complete(vector.takeIf { it.sumOf { value -> value.toDouble() * value } in 0.99..1.01 })
             } catch (_: Exception) {
                 future.complete(null)
             }
@@ -195,6 +200,7 @@ class NativeQueryEmbeddingRuntime(
 
     private fun failAll() {
         pageReady = false
+        readiness.complete(false)
         pending.values.forEach { it.complete(null) }
         pending.clear()
         texts.clear()

@@ -12,6 +12,17 @@ const SEGMENT_CHARS = 500;
 const SEGMENT_OVERLAP = 60;
 let extractorPromise = null;
 
+function getExtractor() {
+  if (!extractorPromise) {
+    extractorPromise = pipeline("feature-extraction", MODEL_ID, { dtype: "q8" })
+      .catch(error => {
+        extractorPromise = null;
+        throw error;
+      });
+  }
+  return extractorPromise;
+}
+
 function splitForEmbedding(value) {
   const text = String(value || "").normalize("NFC").trim();
   if (!text) return [];
@@ -51,16 +62,22 @@ function normalizedMean(vectors) {
 }
 
 self.onmessage = async (event) => {
-  const { id, text } = event.data || {};
+  const { id, text, warmup } = event.data || {};
+  if (warmup === true) {
+    try {
+      await getExtractor();
+      self.postMessage({ type: "ready" });
+    } catch {
+      self.postMessage({ type: "initialization_failed" });
+    }
+    return;
+  }
   if (!Number.isInteger(id) || typeof text !== "string" || !text.trim()) {
     self.postMessage({ id, error: "Requête d'embedding invalide." });
     return;
   }
   try {
-    if (!extractorPromise) {
-      extractorPromise = pipeline("feature-extraction", MODEL_ID, { quantized: false });
-    }
-    const extractor = await extractorPromise;
+    const extractor = await getExtractor();
     const segments = splitForEmbedding(text.slice(0, 5000));
     const vectors = [];
     for (const segment of segments) {
@@ -75,7 +92,6 @@ self.onmessage = async (event) => {
     }
     self.postMessage({ id, embedding });
   } catch (error) {
-    extractorPromise = null;
     self.postMessage({
       id,
       error: String(error?.message || error || "Erreur du modèle local."),

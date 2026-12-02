@@ -542,6 +542,7 @@ def test_postgresql_transaction_local_tenant_context_is_cleared_on_connection_re
 async def _run_personal_document_owner_rls_scenario():
     """Private document rows must be visible only to their verified owner UUID."""
     import asyncpg
+    from app.personal_documents import search_personal_document_hits
 
     owner_a, owner_b = uuid.uuid4(), uuid.uuid4()
     doc_a, doc_b, forbidden_doc = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -573,6 +574,9 @@ async def _run_personal_document_owner_rls_scenario():
                 "SELECT id FROM personal_documents ORDER BY id"
             )
             assert [row["id"] for row in visible_a] == [doc_a]
+            hits = await search_personal_document_hits(runtime, str(owner_a), ["texte", "privé"])
+            assert [row["id"] for row in hits] == [doc_a, doc_a]
+            assert not await search_personal_document_hits(runtime, str(owner_b), ["texte", "privé"])
             # RLS WITH CHECK must reject an attempted cross-owner insert.
             with pytest.raises(asyncpg.exceptions.InsufficientPrivilegeError):
                 await runtime.execute(

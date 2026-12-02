@@ -775,3 +775,16 @@ def test_general_tpt_mode_does_not_apply_to_personal_cases():
     question = "Dans quelles conditions un agent peut-il bénéficier d'un temps partiel thérapeutique ?"
     assert _is_general_tpt_framework_question(question, "GENERAL_INFORMATION") is True
     assert _is_general_tpt_framework_question(question, "PERSONAL_CASE") is False
+
+
+def test_state_public_service_title_with_contracted_article_is_out_of_fpt_scope():
+    source = {
+        "source_type": "SERVICE_PUBLIC_PART",
+        "title": "Formations statutaire et continue dans la fonction publique d’État (FPE)",
+        "excerpt": "Les fonctionnaires ont accès à ces formations.",
+    }
+
+    territorial = classify_public_service_scope(source, target_versant="FPT")
+    assert territorial["scope"] == "FPE"
+    assert territorial["analysis_eligible"] is False
+    assert classify_public_service_scope(source, target_versant="FPE")["analysis_eligible"] is True

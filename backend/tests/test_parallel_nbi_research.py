@@ -212,5 +212,6 @@ def test_full_rag_executes_dual_retrieval_and_keeps_refined_axes():
     assert "initial_document_queries, stored_by_query, include_vector=True" in source
     assert "timeout=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS" in source
     assert "additional_document_queries = [" in source
-    assert "stored_by_query.extend(refined_results)" in source
+    assert "additional_document_queries, stored_by_query, include_vector=False" in source
+    assert "refine_official_sources(), refine_indexed_sources()" in source
     assert "select_multi_source_chunks(" in source
