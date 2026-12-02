@@ -1,0 +1,123 @@
+name: PISTE - bounded regulatory pilot
+# Read-only external consultations; no database URL or write operations.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/piste-regulatory-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: piste-regulatory-pilot
+  cancel-in-progress: true
+jobs:
+  probe:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install existing backend dependencies
+        run: pip install --disable-pip-version-check -r backend/requirements.txt
+      - name: Probe five foundational FPT instruments without writing documents
+        env:
+          LEGIFRANCE_ENVIRONMENT: production
+          LEGIFRANCE_CLIENT_ID: ${{ secrets.PISTE_PRODUCTION_CLIENT_ID }}
+          LEGIFRANCE_CLIENT_SECRET: ${{ secrets.PISTE_PRODUCTION_CLIENT_SECRET }}
+          PYTHONPATH: backend
+        run: |
+          python - <<'PY'
+          import asyncio
+          import hashlib
+          import json
+          import logging
+          import re
+          from datetime import date
+          import httpx
+          from app.legifrance import LegifranceConnector
+
+          # Limit consultations and keep response contents out of public logs.
+          logging.disable(logging.CRITICAL)
+          instruments = [
+              "88-145",   # Contractual agents
+              "86-68",    # Statutory positions
+              "85-603",   # Occupational health and safety
+              "2002-60",  # Overtime allowances
+              "2021-571", # Territorial social committees
+          ]
+
+          def status_code(exc):
+              while exc is not None:
+                  if isinstance(exc, httpx.HTTPStatusError):
+                      return exc.response.status_code
+                  exc = exc.__cause__
+              return None
+
+          async def main():
+              connector = LegifranceConnector()
+              if connector.environment != "production" or not connector.configured:
+                  print(json.dumps({"status": "BLOCKED_CONFIGURATION", "database_writes": 0}))
+                  return 1
+              effective_date = date.today()
+              results = []
+              for number in instruments:
+                  entry = {"number": number}
+                  try:
+                      rows = await asyncio.wait_for(
+                          connector.search_regulatory_texts(
+                              f"décret n° {number}", effective_date, limit=2),
+                          timeout=25,
+                      )
+                  except Exception as exc:
+                      code = status_code(exc)
+                      entry.update(status="CONSULTATION_FAILED", http_status=code,
+                                   error_type=type(exc).__name__)
+                      results.append(entry)
+                      # Do not keep probing when rate-limited or auth fails.
+                      if code in (401, 403, 429) or getattr(connector, "_search_quota_until", 0) > __import__("time").monotonic():
+                          break
+                      continue
+                  accepted = []
+                  for row in rows:
+                      text = row.get("full_text") or ""
+                      identity = str(row.get("source_id") or "")
+                      if not (row.get("official_number") == number
+                              and row.get("document_kind") == "DECREE"
+                              and row.get("source_type") == "LEGIFRANCE_LODA"
+                              and row.get("source_status") == "OFFICIAL_TEXT_ID_VERIFIED"
+                              and re.fullmatch(r"LEGITEXT[0-9]{12}", identity)
+                              and row.get("source_version_id") == identity
+                              and 80 <= len(text) < 500000):
+                          continue
+                      evidence = row.get("raw_version_payload") or {}
+                      if (evidence.get("requested_date") != effective_date.isoformat()
+                              or evidence.get("date_filter") != "DATE_VERSION"
+                              or evidence.get("matching_consulted_id") != identity):
+                          continue
+                      accepted.append({
+                          "source_id": identity, "text_chars": len(text),
+                          "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                          "version_status": row.get("version_status"),
+                          "valid_from": str(row["valid_from"]) if row.get("valid_from") else None,
+                          "valid_to": str(row["valid_to"]) if row.get("valid_to") else None,
+                      })
+                  entry.update(status="EXACT_ID_RETRIEVED" if len(accepted) == 1
+                               else "AMBIGUOUS_OR_NO_EXACT_RESULT", matches=accepted)
+                  results.append(entry)
+                  await asyncio.sleep(1)
+              passed = sum(row["status"] == "EXACT_ID_RETRIEVED" for row in results)
+              print(json.dumps({"status": "COMPLETE" if len(results) == len(instruments) else "STOPPED_EARLY",
+                                "as_of": effective_date.isoformat(),
+                                "attempted": len(results), "exact_results": passed,
+                                "planned": len(instruments), "results": results,
+                                "database_writes": 0, "legal_review": False},
+                               ensure_ascii=False))
+              return 0 if passed == len(instruments) else 1
+
+          raise SystemExit(asyncio.run(main()))
+          PY
