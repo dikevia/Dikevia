@@ -1739,6 +1739,19 @@ class LegalOrchestrator:
         partial_axes: list[str] | None = None,
     ) -> AskResponse:
         pipeline_started_at = time.perf_counter()
+        stage_started_at = pipeline_started_at
+
+        def mark_stage(phase: str) -> None:
+            # Only fixed phase labels, opaque request IDs and monotonic durations.
+            # Never include questions, personal identifiers or source contents.
+            nonlocal stage_started_at
+            now = time.perf_counter()
+            logger.warning(
+                "JURIS_STAGE_TIMING request_id=%s phase=%s elapsed_ms=%d cumulative_ms=%d",
+                request_id, phase, round((now - stage_started_at) * 1000),
+                round((now - pipeline_started_at) * 1000),
+            )
+            stage_started_at = now
 
         def remaining_stage_budget(cap: float) -> float:
             return min(cap, max(
@@ -2555,6 +2568,7 @@ class LegalOrchestrator:
                     temporal_issue = temporal_issue_2 or temporal_issue
                     search_warnings = list(dict.fromkeys([*(search_warnings or []), *(warnings_2 or [])]))
 
+        mark_stage("initial_retrieval")
         period_version_comparison = None
         comparison_end_date = period_end or effective_date
         if period_start and period_start < comparison_end_date:
@@ -2660,6 +2674,7 @@ class LegalOrchestrator:
                         case_law_fulltext_issue = (
                             "Une décision CETAT consultée n'a pas satisfait tous les contrôles d'identifiant, de provenance et de texte intégral."
                         )
+        mark_stage("case_law")
         local_sources: list[dict] = []
         local_issue = None
         explicitly_selected_local_sources = list(additional_local_sources or [])
@@ -2772,6 +2787,7 @@ class LegalOrchestrator:
                     local_issue = "La recherche dans les documents de l'employeur n'a pas pu être exécutée."
 
 
+        mark_stage("local_documents")
         personal_sources: list[dict] = []
         if conn is not None and personal_user_id:
             try:
@@ -2836,6 +2852,7 @@ class LegalOrchestrator:
                     request_id, type(exc).__name__,
                 )
 
+        mark_stage("personal_documents")
         permanent_sources: list[dict] = []
         permanent_issue = None
         if conn is not None:
@@ -2932,6 +2949,7 @@ class LegalOrchestrator:
         else:
             permanent_issue = "Le corpus juridique permanent n'est pas connecté à cette analyse."
 
+        mark_stage("corpus_merge")
         # If the live CGFP article endpoint is unavailable, the indexed official
         # CGFP snapshot may support a bounded explanation for general questions.
         # It is never represented as a live Légifrance verification and is not
@@ -3173,6 +3191,7 @@ class LegalOrchestrator:
             decision["research_axis_relevant"] = _source_relevant_for_target(research_queries, decision, request.public_service)
             sources.append({**decision, "page_start": None, "page_end": None})
 
+        mark_stage("source_preparation")
         # First establish a deterministic, source-family-aware relevance baseline.
         # The semantic evaluator may refine relevance, but never legal admissibility,
         # citation integrity, temporal applicability or public-service scope.
@@ -3215,6 +3234,7 @@ class LegalOrchestrator:
         if partial_sources is not None:
             _save_public_documentary_sources(partial_sources, sources, request.question)
 
+        mark_stage("deterministic_relevance")
         # Activate semantic relevance triage after deterministic topic/versant
         # checks. It can restore a semantically relevant source or reject a
         # lexically misleading hit; downstream legal, temporal, citation and
@@ -3230,6 +3250,7 @@ class LegalOrchestrator:
             remaining_budget=remaining_stage_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS),
         )
 
+        mark_stage("semantic_relevance")
         # A direct request for the text/content of a numbered CGFP article is an
         # exact-reference lookup. If that article was not independently retrieved,
         # do not let lexical CGFP hits, unrelated decrees or CETAT metadata create
@@ -3265,6 +3286,7 @@ class LegalOrchestrator:
         # Classification is computed before the model call so the prompt receives
         # the legal-source family and the limitations attached to each document.
         sources = assess_source_set(sources)["sources"]
+        mark_stage("source_assessment")
         # Record why official candidates are excluded before the display filter
         # removes them. Logs contain IDs and reason codes only, never source text.
         _log_documentary_stage(request_id, "retrieved", sources)
