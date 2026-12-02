@@ -23,7 +23,7 @@ from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id
 from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, validate_answer_citations, validate_claim_evidence
-from .local_corpus import search_local_documents, local_document_temporal_status
+from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .article_lookup import missing_direct_article_reference
 from .legal_search_plan import (
     build_official_search_queries,
@@ -2640,6 +2640,31 @@ class LegalOrchestrator:
                             existing = local_hits_by_id.get(source_key)
                             if existing is None or float(query_hit.get("relevance") or 0) > float(existing.get("relevance") or 0):
                                 local_hits_by_id[source_key] = dict(query_hit)
+                    # Pending scans must not look like missing documents. Only
+                    # report an aggregate count, never unscanned text or titles.
+                    if not local_hits_by_id and not local_failed_queries:
+                        diagnostic_budget = remaining_stage_budget(1.0)
+                        if diagnostic_budget > 0.1:
+                            try:
+                                pending_count = await asyncio.wait_for(
+                                    count_pending_local_documents(
+                                        conn, organization_id,
+                                        str(request.collectivity_id),
+                                        research_queries,
+                                    ),
+                                    timeout=diagnostic_budget,
+                                )
+                                if pending_count:
+                                    local_issue = (
+                                        f"{pending_count} document(s) local(aux) correspondant "
+                                        "à la recherche attendent un contrôle de sécurité. "
+                                        "Leur contenu n'est pas utilisé pour une conclusion juridique."
+                                    )
+                            except Exception as exc:
+                                logger.info(
+                                    "Diagnostic documentaire local indisponible (request_id=%s, error_type=%s).",
+                                    request_id, type(exc).__name__,
+                                )
                     if local_failed_queries:
                         local_issue = (
                             "La recherche dans les documents locaux a échoué pour au moins une sous-question."
