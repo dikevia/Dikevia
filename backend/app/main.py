@@ -361,6 +361,11 @@ async def _log_active_corpus_inventory() -> None:
 async def lifespan(app: FastAPI):
     validate_runtime_configuration(settings)
     await open_pool(settings.database_url, settings.legal_corpus_ingest_database_url, settings.platform_admin_database_url)
+    if settings.app_env != "test":
+        logger.warning(
+            "DIKEVIA_PISTE_CONFIGURATION environment=%s configured=%s cetat_fulltext=%s",
+            legifrance.environment, legifrance.configured, settings.legifrance_cetat_fulltext_enabled,
+        )
     if settings.database_url:
         await assert_runtime_role_is_safe()
         if settings.app_env != "test":

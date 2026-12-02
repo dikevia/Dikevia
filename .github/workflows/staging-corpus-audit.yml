@@ -9,6 +9,10 @@ on:
         options:
           - vector-full
           - comparison-pilot
+      check_piste_production:
+        description: Run read-only probes with dedicated PISTE production credentials
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -78,6 +82,10 @@ jobs:
           with open("corpus-retrieval-pilot.json", encoding="utf-8") as handle:
               report = json.load(handle)
           print(json.dumps({key: report[key] for key in ("queries", "top_k", "as_of", "coverage", "relevance_metrics")}))
+          print(json.dumps({"family_title_probes": [
+              {"family": item["family"], "rank_at_k": item["rank_at_k"]}
+              for item in report["family_title_probes"]
+          ]}))
           PY
       - name: Upload public-reference retrieval report
         if: inputs.profile == 'comparison-pilot'
@@ -86,3 +94,20 @@ jobs:
           name: corpus-retrieval-pilot
           path: corpus-retrieval-pilot.json
           if-no-files-found: error
+  piste-production-audit:
+    if: inputs.check_piste_production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      LEGIFRANCE_ENVIRONMENT: production
+      LEGIFRANCE_CLIENT_ID: ${{ secrets.PISTE_PRODUCTION_CLIENT_ID }}
+      LEGIFRANCE_CLIENT_SECRET: ${{ secrets.PISTE_PRODUCTION_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install connector dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Probe production OAuth, CODE, LODA and CETAT
+        run: PYTHONPATH=backend python scripts/audit_piste_production.py

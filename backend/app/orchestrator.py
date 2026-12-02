@@ -298,11 +298,29 @@ def _build_answer_status_note(cited_sources: list[dict]) -> str:
 
 
 _TRACEABLE_SOURCE_TYPES = {
-    "LEGIFRANCE_API", "LEGIFRANCE_LODA",
-    "LEGIFRANCE_CETAT_SEARCH", "LEGIFRANCE_CETAT_FULL_TEXT",
+    "LEGIFRANCE_API", "LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "LEGIFRANCE_JORF",
+    "LEGIFRANCE_CETAT", "LEGIFRANCE_CETAT_SEARCH", "LEGIFRANCE_CETAT_FULL_TEXT",
     "CGFP_SNAPSHOT", "DILA_CIRCULAIRES", "OTHER_OFFICIAL",
+    "SERVICE_PUBLIC_PART", "INSTITUTIONAL_GUIDANCE",
 }
 _SOURCE_EXCLUSION_LOG_LIMIT = 40
+
+
+def _log_documentary_stage(request_id: str, phase: str, sources: list[dict]) -> None:
+    public_refs = []
+    private_or_context = 0
+    for source in sources:
+        if source.get("source_type") not in _TRACEABLE_SOURCE_TYPES or _is_private_test_source(source):
+            private_or_context += 1
+            continue
+        reference = re.sub(r"[^A-Za-z0-9._:-]", "", str(source.get("source_id") or ""))[:128]
+        if reference:
+            public_refs.append(f"{source['source_type']}:{reference}")
+    logger.warning(
+        "JURIS_DOCUMENTARY_STAGE request_id=%s phase=%s total=%d non_public_or_unlisted=%d public_refs=%s",
+        request_id, phase, len(sources), private_or_context, ",".join(public_refs[:20]),
+    )
+
 
 
 def _verified_source_exclusion_reason(source: dict) -> str | None:
@@ -334,7 +352,7 @@ def _log_source_exclusions(sources: list[dict], phase: str) -> None:
         if not isinstance(source, dict):
             continue
         source_type = str(source.get("source_type") or "").upper()
-        if source_type not in _TRACEABLE_SOURCE_TYPES:
+        if source_type not in _TRACEABLE_SOURCE_TYPES or _is_private_test_source(source):
             continue
         reason = _verified_source_exclusion_reason(source)
         if not reason:
@@ -3145,6 +3163,7 @@ class LegalOrchestrator:
         sources = assess_source_set(sources)["sources"]
         # Record why official candidates are excluded before the display filter
         # removes them. Logs contain IDs and reason codes only, never source text.
+        _log_documentary_stage(request_id, "retrieved", sources)
         _log_source_exclusions(sources, "pre_display_filter")
         # Hide topic-mismatched hits before early returns and user-facing rendering.
         sources = filter_irrelevant_sources_for_display(sources)
@@ -3511,6 +3530,10 @@ class LegalOrchestrator:
                         )
                         if isinstance(ai_result, AIAnalysisResult):
                             raw_ai_content = ai_result.content
+                            if ai_result.transmitted_source_ids is not None:
+                                transmitted = set(ai_result.transmitted_source_ids)
+                                ai_sources = [source for source in ai_sources if source.get("source_id") in transmitted]
+                                _log_documentary_stage(request_id, "transmitted", ai_sources)
                             ai_usage = {
                                 "provider": "gemini" if settings.ai_api_base_url and "generativelanguage.googleapis.com" in settings.ai_api_base_url else "openai_compatible",
                                 "model": ai_result.model,
@@ -3813,6 +3836,7 @@ class LegalOrchestrator:
             # Keep the source panel aligned with the inline [source:...] markers:
             # retrieval context not cited by a validated claim is not presented as a used source.
             sources = _sources_cited_in_answer(ai_answer, sources)
+            _log_documentary_stage(request_id, "cited", sources)
         else:
             sources = fallback_sources
 

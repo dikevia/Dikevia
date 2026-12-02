@@ -139,6 +139,7 @@ async def main() -> int:
                 JOIN legal_document_versions v ON v.document_id = d.id
                 LEFT JOIN legal_chunks c ON c.version_id = v.id
                 WHERE d.source_type = ANY($1::text[])
+                  AND coalesce(d.raw_metadata ->> 'private_test_only', 'false') != 'true'
                 GROUP BY d.id, v.id
                 ORDER BY d.source_type, d.source_id, v.version_key
                 """,

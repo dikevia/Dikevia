@@ -197,13 +197,14 @@ def test_fresh_schema_accepts_cgfp_snapshot_source_type():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("condition", "supported", "expected_status"), [
-    (None, True, "PARTIELLEMENT_VERIFIE"),
-    ("l’agent relève effectivement de la fonction publique territoriale", True, "CONDITIONNEL"),
-    ("l’agent relève effectivement de la fonction publique territoriale", False, "NON_VERIFIE"),
+@pytest.mark.parametrize(("condition", "supported", "transmitted", "expected_status"), [
+    (None, True, True, "PARTIELLEMENT_VERIFIE"),
+    (None, True, False, "NON_VERIFIE"),
+    ("l’agent relève effectivement de la fonction publique territoriale", True, True, "CONDITIONNEL"),
+    ("l’agent relève effectivement de la fonction publique territoriale", False, True, "NON_VERIFIE"),
 ])
 async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(
-    monkeypatch, condition, supported, expected_status,
+    monkeypatch, condition, supported, transmitted, expected_status,
 ):
     import app.orchestrator as module
 
@@ -253,9 +254,14 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(
             payload = json.loads(captured["raw"])
             payload["claims"][0]["condition"] = condition
             captured["raw"] = json.dumps(payload)
-        return captured["raw"]
+        from app.ai_provider import AIAnalysisResult
+        return AIAnalysisResult(
+            content=captured["raw"], model="test",
+            transmitted_source_ids=(source["source_id"],) if transmitted else (),
+        )
 
     async def verify_entailment(**kwargs):
+        assert transmitted, "A source excluded from the provider payload cannot support entailment"
         claim = kwargs["claims"][0]
         if condition:
             assert claim["condition"] == condition
@@ -302,7 +308,7 @@ async def test_orchestrator_uses_date_scoped_loda_texts_as_regulatory_sources(
     assert response.for_client(False).verification_status == (
         "PARTIELLEMENT_VERIFIE" if expected_status == "CONDITIONNEL" else expected_status
     )
-    if not supported:
+    if not supported or not transmitted:
         assert "Hypothèse conditionnelle" not in response.answer
         assert "[source:" not in response.answer
         return

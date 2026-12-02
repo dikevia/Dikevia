@@ -1,7 +1,9 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
-## Audit des classements documentaires
+## Audit de l’exploitation des sources
+
+- Inventaire de la base utilisée par Render, écarts de couverture, suivi de transmission et sondes PISTE dans `docs/quality/AUDIT_SOURCES_JURIS_2026-12-02.md`.
 
 - L’audit Neon exclut les sources réservées, exporte seulement les références et compare les modes lexical et hybride sur les 15 cas pilotes. Il mesure la couverture brute et les latences documentaires. Recall@k et MRR@k restent indéterminés jusqu’à réception de jugements humains. Voir `docs/quality/legal_embedding_parity.md`.
 

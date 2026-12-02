@@ -146,6 +146,45 @@ def public_reference(row) -> dict:
     return reference
 
 
+async def audit_source_families(conn, as_of: date, top_k: int) -> list[dict]:
+    from app.legal_corpus import search_legal_corpus
+
+    probes = await conn.fetch("""
+        SELECT DISTINCT ON (family) family, source_type, source_id, title
+        FROM (
+          SELECT
+            CASE WHEN d.document_kind='ADMIN_CASELAW' THEN
+              CASE WHEN lower(d.jurisdiction) LIKE '%conseil%tat%' THEN 'CE'
+                   WHEN lower(d.jurisdiction) LIKE '%cour%appel%' THEN 'CAA'
+                   WHEN lower(d.jurisdiction) LIKE '%tribunal%' THEN 'TA'
+                   ELSE 'ADMIN_CASELAW_OTHER' END
+            ELSE coalesce(d.source_key, d.source_type) END AS family,
+            d.source_type, d.source_id, d.title
+          FROM legal_documents d
+          WHERE coalesce(d.raw_metadata ->> 'private_test_only', 'false') != 'true'
+            AND length(d.title) BETWEEN 8 AND 500
+            AND EXISTS (
+              SELECT 1 FROM legal_document_versions v
+              JOIN legal_chunks c ON c.version_id=v.id AND c.content_kind='FULL_TEXT'
+              WHERE v.document_id=d.id
+                AND (v.valid_from IS NULL OR v.valid_from <= $1::date)
+                AND (v.valid_to IS NULL OR v.valid_to >= $1::date)
+            )
+        ) indexed_sources
+        ORDER BY family, source_id
+    """, as_of)
+    results = []
+    for probe in probes:
+        rows = await search_legal_corpus(conn, probe["title"], as_of, limit=top_k)
+        identity = _source_identity(dict(probe))
+        position = next((rank for rank, row in enumerate(rows, 1) if _source_identity(row) == identity), None)
+        results.append({
+            "family": probe["family"], "expected_reference": public_reference(probe),
+            "rank_at_k": position, "top_hits": [public_reference(row) for row in rows],
+        })
+    return results
+
+
 async def main(
     limit: int = 100, top_k: int = 5, *, method: str = "vector_only",
     pilot: bool = False, as_of: date | None = None, judgments_path: Path | None = None,
@@ -209,6 +248,8 @@ async def main(
                         "top_hits": [public_reference(row) for row in rows],
                     })
 
+            family_probes = await audit_source_families(conn, as_of, top_k) if method == "comparison" else []
+
         coverage = {}
         for name in methods:
             entries = [result for result in results if result["method"] == name]
@@ -236,6 +277,7 @@ async def main(
             "relevance_metrics": score_rankings(results, judgments, top_k),
             "human_judgments_provided": bool(judgments),
             "results": results,
+            "family_title_probes": family_probes,
         }, ensure_ascii=False, sort_keys=True))
         return 0
     finally:

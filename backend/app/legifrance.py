@@ -681,11 +681,15 @@ class LegifranceConnector:
             top_keys, result_count, sample_keys, identifier_samples, len(records),
         )
         output = []
+        consultation_failures = []
         for record in records:
-            identifier = record.get("_resolved_text_id") or self._first_value(
-                record, ("id", "idTexte", "id_text", "textId")
-            )
-            detail = await self._request("POST", "/consult/legiPart", json_body={"date": stamp, "textId": identifier})
+            identifier = record["_resolved_text_id"]
+            try:
+                detail = await self._request("POST", "/consult/legiPart", json_body={"date": stamp, "textId": identifier})
+            except LegifranceUnavailable as exc:
+                consultation_failures.append(exc)
+                logger.warning("PISTE_LODA_CONSULT_FAILED id=%s error_type=%s", identifier, type(exc).__name__)
+                continue
             returned_ids = [
                 raw_id.split("_", 1)[0]
                 for node in self._walk_dicts(detail)
@@ -745,6 +749,8 @@ class LegifranceConnector:
                     "date_filter": "DATE_VERSION",
                     "matching_consulted_id": identifier,
                     "api_method": "/consult/legiPart"}})
+        if records and len(consultation_failures) == len(records):
+            raise LegifranceUnavailable("Toutes les consultations LODA ont échoué.") from consultation_failures[0]
         return output
 
     async def search_code_articles(self, query: str, effective_date: date, *, code_name: str | None = None) -> list[dict]:
@@ -785,7 +791,7 @@ class LegifranceConnector:
             re.sub(r"[^A-Z0-9-]", "", requested_ref_match.group(1).upper())
             if requested_ref_match else None
         )
-        async def consult_one_article(article_id: str) -> dict | None:
+        async def consult_one_article(article_id: str) -> dict | LegifranceUnavailable | None:
             # The shared request semaphore already caps all PISTE traffic to
             # four requests; consultation can safely fan out without bypassing
             # any identifier, date or legal-reference checks.
@@ -793,12 +799,12 @@ class LegifranceConnector:
                 detail = await self._request(
                     "POST", "/consult/getArticle", json_body={"id": article_id},
                 )
-            except Exception as exc:
+            except LegifranceUnavailable as exc:
                 logger.warning(
                     "PISTE_GET_ARTICLE_FAILED id=%s error_type=%s",
                     article_id, type(exc).__name__,
                 )
-                return None
+                return exc
             returned_ids = self._find_article_ids(detail)
             text = self._extract_text(detail)
             # Temporary shape-only diagnostics: never log article text or credentials.
@@ -902,7 +908,9 @@ class LegifranceConnector:
         consulted = await asyncio.gather(
             *(consult_one_article(article_id) for article_id in article_ids),
         )
-        articles = [article for article in consulted if article is not None]
+        if consulted and all(isinstance(item, LegifranceUnavailable) for item in consulted):
+            raise LegifranceUnavailable("Toutes les consultations du code ont échoué.") from consulted[0]
+        articles = [article for article in consulted if isinstance(article, dict)]
         logger.warning(
             "DIKEVIA_DIAGNOSTIC PISTE_CODE_SEARCH_COMPLETE result_count=%d get_article_calls=%d",
             len(articles), get_article_calls,

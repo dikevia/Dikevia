@@ -70,6 +70,9 @@ PYTHONPATH=backend:scripts python scripts/audit_staging_vector_retrieval.py \
 
 Le workflow manuel **Dikévia — audit corpus juridique staging** propose aussi le
 profil `comparison-pilot`. Il conserve le rapport des 15 cas comme artefact GitHub.
+Le rapport inclut un test additionnel par famille présente dans l’index public.
+Ce test recherche le titre d’un document échantillonné et relève son rang.
+Il mesure la retrouvabilité du document sur son titre.
 
 Pour calculer Recall@k et MRR@k, fournir `--judgments` avec un objet JSON dont
 `status` vaut `HUMAN_VALIDATED` et dont `as_of` indique la date documentaire ISO. Son champ `cases` associe chaque identifiant de

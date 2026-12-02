@@ -331,6 +331,7 @@ class AIAnalysisResult:
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     total_tokens: int | None = None
+    transmitted_source_ids: tuple[str, ...] | None = None
 
 
 def _nonnegative_token_count(value):
@@ -541,6 +542,9 @@ def _usable_document_sources(sources, *, allow_local_documents: bool = False):
     )
     for source in sources:
         if not isinstance(source, dict):
+            continue
+        metadata = _as_mapping(source.get("raw_metadata"))
+        if source.get("private_test_only") or metadata.get("private_test_only"):
             continue
         # Local employer records are private tenant data: never send them to AI by default.
         is_local_document = source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}
@@ -1012,10 +1016,15 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
             total_tokens = prompt_tokens + completion_tokens
         model = data.get("model") if isinstance(data.get("model"), str) else settings.ai_model
+        wire_sources = json.loads(payload["messages"][1]["content"])["extraits_documentaires_valides"]
         return AIAnalysisResult(
             content=content.strip()[:24000], model=model[:160],
             prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
             total_tokens=total_tokens,
+            transmitted_source_ids=tuple(
+                source["identifiant_source"] for source in wire_sources
+                if isinstance(source.get("identifiant_source"), str)
+            ),
         )
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         _log_provider_failure("answer_generation", exc)

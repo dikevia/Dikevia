@@ -1119,3 +1119,46 @@ async def test_code_article_one_failed_consultation_does_not_discard_verified_si
     connector = LegifranceConnector(transport=httpx.MockTransport(handler))
     results = await connector.search_code_articles("article L712-12", date(2026, 12, 1))
     assert [row["source_id"] for row in results] == [ids[0]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_all", [False, True])
+async def test_loda_keeps_verified_siblings_and_distinguishes_total_consult_failure(monkeypatch, fail_all):
+    monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
+    monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
+    ids = ["LEGITEXT000000000001", "LEGITEXT000000000002"]
+
+    async def handler(request):
+        if request.url.path == "/api/oauth/token":
+            return httpx.Response(200, json={"access_token": "unit-token", "expires_in": 3600})
+        if request.url.path.endswith("/search"):
+            return httpx.Response(200, json={"results": [{"id": item, "titre": "Décret n° 2002-60"} for item in ids]})
+        selected = json.loads(request.content)["textId"]
+        if selected == ids[0] or fail_all:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"text": {"id": selected, "texte": "Règle réglementaire. " * 20}})
+
+    connector = LegifranceConnector(transport=httpx.MockTransport(handler))
+    if fail_all:
+        with pytest.raises(LegifranceUnavailable, match="Toutes les consultations LODA"):
+            await connector.search_regulatory_texts("décret n° 2002-60", date(2026, 12, 2))
+    else:
+        results = await connector.search_regulatory_texts("décret n° 2002-60", date(2026, 12, 2))
+        assert [row["source_id"] for row in results] == [ids[1]]
+
+
+@pytest.mark.asyncio
+async def test_code_search_reports_total_consult_failure_instead_of_empty_search(monkeypatch):
+    monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
+    monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
+
+    async def handler(request):
+        if request.url.path == "/api/oauth/token":
+            return httpx.Response(200, json={"access_token": "unit-token", "expires_in": 3600})
+        if request.url.path.endswith("/search"):
+            return httpx.Response(200, json={"results": [{"id": "LEGIARTI000000000001"}]})
+        return httpx.Response(503)
+
+    connector = LegifranceConnector(transport=httpx.MockTransport(handler))
+    with pytest.raises(LegifranceUnavailable, match="Toutes les consultations du code"):
+        await connector.search_code_articles("article L822-22", date(2026, 12, 2))
