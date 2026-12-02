@@ -382,3 +382,27 @@ def test_short_piste_article_requires_exact_consultation_and_date():
     assert not _live_code_citation_is_valid({**record, "official_source": False})
     assert not _live_code_citation_is_valid({**record, "requested_effective_date": "2026-12-01"})
     assert not _live_code_citation_is_valid({**record, "official_source_id": "LEGIARTI000000000001"})
+
+
+@pytest.mark.asyncio
+async def test_bounded_cgfp_discovery_preserves_completed_results(monkeypatch):
+    import asyncio
+    import app.orchestrator as module
+
+    calls = []
+    expected = {"results": [{"article": "L111-1"}]}
+
+    async def simulated_thread(function, query, **kwargs):
+        calls.append(query)
+        if query == "first":
+            return expected
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(module.asyncio, "to_thread", simulated_thread)
+    results = await module._bounded_cgfp_discovery(
+        ["first", "slow", "skipped"], budget_seconds=0.1,
+    )
+    assert results[0] == expected
+    assert isinstance(results[1], asyncio.TimeoutError)
+    assert isinstance(results[2], asyncio.TimeoutError)
+    assert calls == ["first", "slow"]
