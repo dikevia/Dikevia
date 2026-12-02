@@ -155,3 +155,28 @@ async def test_local_search_uses_exact_selected_collectivity_for_any_fpt_employe
     assert args[4] == selected_id
     assert args[1] == "temps de travail"
     assert len(args) == 5
+
+
+@pytest.mark.asyncio
+async def test_pending_local_document_diagnostic_is_count_only_and_tenant_scoped():
+    from app.local_corpus import count_pending_local_documents
+
+    conn = FakeConn([{"pending_count": 3}])
+    org = "00000000-0000-0000-0000-000000000001"
+    collectivity = "00000000-0000-0000-0000-000000000456"
+    assert await count_pending_local_documents(conn, org, None, ["temps de travail"]) == 0
+    assert conn.calls == []
+    assert await count_pending_local_documents(conn, org, collectivity, ["", "ab"]) == 0
+    assert conn.calls == []
+    assert await count_pending_local_documents(
+        conn, org, collectivity, ["temps de travail", "temps de travail", "congés"]
+    ) == 3
+    sql, args = conn.calls[0]
+    assert "dt.organization_id=$1::uuid" in sql
+    assert "d.collectivity_id=$2::uuid" in sql
+    assert "count(DISTINCT d.id)" in sql
+    assert "d.scan_status IN ('NOT_SCANNED','CLEAN')" in sql
+    assert "dv.scan_status IN ('NOT_SCANNED','CLEAN')" in sql
+    assert "extracted_text" not in sql
+    assert "d.title" not in sql
+    assert args == (org, collectivity, ["temps de travail", "congés"])
