@@ -265,6 +265,35 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  publish-commit-status:
+    # Publish a conventional commit status in addition to the Actions check.
+    # This job never checks out code, reads application secrets or deploys.
+    # Only pushes to the repository's main branch may publish this status.
+    if: ${{ always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: test-and-audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      statuses: write
+    steps:
+      - name: Publish CI outcome for the exact tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_OUTCOME: ${{ needs.test-and-audit.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$CI_OUTCOME" in
+            success) state=success ;;
+            failure) state=failure ;;
+            *) state=error ;;
+          esac
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f "state=$state" \
+            -f "context=dikevia/ci-test-and-audit" \
+            -f "description=CI test-and-audit: $CI_OUTCOME" \
+            -f "target_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
   embed-staging:
     name: Generate local legal embeddings (staging only)
     if: ${{ false }} # Retired: use legal-embeddings-staging.yml with explicit staging safeguards.
