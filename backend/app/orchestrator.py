@@ -264,9 +264,9 @@ def _documentary_source_cards(sources: list[dict], *, limit: int = 3) -> list[di
     return cards
 
 
-def _approved_local_documentary_section(sources: list[dict]) -> str:
+def _approved_local_documentary_cards(sources: list[dict]) -> list[dict]:
     """Return bounded, tenant-scoped excerpts without sending them to the model."""
-    lines = []
+    cards = []
     seen = set()
     for source in sources:
         identifier = str(source.get("source_id") or "")
@@ -276,7 +276,7 @@ def _approved_local_documentary_section(sources: list[dict]) -> str:
             or source.get("reference_role") != "FACTUAL_CONTEXT_ONLY"
             or source.get("claim_eligible") is not False
             or source.get("analysis_eligible") is not False
-            or source.get("semantic_relevance") == "UNRELATED"
+            or source.get("semantic_relevance") in {"UNRELATED", "BLOCKED_BY_TOPIC_GUARD"}
             or source.get("research_axis_relevant") is False
             or source.get("temporal_status") == "NOT_APPLICABLE_ON_REQUESTED_DATE"
             or source.get("validation_status") in {"REPEALED", "REPLACED", "INCOMPLETE"}
@@ -290,17 +290,39 @@ def _approved_local_documentary_section(sources: list[dict]) -> str:
         if not isinstance(excerpt, str) or not excerpt.strip():
             continue
         seen.add(identifier)
-        title = " ".join(str(source.get("title") or "Document local").split())[:200]
-        lines.append(f"• {title} : « {excerpt.strip()[:400]} »")
-        if len(lines) >= 3:
+        cards.append({
+            **{key: source[key] for key in (
+                "source_id", "source_type", "collectivity", "collectivity_code",
+                "temporal_status", "validation_status", "citation_integrity",
+            ) if key in source},
+            "title": " ".join(str(source.get("title") or "Document local").split())[:200],
+            "excerpt": excerpt.strip()[:400],
+            "reference_role": "FACTUAL_CONTEXT_ONLY",
+            "analysis_eligible": False,
+            "claim_eligible": False,
+        })
+        if len(cards) >= 3:
             break
-    if not lines:
+    return cards
+
+
+def _approved_local_documentary_section(sources: list[dict]) -> str:
+    cards = _approved_local_documentary_cards(sources)
+    if not cards:
         return ""
+    lines = [f"• {card['title']} : « {card['excerpt']} »" for card in cards]
     return (
         "\n\nDocuments internes de la collectivité — extraits documentaires approuvés "
         "par le fondateur, applicabilité à la situation à vérifier :\n"
         + "\n".join(lines)
     )
+
+
+def _merge_approved_local_cards(sources: list[dict], local_cards: list[dict]) -> list[dict]:
+    # Preserve the local source type in returned metadata so the existing
+    # per-request consent / history guard excludes these private assistant turns.
+    local_ids = {card["source_id"] for card in local_cards}
+    return [source for source in sources if source.get("source_id") not in local_ids] + local_cards
 
 
 def _save_public_documentary_sources(
@@ -3621,7 +3643,10 @@ class LegalOrchestrator:
                     "Les textes officiels récupérés ne permettent pas de répondre avec certitude sur ce point précis. Aucune conclusion juridique n'est formulée."
                     + _approved_local_documentary_section(sources)
                 ),
-                sources=_documentary_source_cards(sources, limit=len(sources)),
+                sources=_merge_approved_local_cards(
+                    _documentary_source_cards(sources, limit=len(sources)),
+                    _approved_local_documentary_cards(sources),
+                ),
                 missing_information=missing,
                 clarification_question=None,
             )
@@ -4214,6 +4239,7 @@ class LegalOrchestrator:
 
         # Approved archive excerpts stay in a separately labelled documentary
         # section, never in the provider payload or validated legal assertions.
+        approved_local_cards = _approved_local_documentary_cards(sources)
         answer += _approved_local_documentary_section(sources)
 
         # Apply the display filter after legal analysis and validation. The
@@ -4227,6 +4253,8 @@ class LegalOrchestrator:
             _log_documentary_stage(request_id, "cited", sources)
         else:
             sources = fallback_sources
+
+        sources = _merge_approved_local_cards(sources, approved_local_cards)
 
         # Keep full texts server-side for checks/analysis, but return only bounded
         # excerpts to the browser and conversation history.
