@@ -213,6 +213,26 @@ async def test_tenant_scoped_read_adapter_applies_all_rls_gucs_and_releases_conn
     assert configured[-1][2] == ("on",)
     assert "app.private_cig_corpus" in configured[-1][1]
 
+    # A hybrid query must continue scanning after date/access filtering.
+    events.clear()
+    hybrid_sql = "WITH vector_ranked AS (SELECT 1) SELECT 1"
+    await _TenantScopedReadConnection(Pool(), context).fetch(
+        hybrid_sql, "query", "", 12, "[1]",
+    )
+    configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
+    assert configured[-2:] == [
+        ("execute", "SET LOCAL hnsw.ef_search = 160", ()),
+        ("execute", "SET LOCAL hnsw.iterative_scan = strict_order", ()),
+    ]
+    assert events[-2:] == ["transaction_exit", "release"]
+
+    events.clear()
+    await _TenantScopedReadConnection(Pool(), context).fetch(
+        hybrid_sql, "query", "", 12, None,
+    )
+    configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
+    assert len(configured) == 2  # tenant RLS and private-corpus scope only
+
 
 def test_chat_orchestration_failure_response_is_safe_and_non_verified():
     from uuid import uuid4
