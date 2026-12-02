@@ -511,6 +511,10 @@ class _TenantScopedReadConnection:
     transaction; no database connection remains checked out during AI/network
     work between searches.
     """
+    # Each fetch owns an independent transaction and re-establishes the tenant
+    # context. Raw asyncpg connections must not opt in to concurrent fetches.
+    supports_parallel_corpus_reads = True
+
     def __init__(self, pool, ctx: TenantContext, *, include_private_cig: bool = False):
         self._pool = pool
         self._ctx = ctx
