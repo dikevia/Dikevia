@@ -1613,6 +1613,27 @@ JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS = 5.0
 JURIS_AI_GENERATION_TIMEOUT_SECONDS = 16.0
 JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS = 10.0
 JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS = 14.0
+JURIS_CGFP_DISCOVERY_TIMEOUT_SECONDS = 4.0
+
+
+async def _bounded_cgfp_discovery(queries: list[str], *, budget_seconds: float) -> list:
+    """Keep completed snapshot searches and bound the delay before live PISTE."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(0.0, budget_seconds)
+    results = []
+    for query in queries:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            results.append(asyncio.TimeoutError())
+            continue
+        try:
+            results.append(await asyncio.wait_for(
+                asyncio.to_thread(search_cgfp, query, limit=8),
+                timeout=remaining,
+            ))
+        except Exception as exc:
+            results.append(exc)
+    return results
 
 
 class LegalOrchestrator:
@@ -2005,14 +2026,10 @@ class LegalOrchestrator:
                         contextual_question, request.public_service,
                     ),
                 ]))[:12]
-            results_by_query = []
-            for query in cgfp_discovery_queries:
-                try:
-                    results_by_query.append(
-                        await asyncio.to_thread(search_cgfp, query, limit=8)
-                    )
-                except Exception as exc:
-                    results_by_query.append(exc)
+            results_by_query = await _bounded_cgfp_discovery(
+                cgfp_discovery_queries,
+                budget_seconds=remaining_stage_budget(JURIS_CGFP_DISCOVERY_TIMEOUT_SECONDS),
+            )
             merged: dict[str, dict] = {}
             detected_topics: list[str] = []
             failed_queries = []
