@@ -264,6 +264,45 @@ def _documentary_source_cards(sources: list[dict], *, limit: int = 3) -> list[di
     return cards
 
 
+def _approved_local_documentary_section(sources: list[dict]) -> str:
+    """Return bounded, tenant-scoped excerpts without sending them to the model."""
+    lines = []
+    seen = set()
+    for source in sources:
+        identifier = str(source.get("source_id") or "")
+        if (
+            source.get("source_type") != "LOCAL_DOCUMENT"
+            or source.get("founder_approved_text") is not True
+            or source.get("reference_role") != "FACTUAL_CONTEXT_ONLY"
+            or source.get("claim_eligible") is not False
+            or source.get("analysis_eligible") is not False
+            or source.get("semantic_relevance") == "UNRELATED"
+            or source.get("research_axis_relevant") is False
+            or source.get("temporal_status") == "NOT_APPLICABLE_ON_REQUESTED_DATE"
+            or source.get("validation_status") in {"REPEALED", "REPLACED", "INCOMPLETE"}
+            or not _citation_is_valid(source)
+            or (source.get("citation_integrity") or {}).get("verification_scope")
+                != "TENANT_FOUNDER_APPROVED_EXTRACTED_TEXT_HASH_BOUND"
+            or not identifier or identifier in seen
+        ):
+            continue
+        excerpt = source.get("excerpt")
+        if not isinstance(excerpt, str) or not excerpt.strip():
+            continue
+        seen.add(identifier)
+        title = " ".join(str(source.get("title") or "Document local").split())[:200]
+        lines.append(f"• {title} : « {excerpt.strip()[:400]} »")
+        if len(lines) >= 3:
+            break
+    if not lines:
+        return ""
+    return (
+        "\n\nDocuments internes de la collectivité — extraits documentaires approuvés "
+        "par le fondateur, applicabilité à la situation à vérifier :\n"
+        + "\n".join(lines)
+    )
+
+
 def _save_public_documentary_sources(
     checkpoint: list[dict], sources: list[dict], question: str,
 ) -> None:
@@ -3578,7 +3617,10 @@ class LegalOrchestrator:
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
                 diagnostic_reason="NO_ADMISSIBLE_SOURCE",
-                answer="Les textes officiels récupérés ne permettent pas de répondre avec certitude sur ce point précis. Aucune conclusion juridique n'est formulée.",
+                answer=(
+                    "Les textes officiels récupérés ne permettent pas de répondre avec certitude sur ce point précis. Aucune conclusion juridique n'est formulée."
+                    + _approved_local_documentary_section(sources)
+                ),
                 sources=_documentary_source_cards(sources, limit=len(sources)),
                 missing_information=missing,
                 clarification_question=None,
@@ -4169,6 +4211,10 @@ class LegalOrchestrator:
             clarification_question = clarification_for_hierarchical_report(contextual_question)
             if clarification_question:
                 answer = clarification_question
+
+        # Approved archive excerpts stay in a separately labelled documentary
+        # section, never in the provider payload or validated legal assertions.
+        answer += _approved_local_documentary_section(sources)
 
         # Apply the display filter after legal analysis and validation. The
         # earlier relevance guard already excluded explicitly unrelated sources
