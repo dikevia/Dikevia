@@ -456,6 +456,21 @@ def _build_versant_fallback_research(
     return [branch_query], [branch_query]
 
 
+def _prefer_deterministic_research(*, public_service: str, question_intent: str,
+                                   question: str, fallback_axes: list[str],
+                                   standalone: bool, definition: bool) -> bool:
+    """Reserve model calls for cases needing interpretation or uncertain retrieval.
+
+    This is only a search-routing decision; it never waives evidence validation.
+    A recognized short FPT definition has a deterministic legal search plan.
+    """
+    return (
+        public_service == "FPT" and question_intent == "GENERAL_INFORMATION"
+        and standalone and definition and 0 < len(question.strip()) <= 250
+        and len(fallback_axes) == 1 and question.count("?") <= 1
+    )
+
+
 def _build_targeted_cgfp_article_queries(question: str, public_service: str = "FPT") -> list[str]:
     """Return exact CGFP provisions for narrowly recognized FPT legal topics."""
     if str(public_service or "").upper() != "FPT":
@@ -2056,23 +2071,33 @@ class LegalOrchestrator:
         )
         research_plan = None
         planning_started_at = time.perf_counter()
-        try:
-            research_plan = await asyncio.wait_for(
-                plan_legal_research(
-                    question=contextual_question,
-                    employer=_effective_employer_for_versant(request.public_service, conversation_employer),
-                    facts_period=temporal_context,
-                    legal_context=legal_context,
-                    conversation_history=provider_history,
-                    **_provider_usage_kwargs(plan_legal_research, ai_usage_events),
-                ),
-                timeout=min(10.0, settings.ai_timeout_seconds),
-            )
-        except (AIProviderUnavailable, asyncio.TimeoutError) as exc:
-            logger.warning(
-                "Planification IA indisponible ou trop lente ; utilisation du plan déterministe (request_id=%s, error_type=%s).",
-                request_id, type(exc).__name__,
-            )
+        deterministic_first = _prefer_deterministic_research(
+            public_service=request.public_service, question_intent=question_intent,
+            question=contextual_question, fallback_axes=fallback_axes,
+            standalone=not (is_followup or current_period_provided or inherited_period_used
+                            or additional_local_sources or getattr(request, "local_document_ids", None)),
+            definition=legal_context.get("requested_response_mode") == "GENERAL_DEFINITION",
+        )
+        if deterministic_first:
+            logger.info("JURIS_PLANNING_SKIPPED request_id=%s reason=RECOGNIZED_DEFINITION", request_id)
+        else:
+            try:
+                research_plan = await asyncio.wait_for(
+                    plan_legal_research(
+                        question=contextual_question,
+                        employer=_effective_employer_for_versant(request.public_service, conversation_employer),
+                        facts_period=temporal_context,
+                        legal_context=legal_context,
+                        conversation_history=provider_history,
+                        **_provider_usage_kwargs(plan_legal_research, ai_usage_events),
+                    ),
+                    timeout=min(10.0, settings.ai_timeout_seconds),
+                )
+            except (AIProviderUnavailable, asyncio.TimeoutError) as exc:
+                logger.warning(
+                    "Planification IA indisponible ou trop lente ; utilisation du plan déterministe (request_id=%s, error_type=%s).",
+                    request_id, type(exc).__name__,
+                )
         log_retrieval_time("planning", planning_started_at)
         if research_plan is not None and research_plan.clarification_needed and not research_plan.queries:
             clarification = research_plan.clarification_needed
@@ -2108,7 +2133,10 @@ class LegalOrchestrator:
             )
         else:
             research_queries = fallback_queries
-            legal_context["strategie_recherche"] = "SECOURS_DETERMINISTE_MODELE_INDISPONIBLE"
+            legal_context["strategie_recherche"] = (
+                "DEFINITION_RECHERCHE_DETERMINISTE" if deterministic_first
+                else "SECOURS_DETERMINISTE_MODELE_INDISPONIBLE"
+            )
             legal_context["axes_recherche_documentaire"] = research_axes
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
@@ -2248,7 +2276,8 @@ class LegalOrchestrator:
                                 conn, query, effective_date,
                                 limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
                                 query_embedding=request.query_embedding,
-                                stage_cap=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS * 0.4 if queries else None,
+                                stage_cap=(JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS * (0.6 if concurrency == 2 else 0.4)
+                                           if queries else None),
                             )
                         else:
                             exact_cgfp_title = bool(re.fullmatch(
