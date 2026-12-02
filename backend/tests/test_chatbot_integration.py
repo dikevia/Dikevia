@@ -406,3 +406,30 @@ async def test_bounded_cgfp_discovery_preserves_completed_results(monkeypatch):
     assert isinstance(results[1], asyncio.TimeoutError)
     assert isinstance(results[2], asyncio.TimeoutError)
     assert calls == ["first", "slow"]
+
+
+@pytest.mark.asyncio
+async def test_bounded_case_law_consultations_keep_completed(monkeypatch):
+    import asyncio
+    import app.orchestrator as module
+
+    calls = []
+    expected = {"source_id": "fast", "text": "Décision consultée"}
+
+    async def consult(source_id):
+        calls.append(source_id)
+        if source_id == "fast":
+            return expected
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(module.case_law_connector, "consult", consult)
+    results = await module._bounded_case_law_consultations(
+        ["fast", "slow"], budget_seconds=0.1,
+    )
+    assert results[0] == expected
+    assert isinstance(results[1], asyncio.TimeoutError)
+    assert sorted(calls) == ["fast", "slow"]
+    calls.clear()
+    skipped = await module._bounded_case_law_consultations(["fast"], budget_seconds=0)
+    assert isinstance(skipped[0], asyncio.TimeoutError)
+    assert calls == []
