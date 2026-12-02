@@ -420,6 +420,42 @@ _gemini_quota_cooldowns: dict[str, float] = {}
 _gemini_quota_lock = threading.Lock()
 
 
+def _gemini_model_cooling_down(model: str | None) -> bool:
+    if not model:
+        return False
+    with _gemini_quota_lock:
+        if _gemini_quota_cooldowns.get(model, 0.0) > time.monotonic():
+            return True
+        _gemini_quota_cooldowns.pop(model, None)
+        return False
+
+
+def _gemini_retry_after_seconds(response) -> float:
+    """Honor valid HTTP Retry-After hints, without logging response data."""
+    from datetime import datetime, timezone
+    from email.utils import parsedate_to_datetime
+    import math
+
+    header = response.headers.get("Retry-After", "").strip()
+    if not header:
+        return 60.0
+    try:
+        delay = float(header)
+    except ValueError:
+        try:
+            target = parsedate_to_datetime(header)
+            if target.tzinfo is None:
+                target = target.replace(tzinfo=timezone.utc)
+            delay = (target - datetime.now(timezone.utc)).total_seconds()
+        except (ValueError, TypeError, OverflowError):
+            return 60.0
+    if not math.isfinite(delay) or delay <= 0:
+        return 60.0
+    # Keep a process-local bounded circuit breaker; do not retry sooner than
+    # the existing default, and allow daily quota-reset hints.
+    return min(86400.0, max(60.0, delay))
+
+
 async def _post_chat_completion(client, url: str, *, headers: dict, payload: dict, budget_seconds: float = 6.0):
     """Retry transient failures and fail over on model-specific capacity/quota errors.
 
@@ -441,15 +477,16 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
     response = None
     observed_timeout = None
     for model_index, (model, max_attempts) in enumerate(models):
-        if _is_gemini_provider() and model:
-            with _gemini_quota_lock:
-                if _gemini_quota_cooldowns.get(model, 0.0) > time.monotonic():
-                    logger.info("AI_PROVIDER_QUOTA_COOLDOWN model=%s", model)
-                    continue
-                _gemini_quota_cooldowns.pop(model, None)
-        # Reserve a share of the remaining budget for the configured fallback.
+        if _is_gemini_provider() and _gemini_model_cooling_down(model):
+            logger.info("AI_PROVIDER_QUOTA_COOLDOWN model=%s", model)
+            continue
+        # Reserve time only if an actual fallback is currently eligible.
+        # Otherwise the sole available model gets the whole remaining budget.
         model_deadline = deadline
-        if deadline is not None and model_index + 1 < len(models):
+        if deadline is not None and any(
+            not _gemini_model_cooling_down(candidate)
+            for candidate, _ in models[model_index + 1:]
+        ):
             now = time.monotonic()
             model_deadline = now + max(0.0, deadline - now) * 0.6
         request_payload = dict(payload)
@@ -506,8 +543,11 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 break
             if response.status_code == 429:
                 if _is_gemini_provider() and model:
+                    cooldown_until = time.monotonic() + _gemini_retry_after_seconds(response)
                     with _gemini_quota_lock:
-                        _gemini_quota_cooldowns[model] = time.monotonic() + 60.0
+                        _gemini_quota_cooldowns[model] = max(
+                            _gemini_quota_cooldowns.get(model, 0.0), cooldown_until,
+                        )
                 # Quota/rate limits are not transient on the same model. Do not
                 # spend another request retrying it; try only an explicit fallback.
                 if model_index + 1 < len(models):
