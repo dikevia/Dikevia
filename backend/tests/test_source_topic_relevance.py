@@ -829,3 +829,26 @@ def test_targeted_cgfp_leads_are_also_searched_in_local_index():
     assert "for query in queries:" in helper
     assert "asyncio.to_thread(search_cgfp, query, limit=8)" in helper
     assert "zip(cgfp_discovery_queries, results_by_query)" in source
+
+
+def test_normalized_topic_markers_preserve_original_matching():
+    import re
+    from app.fpt_scope import _TOPIC_FAMILIES, _fold
+
+    samples = [
+        "CET et congé de maladie ordinaire", "cet agent est en arrêt",
+        "RQTH, aménagement du poste", "droit syndical et congés",
+        "L. 822-3, demi-traitement", "congé longue maladie", "",
+        " ".join(marker for markers in _TOPIC_FAMILIES.values() for marker in markers),
+    ]
+    for value in samples:
+        folded = _fold(value)
+        padded = f" {folded} "
+        expected = {
+            family for family, markers in _TOPIC_FAMILIES.items()
+            if any(f" {_fold(marker)} " in padded for marker in markers)
+        }
+        if re.search(r"\\bCET\\b", value):
+            expected.add("LEAVE")
+        assert _matched_topic_families(value) == expected
+        assert _matched_topic_families(value, folded=folded) == expected
