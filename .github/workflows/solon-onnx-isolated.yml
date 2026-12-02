@@ -121,25 +121,15 @@ jobs:
                             "max_sequence_length": encoder.max_seq_length,
                             "pooling": str(encoder[1])}))
           PY
-      - name: Quantize with per-channel linear weights and rowwise embeddings
+      - name: Compress word embeddings only, then evaluate weight-only MatMul
         run: |
           /tmp/solon-onnx/bin/python - <<'PY'
           import numpy as np
           import onnx
           from onnx import helper, numpy_helper, TensorProto
-          from onnxruntime.quantization import quantize_dynamic, QuantType
           root = "/tmp/solon-onnx"
-          # Diagnostic control: keep the embeddings in float32.
-          quantize_dynamic(
-              root + "/model.fp32.onnx", root + "/model.linear8.onnx",
-              weight_type=QuantType.QInt8, per_channel=True,
-              op_types_to_quantize=["MatMul"],
-              extra_options={"MatMulConstBOnly": True},
-          )
-          # Preserve more information in the vocabulary table by assigning a
-          # symmetric int8 scale to each row. Dequantize only the selected tokens,
-          # not the whole embedding matrix. Leave other gathers unchanged.
-          model = onnx.load(root + "/model.linear8.onnx")
+          # Retain original float32 arithmetic: no activation quantization.
+          model = onnx.load(root + "/model.fp32.onnx")
           graph = model.graph
           init = {value.name: value for value in graph.initializer}
           candidates = []
@@ -185,8 +175,54 @@ jobs:
           del graph.node[:]
           graph.node.extend(nodes)
           onnx.checker.check_model(model)
-          onnx.save(model, root + "/model.rowwise8.onnx")
+          onnx.save(model, root + "/model.embedding8.onnx")
           print("Word embedding rowwise quantization applied:", list(quant.shape))
+          # Optional weight-only symmetric per-output-channel int8 compression.
+          # Dequantize constant weights before FP32 MatMul. Activation arithmetic
+          # stays FP32, unlike the failed dynamic activation quantization trials.
+          del model, graph, init, candidates, target, table, data, scales, quant, nodes
+          import gc
+          gc.collect()
+          model = onnx.load(root + "/model.embedding8.onnx")
+          graph = model.graph
+          init = {value.name: value for value in graph.initializer}
+          uses = {}
+          for node in graph.node:
+              for index, name in enumerate(node.input):
+                  uses.setdefault(name, []).append((node, index))
+          replacements = {}
+          for name, value in init.items():
+              if value.data_type != TensorProto.FLOAT or len(value.dims) != 2:
+                  continue
+              if not uses.get(name) or not all(
+                  n.op_type == "MatMul" and i == 1 for n, i in uses[name]
+              ):
+                  continue
+              weight = numpy_helper.to_array(value)
+              if weight.size < 4096:
+                  continue
+              scale = np.maximum(np.max(np.abs(weight), axis=0) / 127.0, 1e-12).astype(np.float32)
+              quantized = np.clip(np.rint(weight / scale[None, :]), -127, 127).astype(np.int8)
+              tag = "__solon_weight8_" + str(len(replacements))
+              names = [tag + "_q", tag + "_s", tag + "_z"]
+              graph.initializer.extend([
+                  numpy_helper.from_array(quantized, names[0]),
+                  numpy_helper.from_array(scale, names[1]),
+                  numpy_helper.from_array(np.zeros(scale.shape, dtype=np.int8), names[2]),
+              ])
+              replacements[name] = (
+                  value, helper.make_node("DequantizeLinear", names, [name], axis=1)
+              )
+          if not replacements:
+              raise RuntimeError("No constant MatMul weights identified")
+          for value, _ in replacements.values():
+              graph.initializer.remove(value)
+          original_nodes = list(graph.node)
+          del graph.node[:]
+          graph.node.extend([node for _, node in replacements.values()] + original_nodes)
+          onnx.checker.check_model(model)
+          onnx.save(model, root + "/model.weight8.onnx")
+          print("Weight-only constant MatMul tensors:", len(replacements))
           PY
       - name: Measure all ONNX formats in separate CPU processes
         run: |
@@ -232,7 +268,9 @@ jobs:
               np.linalg.norm(reference, axis=1) * norms)
           count = len(output) // 2
           ref_rank = np.argsort(-(reference[count:] @ reference[:count].T), axis=1)
-          new_rank = np.argsort(-(output[count:] @ output[:count].T), axis=1)
+          # Production corpus vectors were generated with FP32 Solon Base:
+          # compressed query vectors must retrieve the original document vectors.
+          new_rank = np.argsort(-(output[count:] @ reference[:count].T), axis=1)
           report = {
               "mode": mode, "bytes": os.path.getsize(path),
               "load_ms": round(load_ms, 2), "first_ms": round(first_ms, 2),
@@ -252,13 +290,14 @@ jobs:
               stream.write("## " + mode + " — isolated synthetic parity\n\n")
               stream.write("```json\n" + json.dumps(report, indent=2) + "\n```\n")
           # Provisional engineering thresholds, not legal or Android certification.
-          if float(cosine.min()) < (0.999 if mode == "fp32" else 0.98):
+          if (float(cosine.min()) < (0.999 if mode == "fp32" else 0.98)
+                  or report["top1_agreement"] < 1.0 or report["mean_top3_overlap"] < 0.95):
               raise RuntimeError("Provisional numerical parity threshold not met")
           PY
           /tmp/solon-onnx/bin/python /tmp/solon-onnx/measure.py fp32
-          linear_status=0
-          rowwise_status=0
-          /tmp/solon-onnx/bin/python /tmp/solon-onnx/measure.py linear8 || linear_status=$?
-          /tmp/solon-onnx/bin/python /tmp/solon-onnx/measure.py rowwise8 || rowwise_status=$?
-          echo "Diagnostic linear-only exit=$linear_status; rowwise exit=$rowwise_status"
-          exit "$rowwise_status"
+          embedding_status=0
+          weight_status=0
+          /tmp/solon-onnx/bin/python /tmp/solon-onnx/measure.py embedding8 || embedding_status=$?
+          /tmp/solon-onnx/bin/python /tmp/solon-onnx/measure.py weight8 || weight_status=$?
+          echo "Embedding-only exit=$embedding_status; weight-only exit=$weight_status"
+          if [ "$embedding_status" -ne 0 ] && [ "$weight_status" -ne 0 ]; then exit 1; fi
