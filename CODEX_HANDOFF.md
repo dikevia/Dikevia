@@ -1,0 +1,60 @@
+# Dikévia — reprise technique Codex
+État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
+
+## Mission et contraintes du propriétaire
+Développer une bêta fiable d'assistance juridique pour la fonction publique, prioritairement territoriale et représentants syndicaux. Agir en architecte senior IA/RAG/NLP, PostgreSQL/pgvector, Python/FastAPI et SI juridique. Priorité à Juris, pas de nouvelles fonctionnalités accessoires. Gratuité intégrale pendant la bêta : aucun changement de plan, aucune activation payante, aucun TinyFish. Préserver les données, l'isolation des organisations, l'accès fondateur gratuit illimité, le pilote de cinq utilisateurs (5 questions/jour, 30 jours). Ne pas supprimer de données ni exposer de secrets ou de documents à accès restreint. Corrections ordinaires non destructives autorisées sans confirmation intermédiaire. Respecter les approbations imposées par les outils. Si blocage, le documenter, travailler sur une tâche indépendante sûre, puis revenir au blocage. Éviter les modifications concurrentes avec les autres agents.
+
+## Architecture actuelle
+- Dépôt dikevia/Dikevia, branche main. Backend FastAPI et interface web sur un service Render gratuit dikevia-vector-beta-staging (déploiement manuel après CI). Android natif Compose / AppAuth / Retrofit, Auth0 OIDC Google. Le backend est commun aux clients.
+- Neon PostgreSQL production, recherche hybride lexicale GIN et pgvector HNSW, embeddings 384 dimensions sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2, fusion RRF. Au dernier comptage réel : 5 222 documents juridiques, 8 802 passages FULL_TEXT, 8 802 avec embedding_384 et 8 802 avec search_vector. Ce sont des passages, pas autant de documents. Le comptage ne prouve ni pertinence ni applicabilité.
+- Sources : CGFP local, PISTE Légifrance (CODE/LODA/CETAT), jurisprudence administrative, référentiels institutionnels et professionnels, documents locaux sous contrôle d'accès. Ne pas promouvoir les guides, métadonnées ou sources privées au rang de preuves normatives. Séparer provenance, pertinence et applicabilité.
+- Gemini gratuit, modèles et fallbacks autorisés uniquement. Pas de changement de fournisseur payant.
+
+## État de livraison
+Vérifier à chaque reprise le HEAD effectif, la CI pour ce SHA exact, le statut Render et les opérations concurrentes. Ne jamais supposer que le dernier commit est en production.
+- Version Render confirmée live : b60e1a79bbe4e0a86d5c3a989e6aa0966fa5ae82, déploiement dep-dc7lsqajnfac73a9999g terminé à 00:55:58 le 2 décembre, CI verte (capture utilisateur, 2 min 36 s).
+- HEAD applicatif avant ce document : fdd771ba138843d4e879eb864105e2da41145e42. CI non confirmée ; ne pas déployer à l'aveugle. Le connecteur GitHub utilisé précédemment ne liste que les runs liés aux PR. Une réponse vide n'est pas une CI verte ni une CI échouée. Utiliser les capacités CI disponibles dans l'environnement Codex.
+- Dernière CI dont le nombre exact de tests est documenté : 1 762 réussis sur a9b76cdf88eecbeb86ae988de8a37ab6cd73c1ac. Ne pas attribuer ce résultat aux commits plus récents.
+- Android build #172 vert : limitation attente embedding natif 90 s -> 2,5 s. C'est un plafond d'attente, pas une mesure de vitesse réelle x36. Installation exacte de la dernière APK non confirmée.
+- Aucun benchmark juridique validé de la dernière version, aucun taux de fiabilité démontré.
+
+## Corrections récentes
+- 039099d : borne d'attente embedding Android à 2,5 s.
+- e24b834 / c92c885 : budget partagé des tentatives Gemini et test du fallback.
+- c13e93a / 08f6c65 : suppression du verrou lexical sur le classement vectoriel, test des filtres conservés.
+- b1c83e0 : réglage HNSW ef_search=160 sur la requête concernée ; vérifier effet réel.
+- ca131ad / ee349ad : regroupement des appels de contexte RLS et test.
+- 6785f0e / 5edf73c : parallélisation Neon/PISTE et bornage du budget vectoriel.
+- 33e416f / 907cfde / 5dcf802 : planification IA, langage naturel, clarification seulement si recherche utile impossible, correction de contradictions sur le champ d'application.
+- b4b6084 / d8bcc68 / 0572444 / 68707e4 / 68ba2a8 / b06bc9a / 418f5d0 / d6a6bf0 : axes et pistes documentaires conservés en cas de réponse non vérifiée ou timeout, extraits publics bornés, tests partiels. La préservation des sources intervient encore tardivement.
+- 3d80cde : prompt de génération conditionnelle (ne pas supposer les faits manquants).
+- b60e1a7 : préfixe visuel « Hypothèse conditionnelle » après validation, basé sur formulations explicites ; ne constitue pas un quatrième statut juridique.
+- cf8729f : test de rendu conditionnel et conservation des citations.
+- 6d49a05 : contrôle d'intégrité des citations ajouté au parcours de restitution documentaire normal.
+- 732fb2f : autorise une tentative d'inférence bornée après un statut catalogue UNAVAILABLE ; les refus explicites restent bloquants.
+- fdd771b : paramétrage du test du parcours génération avec catalogue AVAILABLE/UNAVAILABLE.
+Les quatre derniers commits applicatifs après b60e1a7 restent à valider en CI et à déployer.
+
+## Ordre de travail
+D'abord terminer les corrections proches de l'achèvement, à faible risque, avec tests et validation :
+1. Vérifier la CI du HEAD, réparer les échecs, déployer après réussite, confirmer live.
+2. Harmoniser les contrôles d'intégrité et la conservation des résultats intermédiaires dans tous les parcours de secours. Ajouter tests d'absence de fuite, absence de promotion de preuve, citation exacte, timeout avant/après collecte.
+3. Corriger l'admission des sources locales réellement admissibles : examiner le cas usable_general_guidance et les gardes de génération dans orchestrator.py. Ne jamais élargir aveuglément les critères probatoires.
+4. Supprimer les attentes inutiles et harmoniser les budgets Android/backend/fournisseur, sans affaiblir les contrôles juridiques.
+
+Puis reprendre les chantiers dans l'ordre de l'audit, clôture complète avant le suivant sauf dépendance ou blocage :
+1. Raisonnement et validation juridique graduée : une proposition indépendante par règle/condition/exception ; condition structurée explicite, preuve exacte et entailment de la proposition entière ; distinguer incertitude sur faits et incertitude sur droit. Le validateur conserve déjà les claims indépendamment admissibles (valid=bool(validated)); ne pas refaire cette fonction ni relâcher ses exigences. Statut CONDITIONNEL distinct encore absent du Literal AskResponse. Inspecter API, stockage, contraintes SQL, web et Android avant migration ; maintenir compatibilité des clients existants, pas de promotion abusive de statut. Tester cas mixtes, conditions absentes, conditions non prouvées, citations fausses, dates/champs incompatibles.
+2. Compréhension générale : planification sémantique réellement générique, formulation familière, fautes, mécanismes implicites, plusieurs régimes possibles, relances et mémoire utile. Réduire dépendance aux axes déterministes obligatoires et aux rustines NBI/RQTH/IFSE. Les pistes de recherche ne sont pas des preuves.
+3. Exploitation intégrale du corpus : recherche hybride, reranking juridique, accès simultané aux sources, exploitation des résultats locaux admissibles sans attente inutile de PISTE, isolation maintenue. Vérifier couverture et pertinence par type de source, Recall@k/MRR sur cas représentatifs.
+4. Performances : réduire les appels IA successifs lorsque possible, éviter le contrôle catalogue bloquant, planification et recherche concurrentes, restitution partielle utile, budgets globaux et traces par étape. Ne pas confondre timeout configuré et latence mesurée. Conserver validation indépendante des conclusions. Éviter les caches inter-organisations ou versions obsolètes.
+5. Contrôles Android, sécurité, accès fondateur et pilote. Vérifier réellement APK, contrat API, authentification, isolation, anonymisation et limites RGPD. Ne pas déclarer conformité sans preuves.
+6. Recette sur mini-jeu de questions puis benchmark 100 questions représentatives et revue juridique humaine. Objectifs : >=93 % de réponses juridiquement correctes, 0 erreur grave ou source inventée sur benchmark, <1 % timeout, 2–5 s définition, 5–12 s question courante, 15–25 s complexe. Mesurer aussi abstentions utiles, couverture, pertinence et latences p50/p95. Ces objectifs ne sont pas atteints ou démontrés à ce jour.
+
+## Points d'inspection prioritaires
+backend/app/orchestrator.py (~3700 lignes), ai_provider.py, legal_assurance.py, legal_search_plan.py, legal_corpus.py, schemas.py, main.py ; backend/tests/test_chatbot_integration.py, test_v330_legal_preparation.py, test_ai_provider_gemini_fallback.py.
+Le budget de travail orchestrateur est 56 s, plafond externe 65 s ; plafonds PISTE 18 s, index 14 s, relevance 5 s, génération 16 s, entailment 10 s. Ces étapes ne sont pas toutes parallèles. Un échantillon historique de logs du 1er décembre a montré de nombreux timeouts et des réponses NON_VERIFIE ; ne pas extrapoler à la dernière version. Refaire mesures après déploiement. 
+Cas de régression emblématique : agent déclarant une chute au travail et 92 jours d'arrêt, demandant s'il passe à demi-traitement. Juris retrouvait notamment L822-22 CGFP mais ne formulait pas la réponse. Règle à vérifier dans les textes applicables : maintien intégral du traitement pour fonctionnaire bénéficiant du CITIS, sans présumer la reconnaissance, le statut ou le régime indemnitaire ; régime contractuel à distinguer. Ne pas coder une exception spécifique à cette question.
+Vérifier les migrations réellement présentes sur la base utilisée par Render avant toute migration (possible divergence historique observée sur neondb ; non confirmée). Aucune opération destructive. Vérifier les filtres privés dans les deux branches de recherche.
+
+## Discipline de livraison
+Lire les instructions existantes du dépôt (AGENTS.md si présent), examiner les commits et diffs avant de modifier. Écrire des tests ciblés, exécuter tests et audits, vérifier CI du SHA exact, déployer après succès, contrôler live et faire une recette réelle. Noter précisément ce qui est implémenté / testé / déployé / validé. Ne jamais déclarer une fonctionnalité terminée faute de preuve. Ne pas inventer de résultats. Maintenir le suivi de ces chantiers, coordonner le travail avec tout agent déjà actif. Aucun identifiant secret dans ce document.
