@@ -1232,3 +1232,43 @@ async def test_code_search_reports_total_consult_failure_instead_of_empty_search
     connector = LegifranceConnector(transport=httpx.MockTransport(handler))
     with pytest.raises(LegifranceUnavailable, match="Toutes les consultations du code"):
         await connector.search_code_articles("article L822-22", date(2026, 12, 2))
+
+
+@pytest.mark.asyncio
+async def test_search_429_cooldown_preserves_direct_consultation(monkeypatch):
+    monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
+    monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
+    searches = 0
+
+    def handler(request):
+        nonlocal searches
+        if request.url.path == "/api/oauth/token":
+            return httpx.Response(200, json={"access_token": "unit-token", "expires_in": 3600})
+        if request.url.path.endswith("/search"):
+            searches += 1
+            if searches == 1:
+                return httpx.Response(429, headers={"Retry-After": "120"})
+            return httpx.Response(200, json={"results": []})
+        if request.url.path.endswith("/consult/getArticle"):
+            return httpx.Response(200, json={"article": {"id": ARTICLE_ID}})
+        return httpx.Response(404)
+
+    connector = LegifranceConnector(transport=httpx.MockTransport(handler))
+    with pytest.raises(LegifranceUnavailable, match="429"):
+        await connector._request("POST", "/search")
+    import time
+    assert connector._search_quota_until - time.monotonic() > 110
+    with pytest.raises(LegifranceUnavailable, match="429"):
+        await connector._request("POST", "/search")
+    assert searches == 1
+    assert (await connector._request("POST", "/consult/getArticle"))["article"]["id"] == ARTICLE_ID
+    connector._search_quota_until = 0.0
+    assert await connector._request("POST", "/search") == {"results": []}
+    assert searches == 2
+
+
+@pytest.mark.parametrize("header, expected", [(None, 60), ("bad", 60), ("120", 120), ("0", 1)])
+def test_piste_search_retry_delay(header, expected):
+    from app.legifrance import _search_retry_delay
+    headers = {"Retry-After": header} if header is not None else {}
+    assert _search_retry_delay(httpx.Response(429, headers=headers)) == expected
