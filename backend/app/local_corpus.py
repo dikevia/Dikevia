@@ -14,6 +14,21 @@ from typing import Any
 from .config import settings
 
 
+# The marker is written only by the controlled archive approval operation.
+# It binds the original file and the exact extracted text, not an AV result.
+_FOUNDER_TEXT_APPROVAL_SQL = """
+    d.document_type='LOCAL_REFERENCE'
+    AND d.scan_status='NOT_SCANNED' AND dv.scan_status='NOT_SCANNED'
+    AND c.code='VILLE_SAINT_ETIENNE'
+    AND d.scan_engine=dv.scan_engine
+    AND d.scan_engine=(
+        'TRUSTED_SOURCE_IMPORT:SAINT_ETIENNE_ARCHIVE:FOUNDER_TEXT_V1:'
+        || btrim(d.sha256) || ':' || encode(digest(dt.extracted_text, 'sha256'), 'hex')
+    )
+    AND d.validation_status NOT IN ('REPEALED','REPLACED','INCOMPLETE')
+"""
+
+
 def local_document_temporal_status(
     effective_from: date | str | None,
     effective_to: date | str | None,
@@ -47,7 +62,7 @@ async def search_local_documents(
     limit: int = 5,
     collectivity_id: str | None = None,
 ) -> list[dict]:
-    """Search clean, extracted local documents in exactly one selected tenant collectivity."""
+    """Search scanned documents or explicitly approved, immutable archive text in one tenant collectivity."""
     if not collectivity_id:
         return []
     query = query.strip()
@@ -60,10 +75,11 @@ async def search_local_documents(
 
     trusted_staging = bool(settings.trusted_source_documents_enabled and settings.app_env != "production")
     rows = await conn.fetch(
-        """
+        f"""
         SELECT d.id, d.title, d.document_type, d.official_number, d.official_url,
                d.adopted_at, d.published_at, d.effective_from, d.effective_to,
                d.validation_status, d.sha256, d.scan_status,
+               COALESCE(({_FOUNDER_TEXT_APPROVAL_SQL}), false) AS founder_approved_text,
                dt.sha256 AS extracted_sha256, dt.extraction_status,
                c.name AS collectivity_name, c.code AS collectivity_code,
                ts_rank(dt.search_vector, plainto_tsquery('french', $2)) AS relevance,
@@ -90,6 +106,7 @@ async def search_local_documents(
             OR ($4::boolean AND d.scan_status='NOT_SCANNED'
                 AND dv.scan_status='NOT_SCANNED'
                 AND d.validation_note LIKE 'TRUSTED_SOURCE_UNSCANNED:%')
+            OR ({_FOUNDER_TEXT_APPROVAL_SQL})
           )
           AND c.id=$5::uuid
         ORDER BY relevance DESC, d.published_at DESC NULLS LAST
@@ -117,8 +134,15 @@ async def search_local_documents(
         # Strip only those presentation markers so exact evidence quotes and
         # the user-facing excerpt contain the underlying document text.
         excerpt = re.sub(r"</?b>", "", row["excerpt"] or "", flags=re.IGNORECASE)
+        approved_text = row.get("founder_approved_text") is True and hash_matches
         results.append({
             "source_type": "LOCAL_DOCUMENT",
+            **({
+                "founder_approved_text": True,
+                "reference_role": "FACTUAL_CONTEXT_ONLY",
+                "claim_eligible": False,
+                "analysis_eligible": False,
+            } if approved_text else {}),
             "source_id": f"LOCAL-DOC:{row['id']}",
             "title": row["title"],
             "document_kind": "LOCAL_DOCUMENT",
@@ -140,7 +164,11 @@ async def search_local_documents(
             "relevance": float(row["relevance"]),
             "citation_integrity": {
                 "valid": hash_matches and row["extraction_status"] == "EXTRACTED",
-                "verification_scope": ("TENANT_DOCUMENT_SHA256_AND_CLEAN_SCAN" if row["scan_status"] == "CLEAN" else "TENANT_DOCUMENT_SHA256_TRUSTED_SOURCE_UNSCANNED_STAGING"),
+                "verification_scope": (
+                    "TENANT_FOUNDER_APPROVED_EXTRACTED_TEXT_HASH_BOUND" if approved_text
+                    else "TENANT_DOCUMENT_SHA256_AND_CLEAN_SCAN" if row["scan_status"] == "CLEAN"
+                    else "TENANT_DOCUMENT_SHA256_TRUSTED_SOURCE_UNSCANNED_STAGING"
+                ),
                 "document_hash_matches_text_record": hash_matches,
             },
         })
