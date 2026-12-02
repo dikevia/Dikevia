@@ -1242,6 +1242,21 @@ def select_required_research_axes(deterministic_axes: list[str] | None) -> list[
     return selected
 
 
+def unique_research_queries(queries: list[str], *, excluding: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """Keep the original wording of each distinct French legal search."""
+    seen = {_fold(query) for query in excluding}
+    result = []
+    for query in queries:
+        if not isinstance(query, str):
+            continue
+        normalized = " ".join(query.split())[:500]
+        key = _fold(normalized)
+        if key and key not in seen:
+            seen.add(key)
+            result.append(normalized)
+    return result
+
+
 def merge_ai_and_fallback_research_queries(
     ai_queries: list[str],
     fallback_queries: list[str],
@@ -1257,16 +1272,8 @@ def merge_ai_and_fallback_research_queries(
     queries priority.
     """
     limit = max(1, min(int(max_queries), 8))
-    primary = list(dict.fromkeys(
-        " ".join(str(query or "").split())[:500]
-        for query in (ai_queries or [])
-        if isinstance(query, str) and query.strip()
-    ))
-    fallback = list(dict.fromkeys(
-        " ".join(str(query or "").split())[:500]
-        for query in (fallback_queries or [])
-        if isinstance(query, str) and query.strip()
-    ))
+    primary = unique_research_queries(ai_queries or [])
+    fallback = unique_research_queries(fallback_queries or [])
     if not primary:
         return fallback[:limit]
     if not fallback:
@@ -1278,14 +1285,4 @@ def merge_ai_and_fallback_research_queries(
     reserved = (fallback[1:2] or fallback[:1]) if reserve_count else []
     primary_budget = limit - reserve_count
     ordered = [*primary[:primary_budget], *reserved, *primary[primary_budget:], *fallback[1:], *fallback[:1]]
-    merged: list[str] = []
-    seen: set[str] = set()
-    for query in ordered:
-        key = query.casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        merged.append(query)
-        if len(merged) >= limit:
-            break
-    return merged or fallback[:limit]
+    return unique_research_queries(ordered)[:limit]

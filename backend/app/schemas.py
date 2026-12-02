@@ -95,6 +95,7 @@ class AskResponse(BaseModel):
     # Internal metering data; excluded from every public API serialization.
     ai_usage: dict | None = Field(default=None, exclude=True)
     ai_usage_events: list[dict] = Field(default_factory=list, exclude=True)
+    diagnostic_reason: str | None = Field(default=None, exclude=True)
 
     def for_client(self, supports_conditional_status: bool) -> "AskResponse":
         if self.verification_status == "CONDITIONNEL" and not supports_conditional_status:

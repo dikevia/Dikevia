@@ -1,13 +1,21 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Vérifications de la reprise à partir de `0639b219`
+
+- Render a confirmé le statut `CONDITIONNEL` dans le contrat des clients qui en déclarent la prise en charge. La décision repose sur une condition structurée conservée après la validation de la citation et le contrôle contradictoire. L’API historique conserve `PARTIELLEMENT_VERIFIE`. Le nouveau web affiche « Sous condition » et l’historique conserve les deux représentations.
+- L’empreinte de connexion loguée par le processus Render de `0f5d4c76` correspond à `neondb` sur Neon `dikevia-corpus-ingestion-test` (`br-billowing-haze-bd5a1cns`). La table de quota existe sur cette base. La migration 033 est enregistrée, et la politique RLS par utilisateur est active et forcée. `BETA_MAX_USERS=1` est le plafond distinct d’admission des comptes. La facturation est désactivée.
+- Deux abstentions antérieures à la reprise apparaissent dans les journaux Render accessibles, à 38,5 s et 48,2 s. Les deux traces montrent l’expiration de la recherche Neon, des échecs PISTE et un démarrage de génération sans étape contradictoire enregistrée. Le motif final et les codes HTTP PISTE sont absents de ces traces historiques. Les journaux de diagnostic de la reprise rendent ces cas distinguables sans enregistrer le contenu des questions.
+- La recherche Neon conserve les lots déjà obtenus à l’expiration d’une requête. L’affinage écarte les variantes orthographiques des axes déjà traités et réutilise les réponses PISTE reçues pour une même recherche. Le corpus réévalué lors d’une relance utilise la question résolue à partir du contexte de ce tour. Les gardes juridiques restent actives après le classement documentaire.
+- La collecte de réponses authentifiées et l’ouverture de l’APK sur un appareil restent à confirmer. Les références FPT et les résultats du benchmark attendent une revue juridique humaine.
+
 ## Vérifications de la reprise du 2 décembre
 
 - À 00 h 55 UTC, `/ready` confirmait `b4d4e5b53b9894d2f9e5dd5134b202ea2f0822c5` sur Render (`dep-dc7moj95efls73dum8eg`). La CI de ce SHA a réussi 1 775 tests, dont les tests PostgreSQL RLS et pgvector. Un appel de chat sans session a reçu HTTP 401.
 - Les réponses de secours conservent les pistes publiques recueillies et limitent les citations aux passages dont l’intégrité et la pertinence directe sont établies. Les hypothèses factuelles structurées sont incluses dans la proposition entière soumise à l’entailment. Le champ API `verification_status` conserve ses trois valeurs.
 - Le budget PISTE est partagé par les appels et les résultats terminés sont conservés lorsqu’un autre appel expire. Les plans sémantiques contenant des requêtes exploitables poursuivent la recherche. Les réponses JSONL du collecteur sont directement utilisables pour la revue et le collecteur résume leurs latences p50 et p95.
 - La branche Neon `production`, base `neondb`, compte 5 222 documents et 8 802 passages FULL_TEXT, tous dotés d’un vecteur lexical et d’un embedding 384 dimensions. GIN et HNSW sont présents. Un plan de recherche vectorielle isolé utilise l’index HNSW 384.
-- Dans cette base, `chat_daily_question_usage` est absente et le registre ne contient ni 030 ni 033. L’identité de la base utilisée par Render reste à confirmer avant migration.
+- Dans cette base, `chat_daily_question_usage` est absente et le registre ne contient ni 030 ni 033. Ce relevé historique concerne la branche Neon `production`.
 - Le build Android #173 a produit deux APK de débogage dont les signatures ont été vérifiées. La recette sur appareil et la collecte authentifiée restent ouvertes. Les références FPT attendent la revue juridique humaine.
 
 ## Mission et contraintes du propriétaire

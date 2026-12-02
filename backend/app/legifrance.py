@@ -206,10 +206,12 @@ class LegifranceConnector:
                 return data
             except httpx.HTTPStatusError as exc:
                 # Keep OAuth/API secrets and response bodies out of logs.
+                logger.warning("PISTE_API_HTTP_FAILURE endpoint=%s status=%d", path, exc.response.status_code)
                 raise LegifranceUnavailable(
                     f"Refus API Légifrance (HTTP {exc.response.status_code}) sur {path}."
                 ) from exc
             except (httpx.HTTPError, ValueError) as exc:
+                logger.warning("PISTE_API_FAILURE endpoint=%s error_type=%s", path, type(exc).__name__)
                 raise LegifranceUnavailable("Erreur réseau ou réponse API Légifrance invalide.") from exc
 
     async def ping_diagnostics(self) -> dict[str, int | str]:

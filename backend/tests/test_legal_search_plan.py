@@ -878,3 +878,20 @@ def test_five_deterministic_axes_cannot_displace_semantic_plan():
 
     assert merged[:2] == ai_queries
     assert merged[2:] == fallback_queries[1:4]
+
+
+def test_semantic_queries_dedupe_french_spelling_without_dropping_distinct_legal_issues():
+    from app.legal_search_plan import unique_research_queries
+
+    previous = ["  Réintégration après disponibilité  "]
+    queries = [
+        "REINTEGRATION apres disponibilite",
+        "Priorité d’affectation après disponibilité",
+        "priorite d'affectation apres disponibilite",
+        "Recours contre un refus de réintégration",
+    ]
+
+    assert unique_research_queries(queries, excluding=previous) == [
+        "Priorité d’affectation après disponibilité",
+        "Recours contre un refus de réintégration",
+    ]

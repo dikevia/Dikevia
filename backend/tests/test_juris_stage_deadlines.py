@@ -130,3 +130,100 @@ async def test_exhausted_pipeline_budget_skips_optional_semantic_call(monkeypatc
         remaining_budget=0,
     )
     assert source["research_axis_relevant"] is True
+
+
+@pytest.mark.asyncio
+async def test_neon_timeout_preserves_batches_from_completed_queries(monkeypatch, caplog):
+    from app.ai_provider import LegalResearchPlan
+    from app.schemas import AskRequest
+
+    first = {"source_id": "permanent-first"}
+    captured = []
+    calls = []
+
+    async def plan(**kwargs):
+        return LegalResearchPlan(
+            queries=["prime de mobilité territoriale", "indemnité de changement de résidence"],
+            legal_issues=[],
+        )
+
+    async def search(conn, query, *args, **kwargs):
+        calls.append(query)
+        if len(calls) == 1:
+            return [first]
+        try:
+            await asyncio.Event().wait()
+        finally:
+            # Simulate a database driver that needs longer than the margin to cancel.
+            await asyncio.sleep(0.35)
+
+    def capture_batches(batches, **kwargs):
+        captured.extend(item for batch in batches for item in batch)
+        return []
+
+    monkeypatch.setattr(orchestrator, "plan_legal_research", plan)
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", search)
+    monkeypatch.setattr(orchestrator, "select_multi_source_chunks", capture_batches)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: False))
+    monkeypatch.setattr(orchestrator, "JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS", 0.4)
+
+    response = await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Quelles primes existent quand on change de résidence administrative ?"),
+        "00000000-0000-0000-0000-000000000001",
+        conn=object(),
+    )
+
+    assert len(calls) == 2
+    assert captured == [first]
+    assert response.verification_status == "NON_VERIFIE"
+    assert response.diagnostic_reason == "NO_ADMISSIBLE_SOURCE"
+    assert "diagnostic_reason" not in response.model_dump()
+    assert "JURIS_NEON_RETRIEVAL_TIMEOUT" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_refinement_queries_add_legal_coverage_without_repeating_completed_lookups(monkeypatch):
+    from app.ai_provider import LegalResearchPlan
+    from app.schemas import AskRequest
+
+    initial = "réintégration après disponibilité"
+    added = "recours contre le refus de réintégration"
+    calls = {"cgfp": [], "code": [], "regulatory": [], "case": []}
+
+    async def plan(**kwargs):
+        queries = ["RÉINTÉGRATION  APRÈS DISPONIBILITÉ", added] if kwargs.get("previous_queries") else [initial]
+        return LegalResearchPlan(queries=queries, legal_issues=[])
+
+    async def token(self):
+        return "mock"
+
+    def snapshot(query, **kwargs):
+        calls["cgfp"].append(query)
+        return {"results": []}
+
+    def search(kind):
+        async def run(query, requested_date, **kwargs):
+            calls[kind].append((query, requested_date))
+            return []
+        return run
+
+    monkeypatch.setattr(orchestrator, "plan_legal_research", plan)
+    monkeypatch.setattr(orchestrator, "search_cgfp", snapshot)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", True)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
+    monkeypatch.setattr(type(orchestrator.legifrance), "_get_token", token)
+    monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", search("code"))
+    monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", search("regulatory"))
+    monkeypatch.setattr(orchestrator.case_law_connector, "search", search("case"))
+
+    await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Mon employeur refuse ma réintégration après disponibilité. Quel recours exercer ?"),
+        "00000000-0000-0000-0000-000000000001",
+    )
+
+    assert calls["cgfp"].count(initial) == 1
+    assert calls["cgfp"].count(added) == 1
+    assert any(query == added for query, _ in calls["regulatory"])
+    for kind in ("code", "regulatory", "case"):
+        assert calls[kind] and len(calls[kind]) == len(set(calls[kind]))

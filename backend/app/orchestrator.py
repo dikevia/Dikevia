@@ -30,6 +30,7 @@ from .legal_search_plan import (
     build_official_research_axes,
     select_required_research_axes,
     merge_ai_and_fallback_research_queries,
+    unique_research_queries,
     clarification_for_union_assistance_summons,
     clarification_for_hierarchical_report,
 )
@@ -1569,6 +1570,7 @@ class LegalOrchestrator:
         request_id = str(uuid4())
         started_at = time.perf_counter()
         outcome = "ERROR"
+        reason = "INTERNAL_FAILURE"
         partial_sources: list[dict] = []
         partial_axes: list[str] = []
         try:
@@ -1586,10 +1588,14 @@ class LegalOrchestrator:
                 ),
                 timeout=CHAT_REQUEST_DEADLINE_SECONDS,
             )
-            outcome = str(result.verification_status or "UNKNOWN")
+            outcome = result.verification_status
+            reason = result.diagnostic_reason or (
+                "CLARIFICATION_REQUIRED" if result.clarification_question else "UNCLASSIFIED"
+            )
             return result
         except asyncio.TimeoutError:
             outcome = "TIMEOUT"
+            reason = "TURN_DEADLINE"
             logger.warning(
                 "CHAT_REQUEST_DEADLINE_EXCEEDED request_id=%s deadline_seconds=%s",
                 request_id, CHAT_REQUEST_DEADLINE_SECONDS,
@@ -1619,8 +1625,8 @@ class LegalOrchestrator:
             # No question text, source excerpt, token or personal identifier is logged.
             # This baseline allows a real p50/p95 before promising latency gains.
             logger.warning(
-                "JURIS_TURN_DURATION request_id=%s elapsed_ms=%d outcome=%s",
-                request_id, round((time.perf_counter() - started_at) * 1000), outcome,
+                "JURIS_TURN_DURATION request_id=%s elapsed_ms=%d outcome=%s reason=%s",
+                request_id, round((time.perf_counter() - started_at) * 1000), outcome, reason,
             )
 
     async def _ask_with_deadline(
@@ -1910,7 +1916,7 @@ class LegalOrchestrator:
             legal_context["strategie_recherche"] = "SECOURS_DETERMINISTE_MODELE_INDISPONIBLE"
             legal_context["axes_recherche_documentaire"] = fallback_axes
         # PISTE search methods cap each query at 500 characters.
-        research_queries = [query[:500] for query in research_queries if query.strip()][:5]
+        research_queries = unique_research_queries(research_queries)[:5]
         if partial_axes is not None:
             partial_axes[:] = list(dict.fromkeys(" ".join(query.split())[:250] for query in research_queries))
         live_sources: list[dict] = []
@@ -1928,7 +1934,7 @@ class LegalOrchestrator:
         code_research_queries: list[str] = list(research_queries)
         regulatory_queries: list[str] = list(research_queries)
 
-        async def search_cgfp_index():
+        async def search_cgfp_index(refinement_queries: list[str] | None = None):
             if not settings.cgfp_enabled:
                 return None, "Index documentaire CGFP désactivé : le pilier CGFP n'a pas été interrogé."
             # Search the national CGFP discovery index once per recognized
@@ -1938,12 +1944,14 @@ class LegalOrchestrator:
             # index as in PISTE. An exact article query receives the index's
             # reference-match priority even when a broad natural-language
             # query is dominated by unrelated administrative documents.
-            cgfp_discovery_queries = list(dict.fromkeys([
-                *research_queries,
-                *_build_targeted_cgfp_article_queries(
-                    contextual_question, request.public_service,
-                ),
-            ]))[:12]
+            cgfp_discovery_queries = refinement_queries
+            if cgfp_discovery_queries is None:
+                cgfp_discovery_queries = list(dict.fromkeys([
+                    *research_queries,
+                    *_build_targeted_cgfp_article_queries(
+                        contextual_question, request.public_service,
+                    ),
+                ]))[:12]
             results_by_query = []
             for query in cgfp_discovery_queries:
                 try:
@@ -1999,21 +2007,21 @@ class LegalOrchestrator:
             }, None
 
         async def search_indexed_documents(
-            queries: list[str], *, include_vector: bool,
-        ) -> tuple[list[list[dict]], bool]:
+            queries: list[str], results_by_query: list[list[dict]], *,
+            include_vector: bool, budget_seconds: float,
+        ) -> bool:
             """Search Neon independently of PISTE; preserve tenant RLS context.
 
             Queries on one asyncpg connection stay sequential. PISTE runs on
             separate HTTP connections while this task is awaiting PostgreSQL.
             """
             if conn is None:
-                return [], False
+                return False
             search_started_at = time.perf_counter()
-            results_by_query: list[list[dict]] = []
             any_failed = False
             vector_requested = bool(include_vector and settings.vector_search_enabled and request.query_embedding is not None)
             vector_completed = False
-            retrieval_deadline = asyncio.get_running_loop().time() + max(0.1, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - 0.25)
+            retrieval_deadline = asyncio.get_running_loop().time() + max(0.0, budget_seconds - 0.25)
 
             async def bounded_search(*args, stage_cap=None, **kwargs):
                 remaining = retrieval_deadline - asyncio.get_running_loop().time()
@@ -2072,17 +2080,25 @@ class LegalOrchestrator:
                 request_id, len(queries), sum(map(len, results_by_query)),
                 round((time.perf_counter() - search_started_at) * 1000),
             )
-            return results_by_query, any_failed
+            return any_failed
+
+        completed_official_searches: dict[tuple, list] = {}
 
         async def search_official_pillars(cgfp_article_queries: list[str] | None, deadline: float):
             nonlocal code_research_queries, regulatory_queries
             loop = asyncio.get_running_loop()
 
             async def search_within_budget(search, *args, **kwargs):
+                key = (search, args, tuple(kwargs.items()))
+                if key in completed_official_searches:
+                    return completed_official_searches[key]
                 remaining = deadline - loop.time()
                 if remaining <= 0:
                     raise asyncio.TimeoutError
-                return await asyncio.wait_for(search(*args, **kwargs), timeout=remaining)
+                result = await asyncio.wait_for(search(*args, **kwargs), timeout=remaining)
+                if isinstance(result, list):
+                    completed_official_searches[key] = result
+                return result
 
             if not legifrance.configured:
                 issue = "Identifiants PISTE non configurés : les recherches officielles Légifrance n'ont pas été exécutées."
@@ -2091,7 +2107,7 @@ class LegalOrchestrator:
                 # Refresh OAuth once before the date-scoped searches to avoid token races.
                 await search_within_budget(legifrance._get_token)
             except LegifranceUnavailable:
-                logger.exception("Authentification PISTE indisponible avant la recherche multi-sources.")
+                logger.warning("PISTE_AUTH_UNAVAILABLE request_id=%s", request_id)
                 issue = "Authentification PISTE impossible : les recherches officielles n'ont pas pu être exécutées."
                 return [], [], [], issue, issue, issue, issue, []
 
@@ -2146,6 +2162,12 @@ class LegalOrchestrator:
                 search_within_budget(case_law_connector.search, query, effective_date)
                 for query in research_queries
             ], return_exceptions=True))
+            timeout_count = sum(
+                isinstance(result, asyncio.TimeoutError)
+                for groups in endpoint_results
+                for group in groups
+                for result in group
+            ) + sum(isinstance(result, asyncio.TimeoutError) for result in case_results)
             code_result, regulatory_result = [], []
             code_failures, regulatory_failures = [], []
             for requested_date, (code_queries_result, regulatory_queries_result) in zip(comparison_dates, endpoint_results):
@@ -2231,6 +2253,15 @@ class LegalOrchestrator:
                     "Comparaison temporelle incomplète : Légifrance n'a pas répondu pour les deux bornes "
                     "de la période. Aucune conclusion couvrant toute la période n'est autorisée."
                 )
+            logger.warning(
+                "JURIS_PISTE_RETRIEVAL request_id=%s code_hits=%d regulatory_hits=%d "
+                "case_hits=%d failed=%d timeouts=%d",
+                request_id, len(code_result), len(regulatory_result), len(case_result),
+                len(code_failures) + len(regulatory_failures) + sum(
+                    isinstance(result, BaseException) or not isinstance(result, list) for result in case_results
+                ),
+                timeout_count,
+            )
             return (
                 code_result, regulatory_result, case_result,
                 code_issue, regulatory_search_issue, case_search_issue, temporal_issue,
@@ -2285,12 +2316,14 @@ class LegalOrchestrator:
         # A local PostgreSQL timeout retains the normal source-by-source
         # fallback path rather than waiting until the 65s global deadline.
         initial_document_queries = list(research_queries)
+        stored_by_query: list[list[dict]] = []
 
         async def bounded_initial_index_search():
             try:
                 return await asyncio.wait_for(
                     search_indexed_documents(
-                        initial_document_queries, include_vector=True,
+                        initial_document_queries, stored_by_query, include_vector=True,
+                        budget_seconds=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS,
                     ),
                     timeout=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS,
                 )
@@ -2299,7 +2332,7 @@ class LegalOrchestrator:
                     "JURIS_NEON_RETRIEVAL_TIMEOUT request_id=%s deadline_seconds=%s",
                     request_id, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS,
                 )
-                return [], True
+                return True
 
         async def discover_and_verify_official_sources():
             found, cgfp_issue = await search_cgfp_index()
@@ -2311,12 +2344,11 @@ class LegalOrchestrator:
             official = await search_official_pillars_with_deadline(cgfp_article_queries)
             return found, cgfp_issue, cgfp_partial_issue, official
 
-        official_discovery, indexed_presearch = await asyncio.gather(
+        official_discovery, stored_search_failed = await asyncio.gather(
             discover_and_verify_official_sources(),
             bounded_initial_index_search(),
         )
         found, cgfp_issue, cgfp_partial_issue, official_result = official_discovery
-        stored_by_query, stored_search_failed = indexed_presearch
         (
             live_sources, regulatory_sources, case_law_sources,
             live_issue, regulatory_issue, case_law_issue, temporal_issue, search_warnings,
@@ -2367,10 +2399,9 @@ class LegalOrchestrator:
                     request_id, type(exc).__name__,
                 )
             if refinement is not None:
-                additional_queries = [
-                    query for query in refinement.queries
-                    if query.casefold() not in {existing.casefold() for existing in research_queries}
-                ][:2]
+                additional_queries = unique_research_queries(
+                    refinement.queries, excluding=research_queries,
+                )[:2]
                 # Model-generated issue labels are advisory only. Mandatory
                 # coverage axes remain the deterministic axes derived from the
                 # user's question; an LLM refinement cannot invent obligations.
@@ -2380,7 +2411,7 @@ class LegalOrchestrator:
                         "Recherche juridique affinée par IA : %d requête(s) complémentaire(s).",
                         len(additional_queries),
                     )
-                    second_found, second_cgfp_issue = await search_cgfp_index()
+                    second_found, second_cgfp_issue = await search_cgfp_index(additional_queries)
                     if isinstance(second_found, dict):
                         merged_snapshot = {
                             str(item.get("article") or ""): item
@@ -2679,16 +2710,19 @@ class LegalOrchestrator:
                     query for query in research_queries
                     if query not in initial_document_queries
                 ]
-                if additional_document_queries:
+                refinement_budget = remaining_stage_budget(6.0)
+                if additional_document_queries and refinement_budget > 0.25:
+                    refined_results: list[list[dict]] = []
                     try:
-                        refined_results, refined_failed = await asyncio.wait_for(
+                        refined_failed = await asyncio.wait_for(
                             search_indexed_documents(
-                                additional_document_queries, include_vector=False,
+                                additional_document_queries, refined_results, include_vector=False,
+                                budget_seconds=refinement_budget,
                             ),
-                            timeout=min(6.0, max(0.1, remaining_stage_budget(6.0))),
+                            timeout=refinement_budget,
                         )
                     except asyncio.TimeoutError:
-                        refined_results, refined_failed = [], True
+                        refined_failed = True
                         logger.warning(
                             "JURIS_NEON_REFINEMENT_TIMEOUT request_id=%s", request_id,
                         )
@@ -3013,15 +3047,14 @@ class LegalOrchestrator:
                 else research_queries
             )
             if not fallback_axes:
-                # Broad legal-information questions have no independently
-                # recognized mandatory axis. Assess sources against the user's
-                # actual wording, not speculative AI query expansions.
+                # Use the resolved user wording for validated short follow-ups.
+                # Model-generated query expansions remain discovery hints.
                 source["research_axis_relevant"] = (
                     is_topic_relevant_source(
-                        request.question, source, target_versant=request.public_service,
+                        contextual_question, source, target_versant=request.public_service,
                     )
                     and is_ihts_relevant_source(
-                        request.question, source, target_versant=request.public_service,
+                        contextual_question, source, target_versant=request.public_service,
                     )
                 )
             else:
@@ -3069,6 +3102,7 @@ class LegalOrchestrator:
             return AskResponse(
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
+                diagnostic_reason="MISSING_EXACT_ARTICLE",
                 answer=(
                     (
                         f"La recherche officielle n'a pas abouti : {live_issue} "
@@ -3196,6 +3230,7 @@ class LegalOrchestrator:
             return AskResponse(
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
+                diagnostic_reason="NO_ADMISSIBLE_SOURCE",
                 answer="Les textes officiels récupérés ne permettent pas de répondre avec certitude sur ce point précis. Aucune conclusion juridique n'est formulée.",
                 sources=_documentary_source_cards(sources, limit=len(sources)),
                 missing_information=missing,
@@ -3288,6 +3323,7 @@ class LegalOrchestrator:
         ai_sources: list[dict] = []
         ai_usage = None
         has_supported_condition = False
+        diagnostic_reason = "NO_ADMISSIBLE_SOURCE"
         if not (usable_official or usable_permanent or usable_local or usable_snapshot_fallback):
             ai_answer = None
             missing.insert(
@@ -3312,6 +3348,7 @@ class LegalOrchestrator:
             # for this uncertain status; explicit quota, auth, model and paid
             # plan refusals still block it.
             if provider_status.get("status") not in {"MODEL_CONFIGURED", "AVAILABLE", "UNAVAILABLE"}:
+                diagnostic_reason = "PROVIDER_PRECHECK_REFUSAL"
                 ai_answer = None
                 if provider_status.get("status") == "MODEL_DISABLED" and provider_status.get("reason") == "paid_plan_required":
                     missing.insert(
@@ -3521,6 +3558,10 @@ class LegalOrchestrator:
                                 "Certaines propositions générées ont été écartées car leur source, leur citation ou leur correspondance documentaire n'a pas satisfait les contrôles."
                             )
                         if not claim_validation["valid"]:
+                            diagnostic_reason = (
+                                "CLAIM_VALIDATION_FAILED" if claim_validation.get("invalid_claims")
+                                else "NO_SUPPORTED_CLAIMS"
+                            )
                             ai_answer = None
                             if ai_usage is not None:
                                 ai_usage["outcome"] = "REJECTED_UNSUPPORTED_CLAIMS"
@@ -3529,6 +3570,7 @@ class LegalOrchestrator:
                                 "La réponse IA a été bloquée : sortie structurée absente, sous-question documentaire non couverte ou affirmation sans citation exacte dans une source officielle applicable.",
                             )
                         elif not claim_validation["claims"]:
+                            diagnostic_reason = "NO_SUPPORTED_CLAIMS"
                             ai_answer = None
                             if ai_usage is not None:
                                 ai_usage["outcome"] = "ABSTAINED_NO_SUPPORTED_CLAIMS"
@@ -3563,6 +3605,7 @@ class LegalOrchestrator:
                             )
                             supported_indices = entailment_validation.get("supported_claim_indices", [])
                             if not entailment_validation.get("valid") and not supported_indices:
+                                diagnostic_reason = "ENTAILMENT_REJECTED"
                                 ai_answer = None
                                 if ai_usage is not None:
                                     ai_usage["outcome"] = "REJECTED_UNSUPPORTED_ENTAILMENT"
@@ -3616,6 +3659,7 @@ class LegalOrchestrator:
                                 if rendered_claims and claims:
                                     ai_answer = "\n".join(rendered_claims).strip()
                                     has_supported_condition = any(claim.get("condition") for claim in claims)
+                                    diagnostic_reason = "SUPPORTED_CLAIMS"
                                     if ai_usage is not None:
                                         ai_usage["outcome"] = (
                                             "ANSWERED_WITH_PARTIAL_VERIFIED_CLAIMS"
@@ -3624,6 +3668,7 @@ class LegalOrchestrator:
                                             else "ANSWERED_WITH_VERIFIED_QUOTES_AND_ENTAILMENT_CHECK"
                                         )
                                 else:
+                                    diagnostic_reason = "AMBIGUOUS_SOURCE"
                                     ai_answer = None
                                     if ai_usage is not None:
                                         ai_usage["outcome"] = "REJECTED_AMBIGUOUS_SOURCE"
@@ -3635,6 +3680,7 @@ class LegalOrchestrator:
                             "Analyse IA suspendue : aucune source juridique exploitable, y compris dans le corpus CGFP local, n'est disponible.",
                         )
                 except AIAnalysisRefusedNoSources:
+                    diagnostic_reason = "NO_GENERATION_EXCERPTS"
                     ai_answer = None
                     missing.insert(
                         0,
@@ -3642,9 +3688,13 @@ class LegalOrchestrator:
                     )
                 except (AIProviderUnavailable, asyncio.TimeoutError) as provider_error:
                     ai_answer = None
+                    stage = locals().get("ai_stage", "generation_preparation")
+                    diagnostic_reason = f"{stage.upper()}_" + (
+                        "TIMEOUT" if isinstance(provider_error, asyncio.TimeoutError) else "UNAVAILABLE"
+                    )
                     logger.warning(
                         "Génération ou vérification IA indisponible ou trop lente ; aucune conclusion non vérifiée ne sera publiée (request_id=%s, operation=%s, error_type=%s).",
-                        request_id, locals().get("ai_stage", "unknown"), type(provider_error).__name__,
+                        request_id, stage, type(provider_error).__name__,
                     )
                     # Record a provider attempt even when it fails; token usage remains unknown.
                     if ai_usage is None and settings.ai_api_base_url and settings.ai_model:
@@ -3680,6 +3730,7 @@ class LegalOrchestrator:
             not answer_references_are_grounded(ai_answer, allowed_refs, allowed_authorities)
             or not citation_validation["valid"]
         ):
+            diagnostic_reason = "FINAL_CITATION_REJECTED"
             ai_answer = None
             if ai_usage is not None:
                 ai_usage["outcome"] = "REJECTED_UNGROUNDED"
@@ -3779,6 +3830,7 @@ class LegalOrchestrator:
         return AskResponse(
             request_id=request_id,
             verification_status=verification_status,
+            diagnostic_reason=diagnostic_reason,
             answer=answer, sources=sources, missing_information=missing, ai_usage=ai_usage,
             ai_usage_events=ai_usage_events,
             clarification_question=clarification_question if not ai_answer else None,
