@@ -980,6 +980,19 @@ async def test_permanent_corpus_version_status_survives_orchestration_for_genera
             "temporal_status": "TEMPORAL_SCOPE_INCOMPLETE",
             "citation_integrity": {"valid": True},
             "raw_metadata": {},
+        }, {
+            "source_type": "INSTITUTIONAL_GUIDANCE",
+            "source_id": "PRIVATE_TEST_GUIDE_001",
+            "title": "Fiche institutionnelle sur la fonction publique territoriale",
+            "document_kind": "GUIDANCE",
+            "content_kind": "FULL_TEXT",
+            "excerpt": "Passage confidentiel réservé au contrôle du corpus.",
+            "full_text": "Passage confidentiel réservé au contrôle du corpus.",
+            "source_status": "IMPORTED_UNVERIFIED",
+            "version_status": "UNKNOWN",
+            "temporal_status": "TEMPORAL_SCOPE_INCOMPLETE",
+            "citation_integrity": {"valid": True},
+            "raw_metadata": {"private_test_only": True, "publisher_type": "INSTITUTIONAL"},
         }]
 
     captured = {}
@@ -1013,6 +1026,11 @@ async def test_permanent_corpus_version_status_survives_orchestration_for_genera
         source.get("source_id") != "LEGITEXT_REPEALED_001"
         for source in captured["sources"]
     )
+    assert all(
+        source.get("source_id") != "PRIVATE_TEST_GUIDE_001"
+        for source in [*response.sources, *captured["sources"]]
+    )
+    assert "Passage confidentiel" not in response.answer
 
 
 @pytest.mark.asyncio

@@ -1,6 +1,15 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Vérifications de la reprise du 2 décembre
+
+- À 00 h 55 UTC, `/ready` confirmait `b4d4e5b53b9894d2f9e5dd5134b202ea2f0822c5` sur Render (`dep-dc7moj95efls73dum8eg`). La CI de ce SHA a réussi 1 775 tests, dont les tests PostgreSQL RLS et pgvector. Un appel de chat sans session a reçu HTTP 401.
+- Les réponses de secours conservent les pistes publiques recueillies et limitent les citations aux passages dont l’intégrité et la pertinence directe sont établies. Les hypothèses factuelles structurées sont incluses dans la proposition entière soumise à l’entailment. Le champ API `verification_status` conserve ses trois valeurs.
+- Le budget PISTE est partagé par les appels et les résultats terminés sont conservés lorsqu’un autre appel expire. Les plans sémantiques contenant des requêtes exploitables poursuivent la recherche. Les réponses JSONL du collecteur sont directement utilisables pour la revue et le collecteur résume leurs latences p50 et p95.
+- La branche Neon `production`, base `neondb`, compte 5 222 documents et 8 802 passages FULL_TEXT, tous dotés d’un vecteur lexical et d’un embedding 384 dimensions. GIN et HNSW sont présents. Un plan de recherche vectorielle isolé utilise l’index HNSW 384.
+- Dans cette base, `chat_daily_question_usage` est absente et le registre ne contient ni 030 ni 033. L’identité de la base utilisée par Render reste à confirmer avant migration.
+- Le build Android #173 a produit deux APK de débogage dont les signatures ont été vérifiées. La recette sur appareil et la collecte authentifiée restent ouvertes. Les références FPT attendent la revue juridique humaine.
+
 ## Mission et contraintes du propriétaire
 Développer une bêta fiable d'assistance juridique pour la fonction publique, prioritairement territoriale et représentants syndicaux. Agir en architecte senior IA/RAG/NLP, PostgreSQL/pgvector, Python/FastAPI et SI juridique. Priorité à Juris, pas de nouvelles fonctionnalités accessoires. Gratuité intégrale pendant la bêta : aucun changement de plan, aucune activation payante, aucun TinyFish. Préserver les données, l'isolation des organisations, l'accès fondateur gratuit illimité, le pilote de cinq utilisateurs (5 questions/jour, 30 jours). Ne pas supprimer de données ni exposer de secrets ou de documents à accès restreint. Corrections ordinaires non destructives autorisées sans confirmation intermédiaire. Respecter les approbations imposées par les outils. Si blocage, le documenter, travailler sur une tâche indépendante sûre, puis revenir au blocage. Éviter les modifications concurrentes avec les autres agents.
 
@@ -33,7 +42,7 @@ Vérifier à chaque reprise le HEAD effectif, la CI pour ce SHA exact, le statut
 - 6d49a05 : contrôle d'intégrité des citations ajouté au parcours de restitution documentaire normal.
 - 732fb2f : autorise une tentative d'inférence bornée après un statut catalogue UNAVAILABLE ; les refus explicites restent bloquants.
 - fdd771b : paramétrage du test du parcours génération avec catalogue AVAILABLE/UNAVAILABLE.
-Les quatre derniers commits applicatifs après b60e1a7 restent à valider en CI et à déployer.
+Les quatre commits applicatifs qui suivaient b60e1a7 ont été validés puis déployés lors de cette reprise.
 
 ## Ordre de travail
 D'abord terminer les corrections proches de l'achèvement, à faible risque, avec tests et validation :

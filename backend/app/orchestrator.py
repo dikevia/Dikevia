@@ -2859,6 +2859,10 @@ class LegalOrchestrator:
             })
 
         for item in permanent_sources:
+            # Founder-only import checks may retrieve private corpus records.
+            # Juris never includes those records in provider or response data.
+            if _is_private_test_source(item):
+                continue
             response_source = {**item, "source_url": item.get("official_url")}
             # Apply the same French public-service perimeter as live sources.
             scope_check = _classify_permanent_source_scope(response_source, request.public_service)
