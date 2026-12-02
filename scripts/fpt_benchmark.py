@@ -108,6 +108,8 @@ def _validate_release_thresholds(gate: dict[str, Any]) -> None:
         "minimum_average_score": (8.5, 0.0, 10.0),
         "minimum_question_relevance_rate": (0.95, 0.0, 1.0),
         "minimum_source_support_rate": (0.98, 0.0, 1.0),
+        "minimum_legal_accuracy_rate": (0.93, 0.0, 1.0),
+        "maximum_server_deadline_rate": (0.01, 0.0, 1.0),
     }
     for key, (default, minimum, maximum) in thresholds.items():
         value = gate.get(key, default)
@@ -286,6 +288,7 @@ def score(dataset_path: str, responses_path: str, reviews_path: str, output_path
     dimension_counts = {d: 0 for d in dimensions}
     relevance_values: list[bool] = []
     source_support_values: list[bool] = []
+    legal_accuracy_values: list[bool] = []
     severity_counts = {s: 0 for s in SEVERITY}
     question_scores = []
     unreviewed = []
@@ -322,6 +325,12 @@ def score(dataset_path: str, responses_path: str, reviews_path: str, output_path
         if canonical:
             relevance_values.append(question_relevance)
             source_support_values.append(source_support)
+            legal_accuracy_values.append(
+                ratings["legal_accuracy"] == 2 and severity not in {"majeur", "critique"}
+                and response_by_id[q["id"]].get("verification_status") in (
+                    "VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL",
+                )
+            )
         question_scores.append({"id": q["id"], "score": points, "max": max_points, "severity": severity})
         domain = str(q.get("category") or "Non classé")
         stat = domain_stats.setdefault(domain, {"reviewed": 0, "points": 0, "max": 0, "critical": 0, "major": 0})
@@ -369,8 +378,22 @@ def score(dataset_path: str, responses_path: str, reviews_path: str, output_path
         gate = dataset["release_gate"]
         relevance_rate = sum(relevance_values) / reviewed if reviewed else None
         source_support_rate = sum(source_support_values) / reviewed if reviewed else None
+        legal_accuracy_rate = sum(legal_accuracy_values) / reviewed if reviewed else None
+        deadline_flags = [row.get("deadline_exceeded") for row in response_by_id.values()]
+        deadline_rate = (
+            sum(deadline_flags) / len(deadline_flags)
+            if deadline_flags and all(type(flag) is bool for flag in deadline_flags)
+            else None
+        )
         checks = {
             "gold_answers_human_validated": gold_answers_validated,
+            "no_major_failures": severity_counts["majeur"] == 0,
+            "minimum_legal_accuracy_rate": (
+                legal_accuracy_rate is not None and legal_accuracy_rate >= float(gate.get("minimum_legal_accuracy_rate", 0.93))
+            ),
+            "below_server_deadline_rate": (
+                deadline_rate is not None and deadline_rate < float(gate.get("maximum_server_deadline_rate", 0.01))
+            ),
             "no_critical_failures": severity_counts["critique"] == 0,
             "minimum_average_score": average_score is not None and average_score >= float(gate.get("minimum_average_score", 8.5)),
             "minimum_question_relevance_rate": relevance_rate is not None and relevance_rate >= float(gate.get("minimum_question_relevance_rate", 0.95)),
@@ -379,8 +402,13 @@ def score(dataset_path: str, responses_path: str, reviews_path: str, output_path
         }
         result["question_relevance_rate"] = round(relevance_rate, 4) if relevance_rate is not None else None
         result["source_support_rate"] = round(source_support_rate, 4) if source_support_rate is not None else None
+        result["legal_accuracy_rate"] = round(legal_accuracy_rate, 4) if legal_accuracy_rate is not None else None
+        result["server_deadline_rate"] = round(deadline_rate, 4) if deadline_rate is not None else None
         result["release_gate"] = {
-            "status": "INCOMPLETE" if reviewed < len(expected_ids) or not gold_answers_validated else ("PASS" if all(checks.values()) else "FAIL"),
+            "status": (
+                "INCOMPLETE" if reviewed < len(expected_ids) or not gold_answers_validated or deadline_rate is None
+                else ("PASS" if all(checks.values()) else "FAIL")
+            ),
             "checks": checks,
         }
     Path(output_path).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -18,6 +18,8 @@
     "minimum_average_score": 8.5,
     "minimum_question_relevance_rate": 0.95,
     "minimum_source_support_rate": 0.98,
+    "minimum_legal_accuracy_rate": 0.93,
+    "maximum_server_deadline_rate": 0.01,
     "all_high_risk_cases_human_reviewed": true,
     "note": "Seuils de recette proposés, non performances actuellement mesurées. Les pourcentages doivent être calculés sur des évaluations documentées en double lecture sur un échantillon."
   },

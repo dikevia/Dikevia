@@ -163,3 +163,31 @@ def test_nbi_source_candidates_are_specific_to_territorial_nbi():
         source["verification_status"] == "candidate_not_yet_human_validated"
         for source in candidates
     )
+
+
+def test_release_metrics_count_abstentions_and_strictly_limit_server_deadlines(tmp_path):
+    dataset_path = ROOT / "docs" / "quality" / "fpt_chatbot_eval_v1.json"
+    responses_path = tmp_path / "responses.json"
+    review_path = tmp_path / "review.json"
+    results_path = tmp_path / "results.json"
+    responses = [
+        {"id": f"FPT-{i:03d}", "answer": "Example", "sources": [],
+         "verification_status": "NON_VERIFIE" if i <= 8 else "PARTIELLEMENT_VERIFIE",
+         "deadline_exceeded": i == 1}
+        for i in range(1, 101)
+    ]
+    responses_path.write_text(json.dumps(responses), encoding="utf-8")
+    benchmark.prepare_review(str(dataset_path), str(responses_path), str(review_path))
+    review = json.loads(review_path.read_text(encoding="utf-8"))
+    for item in review:
+        item["evaluations"] = {dimension: 2 for dimension in benchmark.CANONICAL_DIMENSIONS}
+        item["question_relevance"] = item["source_support"] = True
+        item["severite"] = "conforme"
+    review_path.write_text(json.dumps(review), encoding="utf-8")
+
+    result = benchmark.score(str(dataset_path), str(responses_path), str(review_path), str(results_path))
+
+    assert result["legal_accuracy_rate"] == 0.92
+    assert result["server_deadline_rate"] == 0.01
+    assert result["release_gate"]["checks"]["minimum_legal_accuracy_rate"] is False
+    assert result["release_gate"]["checks"]["below_server_deadline_rate"] is False

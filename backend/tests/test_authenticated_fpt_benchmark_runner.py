@@ -216,3 +216,17 @@ def test_resume_rejects_mixed_revision_or_changed_question(tmp_path, changes):
 
     with pytest.raises(ValueError, match="incompatibles"):
         _run(output)
+
+
+def test_private_source_never_enters_benchmark_output(tmp_path):
+    output = tmp_path / "responses.jsonl"
+
+    def private_document(request):
+        status, response = _fake_transport(request)
+        response["sources"] = [{"source_type": "PERSONAL_DOCUMENT", "title": "Secret test document"}]
+        return status, response
+
+    summary = _run(output, fake=private_document)
+
+    assert summary["halted_reason"] == "REQUEST_FAILURE_ValueError"
+    assert output.read_text(encoding="utf-8") == ""

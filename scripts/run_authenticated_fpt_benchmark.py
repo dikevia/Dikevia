@@ -114,6 +114,17 @@ def read_previous(path: Path) -> dict[str, dict]:
     return stored
 
 
+def contains_private_source(sources: list) -> bool:
+    return any(
+        not isinstance(source, dict)
+        or source.get("source_type") in ("LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT")
+        or source.get("transfer_status") == "TRANSMITTED_FOR_THIS_REQUEST"
+        or source.get("private_test_only")
+        or (isinstance(source.get("raw_metadata"), dict) and source["raw_metadata"].get("private_test_only"))
+        for source in sources
+    )
+
+
 def record_answer(case_id: str, question: str, payload: dict, elapsed_ms: int) -> dict:
     status = payload.get("verification_status")
     if not isinstance(status, str) or status not in {
@@ -124,6 +135,8 @@ def record_answer(case_id: str, question: str, payload: dict, elapsed_ms: int) -
     sources = payload.get("sources")
     if not isinstance(answer, str) or not isinstance(sources, list):
         raise ValueError("Réponse ou références manquantes.")
+    if contains_private_source(sources):
+        raise ValueError("Une source privée empêche l’export de cette réponse.")
     deadline_exceeded = payload.get("deadline_exceeded")
     if type(deadline_exceeded) is not bool:
         raise ValueError("Indicateur de délai absent ou invalide.")
@@ -164,6 +177,7 @@ def run(
     if any(
         case_id not in case_texts or row.get("question") != case_texts[case_id]
         or row.get("revision") != expected_revision or type(row.get("deadline_exceeded")) is not bool
+        or not isinstance(row.get("sources"), list) or contains_private_source(row["sources"])
         for case_id, row in stored.items()
     ):
         raise ValueError("Résultats existants incompatibles avec le jeu ou la révision attendue.")

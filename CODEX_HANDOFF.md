@@ -4,6 +4,7 @@
 ## Recette et admission documentaire
 
 - Le collecteur Python exige le SHA du déploiement. Il vérifie la révision avant la collecte, pour chaque réponse et à la reprise d’un fichier JSONL. La révision, le temps observé et le dépassement du plafond Juris suivent chaque cas jusqu’à la grille de revue.
+- Le collecteur refuse l’export des réponses qui citent des documents privés. La recette vérifie séparément le seuil de 93 % d’exactitude juridique, l’absence d’erreur majeure ou critique et le taux de dépassement du plafond Juris strictement inférieur à 1 %.
 - Les documents locaux admis pour la génération suivent la même règle de consentement, de validation, de dates et d’intégrité que le filtre documentaire amont. Le modèle reçoit en priorité les preuves déjà admises quand la liste est tronquée.
 - La collecte Auth0, la revue juridique, le rappel documentaire sur des références jugées pertinentes et la recette sur téléphone restent à effectuer. Le plafond de comptes Render reste à un.
 

@@ -33,6 +33,8 @@ L'état actuel est **NON VALIDÉ JURIDIQUEMENT** :
    reprise d’un fichier JSONL exige les mêmes questions et la même révision. Le
    compteur de délais dépassés correspond au plafond global Juris. Les échecs de
    transport sont signalés séparément.
+   Le collecteur refuse d’enregistrer une réponse si elle référence un document local,
+   personnel ou réservé et s’arrête sans l’ajouter au fichier JSONL.
 3. **Vérifier juridiquement les références**, leur version applicable à la date des faits,
    la situation fonctionnaire/contractuel, les exceptions et la pertinence des décrets,
    lois et décisions effectivement cités. Les fiches institutionnelles ne remplacent pas
@@ -45,6 +47,12 @@ L'état actuel est **NON VALIDÉ JURIDIQUEMENT** :
    note moyenne au moins 8,5/10 ; pertinence des réponses au moins 95 % ;
    appui probant des sources au moins 98 % ; zéro erreur critique.
    Une source fictive, une citation fausse ou une règle hors champ FPT est critique.
+   Au moins 93 % des cas doivent obtenir la note d’exactitude maximale et une réponse
+   dont le statut indique un appui documentaire. Les abstentions sont comptées dans
+   le dénominateur. Une erreur majeure ou critique bloque la recette. Le taux de
+   dépassement du plafond Juris doit être strictement inférieur à 1 %. Une collecte
+   sans indicateur de délai complet laisse la recette incomplète.
+
 6. **Ne signer la recette qu'après contrôle humain**. Une CI verte ne peut ni certifier
    la conformité juridique ni ouvrir automatiquement l'accès commercial.
 
