@@ -9,7 +9,10 @@
 - Le cross-encoder facultatif attend au plus une seconde, conserve le classement déterministe si nécessaire et partage un seul créneau CPU par processus jusqu’à la fin effective de son inférence. Les étapes IA optionnelles laissent du temps à la génération et à la validation contradictoire.
 - L’indicateur de dépassement déjà consommé par le benchmark inclut les délais de génération et de vérification qui bloquent la conclusion juridique. Il distingue les indisponibilités de quota. Les tests simulent notamment la question « À partir de combien de temps en arrêt je serai à demi-traitement ? » et vérifient que le secours documentaire reste présent avec le bon indicateur.
 - Vérification locale de cette étape : 1 808 tests réussis, 10 ignorés, Ruff et audit des variables d’environnement réussis.
-- La mesure de bout en bout sur les questions FPT, le taux de dépassements et la note juridique attendent une session Auth0 de recette et des jugements humains sur les réponses. Les résultats disponibles sur la recherche Neon seule sont documentés dans l’audit des sources ci-dessous.
+- `dbfc257a` a passé la CI `46878489006`. Le déploiement Render `dep-dc80n2om7kps73fa7csg` a été déclenché sur ce SHA après succès.
+- Neon confirme un passage FULL_TEXT, vectoriel et lexical pour chacun des articles L822-2 et L822-3 du CGFP. Leur version stockée est `UNKNOWN`. La version en vigueur doit donc être confirmée séparément.
+- La recherche lexicale accepte plusieurs formes d’apostrophes et de traits d’union. Elle ajoute des mots-clés juridiques pour une faute unique et non ambiguë dans le vocabulaire du référentiel, tout en gardant la question originale prioritaire. Les sigles courts restent inchangés et « cet article » n’active plus la recherche sur le compte épargne-temps. La suite locale après ces modifications compte 1 815 tests réussis et 10 ignorés.
+- La mesure de bout en bout sur les questions FPT, le taux de dépassements et la note juridique attendent une session Auth0 de recette et des jugements humains sur les réponses. Le navigateur de recette affiche « Session non connectée ». Les résultats disponibles sur la recherche Neon seule sont documentés dans l’audit des sources ci-dessous.
 
 ## Audit de l’exploitation des sources
 

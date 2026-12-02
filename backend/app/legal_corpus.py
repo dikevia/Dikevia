@@ -319,11 +319,6 @@ _LEGAL_QUERY_EXPANSIONS = {
         "procédure disciplinaire fonction publique territoriale droits de la défense défenseur de son choix",
         "entretien hiérarchique ordinaire accompagnement syndical conditions applicables",
     ),
-    "accompagné d’un syndicat": (
-        "convocation agent territorial entretien hiérarchique assistance représentant syndical",
-        "procédure disciplinaire fonction publique territoriale droits de la défense défenseur de son choix",
-        "entretien hiérarchique ordinaire accompagnement syndical conditions applicables",
-    ),
     "accompagné par un syndicat": (
         "convocation agent territorial entretien hiérarchique assistance représentant syndical",
         "procédure disciplinaire fonction publique territoriale droits de la défense défenseur de son choix",
@@ -371,7 +366,69 @@ def _referential_query_expansions() -> list[tuple[tuple[str, ...], tuple[str, ..
     return expansions
 
 
-_REFERENTIAL_QUERY_EXPANSIONS = _referential_query_expansions()
+_LEGAL_WORD_SEPARATORS = str.maketrans({char: " " for char in "'’‘ʼ-‐‑‒–—"})
+
+
+def _normalize_lexical_trigger(value: str) -> str:
+    return " ".join(_normalize_legal_phrase(value).translate(_LEGAL_WORD_SEPARATORS).split())
+
+
+_LEXICAL_EXPANSIONS = [
+    *(((_normalize_lexical_trigger(phrase),), terms) for phrase, terms in _LEGAL_QUERY_EXPANSIONS.items()),
+    (
+        tuple(_normalize_lexical_trigger(trigger) for trigger in DISABILITY_WORKPLACE_TOPIC["triggers"]),
+        (DISABILITY_WORKPLACE_TOPIC["corpus_expansion"],),
+    ),
+    *(
+        (tuple(_normalize_lexical_trigger(trigger) for trigger in triggers), terms)
+        for triggers, terms in _referential_query_expansions()
+    ),
+]
+_LEXICAL_TRIGGER_RULES = [
+    (re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, triggers)) + r")(?!\w)"), terms)
+    for triggers, terms in _LEXICAL_EXPANSIONS
+]
+_LEGAL_SPELLING_TERMS = frozenset(
+    trigger
+    for triggers, _ in _LEXICAL_EXPANSIONS
+    for trigger in triggers
+    if len(trigger) >= 8 and trigger.isalpha()
+)
+
+
+def _differs_by_one_typo(left: str, right: str) -> bool:
+    """Detect an insertion, omission, substitution or adjacent transposition."""
+    if len(left) > len(right):
+        left, right = right, left
+    if len(right) - len(left) > 1:
+        return False
+    for index, (first, second) in enumerate(zip(left, right)):
+        if first == second:
+            continue
+        if len(left) < len(right):
+            return left[index:] == right[index + 1:]
+        return left[index + 1:] == right[index + 1:] or (
+            left[index:index + 2] == right[index:index + 2][::-1]
+            and left[index + 2:] == right[index + 2:]
+        )
+    return len(left) != len(right)
+
+
+def _single_spelling_variant(query: str) -> str | None:
+    corrections = []
+    for word in re.finditer(r"\b[a-z]{7,}\b", query):
+        token = word[0]
+        if token in _LEGAL_SPELLING_TERMS:
+            continue
+        for term in _LEGAL_SPELLING_TERMS:
+            if _differs_by_one_typo(token, term):
+                corrections.append((word.start(), word.end(), term))
+                if len(corrections) > 1:
+                    return None
+    if not corrections:
+        return None
+    start, end, term = corrections[0]
+    return query[:start] + term + query[end:]
 
 
 def expand_legal_query(query: str, max_variants: int = 6) -> list[str]:
@@ -379,11 +436,13 @@ def expand_legal_query(query: str, max_variants: int = 6) -> list[str]:
     if not isinstance(query, str) or not query.strip() or not 1 <= max_variants <= 20:
         raise ValueError("La requête doit être non vide et max_variants compris entre 1 et 20.")
     original = re.sub(r"\s+", " ", query).strip()
-    normalized = _normalize_legal_phrase(original)
     variants = [original]
-    seen = {normalized}
     if max_variants == 1:
         return variants
+    seen = {_normalize_legal_phrase(original)}
+    # Match the savings-account acronym CET and mask the demonstrative « cet ».
+    searchable = re.sub(r"\bcet\b", lambda match: match[0] if match[0] == "CET" else "#", original, flags=re.I)
+    normalized = _normalize_lexical_trigger(searchable)
 
     def append_terms(terms: tuple[str, ...]) -> bool:
         for term in terms:
@@ -395,32 +454,16 @@ def expand_legal_query(query: str, max_variants: int = 6) -> list[str]:
                     return True
         return False
 
-    # Explicit, reviewed phrase mappings retain precedence.
-    for phrase, expansions in _LEGAL_QUERY_EXPANSIONS.items():
-        key = _normalize_legal_phrase(phrase)
-        if re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", normalized):
-            if append_terms(expansions):
-                return variants
-
-    if any(
-        re.search(
-            r"(?<!\w)" + re.escape(_normalize_legal_phrase(trigger)) + r"(?!\w)",
-            normalized,
-        )
-        for trigger in DISABILITY_WORKPLACE_TOPIC["triggers"]
-    ):
-        if append_terms((DISABILITY_WORKPLACE_TOPIC["corpus_expansion"],)):
+    # Exact triggers retain precedence. A unique spelling correction can add
+    # search leads, without changing user facts or the original query weight.
+    for pattern, terms in _LEXICAL_TRIGGER_RULES:
+        if pattern.search(normalized) and append_terms(terms):
             return variants
-
-    # The JSON referential is used strictly for query recall. Its historical
-    # article/decree leads are deliberately never injected as legal evidence.
-    for triggers, legal_terms in _REFERENTIAL_QUERY_EXPANSIONS:
-        if any(
-            re.search(r"(?<!\w)" + re.escape(_normalize_legal_phrase(trigger)) + r"(?!\w)", normalized)
-            for trigger in triggers
-        ):
-            if append_terms(legal_terms):
-                return variants
+    corrected = _single_spelling_variant(normalized)
+    if corrected is not None:
+        for pattern, terms in _LEXICAL_TRIGGER_RULES:
+            if pattern.search(corrected) and append_terms(terms):
+                break
     return variants
 
 

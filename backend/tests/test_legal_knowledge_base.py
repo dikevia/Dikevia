@@ -529,6 +529,34 @@ def test_legal_query_expansion_is_accent_and_case_insensitive():
     assert "congé de maladie" in expanded
     assert "CMO" in expanded
 
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("Je voudrais une mise en disponnibilité", "mise en disponibilité"),
+    ("Je pense demander un détachemnet", "détachement"),
+    ("Puis-je prendre un congé‑maladie ?", "congé de maladie"),
+    ("L’aménagement‑du‑poste est-il possible ?", "CGFP article L131-8"),
+])
+def test_query_expansion_recovers_legal_spelling_without_replacing_user_query(query, expected):
+    variants = expand_legal_query(query)
+    assert variants[0] == query
+    assert any(expected in variant for variant in variants[1:])
+
+
+def test_query_expansion_distinguishes_demonstrative_from_savings_account_acronym():
+    assert expand_legal_query("Que signifie cet article ?") == ["Que signifie cet article ?"]
+    assert "compte épargne temps" in expand_legal_query("Puis-je utiliser mon CET ?")
+
+
+def test_query_expansion_does_not_guess_at_short_acronyms():
+    assert expand_legal_query("Quelles suites pour un RQTF ?") == ["Quelles suites pour un RQTF ?"]
+
+
+def test_query_expansion_does_not_guess_when_spelling_is_ambiguous(monkeypatch):
+    from app import legal_corpus
+
+    monkeypatch.setattr(legal_corpus, "_LEGAL_SPELLING_TERMS", {"abcdefgi", "abcdefgj"})
+    assert legal_corpus._single_spelling_variant("abcdefgh") is None
+
 @pytest.mark.asyncio
 async def test_search_prioritizes_original_terms_over_fpt_expansions():
     from app.legal_corpus import search_legal_corpus
