@@ -252,10 +252,14 @@ async def test_semantic_relevance_does_not_send_local_documents_without_consent(
     monkeypatch.setattr(orchestrator_module, "evaluate_source_relevance", fake_evaluate_source_relevance)
     local = {"source_type": "LOCAL_COLLECTIVITY_DOCUMENT", "source_id": "local-1"}
     official = {"source_type": "LEGIFRANCE_LODA", "source_id": "official-1"}
+    personal = {"source_type": "PERSONAL_DOCUMENT", "source_id": "personal-1"}
+    restricted = {
+        **official, "source_id": "restricted-1", "raw_metadata": {"private_test_only": True},
+    }
     await orchestrator_module.apply_semantic_source_relevance(
         question="Question juridique",
         research_axes=["fondement juridique"],
-        sources=[local, official],
+        sources=[local, personal, restricted, official],
         allow_local_documents=False,
     )
     assert captured["sources"] == [official]

@@ -1012,3 +1012,45 @@ async def test_permanent_corpus_version_status_survives_orchestration_for_genera
         source.get("source_id") != "LEGITEXT_REPEALED_001"
         for source in captured["sources"]
     )
+
+
+@pytest.mark.asyncio
+async def test_deadline_in_semantic_triage_preserves_collected_public_article(monkeypatch):
+    import app.orchestrator as module
+
+    _enable_legifrance(monkeypatch, module)
+
+    async def code_articles(*args, **kwargs):
+        return [{
+            "source_type": "LEGIFRANCE_API",
+            "source_id": "LEGIARTI000000000022",
+            "article": "L822-22",
+            "title": "Article L822-22",
+            "text": "Le fonctionnaire conserve l'intégralité de son traitement jusqu’à ce qu’il soit en état de reprendre son service.",
+            "excerpt": "Le fonctionnaire conserve l'intégralité de son traitement.",
+        }]
+
+    async def empty_results(*args, **kwargs):
+        return []
+
+    async def stalled_triage(**kwargs):
+        assert any(source.get("article") == "L822-22" for source in kwargs["sources"])
+        raise module.asyncio.TimeoutError
+
+    monkeypatch.setattr(module.legifrance, "search_code_articles", code_articles)
+    monkeypatch.setattr(module.legifrance, "search_regulatory_texts", empty_results)
+    monkeypatch.setattr(module.case_law_connector, "search", empty_results)
+    monkeypatch.setattr(module, "apply_semantic_source_relevance", stalled_triage)
+
+    response = await LegalOrchestrator().ask(
+        AskRequest(employer="NATIONAL", question="Que prévoit l’article L822-22 du CGFP ?"),
+        "00000000-0000-0000-0000-000000000001",
+    )
+
+    assert response.verification_status == "NON_VERIFIE"
+    assert "dépassé le délai maximal" in response.answer
+    article = next((source for source in response.sources if source.get("article") == "L822-22"), None)
+    assert article is not None, response.sources
+    assert article["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
+    assert article["claim_eligible"] is False
+    assert article["excerpt"] is None

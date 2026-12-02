@@ -167,6 +167,78 @@ def _fallback_sources_for_display(sources: list[dict], limit: int = 3) -> list[d
             break
     return selected
 
+def _is_private_test_source(source: dict) -> bool:
+    return bool(source.get("private_test_only") or _source_metadata(source).get("private_test_only"))
+
+
+def _is_public_documentary_source(source: dict) -> bool:
+    return (
+        source.get("source_type") in {
+            "LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT", "CGFP_SNAPSHOT",
+        }
+        and not _is_private_test_source(source)
+        and source.get("content_kind") != "METADATA"
+    )
+
+
+def _documentary_excerpt(source: dict) -> str | None:
+    excerpt = source.get("excerpt")
+    if (
+        _is_public_documentary_source(source)
+        and source.get("semantic_relevance") == "DIRECT"
+        and _citation_is_valid(source)
+        and isinstance(excerpt, str)
+        and excerpt.strip()
+    ):
+        return excerpt[:400]
+    return None
+
+
+def _documentary_source_cards(sources: list[dict], *, limit: int = 3) -> list[dict]:
+    selected = _fallback_sources_for_display([
+        source for source in sources if not _is_private_test_source(source)
+    ], limit=limit)
+    cards = []
+    for source in selected:
+        card = {
+            key: value for key, value in source.items()
+            if key not in {
+                "full_text", "text", "analysis_excerpt", "raw_metadata", "raw_payload",
+                "raw_version_payload", "legal_assurance",
+            }
+        }
+        card.update(
+            excerpt=_documentary_excerpt(source),
+            reference_role="DOCUMENTARY_LEAD_ONLY",
+            analysis_eligible=False,
+            claim_eligible=False,
+        )
+        cards.append(card)
+    return cards
+
+
+def _save_public_documentary_sources(
+    checkpoint: list[dict], sources: list[dict], question: str,
+) -> None:
+    candidates = [
+        source for source in sources
+        if _is_public_documentary_source(source)
+        and source.get("source_id") and source.get("title")
+    ]
+    if missing_direct_article_reference(question, candidates):
+        checkpoint.clear()
+        return
+    checkpoint[:] = [
+        {
+            key: card[key] for key in (
+                "source_id", "source_type", "title", "article", "official_number", "official_url",
+                "excerpt", "reference_role", "analysis_eligible", "claim_eligible",
+            ) if key in card
+        }
+        for card in _documentary_source_cards(candidates)
+    ]
+
+
 def _temporal_reservation_messages(sources: list[dict]) -> list[str]:
     """Build user-facing limits for dated official sources whose version is unproven."""
     messages: list[str] = []
@@ -1173,9 +1245,12 @@ async def apply_semantic_source_relevance(
     try:
         semantic_sources = [
             source for source in sources
-            if allow_local_documents or source.get("source_type") not in {
-                "LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT",
-            }
+            if not _is_private_test_source(source)
+            and (
+                allow_local_documents or source.get("source_type") not in {
+                    "LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT",
+                }
+            )
         ]
         semantic_candidates = _select_semantic_relevance_candidates(
             semantic_sources, question=question, research_axes=research_axes,
@@ -2947,6 +3022,9 @@ class LegalOrchestrator:
                     )
                 ]
 
+        if partial_sources is not None:
+            _save_public_documentary_sources(partial_sources, sources, request.question)
+
         # Activate semantic relevance triage after deterministic topic/versant
         # checks. It can restore a semantically relevant source or reject a
         # lexically misleading hit; downstream legal, temporal, citation and
@@ -3001,32 +3079,7 @@ class LegalOrchestrator:
         # Hide topic-mismatched hits before early returns and user-facing rendering.
         sources = filter_irrelevant_sources_for_display(sources)
         if partial_sources is not None:
-            # Preserve only public, filtered documentary leads; never expose
-            # private documents or unfinished claim validation on timeout.
-            public_types = {"LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT", "CGFP_SNAPSHOT"}
-            partial_sources[:] = [
-                {
-                    "source_id": item.get("source_id"),
-                    "source_type": item.get("source_type"),
-                    "title": item.get("title"),
-                    "article": item.get("article"),
-                    "official_number": item.get("official_number"),
-                    "excerpt": (str(item.get("excerpt") or "")[:1200]
-                                if item.get("semantic_relevance") == "DIRECT"
-                                and _citation_is_valid(item) else None),
-                    "reference_role": "DOCUMENTARY_LEAD_ONLY",
-                    "analysis_eligible": False,
-                    "claim_eligible": False,
-                }
-                for item in _fallback_sources_for_display([
-                    source for source in sources
-                    if source.get("source_type") in public_types
-                    and not source.get("private_test_only")
-                    and source.get("content_kind") != "METADATA"
-                    and source.get("source_id")
-                    and source.get("title")
-                ])
-            ]
+            _save_public_documentary_sources(partial_sources, sources, request.question)
         permanent_source_ids = {s.get("source_id") for s in permanent_sources if s.get("source_id")}
         usable_permanent = [
             s for s in sources if _is_usable_permanent_source(s, permanent_source_ids)
@@ -3116,7 +3169,7 @@ class LegalOrchestrator:
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
                 answer="Les textes officiels récupérés ne permettent pas de répondre avec certitude sur ce point précis. Aucune conclusion juridique n'est formulée.",
-                sources=sources,
+                sources=_documentary_source_cards(sources, limit=len(sources)),
                 missing_information=missing,
                 clarification_question=None,
             )
@@ -3641,7 +3694,7 @@ class LegalOrchestrator:
             if documentary_axes:
                 lines.append("\nAxes de recherche documentaire à vérifier (hypothèses de travail, non conclusions juridiques) :")
                 lines.extend(f"• {axis}" for axis in documentary_axes)
-            fallback_sources = _fallback_sources_for_display(sources)
+            fallback_sources = _documentary_source_cards(sources)
             if fallback_sources:
                 lines.append("\nSources retrouvées (pistes documentaires, non validées comme fondement d’une réponse) :")
                 for source in fallback_sources:
@@ -3650,22 +3703,9 @@ class LegalOrchestrator:
                     if reference and str(reference) not in title:
                         title += f" — réf. {reference}"
                     lines.append(f"• {title}")
-                    # Only quote already retrieved public official excerpts.
-                    # Never expose private corpus text or infer applicability.
-                    if (
-                        source.get("semantic_relevance") == "DIRECT"
-                        and source.get("source_type") in {
-                            "LEGIFRANCE_API", "LEGIFRANCE_LODA",
-                            "LEGIFRANCE_CETAT_FULL_TEXT", "CGFP_SNAPSHOT",
-                        }
-                        and not source.get("private_test_only")
-                        and source.get("content_kind") != "METADATA"
-                        and _citation_is_valid(source)
-                    ):
-                        excerpt = source.get("excerpt")
-                        if isinstance(excerpt, str) and excerpt.strip():
-                            lines.append("  Extrait documentaire (applicabilité à vérifier) : « "
-                                         + " ".join(excerpt.split())[:400] + " »")
+                    if source["excerpt"]:
+                        lines.append("  Extrait documentaire (applicabilité à vérifier) : « "
+                                     + source["excerpt"] + " »")
             else:
                 lines.append("Aucune source documentaire pertinente n'a été conservée pour cette recherche.")
             lines.append(
@@ -3687,7 +3727,7 @@ class LegalOrchestrator:
             # retrieval context not cited by a validated claim is not presented as a used source.
             sources = _sources_cited_in_answer(ai_answer, sources)
         else:
-            sources = _fallback_sources_for_display(sources)
+            sources = fallback_sources
 
         # Keep full texts server-side for checks/analysis, but return only bounded
         # excerpts to the browser and conversation history.

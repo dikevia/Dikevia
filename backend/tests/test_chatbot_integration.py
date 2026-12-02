@@ -287,3 +287,73 @@ def test_conditional_claim_rendering_preserves_citations():
     assert answer.count("Hypothèse conditionnelle") == 1
     assert "[source:source-1]" in answer
     assert references == {"source-1": "Texte A", "source-2": "Texte B"}
+
+
+def test_documentary_cards_quote_only_integrity_checked_public_text():
+    from app.orchestrator import _documentary_source_cards
+
+    original = {
+        "source_id": "official", "source_type": "LEGIFRANCE_API",
+        "title": "Article L822-22", "article": "L822-22", "semantic_relevance": "DIRECT",
+        "excerpt": "Le traitement\n  est maintenu.",
+        "full_text": "Document complet", "citation_integrity": {"valid": True},
+        "analysis_eligible": True, "claim_eligible": True,
+        "legal_assurance": {"usable_for_conclusion": True},
+    }
+    sources = [
+        original,
+        {**original, "source_id": "invalid", "excerpt": "Citation erronée",
+         "citation_integrity": {"valid": False}},
+        {**original, "source_id": "private", "title": "Titre confidentiel",
+         "raw_metadata": {"private_test_only": True}},
+        {**original, "source_id": "metadata", "content_kind": "METADATA"},
+        {**original, "source_id": "local", "source_type": "LOCAL_DOCUMENT",
+         "excerpt": "Contenu local", "text": "Contenu local"},
+    ]
+
+    cards = _documentary_source_cards(sources, limit=len(sources))
+
+    assert [card["source_id"] for card in cards] == ["official", "invalid", "metadata", "local"]
+    assert cards[0]["excerpt"] == original["excerpt"]
+    assert all(card["excerpt"] is None for card in cards[1:])
+    assert all(card["reference_role"] == "DOCUMENTARY_LEAD_ONLY" for card in cards)
+    assert all(not card["analysis_eligible"] and not card["claim_eligible"] for card in cards)
+    assert not any({"full_text", "text", "raw_metadata", "legal_assurance"} & card.keys() for card in cards)
+    assert original["claim_eligible"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("requested_article", ["L822-22", "L999-999"])
+async def test_chat_deadline_after_collection_requires_exact_article(monkeypatch, requested_article):
+    from app import orchestrator as module
+    from app.schemas import AskRequest
+
+    async def collected_then_wait(self, request, organization_id, **kwargs):
+        module._save_public_documentary_sources(kwargs["partial_sources"], [
+            {"source_id": "verified", "source_type": "LEGIFRANCE_API",
+             "title": "Article L822-22", "article": "L822-22", "semantic_relevance": "DIRECT",
+             "excerpt": "Le traitement est maintenu.", "citation_integrity": {"valid": True}},
+            {"source_id": "restricted", "source_type": "LEGIFRANCE_API",
+             "title": "Titre confidentiel", "article": "L999-999",
+             "excerpt": "Contenu privé", "citation_integrity": {"valid": True},
+             "raw_metadata": {"private_test_only": True}},
+        ], request.question)
+        await module.asyncio.Event().wait()
+
+    monkeypatch.setattr(module, "CHAT_REQUEST_DEADLINE_SECONDS", 0.02)
+    monkeypatch.setattr(module.LegalOrchestrator, "_ask_with_deadline", collected_then_wait)
+    response = await module.LegalOrchestrator().ask(
+        AskRequest(employer="NATIONAL", question=f"Que prévoit l’article {requested_article} ?"),
+        "00000000-0000-0000-0000-000000000001",
+    )
+
+    assert response.verification_status == "NON_VERIFIE"
+    assert "confidentiel" not in response.answer
+    assert "Contenu privé" not in response.answer
+    if requested_article == "L822-22":
+        assert "« Le traitement est maintenu. »" in response.answer
+        assert [card["source_id"] for card in response.sources] == ["verified"]
+        assert response.sources[0]["claim_eligible"] is False
+    else:
+        assert response.sources == []
+        assert "Le traitement est maintenu." not in response.answer
