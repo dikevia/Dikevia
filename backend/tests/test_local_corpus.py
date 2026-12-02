@@ -180,3 +180,60 @@ async def test_pending_local_document_diagnostic_is_count_only_and_tenant_scoped
     assert "extracted_text" not in sql
     assert "d.title" not in sql
     assert args == (org, collectivity, ["temps de travail", "congés"])
+
+
+@pytest.mark.asyncio
+async def test_founder_archive_approval_is_context_only_and_bound_to_hashes():
+    from app.orchestrator import _approved_local_documentary_section
+
+    conn = FakeConn([local_row(
+        document_type="LOCAL_REFERENCE",
+        validation_status="COLLECTED_UNVERIFIED",
+        effective_from=None,
+        scan_status="NOT_SCANNED",
+        founder_approved_text=True,
+    )])
+    result = await search_local_documents(
+        conn, "00000000-0000-0000-0000-000000000001",
+        "Ville de Saint-Étienne", "temps de travail", date(2026, 12, 3),
+        collectivity_id="00000000-0000-0000-0000-000000000456",
+    )
+    source = result[0]
+    assert source["founder_approved_text"] is True
+    assert source["claim_eligible"] is False
+    assert source["analysis_eligible"] is False
+    assert source["reference_role"] == "FACTUAL_CONTEXT_ONLY"
+    assert source["temporal_status"] == "TEMPORAL_SCOPE_INCOMPLETE"
+    assert source["validation_status"] == "COLLECTED_UNVERIFIED"
+    assert source["citation_integrity"]["verification_scope"] == "TENANT_FOUNDER_APPROVED_EXTRACTED_TEXT_HASH_BOUND"
+    sql, _ = conn.calls[0]
+    assert "d.scan_engine=dv.scan_engine" in sql
+    assert "FOUNDER_TEXT_V1:" in sql
+    assert "digest(dt.extracted_text, 'sha256')" in sql
+    assert "c.code='VILLE_SAINT_ETIENNE'" in sql
+    assert "d.sha256=dt.sha256" in sql
+    assert "dv.sha256=dt.sha256" in sql
+    assert source["excerpt"] in _approved_local_documentary_section([source])
+    for changed in (
+        {"founder_approved_text": False},
+        {"analysis_eligible": True},
+        {"claim_eligible": True},
+        {"semantic_relevance": "UNRELATED"},
+        {"research_axis_relevant": False},
+        {"temporal_status": "NOT_APPLICABLE_ON_REQUESTED_DATE"},
+        {"validation_status": "REPEALED"},
+        {"citation_integrity": {"valid": False}},
+        {"source_type": "PERSONAL_DOCUMENT"},
+    ):
+        assert _approved_local_documentary_section([{**source, **changed}]) == ""
+    conn.rows = [local_row(
+        scan_status="NOT_SCANNED", founder_approved_text=True,
+        extracted_sha256="b" * 64,
+    )]
+    invalid = await search_local_documents(
+        conn, "00000000-0000-0000-0000-000000000001",
+        "Ville de Saint-Étienne", "temps de travail", date(2026, 12, 3),
+        collectivity_id="00000000-0000-0000-0000-000000000456",
+    )
+    assert invalid[0].get("founder_approved_text") is not True
+    assert _approved_local_documentary_section(invalid) == ""
