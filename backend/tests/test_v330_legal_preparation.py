@@ -89,7 +89,8 @@ async def test_general_tpt_framework_preserves_fallback_when_planning_unavailabl
 
 
 @pytest.mark.asyncio
-async def test_general_sick_leave_question_does_not_request_personal_facts_date(monkeypatch):
+@pytest.mark.parametrize("catalog_status", ["AVAILABLE", "UNAVAILABLE"])
+async def test_general_sick_leave_question_does_not_request_personal_facts_date(monkeypatch, catalog_status):
     import app.orchestrator as module
 
     called = False
@@ -103,7 +104,7 @@ async def test_general_sick_leave_question_does_not_request_personal_facts_date(
         return json.dumps({"claims": [], "uncovered_axes": axes}, ensure_ascii=False)
 
     async def provider_available():
-        return {"status": "AVAILABLE"}
+        return {"status": catalog_status}
 
     async def unavailable_research_plan(**kwargs):
         raise module.AIProviderUnavailable("CI deterministic fallback")
