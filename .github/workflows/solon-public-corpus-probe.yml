@@ -1,0 +1,280 @@
+name: Solon - public corpus retrieval probe
+# Standard public-repository CPU runner, bounded read-only staging query.
+# No production writes, model API, artifacts, raw text or credential logging.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/solon-public-corpus-probe.yml']
+permissions:
+  contents: read
+concurrency:
+  group: solon-public-corpus-probe
+  cancel-in-progress: true
+jobs:
+  compare:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install local CPU-only dependencies
+        run: |
+          python3 -m venv /tmp/solon-corpus
+          /tmp/solon-corpus/bin/pip install --disable-pip-version-check --no-cache-dir 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          /tmp/solon-corpus/bin/pip install --disable-pip-version-check --no-cache-dir 'sentence-transformers==4.1.0' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'numpy==1.26.4' 'sentencepiece==0.2.0' 'asyncpg==0.30.0'
+      - name: Fetch pinned public model weights without database credentials
+        run: |
+          /tmp/solon-corpus/bin/python - <<'PY'
+          import json
+          from huggingface_hub import snapshot_download
+          models = [
+              ("minilm", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+               "e8f8c211226b894fcb81acc59f3b34ba3efd5f42", 384, ""),
+              ("solon", "OrdalieTech/Solon-embeddings-base-0.1",
+               "d9cfe58bd70941b8642f2b97c5949041dc829d08", 768, "query : "),
+          ]
+          manifest = []
+          for name, repo, revision, dim, prefix in models:
+              directory = snapshot_download(
+                  repo_id=repo, revision=revision, token=False,
+                  allow_patterns=["*.json", "model.safetensors", "sentencepiece.bpe.model",
+                                  "1_Pooling/config.json"],
+                  ignore_patterns=["onnx/*", "openvino/*"],
+              )
+              manifest.append(dict(name=name, repo=repo, revision=revision, dim=dim,
+                                   prefix=prefix, directory=directory))
+          with open("/tmp/solon-corpus/models.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f)
+          PY
+      - name: Select bounded open-licensed corpus and existing reference candidates
+        env:
+          LEGAL_CORPUS_INGEST_DATABASE_URL: ${{ secrets.LEGAL_CORPUS_INGEST_DATABASE_URL }}
+        run: |
+          umask 077
+          /tmp/solon-corpus/bin/python - <<'PY'
+          import asyncio
+          import json
+          import os
+          import re
+          from datetime import date
+          from pathlib import Path
+          from urllib.parse import urlparse
+          import asyncpg
+
+          AS_OF = date(2026, 12, 2)
+          MARKER = "br-billowing-haze-bd5a1cns"
+          payload = json.loads(Path("docs/quality/fpt_chatbot_eval_v1.json").read_text(encoding="utf-8"))
+          cases = []
+          for case in payload["cases"]:
+              targets = set()
+              for source in case.get("candidate_sources", []):
+                  url = urlparse(source.get("url", ""))
+                  if url.hostname not in ("www.service-public.gouv.fr", "www.service-public.fr"):
+                      continue
+                  match = re.search(r"/vosdroits/(F[0-9]+)(?:/|$)", url.path)
+                  if match:
+                      targets.add(match.group(1))
+              if targets:
+                  cases.append(dict(id=case["id"], question=case["question"],
+                                    targets=sorted(targets)))
+          if not cases or len(cases) > 100:
+              raise RuntimeError("Unexpected candidate case count")
+
+          async def main():
+              dsn = os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", "")
+              if not dsn or urlparse(dsn).username != "cfdt_juris_ingest":
+                  raise RuntimeError("Dedicated staging role required")
+              conn = await asyncpg.connect(dsn, command_timeout=20)
+              try:
+                  async with conn.transaction(isolation="repeatable_read", readonly=True):
+                      if await conn.fetchval("SELECT current_user") != "cfdt_juris_ingest":
+                          raise RuntimeError("Unexpected staging role")
+                      marker = await conn.fetchval(
+                          "SELECT marker FROM public.dikevia_staging_guard WHERE marker=$1", MARKER)
+                      if marker != MARKER:
+                          raise RuntimeError("Unexpected database branch")
+                      await conn.execute("SET LOCAL app.private_cig_corpus = 'off'")
+                      await conn.execute("SET LOCAL statement_timeout = '15s'")
+                      rows = await conn.fetch("""
+                          WITH eligible AS (
+                            SELECT c.id AS chunk_id, d.source_key, d.source_id,
+                                   c.content, c.ordinal,
+                                   row_number() OVER (
+                                     PARTITION BY d.source_key ORDER BY md5(c.id::text), c.id
+                                   ) AS sample_rank
+                            FROM public.legal_chunks c
+                            JOIN public.legal_document_versions v ON v.id=c.version_id
+                            JOIN public.legal_documents d ON d.id=v.document_id
+                            JOIN public.legal_source_registry sr ON sr.source_key=d.source_key
+                            WHERE c.content_kind='FULL_TEXT'
+                              AND coalesce(d.raw_metadata->>'private_test_only','false')!='true'
+                              AND sr.full_text_ingestion_allowed IS TRUE
+                              AND (v.valid_from IS NULL OR v.valid_from <= $1)
+                              AND (v.valid_to IS NULL OR v.valid_to >= $1)
+                              AND (
+                                (d.source_key='SERVICE_PUBLIC_DATA'
+                                 AND d.source_type='SERVICE_PUBLIC_PART'
+                                 AND sr.license_name='Licence Ouverte / Open Licence'
+                                 AND d.source_id ~ '^F[0-9]+$')
+                                OR (d.source_key='JUSTICE_ADMIN_OPEN_DATA'
+                                    AND d.source_type='OTHER_OFFICIAL'
+                                    AND sr.license_name='Licence Ouverte 2.0')
+                              )
+                          )
+                          SELECT source_key, source_id, left(content, 8000) AS content
+                          FROM eligible
+                          WHERE (source_key='SERVICE_PUBLIC_DATA' AND sample_rank <= 1500)
+                             OR (source_key='JUSTICE_ADMIN_OPEN_DATA' AND sample_rank <= 256)
+                          ORDER BY source_key, source_id, ordinal, chunk_id
+                      """, AS_OF)
+              finally:
+                  await conn.close()
+              docs = [dict(row) for row in rows if isinstance(row["content"], str) and row["content"].strip()]
+              if not 100 <= len(docs) <= 1756:
+                  raise RuntimeError("Unexpected bounded corpus size")
+              counts = {key: sum(row["source_key"] == key for row in docs)
+                        for key in ("SERVICE_PUBLIC_DATA", "JUSTICE_ADMIN_OPEN_DATA")}
+              if not all(counts.values()):
+                  raise RuntimeError("Expected both open-licensed collections")
+              target_ids = {row["source_id"] for row in docs if row["source_key"] == "SERVICE_PUBLIC_DATA"}
+              evaluated = sum(bool(set(case["targets"]) & target_ids) for case in cases)
+              if not evaluated:
+                  raise RuntimeError("No matching candidate reference in corpus")
+              # Temporary local processing only. Never publish this file or its contents.
+              with open("/tmp/solon-corpus/input.json", "w", encoding="utf-8") as f:
+                  json.dump(dict(as_of=AS_OF.isoformat(), docs=docs, cases=cases), f, ensure_ascii=False)
+              print(json.dumps(dict(source_counts=counts, queries=len(cases),
+                                    queries_with_candidate_present=evaluated,
+                                    database_writes=0, human_validated=False)))
+          try:
+              asyncio.run(main())
+          except Exception as exc:
+              # Avoid exception messages which could include DSN or document data.
+              print("Read-only corpus extraction failed:", type(exc).__name__)
+              raise SystemExit(1) from None
+          PY
+      - name: Rank the same public passages offline and report aggregate metrics only
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          /tmp/solon-corpus/bin/python - <<'PY'
+          import gc
+          import json
+          import math
+          import os
+          import statistics
+          import time
+          from pathlib import Path
+          import numpy as np
+          import torch
+          from sentence_transformers import SentenceTransformer
+
+          root = Path("/tmp/solon-corpus")
+          payload = json.loads((root / "input.json").read_text(encoding="utf-8"))
+          docs, cases = payload["docs"], payload["cases"]
+          manifest = json.loads((root / "models.json").read_text(encoding="utf-8"))
+          # Document identity is source-key + source-id, never just chunk rank.
+          identities = [(doc["source_key"], doc["source_id"]) for doc in docs]
+          unique_ids = list(dict.fromkeys(identities))
+          identities_index = {value: i for i, value in enumerate(unique_ids)}
+          mapping = np.array([identities_index[value] for value in identities], dtype=np.int64)
+          passages = [doc["content"] for doc in docs]
+          questions = [case["question"] for case in cases]
+          torch.set_num_threads(2)
+          torch.set_num_interop_threads(1)
+          rankings = {}
+          measurements = {}
+          for config in manifest:
+              label = config["name"]
+              encoder = SentenceTransformer(
+                  config["directory"], device="cpu", trust_remote_code=False,
+                  local_files_only=True, model_kwargs={"use_safetensors": True},
+              ).eval()
+              started = time.perf_counter()
+              doc_vectors = encoder.encode(passages, batch_size=8, normalize_embeddings=True,
+                                           show_progress_bar=False, convert_to_numpy=True)
+              doc_seconds = time.perf_counter() - started
+              started = time.perf_counter()
+              query_vectors = encoder.encode([config["prefix"] + q for q in questions],
+                                             batch_size=4, normalize_embeddings=True,
+                                             show_progress_bar=False, convert_to_numpy=True)
+              query_seconds = time.perf_counter() - started
+              for matrix, expected in ((doc_vectors, len(docs)), (query_vectors, len(cases))):
+                  if matrix.shape != (expected, config["dim"]) or not np.isfinite(matrix).all():
+                      raise RuntimeError("Invalid model vectors")
+                  if not np.allclose(np.linalg.norm(matrix, axis=1), 1.0, atol=1e-4):
+                      raise RuntimeError("Invalid vector norms")
+              result = []
+              for scores in query_vectors @ doc_vectors.T:
+                  # Use the best matching passage for each source, before RRF.
+                  best = np.full(len(unique_ids), -np.inf)
+                  np.maximum.at(best, mapping, scores)
+                  result.append(sorted(range(len(best)), key=lambda i: (-float(best[i]), unique_ids[i])))
+              rankings[label] = result
+              measurements[label] = {
+                  "revision": config["revision"], "dimension": config["dim"],
+                  "max_sequence_length": encoder.max_seq_length,
+                  "document_encoding_seconds": round(doc_seconds, 2),
+                  "query_batch_seconds": round(query_seconds, 3),
+              }
+              del encoder, doc_vectors, query_vectors
+              gc.collect()
+
+          fusion = []
+          for a, b in zip(rankings["minilm"], rankings["solon"]):
+              scores = np.zeros(len(unique_ids))
+              for ranking in (a, b):
+                  for rank, i in enumerate(ranking[:120], 1):
+                      scores[i] += 1.0 / (60 + rank)
+              fusion.append(sorted(np.flatnonzero(scores), key=lambda i: (-scores[i], unique_ids[i])))
+          rankings["minilm_solon_rrf"] = fusion
+
+          known = set(unique_ids)
+          targets = [{("SERVICE_PUBLIC_DATA", key) for key in case["targets"]} & known for case in cases]
+          eligible_count = sum(bool(group) for group in targets)
+          metrics = {}
+          for method, result in rankings.items():
+              positions, recall5, recall10 = [], [], []
+              for expected, ranks in zip(targets, result):
+                  if not expected:
+                      continue
+                  hits = [unique_ids[i] for i in ranks]
+                  positions.append(next((i for i, hit in enumerate(hits, 1) if hit in expected), math.inf))
+                  recall5.append(len(set(hits[:5]) & expected) / len(expected))
+                  recall10.append(len(set(hits[:10]) & expected) / len(expected))
+              metrics[method] = {
+                  "evaluated_queries": len(positions),
+                  "candidate_hit_at_1": sum(p <= 1 for p in positions) / eligible_count,
+                  "candidate_hit_at_5": sum(p <= 5 for p in positions) / eligible_count,
+                  "candidate_hit_at_10": sum(p <= 10 for p in positions) / eligible_count,
+                  "candidate_recall_at_5": statistics.mean(recall5),
+                  "candidate_recall_at_10": statistics.mean(recall10),
+                  "candidate_mrr_at_10": statistics.mean(1 / p if p <= 10 else 0 for p in positions),
+              }
+          report = {
+              "status": "UNVALIDATED_CANDIDATE_REFERENCE_PROBE",
+              "as_of": payload["as_of"],
+              "passages": len(docs), "distinct_sources": len(unique_ids),
+              "cases": len(cases), "cases_with_candidate": eligible_count,
+              "model_measurements": measurements, "metrics": metrics,
+              "database_writes": 0, "human_validated": False,
+              "not_production_pipeline": True,
+          }
+          print(json.dumps(report, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
+              stream.write("## Public corpus probe (candidate references, not human-validated)\n\n")
+              stream.write("```json\n" + json.dumps(report, indent=2) + "\n```\n")
+          PY
+      - name: Remove temporary input and model manifests
+        if: always()
+        run: rm -f /tmp/solon-corpus/input.json /tmp/solon-corpus/models.json
