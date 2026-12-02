@@ -168,6 +168,26 @@ def _fallback_sources_for_display(sources: list[dict], limit: int = 3) -> list[d
             break
     return selected
 
+def _live_code_citation_is_valid(source: dict) -> bool:
+    text = source.get("text")
+    if not source.get("source_id") or not isinstance(text, str) or not text.strip():
+        return False
+    if len(text.strip()) >= 80:
+        return True
+    payload = source.get("raw_version_payload")
+    official_id = source.get("official_source_id")
+    return (
+        source.get("official_source") is True
+        and isinstance(official_id, str)
+        and bool(re.fullmatch(r"LEGIARTI\d{12}", official_id))
+        and isinstance(payload, dict)
+        and payload.get("api_method") == "/consult/getArticle"
+        and payload.get("matching_consulted_id") == official_id
+        and bool(source.get("requested_effective_date"))
+        and payload.get("requested_date") == source.get("requested_effective_date")
+    )
+
+
 def _is_private_test_source(source: dict) -> bool:
     return bool(source.get("private_test_only") or _source_metadata(source).get("private_test_only"))
 
@@ -2878,7 +2898,7 @@ class LegalOrchestrator:
                 "page_start": None, "page_end": None, "content_kind": "FULL_TEXT",
                 "general_info_eligible": parsed_date is None,
                 "citation_integrity": {
-                    "valid": bool(item.get("source_id") and len(item.get("text") or "") >= 80),
+                    "valid": _live_code_citation_is_valid(item),
                     "verification_scope": "PISTE_CODE_DATE_ID_AND_FULL_TEXT",
                 }})
 

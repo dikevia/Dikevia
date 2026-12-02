@@ -893,6 +893,11 @@ class LegifranceConnector:
                 "valid_from": valid_from.isoformat() if valid_from else None,
                 "valid_to": valid_to.isoformat() if valid_to else None,
                 "version_status": "IN_FORCE_ON_REQUESTED_DATE",
+                # Exact DATE_VERSION and ID verify the response identity. Legal
+                # effect requires an independently returned official status.
+                "applicability_verified_for_date": _loda_version_status(
+                    self._first_value(article_metadata, ("etat", "etatJuridique", "status", "etatArticle"))
+                ) == "IN_FORCE",
                 "version_key": f"{article_id}:{effective_date.isoformat()}",
                 "raw_version_payload": {
                     "requested_date": effective_date.isoformat(),

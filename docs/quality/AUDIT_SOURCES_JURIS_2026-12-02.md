@@ -67,3 +67,23 @@ La chaîne documentaire est couverte par les tests automatisés avec fournisseur
 simulés. La recette de génération et de citations sur le service exige une session
 Auth0 autorisée. Les scores Recall@k et MRR@k exigent des jugements humains sur les
 références, et la précision juridique exige une revue humaine des réponses réelles.
+
+### Résultats des sondes Render
+
+La configuration chargée est PISTE production. Les sondes temporaires sur Render
+ont confirmé OAuth, CGFP L. 111-1, Code civil 1217, l’absence du faux article
+L999-999, la loi 2019-828 et les décrets 91-875, 2001-623 et 2002-60.
+CETAT a proposé sept identifiants. La première décision consultée correspondait
+à l’identifiant recherché et comportait 8 544 caractères de texte intégral.
+
+L. 111-1 a révélé un filtre aval de 80 caractères. Un article court est désormais
+conservé lorsque l’identité de sa consultation officielle et sa date concordent.
+Le statut juridique officiel reste un contrôle distinct.
+
+Après la correction de la recherche exacte, les 18 familles publiques ont
+retrouvé leur document échantillonné au premier rang sur recherche par titre.
+Les quinze questions ont obtenu cinq références dans chaque mode. Le p95 de
+cet essai documentaire est de 1,80 s en lexical et 1,34 s en hybride.
+Recall@k et MRR@k restent indéterminés faute de jugements humains. Un test
+Neon en lecture seule visant une fiche réservée par identifiant et embedding
+n’a renvoyé aucune fiche réservée avec l’accès privé désactivé.

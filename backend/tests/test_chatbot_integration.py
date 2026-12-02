@@ -358,3 +358,27 @@ async def test_chat_deadline_after_collection_requires_exact_article(monkeypatch
     else:
         assert response.sources == []
         assert "Le traitement est maintenu." not in response.answer
+
+
+def test_short_piste_article_requires_exact_consultation_and_date():
+    from app.orchestrator import _live_code_citation_is_valid
+
+    official_id = "LEGIARTI000044427983"
+    requested = "2026-12-02"
+    record = {
+        "source_id": f"{official_id}_V20261202",
+        "official_source_id": official_id,
+        "official_source": True,
+        "requested_effective_date": requested,
+        "text": "La liberté d'opinion est garantie aux agents publics.",
+        "raw_version_payload": {
+            "api_method": "/consult/getArticle",
+            "matching_consulted_id": official_id,
+            "requested_date": requested,
+        },
+    }
+
+    assert _live_code_citation_is_valid(record)
+    assert not _live_code_citation_is_valid({**record, "official_source": False})
+    assert not _live_code_citation_is_valid({**record, "requested_effective_date": "2026-12-01"})
+    assert not _live_code_citation_is_valid({**record, "official_source_id": "LEGIARTI000000000001"})

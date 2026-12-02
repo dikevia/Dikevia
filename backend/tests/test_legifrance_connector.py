@@ -113,6 +113,7 @@ async def test_legifrance_accepts_short_official_article_text_when_metadata_matc
                 "id": ARTICLE_ID,
                 "num": returned_num,
                 "nomCode": "Code général de la fonction publique",
+                "etat": "VIGUEUR",
                 "texte": short_text,
             }})
         return httpx.Response(404)
@@ -123,6 +124,7 @@ async def test_legifrance_accepts_short_official_article_text_when_metadata_matc
     assert results[0]["article"] == "L111-1"
     assert results[0]["text"] == short_text
     assert len(results[0]["text"]) == 53
+    assert results[0]["applicability_verified_for_date"] is True
 
 
 @pytest.mark.asyncio
