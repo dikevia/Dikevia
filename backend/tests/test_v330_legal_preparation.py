@@ -600,6 +600,7 @@ async def test_orchestrator_uses_only_verified_local_documents_for_local_employe
                    question="Quelles règles locales encadrent le temps de travail à Saint-Étienne ?"),
         "00000000-0000-0000-0000-000000000001",
         conn=object(),
+        allow_local_documents=True,
     )
     assert response.verification_status == "PARTIELLEMENT_VERIFIE", response.missing_information
     assert any(s["source_type"] == "LOCAL_DOCUMENT" for s in response.sources)

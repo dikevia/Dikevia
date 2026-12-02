@@ -210,6 +210,7 @@ Retourne uniquement un objet JSON valide de la forme :
   "claims": [
     {
       "text": "Une seule proposition juridique, formulée prudemment et sans retour à la ligne.",
+      "condition": null,
       "source_id": "identifiant_source_exactement_fourni",
       "axis": "valeur exacte d'un axe de axes_recherche_documentaire",
       "quote": "Citation copiée mot pour mot depuis l'extrait de cette source."
@@ -219,6 +220,7 @@ Retourne uniquement un objet JSON valide de la forme :
 }
 - N'ajoute aucune clé, aucun commentaire, aucun Markdown et aucun texte hors JSON.
 - Produis au maximum 12 éléments dans claims, conformément à la limite du validateur. Si davantage de propositions seraient nécessaires, privilégie les règles déterminantes et signale les axes non couverts dans uncovered_axes plutôt que de dépasser cette limite.\n- Chaque élément de claims doit formuler une proposition juridique utile à la réponse : règle, interprétation fidèle, condition, exception ou application prudente aux faits déclarés. Le champ text peut expliquer la portée concrète de la source et son incidence possible sur la situation, mais ne doit jamais ajouter un fait ou une condition absents des preuves. Les conclusions doivent rester graduées et signaler les éléments manquants.
+- Si un fait nécessaire reste incertain alors que la règle peut être établie, mets l'hypothèse factuelle dans condition, sous forme de proposition sans « si » initial ni ponctuation finale. Mets uniquement la conséquence dans text. La réponse affichera « Si [condition], [text] ». Une condition ne peut pas compenser un doute sur le droit applicable. Pour une proposition sans hypothèse, utilise null.
 - Le champ quote sert au contrôle interne de la preuve ; l'interface utilisateur doit privilégier l'explication, pas afficher une succession de citations brutes.
 - Le champ source_id doit reprendre à l'identique la valeur identifiant_source d'un seul document fourni.
 - Lorsque axes_recherche_documentaire n'est pas vide, le champ axis doit reprendre exactement l'un des axes fournis ; un axe non couvert doit figurer exactement une fois dans uncovered_axes. Aucun axe ne doit être omis. Lorsque la liste est vide, mets axis à une chaîne vide.
@@ -303,6 +305,7 @@ Retourne uniquement un objet JSON valide de la forme :
   "claims": [
     {{
       "text": "Une seule proposition juridique, formulée prudemment et sans retour à la ligne.",
+      "condition": null,
       "source_id": "identifiant_source_exactement_fourni",
       "axis": "valeur exacte d'un axe de axes_recherche_documentaire",
       "quote": "Citation copiée mot pour mot depuis l'extrait de cette source."
@@ -1208,7 +1211,7 @@ Le champ versant_selectionne du message utilisateur fixe le contexte de portée.
 Contrôle notamment : correspondance entre la question actuelle et le sujet précis de la proposition, même sujet/personne, même champ d'application, même action ou droit, modalité obligatoire/facultative, négations, conditions cumulatives, exceptions, réserves, dates d'effet et niveau de certitude.
 Pour une période de faits couvrant plusieurs dates, une version récupérée uniquement au début (version_endpoint=START) ou à la fin (version_endpoint=END) ne prouve que son état à cette date précise. La proposition doit nommer explicitement la date ISO correspondante et ne peut pas généraliser à toute la période. Une date de début ou de fin ne doit jamais être présentée comme une vérification continue entre les deux bornes.
 Une simple proximité de vocabulaire, un thème commun ou une citation exacte ne suffisent jamais.
-Si un élément de la proposition n'est pas expressément établi, si le texte est ambigu, incomplet, contradictoire, ou si une condition/exception empêche une conclusion certaine, réponds INSUFFICIENT.
+Si la proposition comporte une hypothèse factuelle explicite, vérifie que la règle et ses exceptions sont entièrement établies et que la conséquence découle de cette règle dans l'hypothèse énoncée. L'hypothèse peut rester à vérifier dans la situation réelle. Si le droit, son champ ou ses conditions demeurent incertains, ou si l'hypothèse ne suffit pas à justifier la conséquence, réponds INSUFFICIENT.
 Si le texte contredit le noyau juridique de la proposition, réponds CONTRADICTED.
 Réponds SUPPORTED uniquement si le noyau juridique est démontré par le passage et si l'application éventuelle est cohérente avec les faits explicitement présents dans la question. Une proposition qui ajoute des faits ou des conclusions non établis doit recevoir INSUFFICIENT.
 Lorsqu'un axe de recherche est fourni, vérifie aussi que la proposition répond réellement à cet axe ; une citation exacte mais portant sur un autre axe ne suffit pas. Si un axe fourni n'est pas traité, réponds INSUFFICIENT.
@@ -1426,6 +1429,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
             "claim_index": index,
             "source_id": claim.get("source_id"),
             "claim": claim.get("text"),
+            **({"condition": claim["condition"]} if claim.get("condition") else {}),
             "source_title": source.get("title"),
             "source_type": source.get("source_type"),
             "reference_role": source.get("reference_role"),

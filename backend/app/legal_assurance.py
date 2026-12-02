@@ -913,6 +913,23 @@ def validate_claim_evidence(
         if not isinstance(claim_text, str) or not 12 <= len(claim_text.strip()) <= 1500 or "\n" in claim_text or "\r" in claim_text:
             invalid.append(f"claim_{index}:invalid_text")
             continue
+        condition = item.get("condition")
+        if condition is not None:
+            if (
+                not isinstance(condition, str)
+                or not 6 <= len(condition.strip()) <= 350
+                or "\n" in condition or "\r" in condition
+                or not condition.strip()[0].isalnum()
+                or condition.rstrip().endswith((".", "!", "?", ":", ",", ";"))
+                or re.match(r"^si\s", condition.strip(), re.IGNORECASE)
+            ):
+                invalid.append(f"claim_{index}:invalid_condition")
+                continue
+            condition = " ".join(condition.split())
+            claim_text = f"Si {condition}, {claim_text.strip()}"
+            if len(claim_text) > 1500:
+                invalid.append(f"claim_{index}:invalid_text")
+                continue
         if not isinstance(source_id, str) or not 6 <= len(source_id) <= 128:
             invalid.append(f"claim_{index}:invalid_source_id")
             continue
@@ -992,6 +1009,7 @@ def validate_claim_evidence(
             "source_id": source_id,
             "source_title": source_title[:300],
             "quote": " ".join(quote.split()),
+            **({"condition": condition} if condition is not None else {}),
             **({"axis": axis} if required_axes else {}),
         })
 

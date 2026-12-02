@@ -1156,3 +1156,31 @@ def test_axis_coverage_distinguishes_retrieval_admissibility_and_supported_claim
             "supported_claim_count": 0,
         },
     ]
+
+
+def test_structured_condition_is_included_in_the_proposition_checked_against_the_source():
+    from app.legal_assurance import validate_claim_evidence
+
+    source = _verified_evidence_source()
+    supported = {
+        "text": "l’autorité territoriale veille à la santé et à la sécurité des agents.",
+        "condition": "la situation concerne l’organisation du service",
+        "source_id": source["source_id"],
+        "quote": source["excerpt"],
+    }
+    result = validate_claim_evidence({"claims": [
+        supported,
+        {**supported, "condition": ""},
+        {**supported, "condition": "l’agent a cumulé 93 jours d’arrêt"},
+        {**supported, "quote": "Une citation absente du texte de référence."},
+    ]}, [source])
+
+    assert result["valid"]
+    assert len(result["claims"]) == 1
+    assert result["claims"][0]["condition"] == supported["condition"]
+    assert result["claims"][0]["text"] == f"Si {supported['condition']}, {supported['text']}"
+    assert result["invalid_claims"] == [
+        "claim_1:invalid_condition",
+        "claim_2:unsupported_numeric_or_date_detail",
+        "claim_3:quote_not_exactly_found_in_source",
+    ]

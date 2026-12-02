@@ -57,7 +57,7 @@ def test_concurrent_retrieval_and_ai_boundaries_have_explicit_timeouts():
     assert "search_official_pillars_with_deadline(cgfp_article_queries)" in source
     assert "JURIS_NEON_RETRIEVAL_TIMEOUT" in source
     assert "timeout=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS" in source
-    assert "timeout=JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS" in source
+    assert "remaining_budget=remaining_stage_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)" in source
     assert "timeout=generation_budget" in source
     assert "timeout=entailment_budget" in source
     assert "JURIS_TURN_DURATION" in source
@@ -114,3 +114,19 @@ def test_generation_source_budget_is_stable_when_under_limit():
         {"source_id": "two", "claim_eligible": False},
     ]
     assert orchestrator._bound_generation_sources(sources, [], limit=12) == sources
+
+
+@pytest.mark.asyncio
+async def test_exhausted_pipeline_budget_skips_optional_semantic_call(monkeypatch):
+    async def forbidden_model(**kwargs):
+        pytest.fail("No provider request is needed after the work budget expires")
+
+    monkeypatch.setattr(orchestrator, "evaluate_source_relevance", forbidden_model)
+    source = {"source_id": "article", "research_axis_relevant": True}
+    await orchestrator.apply_semantic_source_relevance(
+        question="Quels sont les droits de cet agent ?",
+        research_axes=[],
+        sources=[source],
+        remaining_budget=0,
+    )
+    assert source["research_axis_relevant"] is True

@@ -1233,6 +1233,7 @@ async def apply_semantic_source_relevance(
     *, question: str, research_axes: list[str], sources: list[dict],
     target_versant: str = "FPT", allow_local_documents: bool = False,
     usage_events: list[dict] | None = None,
+    remaining_budget: float | None = None,
 ) -> None:
     """Apply Gemini relevance verdicts while preserving lexical fallback on provider failure."""
     for source in sources:
@@ -1242,6 +1243,11 @@ async def apply_semantic_source_relevance(
             source["research_axis_relevant"] = _source_relevant_for_target(
                 research_axes, source, target_versant,
             )
+    timeout = JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS
+    if remaining_budget is not None:
+        timeout = min(timeout, remaining_budget)
+    if timeout <= 0:
+        return
     try:
         semantic_sources = [
             source for source in sources
@@ -1255,6 +1261,8 @@ async def apply_semantic_source_relevance(
         semantic_candidates = _select_semantic_relevance_candidates(
             semantic_sources, question=question, research_axes=research_axes,
         )
+        if not semantic_candidates:
+            return
         semantic_verdicts = await asyncio.wait_for(
             evaluate_source_relevance(
                 question=question,
@@ -1262,7 +1270,7 @@ async def apply_semantic_source_relevance(
                 sources=semantic_candidates,
                 **_provider_usage_kwargs(evaluate_source_relevance, usage_events if usage_events is not None else []),
             ),
-            timeout=JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS,
+            timeout=timeout,
         )
         for source in sources:
             verdict = semantic_verdicts.get(source.get("source_id"))
@@ -3037,6 +3045,7 @@ class LegalOrchestrator:
             target_versant=request.public_service,
             allow_local_documents=False,
             usage_events=ai_usage_events,
+            remaining_budget=remaining_stage_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS),
         )
 
         # A direct request for the text/content of a numbered CGFP article is an
@@ -3095,10 +3104,17 @@ class LegalOrchestrator:
             and s.get("claim_eligible", True) is not False
             and s.get("research_axis_relevant", True) is not False
         ]
-        usable_local = [s for s in local_sources
-            if _citation_is_valid(s)
+        usable_local = [
+            s for s in sources
+            if allow_local_documents
+            and s.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"}
+            and s.get("content_kind") == "FULL_TEXT"
+            and s.get("validation_status") in {"VERIFIED_APPLICABLE", "VERIFIED_HISTORICAL"}
             and s.get("temporal_status") == "VERIFIED_APPLICABLE"
-            and s.get("research_axis_relevant", True) is not False]
+            and s.get("analysis_eligible") is not False
+            and s.get("claim_eligible") is not False
+            and _citation_is_valid(s)
+        ]
         usable_snapshot_fallback = [
             s for s in sources
             if s.get("source_type") == "CGFP_SNAPSHOT"
@@ -3263,7 +3279,8 @@ class LegalOrchestrator:
             ai_answer = None
             missing.insert(
                 0,
-                "Analyse IA suspendue : les trois piliers documentaires n'ont pas tous pu être interrogés avec succès. Aucune réponse juridique de mémoire n'est autorisée.",
+                "Les guides retrouvés apportent un contexte documentaire. Aucun texte applicable "
+                "n’a pu être admis pour appuyer une conclusion juridique.",
             )
         else:
             # Provider catalog verification is advisory and must not monopolize
@@ -3322,6 +3339,11 @@ class LegalOrchestrator:
                         and s.get("content_kind") != "METADATA"
                         and _citation_is_valid(s)
                         and _ai_source_temporally_eligible(s)
+                        and (
+                            allow_local_documents or s.get("source_type") not in {
+                                "LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT",
+                            }
+                        )
                         # FPT and explicitly common sources can support claims.
                         # Generic public-service sources may accompany the prompt
                         # as context, but are marked context-only and cannot ground claims.
