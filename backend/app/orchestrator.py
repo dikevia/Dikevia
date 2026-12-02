@@ -3656,6 +3656,7 @@ class LegalOrchestrator:
                         }
                         and not source.get("private_test_only")
                         and source.get("content_kind") != "METADATA"
+                        and _citation_is_valid(source)
                     ):
                         excerpt = source.get("excerpt")
                         if isinstance(excerpt, str) and excerpt.strip():
