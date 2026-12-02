@@ -127,6 +127,37 @@ async def test_general_sick_leave_question_does_not_request_personal_facts_date(
     assert response.verification_status == "NON_VERIFIE"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["timeout", "provider_timeout", "unavailable"])
+async def test_chat_benchmark_counts_generation_timeout_when_turn_returns_documentary_sources(monkeypatch, failure):
+    import asyncio
+    import app.orchestrator as module
+
+    async def unavailable_plan(**kwargs):
+        raise module.AIProviderUnavailable("CI deterministic fallback")
+
+    async def generation(**kwargs):
+        assert kwargs["sources"]
+        if failure == "timeout":
+            raise asyncio.TimeoutError()
+        if failure == "provider_timeout":
+            raise module.AIProviderTimeout("CI provider deadline")
+        raise module.AIProviderUnavailable("CI service unavailable")
+
+    monkeypatch.setattr(module, "plan_legal_research", unavailable_plan)
+    monkeypatch.setattr(module, "analyze_question", generation)
+    monkeypatch.setattr(type(module.legifrance), "configured", property(lambda self: False))
+
+    response = await LegalOrchestrator().ask(
+        AskRequest(question="À partir de combien de temps en arrêt je serai à demi-traitement ?"),
+        "00000000-0000-0000-0000-000000000001",
+    )
+
+    assert response.verification_status == "NON_VERIFIE"
+    assert response.sources
+    assert response.model_dump()["deadline_exceeded"] is (failure != "unavailable")
+
+
 def test_cgfp_import_script_validates_full_snapshot_and_article_count():
     script = Path(__file__).resolve().parents[2] / "scripts/import_cgfp_to_legal_corpus.py"
     spec = importlib.util.spec_from_file_location("import_cgfp_to_legal_corpus", script)

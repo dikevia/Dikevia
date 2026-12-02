@@ -20,6 +20,44 @@ def test_relevant_source_for_same_legal_topic_is_kept():
     assert is_topic_relevant_source(question, source) is True
 
 
+@pytest.mark.parametrize("value", [
+    "\tCode général — L. 822-3 : demi-traitement\n",
+    "Déjà vu, e\u0301 et a\u1ab0b, ＡＢＣ Ⅲ, ﬀ, ß, 中文",
+    "Arret maladie, NBI, IFSE et CGFP  ",
+    "",
+])
+def test_legal_folding_preserves_existing_unicode_and_boundary_rules(value):
+    import re
+    import unicodedata
+
+    from app.fpt_scope import _fold
+
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    plain = "".join(char for char in decomposed if not unicodedata.combining(char))
+    expected = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", plain)).strip()
+    assert _fold(value) == expected
+
+
+def test_scope_of_numbered_cgfp_article_does_not_normalize_document_body(monkeypatch):
+    from app import fpt_scope
+
+    calls = []
+    original_fold = fpt_scope._fold
+
+    def record_fold(value):
+        calls.append(value)
+        return original_fold(value)
+
+    monkeypatch.setattr(fpt_scope, "_fold", record_fold)
+    source = {
+        "source_type": "LEGIFRANCE_API", "article": "L822-3",
+        "title": "Code général de la fonction publique — article L822-3",
+        "text": "Le texte de cet article n'est pas nécessaire pour reconnaître la section.",
+    }
+    assert classify_public_service_scope(source)["scope"] == "COMMON_PUBLIC_SERVICE"
+    assert not any(source["text"] in value for value in calls)
+
+
 def test_source_from_clearly_unrelated_topic_is_rejected():
     question = "Comment sont calculées les heures supplémentaires ?"
     source = {

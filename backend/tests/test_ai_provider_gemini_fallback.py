@@ -9,6 +9,26 @@ from app.config import settings
 
 
 @pytest.mark.asyncio
+async def test_quota_cooldowns_do_not_turn_into_provider_timeouts(monkeypatch):
+    import time
+
+    model = "gemini-primary-model"
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(settings, "ai_fallback_models", "")
+    monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {model: time.monotonic() + 60})
+
+    def forbidden_request(request):
+        pytest.fail("A model in quota cooldown must not receive another request")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(forbidden_request)) as client:
+        with pytest.raises(ai_provider.AIProviderUnavailable, match="Quota"):
+            await ai_provider._post_chat_completion(
+                client, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                headers={}, payload={"model": model},
+            )
+
+
+@pytest.mark.asyncio
 async def test_gemini_model_not_found_uses_configured_fallback_model(monkeypatch):
     monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
     monkeypatch.setattr(settings, "ai_fallback_models", "gemini-fallback-model")

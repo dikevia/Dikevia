@@ -122,11 +122,18 @@ _COMMON_PUBLIC_SERVICE_MARKERS = (
 )
 
 
+_NON_ASCII_RUN = re.compile(r"[^\x00-\x7f]+")
+_NON_ALPHANUMERIC_RUN = re.compile(r"[^a-z0-9]+")
+
+
 def _fold(value: str) -> str:
-    value = unicodedata.normalize("NFKD", value.casefold())
-    value = "".join(ch for ch in value if not unicodedata.combining(ch))
-    value = re.sub(r"[^a-z0-9]+", " ", value)
-    return re.sub(r"\s+", " ", value).strip()
+    value = value.casefold()
+    if not value.isascii():
+        value = _NON_ASCII_RUN.sub(
+            lambda match: "".join(char for char in match[0] if not unicodedata.combining(char)),
+            unicodedata.normalize("NFKD", value),
+        )
+    return _NON_ALPHANUMERIC_RUN.sub(" ", value).strip()
 
 
 def classify_public_service_scope(
@@ -144,7 +151,6 @@ def classify_public_service_scope(
     # entire instrument whose unrelated chapters may mention another versant.
     text = str(source.get("excerpt") or source.get("text") or source.get("full_text") or "")
     article_ref = _fold(str(source.get("article") or source.get("article_id") or ""))
-    corpus = _fold((title + " " + text)[:500_000])
     title_folded = _fold(title)
     normalized_agent_status = str(agent_status or "").upper()
     functionary_status_confirmed = normalized_agent_status in {
@@ -339,6 +345,7 @@ def classify_public_service_scope(
         }
 
     # The statutory waiting-day rule is Article 115 of the 2017 Finance Act.
+    corpus = _fold((title + " " + text)[:500_000])
     if (
         "loi n 2017 1837" in title_folded
         and ("article 115" in corpus or article_ref == "115")
@@ -864,7 +871,6 @@ def is_topic_relevant_source(
         source_topics.add("THERAPEUTIC_PART_TIME")
     if "loi n 2017 1837" in source_title_folded and "article 115" in _fold(source_text):
         source_topics.add("ORDINARY_SICK_LEAVE")
-    source_title_folded = _fold(str(source.get("title") or ""))
     cmo_pay_evidence = (
         source_article_ref in {f"l822 {number}" for number in range(1, 6)}
         or (

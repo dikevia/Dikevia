@@ -368,6 +368,10 @@ class AIProviderUnavailable(RuntimeError):
     pass
 
 
+class AIProviderTimeout(AIProviderUnavailable):
+    """The provider exhausted its deadline without returning an answer."""
+
+
 class AIAnalysisRefusedNoSources(RuntimeError):
     """Explicit safe refusal when no non-empty retrieved excerpt is available."""
     pass
@@ -425,6 +429,7 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
     budget = min(budget_seconds, float(settings.ai_timeout_seconds)) if _is_gemini_provider() else None
     deadline = time.monotonic() + budget if budget is not None else None
     response = None
+    observed_timeout = None
     for model_index, (model, max_attempts) in enumerate(models):
         if _is_gemini_provider() and model:
             with _gemini_quota_lock:
@@ -471,6 +476,7 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 # retrying the same slow model consumes the deadline needed by
                 # the explicitly configured fallback model.
                 last_timeout = exc
+                observed_timeout = exc
                 logger.warning(
                     "AI_PROVIDER_MODEL_TIMEOUT provider=%s model=%s attempt=%s",
                     "gemini" if _is_gemini_provider() else "openai_compatible",
@@ -512,7 +518,9 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 continue
             raise last_timeout
     if response is None:
-        raise httpx.TimeoutException("Le fournisseur IA n'a répondu sur aucun modèle configuré.")
+        if observed_timeout is not None:
+            raise observed_timeout
+        raise AIProviderUnavailable("Quota temporairement indisponible sur les modèles configurés.")
     response.raise_for_status()
 
 
@@ -1028,6 +1036,8 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         )
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         _log_provider_failure("answer_generation", exc)
+        if isinstance(exc, httpx.TimeoutException):
+            raise AIProviderTimeout("Le fournisseur IA a dépassé son délai de génération.") from exc
         raise AIProviderUnavailable("Le fournisseur IA est temporairement indisponible.") from exc
 
 
@@ -1482,4 +1492,6 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         _record_provider_usage_event(usage_events, "claim_entailment", started_at, data, "PROVIDER_ERROR")
         _log_provider_failure("claim_entailment", exc)
+        if isinstance(exc, httpx.TimeoutException):
+            raise AIProviderTimeout("Le contrôle contradictoire a dépassé son délai.") from exc
         raise AIProviderUnavailable("Le contrôle contradictoire des affirmations a échoué.") from exc

@@ -2,6 +2,7 @@ import asyncio
 import json
 import inspect
 from datetime import date, datetime
+from threading import Lock
 from zoneinfo import ZoneInfo
 from uuid import uuid4
 import logging
@@ -18,7 +19,7 @@ from .cgfp import get_cgfp_article
 from .cgfp_relevance import search_cgfp
 from .fpt_scope import _fold, _matched_topic_families, classify_public_service_scope, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
-from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_structured_answer, AIAnalysisResult, AIProviderUnavailable, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
+from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_structured_answer, AIAnalysisResult, AIProviderUnavailable, AIProviderTimeout, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id
@@ -1637,6 +1638,39 @@ JURIS_AI_GENERATION_TIMEOUT_SECONDS = 16.0
 JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS = 10.0
 JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS = 14.0
 JURIS_CGFP_DISCOVERY_TIMEOUT_SECONDS = 4.0
+JURIS_CROSS_ENCODER_TIMEOUT_SECONDS = 1.0
+_CROSS_ENCODER_JOB_LOCK = Lock()
+
+
+async def _bounded_cross_encoder_rerank(
+    sources: list[dict], *, question: str, budget_seconds: float,
+) -> list[dict]:
+    if budget_seconds <= 0 or len(sources) < 2:
+        return sources
+
+    def rerank_if_idle() -> list[dict]:
+        # An inference already running in a thread survives cancellation of its
+        # asyncio waiter. Keep the CPU slot occupied until that inference exits.
+        if not _CROSS_ENCODER_JOB_LOCK.acquire(blocking=False):
+            return sources
+        try:
+            return rerank_sources_with_cross_encoder(
+                sources,
+                question=question,
+                onnx_model_path=settings.legal_cross_encoder_onnx_path,
+                tokenizer_path=settings.legal_cross_encoder_tokenizer_path,
+                top_k=settings.legal_cross_encoder_top_k,
+                max_length=settings.legal_cross_encoder_max_length,
+                intra_op_threads=settings.legal_cross_encoder_threads,
+            )
+        finally:
+            _CROSS_ENCODER_JOB_LOCK.release()
+
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(rerank_if_idle), timeout=budget_seconds)
+    except (CrossEncoderUnavailable, asyncio.TimeoutError) as exc:
+        logger.info("Classement déterministe conservé (cross_encoder=%s).", type(exc).__name__)
+        return sources
 
 
 async def _bounded_cgfp_discovery(queries: list[str], *, budget_seconds: float) -> list:
@@ -1771,6 +1805,11 @@ class LegalOrchestrator:
                 0.0, JURIS_PIPELINE_WORK_BUDGET_SECONDS -
                 (time.perf_counter() - pipeline_started_at),
             ))
+
+        def optional_ai_budget(cap: float) -> float:
+            remaining = remaining_stage_budget(JURIS_PIPELINE_WORK_BUDGET_SECONDS)
+            reserve = JURIS_AI_GENERATION_TIMEOUT_SECONDS + JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS
+            return min(cap, max(0.0, remaining - reserve))
 
         ai_usage_events: list[dict] = []
         answer_started_at = None
@@ -3014,7 +3053,6 @@ class LegalOrchestrator:
             item["scope_evidence"] = scope_check["evidence"]
             item["analysis_eligible"] = scope_check["analysis_eligible"]
             item["claim_eligible"] = scope_check.get("claim_eligible", scope_check["analysis_eligible"])
-            item["research_axis_relevant"] = _source_relevant_for_target(regulatory_queries, item, request.public_service)
             sources.append({**item, "source_status": "OFFICIAL_API_RESPONSE",
                 "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
                 "version_matches_facts_date": bool(
@@ -3053,7 +3091,6 @@ class LegalOrchestrator:
             item["scope_evidence"] = scope_check["evidence"]
             item["analysis_eligible"] = scope_check["analysis_eligible"]
             item["claim_eligible"] = scope_check.get("claim_eligible", scope_check["analysis_eligible"])
-            item["research_axis_relevant"] = _source_relevant_for_target(research_queries, item, request.public_service)
             sources.append({
                 **item,
                 "excerpt": item.get("excerpt") or full_text[:1800],
@@ -3091,7 +3128,6 @@ class LegalOrchestrator:
             response_source["scope_evidence"] = scope_check["evidence"]
             response_source["analysis_eligible"] = scope_check["analysis_eligible"]
             response_source["claim_eligible"] = scope_check.get("claim_eligible", scope_check["analysis_eligible"])
-            response_source["research_axis_relevant"] = _source_relevant_for_target(research_queries, response_source, request.public_service)
             response_source["general_info_eligible"] = (
                 parsed_date is None
                 and response_source.get("version_status") not in {"REPEALED", "NOT_IN_FORCE"}
@@ -3210,17 +3246,7 @@ class LegalOrchestrator:
             })
 
         for decision in case_law_full_text_sources:
-            scope_check = classify_public_service_scope(
-                decision, target_versant=request.public_service,
-                agent_status=legal_context.get("agent_status"),
-                        agent_working_time_status=legal_context.get("agent_working_time_status"),
-                allow_general_framework_claims=general_tpt_framework_question,
-            )
-            decision["public_service_scope"] = scope_check["scope"]
-            decision["scope_evidence"] = scope_check["evidence"]
-            decision["analysis_eligible"] = scope_check["analysis_eligible"]
-            decision["claim_eligible"] = scope_check.get("claim_eligible", scope_check["analysis_eligible"])
-            decision["research_axis_relevant"] = _source_relevant_for_target(research_queries, decision, request.public_service)
+            # CETAT full text already passed scope and integrity checks at consultation.
             sources.append({**decision, "page_start": None, "page_end": None})
 
         mark_stage("source_preparation")
@@ -3279,7 +3305,7 @@ class LegalOrchestrator:
             target_versant=request.public_service,
             allow_local_documents=False,
             usage_events=ai_usage_events,
-            remaining_budget=remaining_stage_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS),
+            remaining_budget=optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS),
         )
 
         mark_stage("semantic_relevance")
@@ -3513,6 +3539,7 @@ class LegalOrchestrator:
         ai_sources: list[dict] = []
         ai_usage = None
         has_supported_condition = False
+        deadline_exceeded = False
         diagnostic_reason = "NO_ADMISSIBLE_SOURCE"
         if not (usable_official or usable_permanent or usable_local or usable_snapshot_fallback):
             ai_answer = None
@@ -3630,22 +3657,11 @@ class LegalOrchestrator:
                         globally_enabled=settings.legal_cross_encoder_enabled,
                         founder_entitled=founder_cross_encoder_access,
                     ):
-                        try:
-                            base_ai_sources = await asyncio.to_thread(
-                                rerank_sources_with_cross_encoder,
-                                base_ai_sources,
-                                question=contextual_question,
-                                onnx_model_path=settings.legal_cross_encoder_onnx_path,
-                                tokenizer_path=settings.legal_cross_encoder_tokenizer_path,
-                                top_k=settings.legal_cross_encoder_top_k,
-                                max_length=settings.legal_cross_encoder_max_length,
-                                intra_op_threads=settings.legal_cross_encoder_threads,
-                            )
-                        except CrossEncoderUnavailable as exc:
-                            logger.warning(
-                                "Cross-encoder local indisponible; conservation du classement déterministe: %s",
-                                exc,
-                            )
+                        base_ai_sources = await _bounded_cross_encoder_rerank(
+                            base_ai_sources,
+                            question=contextual_question,
+                            budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
+                        )
                     personal_context_sources = [
                         source for source in personal_sources
                         if allow_local_documents
@@ -3877,8 +3893,9 @@ class LegalOrchestrator:
                 except (AIProviderUnavailable, asyncio.TimeoutError) as provider_error:
                     ai_answer = None
                     stage = locals().get("ai_stage", "generation_preparation")
+                    deadline_exceeded = isinstance(provider_error, (asyncio.TimeoutError, AIProviderTimeout))
                     diagnostic_reason = f"{stage.upper()}_" + (
-                        "TIMEOUT" if isinstance(provider_error, asyncio.TimeoutError) else "UNAVAILABLE"
+                        "TIMEOUT" if deadline_exceeded else "UNAVAILABLE"
                     )
                     logger.warning(
                         "Génération ou vérification IA indisponible ou trop lente ; aucune conclusion non vérifiée ne sera publiée (request_id=%s, operation=%s, error_type=%s).",
@@ -4012,6 +4029,7 @@ class LegalOrchestrator:
         return AskResponse(
             request_id=request_id,
             verification_status=verification_status,
+            deadline_exceeded=deadline_exceeded,
             diagnostic_reason=diagnostic_reason,
             answer=answer, sources=sources, missing_information=missing, ai_usage=ai_usage,
             ai_usage_events=ai_usage_events,

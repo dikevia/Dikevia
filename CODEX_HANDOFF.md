@@ -1,6 +1,16 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Reprise Juris après `4e372522`
+
+- `cc06ecf1` a passé la CI `46867107090`. `4e372522` a passé la CI `46870492770` et `/ready` a confirmé cette révision sur Render. Ce dernier commit contient les recherches ciblées dans Neon et `JURIS_STAGE_TIMING`. Les modifications concurrentes de `main` ont été intégrées en avance rapide.
+- Sur l’ancienne révision `3e841059`, le tour du 2 décembre à 10 h 30 UTC s’est terminé en 59,4 s avec `ANSWER_GENERATION_TIMEOUT`. Neon a atteint son plafond de 14 s. PISTE a rendu 14 articles et 13 métadonnées CETAT avec cinq délais expirés. Les traces historiques situent 29,6 s entre ce retour PISTE et la fin de la préparation documentaire. Elles ne permettent pas d’attribuer cet intervalle à une phase précise. Aucun tour authentifié n’était disponible dans les nouvelles traces au moment du diagnostic.
+- La préparation ne recommence plus les contrôles de pertinence déjà destinés à l’étape dédiée et réutilise le contrôle de champ des décisions CETAT admises. La normalisation Unicode conserve les anciennes frontières lexicales. Dans un microbenchmark local sur un texte synthétique de 119 700 caractères, la médiane de 75 normalisations est passée de 993 à 707 ms sur cinq répétitions. La mesure porte uniquement sur cette opération CPU.
+- Le cross-encoder facultatif attend au plus une seconde, conserve le classement déterministe si nécessaire et partage un seul créneau CPU par processus jusqu’à la fin effective de son inférence. Les étapes IA optionnelles laissent du temps à la génération et à la validation contradictoire.
+- L’indicateur de dépassement déjà consommé par le benchmark inclut les délais de génération et de vérification qui bloquent la conclusion juridique. Il distingue les indisponibilités de quota. Les tests simulent notamment la question « À partir de combien de temps en arrêt je serai à demi-traitement ? » et vérifient que le secours documentaire reste présent avec le bon indicateur.
+- Vérification locale de cette étape : 1 808 tests réussis, 10 ignorés, Ruff et audit des variables d’environnement réussis.
+- La mesure de bout en bout sur les questions FPT, le taux de dépassements et la note juridique attendent une session Auth0 de recette et des jugements humains sur les réponses. Les résultats disponibles sur la recherche Neon seule sont documentés dans l’audit des sources ci-dessous.
+
 ## Audit de l’exploitation des sources
 
 - Inventaire de la base utilisée par Render, écarts de couverture, suivi de transmission et sondes PISTE dans `docs/quality/AUDIT_SOURCES_JURIS_2026-12-02.md`.

@@ -89,6 +89,7 @@ class AskResponse(BaseModel):
     verification_status: Literal["VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"]
     answer: str
     revision: str | None = None
+    # A turn, generation or mandatory verification deadline prevented a legal answer.
     deadline_exceeded: bool = False
     clarification_question: str | None = None
     sources: list[dict] = Field(default_factory=list)

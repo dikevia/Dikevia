@@ -2,10 +2,64 @@
 
 import asyncio
 from pathlib import Path
+from threading import Event
 
 import pytest
 
 import app.orchestrator as orchestrator
+
+
+@pytest.mark.asyncio
+async def test_slow_cross_encoder_preserves_order_and_does_not_queue_another_inference(monkeypatch):
+    started = Event()
+    finished = Event()
+    release = Event()
+    calls = []
+    sources = [{"source_id": "deterministic-first"}, {"source_id": "second"}]
+
+    def rerank(records, **kwargs):
+        calls.append(records)
+        started.set()
+        try:
+            assert release.wait(2)
+            return list(reversed(records))
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(orchestrator, "rerank_sources_with_cross_encoder", rerank)
+    try:
+        first = asyncio.create_task(orchestrator._bounded_cross_encoder_rerank(
+            sources, question="Une question juridique", budget_seconds=0.15,
+        ))
+        assert await asyncio.to_thread(started.wait, 1)
+        assert await asyncio.wait_for(first, timeout=1) == sources
+        assert await orchestrator._bounded_cross_encoder_rerank(
+            sources, question="Une question indépendante", budget_seconds=0.15,
+        ) == sources
+        assert len(calls) == 1
+    finally:
+        release.set()
+        if started.is_set():
+            assert await asyncio.to_thread(finished.wait, 1)
+
+
+@pytest.mark.asyncio
+async def test_cross_encoder_uses_completed_ranking_only_with_available_budget(monkeypatch):
+    sources = [{"source_id": "first"}, {"source_id": "second"}]
+    calls = []
+
+    def rerank(records, **kwargs):
+        calls.append(records)
+        return list(reversed(records))
+
+    monkeypatch.setattr(orchestrator, "rerank_sources_with_cross_encoder", rerank)
+    assert await orchestrator._bounded_cross_encoder_rerank(
+        sources, question="Une question juridique", budget_seconds=0,
+    ) == sources
+    assert not calls
+    assert await orchestrator._bounded_cross_encoder_rerank(
+        sources, question="Une question juridique", budget_seconds=1,
+    ) == list(reversed(sources))
 
 
 @pytest.mark.asyncio
@@ -57,7 +111,7 @@ def test_concurrent_retrieval_and_ai_boundaries_have_explicit_timeouts():
     assert "search_official_pillars_with_deadline(cgfp_article_queries)" in source
     assert "JURIS_NEON_RETRIEVAL_TIMEOUT" in source
     assert "timeout=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS" in source
-    assert "remaining_budget=remaining_stage_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)" in source
+    assert "remaining_budget=optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)" in source
     assert "timeout=generation_budget" in source
     assert "timeout=entailment_budget" in source
     assert "JURIS_TURN_DURATION" in source
