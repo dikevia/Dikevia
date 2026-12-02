@@ -121,19 +121,74 @@ jobs:
                             "max_sequence_length": encoder.max_seq_length,
                             "pooling": str(encoder[1])}))
           PY
-      - name: Quantize linear layers and embedding gathers
+      - name: Quantize with per-channel linear weights and rowwise embeddings
         run: |
           /tmp/solon-onnx/bin/python - <<'PY'
+          import numpy as np
+          import onnx
+          from onnx import helper, numpy_helper, TensorProto
           from onnxruntime.quantization import quantize_dynamic, QuantType
           root = "/tmp/solon-onnx"
+          # Diagnostic control: keep the embeddings in float32.
           quantize_dynamic(
-              root + "/model.fp32.onnx", root + "/model.int8.onnx",
-              weight_type=QuantType.QInt8, per_channel=False,
-              op_types_to_quantize=["MatMul", "Gather"],
+              root + "/model.fp32.onnx", root + "/model.linear8.onnx",
+              weight_type=QuantType.QInt8, per_channel=True,
+              op_types_to_quantize=["MatMul"],
               extra_options={"MatMulConstBOnly": True},
           )
+          # Preserve more information in the vocabulary table by assigning a
+          # symmetric int8 scale to each row. Dequantize only the selected tokens,
+          # not the whole embedding matrix. Leave other gathers unchanged.
+          model = onnx.load(root + "/model.linear8.onnx")
+          graph = model.graph
+          init = {value.name: value for value in graph.initializer}
+          candidates = []
+          for node in graph.node:
+              if node.op_type != "Gather" or node.input[0] not in init:
+                  continue
+              table = init[node.input[0]]
+              axis = next((a.i for a in node.attribute if a.name == "axis"), 0)
+              if (axis == 0 and table.data_type == TensorProto.FLOAT
+                      and len(table.dims) == 2 and table.dims[0] >= 10000
+                      and table.dims[1] == 768):
+                  candidates.append(node)
+          if len(candidates) != 1:
+              raise RuntimeError("Expected exactly one large word embedding gather")
+          target = candidates[0]
+          table = init[target.input[0]]
+          if sum(inp == table.name for node in graph.node for inp in node.input) != 1:
+              raise RuntimeError("Embedding table is shared by other graph nodes")
+          data = numpy_helper.to_array(table)
+          scales = np.maximum(np.max(np.abs(data), axis=1) / 127.0, 1e-12).astype(np.float32)
+          quant = np.clip(np.rint(data / scales[:, None]), -127, 127).astype(np.int8)
+          prefix = "__solon_rowwise_"
+          names = {x.name for x in graph.initializer}
+          names.update(name for node in graph.node for name in node.output)
+          if any(name.startswith(prefix) for name in names):
+              raise RuntimeError("Unexpected graph name collision")
+          graph.initializer.remove(table)
+          graph.initializer.extend([
+              numpy_helper.from_array(quant, prefix + "table"),
+              numpy_helper.from_array(scales, prefix + "scales"),
+              numpy_helper.from_array(np.array([-1], dtype=np.int64), prefix + "axis"),
+          ])
+          new_nodes = [
+              helper.make_node("Gather", [prefix + "table", target.input[1]], [prefix + "tokens"], axis=0),
+              helper.make_node("Cast", [prefix + "tokens"], [prefix + "float_tokens"], to=TensorProto.FLOAT),
+              helper.make_node("Gather", [prefix + "scales", target.input[1]], [prefix + "token_scales"], axis=0),
+              helper.make_node("Unsqueeze", [prefix + "token_scales", prefix + "axis"], [prefix + "broadcast_scales"]),
+              helper.make_node("Mul", [prefix + "float_tokens", prefix + "broadcast_scales"], list(target.output)),
+          ]
+          nodes = []
+          for node in graph.node:
+              nodes.extend(new_nodes if node == target else [node])
+          del graph.node[:]
+          graph.node.extend(nodes)
+          onnx.checker.check_model(model)
+          onnx.save(model, root + "/model.rowwise8.onnx")
+          print("Word embedding rowwise quantization applied:", list(quant.shape))
           PY
-      - name: Measure both ONNX formats in separate CPU processes
+      - name: Measure all ONNX formats in separate CPU processes
         run: |
           cat > /tmp/solon-onnx/measure.py <<'PY'
           import json
@@ -201,4 +256,9 @@ jobs:
               raise RuntimeError("Provisional numerical parity threshold not met")
           PY
           /tmp/solon-onnx/bin/python /tmp/solon-onnx/measure.py fp32
-          /tmp/solon-onnx/bin/python /tmp/solon-onnx/measure.py int8
+          linear_status=0
+          rowwise_status=0
+          /tmp/solon-onnx/bin/python /tmp/solon-onnx/measure.py linear8 || linear_status=$?
+          /tmp/solon-onnx/bin/python /tmp/solon-onnx/measure.py rowwise8 || rowwise_status=$?
+          echo "Diagnostic linear-only exit=$linear_status; rowwise exit=$rowwise_status"
+          exit "$rowwise_status"
