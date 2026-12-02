@@ -1636,6 +1636,20 @@ async def _bounded_cgfp_discovery(queries: list[str], *, budget_seconds: float) 
     return results
 
 
+async def _bounded_case_law_consultations(source_ids: list[str], *, budget_seconds: float) -> list:
+    """Retain completed consultations when the optional CETAT budget expires."""
+    if not source_ids or budget_seconds <= 0:
+        return [asyncio.TimeoutError() for _ in source_ids]
+    async def consult_one(source_id: str):
+        return await asyncio.wait_for(
+            case_law_connector.consult(source_id), timeout=budget_seconds,
+        )
+    return await asyncio.gather(
+        *(consult_one(source_id) for source_id in source_ids),
+        return_exceptions=True,
+    )
+
+
 class LegalOrchestrator:
     async def ask(self, request: AskRequest, organization_id: str, conn=None, conversation_history: list[dict] | None = None, allow_local_documents: bool = False, personal_user_id: str | None = None, founder_cross_encoder_access: bool = False, additional_local_sources: list[dict] | None = None) -> AskResponse:
         # Bound the complete synchronous chat turn, not only individual Gemini
@@ -2547,10 +2561,16 @@ class LegalOrchestrator:
                     "est désactivée ; les métadonnées ne peuvent pas fonder une analyse IA."
                 )
             else:
-                consultation_results = await asyncio.gather(
-                    *(case_law_connector.consult(item["source_id"])
-                      for item in case_law_sources[:min(6, len(research_queries))] if item.get("source_id")),
-                    return_exceptions=True,
+                # Case-law consultation is optional retrieval, not a second
+                # unrestricted network stage. Reserve generation and validation time.
+                consultation_budget = max(
+                    0.0, remaining_stage_budget(JURIS_PIPELINE_WORK_BUDGET_SECONDS) - 22.0,
+                )
+                consultation_results = await _bounded_case_law_consultations(
+                    [item["source_id"]
+                     for item in case_law_sources[:min(6, len(research_queries))]
+                     if item.get("source_id")],
+                    budget_seconds=min(4.0, consultation_budget),
                 )
                 for result in consultation_results:
                     if isinstance(result, BaseException):
