@@ -435,3 +435,22 @@ def test_unrecognized_question_keeps_all_general_neon_axes():
     assert orchestrator._indexed_research_queries(
         "Quelle démarche effectuer ?", "FPT", axes,
     ) == axes
+
+
+@pytest.mark.parametrize("overrides, expected", [
+    ({}, True),
+    ({"public_service": "FPE"}, False),
+    ({"question_intent": "PERSONAL_CASE"}, False),
+    ({"standalone": False}, False),
+    ({"definition": False}, False),
+    ({"fallback_axes": []}, False),
+    ({"fallback_axes": ["topic", "second topic"]}, False),
+    ({"question": "A? B?"}, False),
+    ({"question": "x" * 251}, False),
+])
+def test_prefer_deterministic_research_only_for_recognized_standalone_definitions(overrides, expected):
+    options = dict(public_service="FPT", question_intent="GENERAL_INFORMATION",
+                   question="Qu'est-ce que le régime indemnitaire ?",
+                   fallback_axes=["topic"], standalone=True, definition=True)
+    options.update(overrides)
+    assert orchestrator._prefer_deterministic_research(**options) is expected
