@@ -1,0 +1,181 @@
+name: Solon - stored vector retrieval comparison
+# Read-only, no paid API or private corpus. Compare identical stored passage cohorts.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/solon-staging-retrieval.yml']
+permissions:
+  contents: read
+concurrency:
+  group: solon-staging-retrieval
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      TOKENIZERS_PARALLELISM: 'false'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install local CPU dependencies
+        run: |
+          python3 -m venv /tmp/solon-check
+          /tmp/solon-check/bin/pip install --disable-pip-version-check --no-cache-dir 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          /tmp/solon-check/bin/pip install --disable-pip-version-check --no-cache-dir 'sentence-transformers==4.1.0' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'numpy==1.26.4' 'sentencepiece==0.2.0' 'asyncpg==0.30.0'
+      - name: Download pinned public models without DB credentials
+        run: |
+          /tmp/solon-check/bin/python - <<'PY'
+          from huggingface_hub import snapshot_download
+          import json
+          from pathlib import Path
+          models = {}
+          for label, name, revision in [
+              ("minilm", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", "e8f8c211226b894fcb81acc59f3b34ba3efd5f42"),
+              ("solon", "OrdalieTech/Solon-embeddings-base-0.1", "d9cfe58bd70941b8642f2b97c5949041dc829d08"),
+          ]:
+              models[label] = snapshot_download(
+                  repo_id=name, revision=revision, token=False,
+                  allow_patterns=["*.json", "model.safetensors", "sentencepiece.bpe.model", "1_Pooling/config.json"],
+                  ignore_patterns=["onnx/*", "openvino/*"],
+              )
+          Path("/tmp/solon-check/models.json").write_text(json.dumps(models))
+          PY
+      - name: Compare exact ranks, stored HNSW retrieval and RRF on the same passages
+        env:
+          LEGAL_CORPUS_INGEST_DATABASE_URL: ${{ secrets.LEGAL_CORPUS_INGEST_DATABASE_URL }}
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          PYTHONPATH: backend
+        run: |
+          /tmp/solon-check/bin/python - <<'PY'
+          import asyncio
+          import json
+          import os
+          import re
+          import statistics
+          import time
+          from pathlib import Path
+          from datetime import date
+          from urllib.parse import urlparse
+          import asyncpg
+          import numpy as np
+          import torch
+          from sentence_transformers import SentenceTransformer
+          from app.solon_retrieval import SOLON_REVISION, search_solon_staging_candidates, fuse_document_ranks
+
+          AS_OF = date(2026, 12, 3)
+
+          def vector_literal(row):
+              return "[" + ",".join(format(float(v), ".8f") for v in row) + "]"
+
+          def distinct_ids(rows):
+              return list(dict.fromkeys(str(row["source_id"]) for row in rows))
+
+          async def main():
+              dsn = os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", "")
+              if not dsn or urlparse(dsn).username != "cfdt_juris_ingest":
+                  raise RuntimeError("Dedicated staging role required")
+              conn = await asyncpg.connect(dsn, command_timeout=30)
+              try:
+                  async with conn.transaction(readonly=True):
+                      if await conn.fetchval("SELECT current_user") != "cfdt_juris_ingest":
+                          raise RuntimeError("Unexpected database role")
+                      if await conn.fetchval("SELECT marker FROM public.dikevia_staging_guard") != "br-billowing-haze-bd5a1cns":
+                          raise RuntimeError("Unexpected staging branch")
+                      await conn.execute("SET LOCAL app.private_cig_corpus='off'")
+                      rows = await conn.fetch("""
+                          SELECT c.id, d.source_id,c.embedding_384::text AS mini,
+                                 c.embedding_solon_768::text AS solon
+                          FROM public.legal_chunks c
+                          JOIN public.legal_document_versions v ON v.id=c.version_id
+                          JOIN public.legal_documents d ON d.id=v.document_id
+                          JOIN public.legal_source_registry sr ON sr.source_key=d.source_key
+                          WHERE c.embedding_solon_768 IS NOT NULL AND c.embedding_solon_revision=$1
+                            AND c.embedding_solon_content_sha256=encode(digest(c.content,'sha256'),'hex')
+                            AND c.embedding_384 IS NOT NULL
+                            AND c.embedding_384_model='sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'
+                            AND c.embedding_384_dimensions=384 AND c.content_kind='FULL_TEXT'
+                            AND coalesce(d.raw_metadata->>'private_test_only','false')!='true'
+                            AND sr.full_text_ingestion_allowed IS TRUE
+                            AND sr.verification_status='VERIFIED' AND sr.reuse_basis='OPEN_LICENSE'
+                            AND d.source_key IN ('SERVICE_PUBLIC_DATA','JUSTICE_ADMIN_OPEN_DATA')
+                            AND (v.valid_from IS NULL OR v.valid_from<=$2)
+                            AND (v.valid_to IS NULL OR v.valid_to>=$2)
+                          ORDER BY c.id
+                      """, SOLON_REVISION, AS_OF)
+                      if not 1 <= len(rows) <= 512:
+                          raise RuntimeError("Unexpected pilot cohort size")
+                  refs = set(str(r["source_id"]) for r in rows)
+                  fixture=json.loads(Path("docs/quality/fpt_chatbot_eval_v1.json").read_text())
+                  cases=[]
+                  for case in fixture["cases"]:
+                      expected=set()
+                      for candidate in case.get("candidate_sources", []):
+                          url=candidate.get("url","")
+                          if isinstance(url,str) and url.startswith(("https://www.service-public.fr/","https://www.service-public.gouv.fr/")):
+                              expected.update(re.findall(r"(?<![A-Za-z0-9])F[0-9]+(?![A-Za-z0-9])",url))
+                      expected &= refs
+                      question=case.get("question","")
+                      if expected and isinstance(question,str) and question.strip():
+                          cases.append((question,expected))
+                  if not cases:
+                      raise RuntimeError("No matching candidate references in the pilot")
+                  matrices={key:np.asarray([json.loads(r[key]) for r in rows],dtype=np.float32) for key in ("mini","solon")}
+                  for key,matrix in matrices.items():
+                      if not np.isfinite(matrix).all():
+                          raise RuntimeError("Invalid stored vectors")
+                      matrices[key]=matrix/np.linalg.norm(matrix,axis=1,keepdims=True)
+                  models=json.loads(Path("/tmp/solon-check/models.json").read_text())
+                  torch.set_num_threads(2)
+                  torch.set_num_interop_threads(1)
+                  queries={}
+                  encode_seconds={}
+                  for name,key,prefix in [("minilm","mini",""),("solon","solon","query : ")]:
+                      encoder=SentenceTransformer(models[name],device="cpu",trust_remote_code=False,local_files_only=True,model_kwargs={"use_safetensors": True}).eval()
+                      start=time.monotonic()
+                      queries[key]=encoder.encode([prefix+q for q,_ in cases],batch_size=8,normalize_embeddings=True,show_progress_bar=False)
+                      encode_seconds[name]=round(time.monotonic()-start,3)
+                      del encoder
+                  scores={k:[] for k in ("minilm","solon","fusion")}
+                  overlaps=[]
+                  latency=[]
+                  async with conn.transaction(readonly=True):
+                      await conn.execute("SET LOCAL app.private_cig_corpus='off'")
+                      await conn.execute("SET LOCAL hnsw.ef_search=160")
+                      await conn.execute("SET LOCAL hnsw.iterative_scan=strict_order")
+                      for i,(_,expected) in enumerate(cases):
+                          ranked={}
+                          for key in ("mini","solon"):
+                              order=np.argsort(-(matrices[key]@queries[key][i]),kind="stable")
+                              ranked[key]=distinct_ids([rows[int(j)] for j in order[:120]])
+                          start=time.monotonic()
+                          retrieved=await search_solon_staging_candidates(conn,queries["solon"][i].tolist(),AS_OF,120)
+                          latency.append((time.monotonic()-start)*1000)
+                          exact=set(str(rows[int(j)]["id"]) for j in np.argsort(-(matrices["solon"]@queries["solon"][i]),kind="stable")[:10])
+                          approximate=set(str(r["chunk_id"]) for r in retrieved[:10])
+                          overlaps.append(len(exact&approximate)/max(1,len(exact)))
+                          fused=fuse_document_ranks([ranked["mini"],ranked["solon"]],[1.0,1.0],limit=120)
+                          for key,ranking in [("minilm",ranked["mini"]),("solon",ranked["solon"]),("fusion",fused)]:
+                              rank=next((idx for idx,identifier in enumerate(ranking,1) if identifier in expected),None)
+                              scores[key].append(rank)
+                  report={}
+                  for key,ranks in scores.items():
+                      report[key]={"hit_at_1":sum(r==1 for r in ranks)/len(ranks),"hit_at_5":sum(r is not None and r<=5 for r in ranks)/len(ranks),"hit_at_10":sum(r is not None and r<=10 for r in ranks)/len(ranks),"mrr":sum(1/r for r in ranks if r is not None)/len(ranks)}
+                  print(json.dumps({"status":"STORED_VECTOR_PILOT_COMPARISON","passages":len(rows),"candidate_cases":len(cases),"candidate_metrics":report,"ann_top10_overlap_mean":statistics.mean(overlaps),"solon_sql_ms_median":statistics.median(latency),"solon_sql_ms_max":max(latency),"query_encoding_seconds":encode_seconds,"legal_accuracy_validated":False,"production_pipeline":False,"database_writes":0},indent=2))
+              finally:
+                  await conn.close()
+
+          try:
+              asyncio.run(main())
+          except Exception as exc:
+              print("Stored vector pilot failed:",type(exc).__name__)
+              raise SystemExit(1) from None
+          PY
