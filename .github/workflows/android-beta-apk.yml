@@ -40,7 +40,7 @@ jobs:
 
       - name: Build les deux APK beta
         working-directory: android
-        run: gradle --no-daemon --stacktrace :app:assembleStandardDebug :app:assembleAdminDebug
+        run: gradle --no-daemon --stacktrace :app:testStandardDebugUnitTest :app:assembleStandardDebug :app:assembleAdminDebug
 
       - name: Vérifier les deux APK
         shell: bash
@@ -52,6 +52,8 @@ jobs:
             test -s "$apk"
             test "$(stat -c%s "$apk")" -gt 100000
             unzip -t "$apk" >/dev/null
+            apksigner=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -1)
+            "$apksigner" verify --print-certs "$apk"
           done
           echo "Les deux APK existent et leurs archives sont valides."
 

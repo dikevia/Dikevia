@@ -1724,6 +1724,7 @@ class LegalOrchestrator:
         partial_sources: list[dict] = []
         partial_axes: list[str] = []
         completed_index_modes: set[str] = set()
+        observed_answer_models: list[str] = []
 
         def retrieval_mode():
             if "HYBRID" in completed_index_modes:
@@ -1745,6 +1746,7 @@ class LegalOrchestrator:
                     partial_sources=partial_sources,
                     partial_axes=partial_axes,
                     completed_index_modes=completed_index_modes,
+                    observed_answer_models=observed_answer_models,
                 ),
                 timeout=CHAT_REQUEST_DEADLINE_SECONDS,
             )
@@ -1753,6 +1755,7 @@ class LegalOrchestrator:
                 "CLARIFICATION_REQUIRED" if result.clarification_question else "UNCLASSIFIED"
             )
             result.retrieval_mode = retrieval_mode()
+            result.answer_model = next(iter(observed_answer_models), None)
             return result
         except asyncio.TimeoutError:
             outcome = "TIMEOUT"
@@ -1765,6 +1768,7 @@ class LegalOrchestrator:
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
                 retrieval_mode=retrieval_mode(),
+                answer_model=next(iter(observed_answer_models), None),
                 deadline_exceeded=True,
                 answer=(
                     "La recherche juridique a dépassé le délai maximal de traitement. "
@@ -1803,6 +1807,7 @@ class LegalOrchestrator:
         partial_sources: list[dict] | None = None,
         partial_axes: list[str] | None = None,
         completed_index_modes: set[str] | None = None,
+        observed_answer_models: list[str] | None = None,
     ) -> AskResponse:
         pipeline_started_at = time.perf_counter()
         stage_started_at = pipeline_started_at
@@ -3778,6 +3783,8 @@ class LegalOrchestrator:
                         )
                         if isinstance(ai_result, AIAnalysisResult):
                             raw_ai_content = ai_result.content
+                            if ai_result.reported_model and observed_answer_models is not None:
+                                observed_answer_models.append(ai_result.reported_model)
                             if ai_result.transmitted_source_ids is not None:
                                 transmitted = set(ai_result.transmitted_source_ids)
                                 ai_sources = [source for source in ai_sources if source.get("source_id") in transmitted]

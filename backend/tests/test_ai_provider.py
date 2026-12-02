@@ -226,7 +226,8 @@ def test_claim_evidence_requires_exact_quote_from_the_exact_eligible_source():
 
 
 @pytest.mark.asyncio
-async def test_generation_replay_preserves_supported_claim_and_labels_wire_eligibility(monkeypatch):
+@pytest.mark.parametrize("provider_model", ["gemini-fallback-test", None])
+async def test_generation_replay_preserves_supported_claim_and_labels_wire_eligibility(monkeypatch, provider_model):
     import httpx
     from app import ai_provider
     from app.legal_assurance import validate_claim_evidence
@@ -251,6 +252,7 @@ async def test_generation_replay_preserves_supported_claim_and_labels_wire_eligi
         assert [(item["admissible_pour_citation"], item["axes_citables"]) for item in sent] == [(True, ["AXE_1"]), (False, [])]
         return httpx.Response(200, request=httpx.Request("POST", url), json={
             "choices": [{"message": {"content": json.dumps({"claims": claims, "uncovered_axes": []})}}],
+            "model": provider_model,
         })
 
     monkeypatch.setattr(settings, "ai_api_key", "test-key")
@@ -262,6 +264,7 @@ async def test_generation_replay_preserves_supported_claim_and_labels_wire_eligi
         sources=[normative, guide], legal_context={"axes_recherche_documentaire": [axis]},
     )
     assert json.loads(result.content)["claims"] == claims
+    assert result.reported_model == provider_model
     parsed = ai_provider.parse_generated_claims(result.content, result.research_axis_labels)
     checked = validate_claim_evidence(parsed, [normative, guide], [axis], transmitted_excerpts=result.transmitted_excerpts)
     assert [claim["source_id"] for claim in checked["claims"]] == [normative["source_id"]]

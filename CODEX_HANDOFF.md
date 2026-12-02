@@ -1,6 +1,12 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Campagnes FPT-100 sur Android 0.3.1-bêta
+
+- Une nouvelle campagne crée un espace privé distinct pour le compte et l’organisation. Le bouton reste disponible après 100 réponses. Les campagnes antérieures sont archivées et chacune peut être exportée. La reprise saute les questions déjà enregistrées et garde la réponse en cours lorsqu’un arrêt est demandé depuis l’écran. Les fichiers JSONL historiques sont lus sur place. Les réponses ajoutées lors d’une reprise sont écrites à part.
+- L’historique et le JSON indiquent les révisions backend et les versions APK observées. Le modèle de génération vient du champ `model` renvoyé par le fournisseur. Les valeurs absentes restent inconnues, y compris pour les archives. La comparaison apparie les mêmes questions et mesure les latences moyenne, médiane et p95, les abstentions, les délais signalés par le serveur, les tentatives expirées côté client et le mode de recherche renvoyé par le serveur.
+- En cas de changement de signature entre deux APK bêta, exporter d’abord l’historique depuis l’ancienne installation. Le nouvel écran peut importer les JSON en local, avec contrôle du référentiel avant archivage. Les 100 questions et les limites gratuites du service restent identiques.
+
 ## Correction après la recette Android FPT-100 sur `73fe04ce`
 
 - La CI GitHub [46932691878](https://github.com/dikevia/Dikevia/actions/runs/46932691878) a validé `843e3e90a00bb17cc9d08f4271e84072223d38ed` avec 1 850 tests, dont les tests PostgreSQL RLS et pgvector. Les builds natifs [46932691866](https://github.com/dikevia/Dikevia/actions/runs/46932691866) et [46932691844](https://github.com/dikevia/Dikevia/actions/runs/46932691844) ont réussi sur le même SHA. Render a publié ce commit après la CI avec le déploiement `dep-dc856snlot8c73a7gee0`, confirmé en service à 17 h 21 UTC. `/ready` renvoie ce SHA et un appel de chat sans session renvoie HTTP 401.

@@ -80,6 +80,10 @@ import fr.dikevia.commercial.core.api.DikeviaOrganization
 import fr.dikevia.commercial.core.api.DikeviaInstanceSession
 import fr.dikevia.commercial.core.api.DikeviaConversation
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
+import fr.dikevia.commercial.core.benchmark.FptBenchmarkMetrics
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.json.JSONObject
 import org.json.JSONArray
 
@@ -446,8 +450,11 @@ fun NativeHomeScreen(
     onCreateZip: (List<JurisChatAttachment>) -> Unit,
     benchmarkProgress: FptBenchmarkProgress,
     onStartBenchmark: () -> Unit,
+    onResumeBenchmark: (String) -> Unit,
     onStopBenchmark: () -> Unit,
-    onExportBenchmark: () -> Unit,
+    onExportBenchmark: (String) -> Unit,
+    onImportBenchmark: () -> Unit,
+    onCompareBenchmarks: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var question by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
@@ -1218,84 +1225,122 @@ fun NativeHomeScreen(
     }
 
     if (benchmarkPanelOpen && !administrationEdition && authenticated) {
+        var referenceId by remember(selectedOrganizationId) { mutableStateOf<String?>(null) }
+        var candidateId by remember(selectedOrganizationId) { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { benchmarkPanelOpen = false },
             title = { Text("Benchmark juridique FPT", color = Navy) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "Les 100 questions du référentiel sont intégrées. Juris les traite " +
-                            "automatiquement, une par une, sans saisie manuelle.",
-                        color = Navy
-                    )
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { benchmarkProgress.completed.toFloat() /
-                            benchmarkProgress.total.coerceAtLeast(1) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        "${benchmarkProgress.completed} / ${benchmarkProgress.total} réponses recueillies",
-                        color = Navy,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (!benchmarkProgress.available) {
-                        Text(
-                            "Accès fondateur non confirmé. Le lancement reste désactivé " +
-                                "tant que l'application n'a pas validé ton compte et ton organisation.",
-                            color = Color(0xFFB04626),
-                            style = MaterialTheme.typography.bodySmall
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Chaque campagne utilise les mêmes 100 questions et le quota Juris du compte.", color = Navy)
+                    if (benchmarkProgress.running) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { benchmarkProgress.completed.toFloat() / benchmarkProgress.total },
+                            modifier = Modifier.fillMaxWidth()
                         )
+                        Text("${benchmarkProgress.completed} / ${benchmarkProgress.total} réponses recueillies", color = Navy)
+                    }
+                    if (!benchmarkProgress.available) {
+                        Text("Accès fondateur non confirmé.", color = Color(0xFFB04626))
                     }
                     if (benchmarkProgress.message.isNotBlank()) {
-                        Text(
-                            benchmarkProgress.message,
-                            color = Color(0xFF52677C),
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        Text(benchmarkProgress.message, style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(
-                        "Les réponses sont sauvegardées sur cet appareil et peuvent être " +
-                            "exportées. Le résultat ne constitue pas un taux de fiabilité " +
-                            "juridique sans vérification des réponses par un juriste.",
-                        color = Color(0xFF52677C),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        "L'application doit rester ouverte pendant l'exécution. " +
-                            "Chaque question utilise l'API Juris et son quota IA. " +
-                            "Aucun achat n'est déclenché. La collecte s'arrête sur " +
-                            "une limite ou une erreur; elle peut ensuite être reprise.",
-                        color = Color(0xFF52677C),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    if (benchmarkProgress.completed > 0 && !benchmarkProgress.running) {
-                        TextButton(onClick = onExportBenchmark) {
-                            Text("Exporter les réponses JSON", color = SteelBlue)
+                    if (benchmarkProgress.available && !benchmarkProgress.running) {
+                        Button(onClick = onStartBenchmark, modifier = Modifier.fillMaxWidth()) {
+                            Text("Lancer un nouveau benchmark")
                         }
+                        TextButton(onClick = onImportBenchmark) { Text("Importer une campagne JSON") }
+                        if (benchmarkProgress.campaigns.isNotEmpty()) {
+                            Text("Historique des campagnes", color = Navy, fontWeight = FontWeight.SemiBold)
+                        }
+                        for (campaign in benchmarkProgress.campaigns) {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    val date = campaign.startedAt.atZone(ZoneId.systemDefault()).format(
+                                        DateTimeFormatter.ofPattern("d MMM yyyy 'à' HH:mm", Locale.FRANCE)
+                                    )
+                                    val state = buildList {
+                                        add(if (campaign.metrics.responses == benchmarkProgress.total) "Terminée" else "À reprendre")
+                                        if (campaign.archived) add("Archivée")
+                                        if (campaign.imported) add("Importée")
+                                    }
+                                    Text("$date · " + state.joinToString(" · "), color = Navy, fontWeight = FontWeight.SemiBold)
+                                    Text("${campaign.metrics.responses}/${benchmarkProgress.total} réponses", style = MaterialTheme.typography.bodySmall)
+                                    Text("Backend · " + campaign.revisions.joinToString { it.take(12) }.ifBlank { "Non renseigné" },
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Text("Version APK · " + campaign.apkVersions.joinToString().ifBlank { "Non renseignée" },
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Text("Modèle de génération · " + campaign.models.joinToString().ifBlank { "Non renseigné" },
+                                        style = MaterialTheme.typography.bodySmall)
+                                    BenchmarkMetricsSummary(campaign.metrics)
+                                    TextButton(onClick = { onExportBenchmark(campaign.id) }) {
+                                        Text("Exporter le JSON")
+                                    }
+                                    if (campaign.metrics.responses < benchmarkProgress.total) {
+                                        TextButton(onClick = { onResumeBenchmark(campaign.id) }) {
+                                            Text("Reprendre le benchmark")
+                                        }
+                                    }
+                                    if (benchmarkProgress.campaigns.size >= 2 && campaign.metrics.responses > 0) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilterChip(
+                                                selected = referenceId == campaign.id,
+                                                onClick = {
+                                                    referenceId = if (referenceId == campaign.id) null else campaign.id
+                                                    if (referenceId == candidateId) candidateId = null
+                                                },
+                                                label = { Text("Référence") },
+                                            )
+                                            FilterChip(
+                                                selected = candidateId == campaign.id,
+                                                onClick = {
+                                                    candidateId = if (candidateId == campaign.id) null else campaign.id
+                                                    if (candidateId == referenceId) referenceId = null
+                                                },
+                                                label = { Text("À comparer") },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        val reference = referenceId
+                        val candidate = candidateId
+                        if (reference != null && candidate != null) {
+                            TextButton(onClick = { onCompareBenchmarks(reference, candidate) }) {
+                                Text("Comparer les campagnes")
+                            }
+                            benchmarkProgress.comparison?.takeIf {
+                                it.referenceId == reference && it.candidateId == candidate
+                            }?.let { comparison ->
+                                Text("${comparison.pairedQuestions} questions communes", color = Navy, fontWeight = FontWeight.SemiBold)
+                                if (comparison.pairedQuestions > 0) {
+                                    Text("Référence", color = Navy)
+                                    BenchmarkMetricsSummary(comparison.reference)
+                                    Text("Campagne comparée", color = Navy)
+                                    BenchmarkMetricsSummary(comparison.candidate)
+                                    comparison.medianDeltaMs?.let {
+                                        Text("Variation médiane par question · " + String.format(Locale.FRANCE, "%+.2f s", it / 1000.0))
+                                    }
+                                }
+                            }
+                        }
+                        Text("Les statuts et les délais sont des mesures logicielles. Une revue juridique est nécessaire pour évaluer la fiabilité.",
+                            style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
             confirmButton = {
                 if (benchmarkProgress.running) {
-                    TextButton(onClick = onStopBenchmark) {
-                        Text("Arrêter après cette réponse", color = SteelBlue)
-                    }
-                } else if (benchmarkProgress.available &&
-                    benchmarkProgress.completed < benchmarkProgress.total
-                ) {
-                    TextButton(onClick = onStartBenchmark) {
-                        Text(
-                            if (benchmarkProgress.completed > 0) "Reprendre"
-                            else "Lancer les 100 questions",
-                            color = SteelBlue
-                        )
-                    }
+                    TextButton(onClick = onStopBenchmark) { Text("Arrêter après cette réponse") }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { benchmarkPanelOpen = false }) {
-                    Text("Fermer")
-                }
+                TextButton(onClick = { benchmarkPanelOpen = false }) { Text("Fermer") }
             }
         )
     }
@@ -1467,5 +1512,28 @@ private fun AdminLanding() {
             color = Color(0xFF62768A),
             style = MaterialTheme.typography.bodySmall
         )
+    }
+}
+
+
+@Composable
+private fun BenchmarkMetricsSummary(metrics: FptBenchmarkMetrics) {
+    fun seconds(value: Long?) = value?.let { String.format(Locale.FRANCE, "%.2f s", it / 1000.0) } ?: "–"
+    val style = MaterialTheme.typography.bodySmall
+    Text("Latence moyenne ${seconds(metrics.averageMs)} · médiane ${seconds(metrics.medianMs)} · p95 ${seconds(metrics.p95Ms)}", style = style)
+    Text("${metrics.abstentions} abstention(s) · ${metrics.clientTimeouts} délai(s) réseau", style = style)
+    Text("Délais serveur · ${metrics.serverTimeouts}/${metrics.knownServerTimeouts} mesurés", style = style)
+    if (metrics.retrievalModes.isNotEmpty()) {
+        val modes = metrics.retrievalModes.entries.joinToString(" · ") { (mode, count) ->
+            val label = when (mode) {
+                "HYBRID" -> "Hybride"
+                "LEXICAL" -> "Lexical"
+                "LEXICAL_FALLBACK" -> "Secours lexical"
+                "NOT_RUN" -> "Index non interrogé"
+                else -> "Non renseigné"
+            }
+            "$label $count"
+        }
+        Text(modes, style = style)
     }
 }

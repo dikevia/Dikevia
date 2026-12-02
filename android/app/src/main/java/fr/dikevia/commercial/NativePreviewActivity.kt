@@ -29,6 +29,7 @@ import fr.dikevia.commercial.feature.home.NativeHomeScreen
 import fr.dikevia.commercial.feature.home.JurisChatMessage
 import fr.dikevia.commercial.feature.home.JurisChatAttachment
 import com.auth0.android.result.Credentials
+import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Locale
@@ -49,11 +50,19 @@ class NativePreviewActivity : FragmentActivity() {
     private var speaking by mutableStateOf(false)
     private var pendingPdfText: String? = null
     private var pendingZipAttachments: List<JurisChatAttachment> = emptyList()
-    private val benchmarkStore by lazy { NativeFptBenchmark(this) }
+    private val benchmarkStore by lazy {
+        NativeFptBenchmark(this, "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    }
     private var benchmarkProgress by mutableStateOf(FptBenchmarkProgress())
     private var benchmarkUserId: String? = null
     private var benchmarkStopFlag = AtomicBoolean(false)
     private var pendingBenchmarkExport: ByteArray? = null
+    private var pendingBenchmarkImport: Pair<String, String>? = null
+    private val openBenchmarkReport = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val scope = pendingBenchmarkImport
+        pendingBenchmarkImport = null
+        if (uri != null && scope != null) importBenchmark(uri, scope.first, scope.second)
+    }
     private val createBenchmarkReport = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -307,9 +316,12 @@ class NativePreviewActivity : FragmentActivity() {
                 onExportPdf = ::exportAnswerPdf,
                 onCreateZip = ::createAttachmentZip,
                 benchmarkProgress = benchmarkProgress,
-                onStartBenchmark = ::startBenchmark,
+                onStartBenchmark = { startBenchmark() },
+                onResumeBenchmark = ::startBenchmark,
                 onStopBenchmark = ::stopBenchmark,
-                onExportBenchmark = ::exportBenchmark
+                onExportBenchmark = ::exportBenchmark,
+                onImportBenchmark = ::openBenchmarkImport,
+                onCompareBenchmarks = ::compareBenchmarks
             )
         }
         if (BuildConfig.FLAVOR != "admin") {
@@ -322,6 +334,7 @@ class NativePreviewActivity : FragmentActivity() {
         benchmarkProgress = FptBenchmarkProgress()
         benchmarkUserId = null
         pendingBenchmarkExport = null
+        pendingBenchmarkImport = null
         credentials = null
         authenticated = false
         organizations = emptyList()
@@ -739,10 +752,7 @@ class NativePreviewActivity : FragmentActivity() {
                     signedIn.accessToken, signedIn.idToken, organizationId
                 )
             }.getOrNull()
-            val count = if (userId != null) {
-                runCatching { benchmarkStore.readAnswers(userId, organizationId).size }
-                    .getOrDefault(0)
-            } else 0
+            val history = userId?.let { runCatching { benchmarkStore.history(it, organizationId) } }
             runOnUiThread {
                 if (!authenticated || selectedOrganizationId != organizationId ||
                     credentials?.accessToken != signedIn.accessToken ||
@@ -751,15 +761,14 @@ class NativePreviewActivity : FragmentActivity() {
                 benchmarkUserId = userId
                 benchmarkProgress = FptBenchmarkProgress(
                     available = userId != null,
-                    completed = count,
-                    message = if (count > 0) "Reprise possible : $count réponses déjà enregistrées."
-                        else "100 questions prêtes. Aucun test ne démarre sans votre action."
+                    campaigns = history?.getOrNull().orEmpty(),
+                    message = if (history?.isFailure == true) "Impossible de lire l'historique des campagnes." else ""
                 )
             }
         }
     }
 
-    private fun startBenchmark() {
+    private fun startBenchmark(resumeCampaignId: String? = null) {
         if (BuildConfig.FLAVOR == "admin" || !benchmarkProgress.available ||
             benchmarkProgress.running || sending || preparingInstance
         ) return
@@ -771,11 +780,17 @@ class NativePreviewActivity : FragmentActivity() {
         benchmarkStopFlag = stopRequested
         benchmarkProgress = benchmarkProgress.copy(
             running = true,
+            completed = 0,
+            comparison = null,
             message = "Contrôle des droits fondateur et du quota de l'organisation…"
         )
+        fun sameSession() = authenticated && selectedOrganizationId == organizationId &&
+            credentials?.accessToken == session.accessToken && benchmarkUserId == userId &&
+            benchmarkStopFlag === stopRequested
+
         io.execute {
-            var outcome = "Benchmark interrompu; les réponses recueillies sont conservées."
-            var completed = benchmarkProgress.completed
+            var outcome = "Benchmark interrompu. Les réponses recueillies sont conservées."
+            var completed = 0
             try {
                 val verifiedUser = api.verifiedFounderBenchmarkUser(
                     session.accessToken, session.idToken, organizationId
@@ -783,50 +798,55 @@ class NativePreviewActivity : FragmentActivity() {
                 require(verifiedUser == userId) {
                     "Le benchmark nécessite l'accès fondateur gratuit sur cette organisation."
                 }
+                if (!sameSession() || stopRequested.get()) return@execute
+                val campaignId = resumeCampaignId ?: benchmarkStore.createCampaign(userId, organizationId)
                 val allCases = benchmarkStore.questions()
-                val finished = benchmarkStore.readAnswers(userId, organizationId)
+                val finished = benchmarkStore.readAnswers(userId, organizationId, campaignId)
                     .map { it.getString("id") }.toMutableSet()
                 completed = finished.size
+                val initialCount = completed
+                runOnUiThread {
+                    if (sameSession()) benchmarkProgress = benchmarkProgress.copy(completed = initialCount)
+                }
                 if (completed < allCases.size && !stopRequested.get()) {
                     // Model initialization is a one-time cost outside the per-question timings.
                     queryEmbeddingRuntime?.awaitReadyBlocking()
                 }
                 for (case in allCases) {
-                    if (stopRequested.get() || !authenticated ||
-                        selectedOrganizationId != organizationId ||
-                        credentials?.accessToken != session.accessToken
-                    ) {
+                    if (stopRequested.get() || !sameSession()) {
                         outcome = "Arrêt demandé. Reprise possible sur les questions restantes."
                         break
                     }
                     if (case.id in finished) continue
+                    val progress = completed
                     runOnUiThread {
-                        if (benchmarkProgress.running &&
-                            selectedOrganizationId == organizationId &&
-                            credentials?.accessToken == session.accessToken
-                        ) {
-                            benchmarkProgress = benchmarkProgress.copy(
-                                completed = finished.size,
-                                message = "Juris répond à ${case.id} (${finished.size + 1}/100)…"
-                            )
-                        }
+                        if (sameSession()) benchmarkProgress = benchmarkProgress.copy(
+                            completed = progress,
+                            message = "Juris répond à ${case.id} (${progress + 1}/100)…"
+                        )
                     }
                     val started = SystemClock.elapsedRealtime()
                     // Use the identical local semantic encoder as normal chat.
                     // Failed embeddings fall back explicitly to lexical search,
                     // without creating a fake vector or changing legal evidence.
                     val benchmarkEmbedding = queryEmbeddingRuntime?.embedBlocking(case.question)
-                    if (stopRequested.get() || !authenticated ||
-                        selectedOrganizationId != organizationId ||
-                        credentials?.accessToken != session.accessToken
-                    ) {
+                    if (stopRequested.get() || !sameSession()) {
                         outcome = "Arrêt demandé avant l'appel à Juris."
                         break
                     }
-                    val response = api.askBenchmark(
-                        session.accessToken, session.idToken, organizationId,
-                        case.question, queryEmbedding = benchmarkEmbedding
-                    )
+                    val response = try {
+                        api.askBenchmark(
+                            session.accessToken, session.idToken, organizationId,
+                            case.question, queryEmbedding = benchmarkEmbedding
+                        )
+                    } catch (error: Exception) {
+                        if (sameSession() && (error is SocketTimeoutException ||
+                                error is DikeviaApiException && error.statusCode in setOf(408, 504))
+                        ) benchmarkStore.recordClientTimeout(
+                            userId, organizationId, campaignId, case, SystemClock.elapsedRealtime() - started
+                        )
+                        throw error
+                    }
                     // Preserve the actual retrieval path used in the test:
                     // a benchmark must not silently count lexical fallback as
                     // a successful hybrid retrieval.
@@ -836,29 +856,22 @@ class NativePreviewActivity : FragmentActivity() {
                     )
                     // A logout or organisation switch invalidates all further
                     // local writes, even if an in-flight API call just finished.
-                    if (stopRequested.get() || !authenticated ||
-                        selectedOrganizationId != organizationId ||
-                        credentials?.accessToken != session.accessToken
-                    ) {
-                        outcome = "Exécution arrêtée; la dernière réponse n'a pas été conservée."
+                    if (!sameSession()) {
+                        outcome = "La session a changé avant l'enregistrement de la réponse."
                         break
                     }
                     benchmarkStore.record(
-                        userId, organizationId, case, response,
+                        userId, organizationId, campaignId, case, response,
                         SystemClock.elapsedRealtime() - started
                     )
                     finished.add(case.id)
                     completed = finished.size
+                    val savedCount = completed
                     runOnUiThread {
-                        if (benchmarkProgress.running &&
-                            selectedOrganizationId == organizationId &&
-                            credentials?.accessToken == session.accessToken
-                        ) {
-                            benchmarkProgress = benchmarkProgress.copy(
-                                completed = completed,
-                                message = "${case.id} enregistrée. ${100 - completed} questions restantes."
-                            )
-                        }
+                        if (sameSession()) benchmarkProgress = benchmarkProgress.copy(
+                            completed = savedCount,
+                            message = "${case.id} enregistrée. ${100 - savedCount} questions restantes."
+                        )
                     }
                     // Every benchmark request starts a fresh, dedicated
                     // conversation. Remove that one only after its full answer
@@ -887,27 +900,27 @@ class NativePreviewActivity : FragmentActivity() {
                 outcome = when (error.statusCode) {
                     401, 403 -> "Session expirée ou accès refusé. Reconnectez-vous puis reprenez."
                     402, 429 -> "Quota atteint : arrêt automatique sans nouvel appel. Reprenez lorsque le quota est disponible."
+                    408, 504 -> "Délai de la requête dépassé. La campagne peut être reprise."
                     else -> "Erreur HTTP ${error.statusCode} : arrêt automatique, reprise possible."
                 }
+            } catch (_: SocketTimeoutException) {
+                outcome = "Délai de connexion ou de réponse dépassé. La campagne peut être reprise."
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 outcome = "Exécution interrompue. Résultats déjà enregistrés conservés."
             } catch (_: Exception) {
                 outcome = "Erreur de collecte : aucun score juridique n'est calculé. Reprise possible."
             } finally {
+                val history = if (sameSession()) runCatching { benchmarkStore.history(userId, organizationId) }.getOrNull() else null
                 val finalMessage = outcome
                 val finalCompleted = completed
                 runOnUiThread {
-                    if (selectedOrganizationId == organizationId &&
-                        credentials?.accessToken == session.accessToken &&
-                        benchmarkUserId == userId
-                    ) {
-                        benchmarkProgress = benchmarkProgress.copy(
-                            running = false,
-                            completed = finalCompleted,
-                            message = finalMessage
-                        )
-                    }
+                    if (sameSession()) benchmarkProgress = benchmarkProgress.copy(
+                        running = false,
+                        completed = finalCompleted,
+                        message = finalMessage,
+                        campaigns = history ?: benchmarkProgress.campaigns,
+                    )
                 }
             }
         }
@@ -922,17 +935,84 @@ class NativePreviewActivity : FragmentActivity() {
         }
     }
 
-    private fun exportBenchmark() {
+    private fun exportBenchmark(campaignId: String) {
+        if (benchmarkProgress.running || !benchmarkProgress.available || pendingBenchmarkExport != null) return
+        val userId = benchmarkUserId ?: return
+        val organizationId = selectedOrganizationId ?: return
+        val session = credentials ?: return
+        io.execute {
+            val report = runCatching { benchmarkStore.export(userId, organizationId, campaignId) }
+            runOnUiThread {
+                if (selectedOrganizationId != organizationId || benchmarkUserId != userId ||
+                    credentials?.accessToken != session.accessToken || pendingBenchmarkExport != null
+                ) return@runOnUiThread
+                report.onSuccess {
+                    pendingBenchmarkExport = it
+                    createBenchmarkReport.launch("dikevia-benchmark-FPT-$campaignId.json")
+                }.onFailure {
+                    Toast.makeText(this, "Échec de préparation du rapport.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun compareBenchmarks(referenceId: String, candidateId: String) {
         if (benchmarkProgress.running || !benchmarkProgress.available) return
         val userId = benchmarkUserId ?: return
         val organizationId = selectedOrganizationId ?: return
-        runCatching {
-            benchmarkStore.export(userId, organizationId)
-        }.onSuccess { report ->
-            pendingBenchmarkExport = report
-            createBenchmarkReport.launch("dikevia-benchmark-FPT-100.json")
-        }.onFailure {
-            Toast.makeText(this, "Échec de préparation du rapport.", Toast.LENGTH_LONG).show()
+        val session = credentials ?: return
+        io.execute {
+            val comparison = runCatching { benchmarkStore.compare(userId, organizationId, referenceId, candidateId) }
+            runOnUiThread {
+                if (selectedOrganizationId != organizationId || benchmarkUserId != userId ||
+                    credentials?.accessToken != session.accessToken || benchmarkProgress.running
+                ) return@runOnUiThread
+                benchmarkProgress = benchmarkProgress.copy(
+                    comparison = comparison.getOrNull(),
+                    message = if (comparison.isFailure) "Impossible de comparer ces campagnes." else "",
+                )
+            }
+        }
+    }
+
+    private fun openBenchmarkImport() {
+        if (!benchmarkProgress.available || benchmarkProgress.running || pendingBenchmarkImport != null) return
+        val userId = benchmarkUserId ?: return
+        val organizationId = selectedOrganizationId ?: return
+        pendingBenchmarkImport = userId to organizationId
+        openBenchmarkReport.launch(arrayOf("application/json"))
+    }
+
+    private fun importBenchmark(uri: android.net.Uri, userId: String, organizationId: String) {
+        val session = credentials ?: return
+        fun sameSession() = benchmarkUserId == userId && selectedOrganizationId == organizationId &&
+            credentials?.accessToken == session.accessToken
+        if (!sameSession() || benchmarkProgress.running) return
+        io.execute {
+            val result = runCatching {
+                val json = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        require(output.size() + read <= 32 * 1024 * 1024)
+                        output.write(buffer, 0, read)
+                    }
+                    org.json.JSONObject(output.toString("UTF-8"))
+                } ?: error("Fichier inaccessible.")
+                require(sameSession())
+                benchmarkStore.importReport(userId, organizationId, json)
+                benchmarkStore.history(userId, organizationId)
+            }
+            runOnUiThread {
+                if (!sameSession()) return@runOnUiThread
+                benchmarkProgress = benchmarkProgress.copy(
+                    campaigns = result.getOrNull() ?: benchmarkProgress.campaigns,
+                    message = if (result.isSuccess) "Campagne importée dans l'historique."
+                        else "Impossible d'importer cet export du benchmark FPT.",
+                )
+            }
         }
     }
 

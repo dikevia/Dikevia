@@ -341,6 +341,7 @@ class AIAnalysisResult:
     transmitted_source_ids: tuple[str, ...] | None = None
     transmitted_excerpts: dict[str, str] | None = None
     research_axis_labels: dict[str, str] | None = None
+    reported_model: str | None = None
 
 
 def _nonnegative_token_count(value):
@@ -1078,7 +1079,10 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         total_tokens = _nonnegative_token_count(usage.get("total_tokens"))
         if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
             total_tokens = prompt_tokens + completion_tokens
-        model = data.get("model") if isinstance(data.get("model"), str) else settings.ai_model
+        reported_model = data.get("model")
+        if not isinstance(reported_model, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}", reported_model):
+            reported_model = None
+        model = reported_model or settings.ai_model
         wire_sources = json.loads(payload["messages"][1]["content"])["extraits_documentaires_valides"]
         return AIAnalysisResult(
             content=content.strip()[:24000], model=model[:160],
@@ -1094,6 +1098,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 if isinstance(source.get("identifiant_source"), str) and isinstance(source.get("extrait"), str)
             },
             research_axis_labels=axis_labels,
+            reported_model=reported_model,
         )
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         _log_provider_failure("answer_generation", exc)

@@ -8,151 +8,368 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
+import kotlin.math.roundToLong
 
-/**
- * One-tap, resumable benchmark. Only public, generic FPT questions are bundled.
- * Actual answers are stored in app-private storage (allowBackup=false).
- *
- * No credentials, ID tokens, subject claims or chat conversation identifiers
- * are written to disk. A separate results file is used per verified user + tenant.
- * This module NEVER attributes a legal-accuracy percentage to collected answers.
- */
 data class FptBenchmarkQuestion(val id: String, val question: String)
 
 data class FptBenchmarkProgress(
     val available: Boolean = false,
     val running: Boolean = false,
     val completed: Int = 0,
-    val total: Int = 100,
+    val total: Int = NativeFptBenchmark.TOTAL,
     val message: String = "",
+    val campaigns: List<FptBenchmarkCampaign> = emptyList(),
+    val comparison: FptBenchmarkComparison? = null,
 )
 
-class NativeFptBenchmark(private val context: Context) {
+data class FptBenchmarkCampaign(
+    val id: String,
+    val startedAt: Instant,
+    val archived: Boolean,
+    val imported: Boolean,
+    internal val creationOrder: Int,
+    val apkVersions: List<String>,
+    val revisions: List<String>,
+    val models: List<String>,
+    val metrics: FptBenchmarkMetrics,
+)
+
+data class FptBenchmarkMetrics(
+    val responses: Int,
+    val averageMs: Long?,
+    val medianMs: Long?,
+    val p95Ms: Long?,
+    val abstentions: Int,
+    val knownServerTimeouts: Int,
+    val serverTimeouts: Int,
+    val clientTimeouts: Int,
+    val retrievalModes: Map<String, Int>,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("responses", responses)
+        .put("average_ms", averageMs ?: JSONObject.NULL)
+        .put("p50_ms", medianMs ?: JSONObject.NULL)
+        .put("p95_ms", p95Ms ?: JSONObject.NULL)
+        .put("abstentions", abstentions)
+        .put("known_server_deadlines", knownServerTimeouts)
+        .put("server_timeouts", serverTimeouts)
+        .put("client_timeout_attempts", clientTimeouts)
+        .put("retrieval_modes", JSONObject(retrievalModes))
+}
+
+data class FptBenchmarkComparison(
+    val referenceId: String,
+    val candidateId: String,
+    val reference: FptBenchmarkMetrics,
+    val candidate: FptBenchmarkMetrics,
+    val pairedQuestions: Int,
+    val medianDeltaMs: Long?,
+)
+
+/**
+ * Store one atomic file per response and timeout, under the authenticated user and
+ * organization. A new campaign allocates a fresh directory. Legacy JSONL files
+ * remain readable and any resumed cases are saved separately.
+ */
+class NativeFptBenchmark(
+    private val filesDir: File,
+    private val apkVersion: String,
+    private val readQuestions: () -> String,
+) {
+    constructor(context: Context, apkVersion: String) : this(context.filesDir, apkVersion, {
+        context.assets.open(ASSET_NAME).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    })
+
     companion object {
         const val TOTAL = 100
         const val ASSET_NAME = "fpt_questions_100.json"
+        private const val BENCHMARK = "FPT_Juridique_100_Questions"
+        private val LEGACY_IDS = mapOf("legacy-v1" to 1, "legacy-v2" to 2)
+        private val RETRIEVAL_MODES = setOf("HYBRID", "LEXICAL", "LEXICAL_FALLBACK", "NOT_RUN")
+        private val STATUSES = setOf("VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE")
+        private val storageLock = Any()
     }
 
-    private fun validateId(value: String): String =
-        UUID.fromString(value).toString()
-
-    private fun resultsFile(userId: String, organizationId: String): File {
-        val scope = "${validateId(userId)}:${validateId(organizationId)}"
-        val hashed = MessageDigest.getInstance("SHA-256")
-            .digest(scope.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        return File(context.filesDir, "fpt_legal_benchmark_v2_${hashed}.jsonl")
-    }
-
-    fun questions(): List<FptBenchmarkQuestion> {
-        val json = context.assets.open(ASSET_NAME).bufferedReader(Charsets.UTF_8)
-            .use { JSONObject(it.readText()) }
-        require(json.getString("schema_version") == "1.0")
-        require(json.getString("benchmark") == "FPT_Juridique_100_Questions")
+    private val canonicalQuestions by lazy {
+        val json = JSONObject(readQuestions())
+        require(json.getString("schema_version") == "1.0" && json.getString("benchmark") == BENCHMARK)
         val cases = json.getJSONArray("cases")
-        require(cases.length() == TOTAL) { "Le référentiel doit comporter 100 questions." }
-        return (0 until cases.length()).map { index ->
+        require(cases.length() == TOTAL)
+        (0 until cases.length()).map { index ->
             val item = cases.getJSONObject(index)
             val id = item.getString("id")
-            require(id == "FPT-%03d".format(java.util.Locale.ROOT, index + 1)) {
-                "Référentiel FPT non ordonné ou incomplet."
+            require(id == "FPT-%03d".format(java.util.Locale.ROOT, index + 1))
+            val text = item.getString("question").trim()
+            require(text.isNotBlank())
+            FptBenchmarkQuestion(id, text)
+        }
+    }
+    private val questionById by lazy { questions().associateBy { it.id } }
+    private val questionsHash by lazy { sha256(questions().joinToString("\n") { "${it.id}\n${it.question}" }) }
+
+    fun questions(): List<FptBenchmarkQuestion> = canonicalQuestions
+
+    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+    private fun scope(userId: String, organizationId: String): String =
+        sha256("${UUID.fromString(userId)}:${UUID.fromString(organizationId)}")
+
+    private fun root(scope: String) = File(filesDir, "fpt_benchmark_campaigns_$scope")
+    private fun legacy(scope: String, campaignId: String): File? =
+        LEGACY_IDS[campaignId]?.let { File(filesDir, "fpt_legal_benchmark_v${it}_${scope}.jsonl") }
+
+    private fun campaignDir(scope: String, campaignId: String): File {
+        require(campaignId in LEGACY_IDS || runCatching { UUID.fromString(campaignId).toString() == campaignId }.getOrDefault(false))
+        return File(root(scope), campaignId)
+    }
+
+    // The temporary file and destination are on the same Android filesystem.
+    private fun writeNew(file: File, data: JSONObject) = synchronized(storageLock) {
+        val directory = requireNotNull(file.parentFile)
+        check(directory.isDirectory || directory.mkdirs())
+        require(!file.exists()) { "Ce résultat est déjà enregistré." }
+        val temporary = File.createTempFile("pending-", ".tmp", directory)
+        try {
+            FileOutputStream(temporary).use {
+                it.write(data.toString().toByteArray(Charsets.UTF_8))
+                it.fd.sync()
             }
-            val question = item.getString("question").trim()
-            require(question.isNotBlank())
-            FptBenchmarkQuestion(id, question)
+            check(temporary.renameTo(file)) { "Impossible d'enregistrer la campagne." }
+        } finally {
+            temporary.delete()
         }
     }
 
-    /**
-     * Refuse duplicate or malformed records rather than silently counting
-     * an incomplete or partially-written file as a successful response.
-     */
-    fun readAnswers(userId: String, organizationId: String): List<JSONObject> {
-        val file = resultsFile(userId, organizationId)
-        if (!file.exists()) return emptyList()
-        val knownQuestions = questions().associateBy { it.id }
-        val seen = mutableSetOf<String>()
-        val answers = mutableListOf<JSONObject>()
-        file.forEachLine(Charsets.UTF_8) { line ->
-            if (line.isNotBlank()) {
-                val record = JSONObject(line)
-                val id = record.getString("id")
-                require(id in knownQuestions && seen.add(id)) { "Résultat invalide ou dupliqué : $id" }
-                require(record.getString("question") == knownQuestions[id]?.question)
-                require(record.optString("answer").isNotBlank())
-                require(record.optString("verification_status") in
-                    setOf("VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"))
-                require(record.optJSONArray("sources") != null)
-                answers.add(record)
-            }
-        }
-        return answers
+    fun createCampaign(userId: String, organizationId: String): String = synchronized(storageLock) {
+        val scope = scope(userId, organizationId)
+        val id = UUID.randomUUID().toString()
+        val order = ids(scope).count { it !in LEGACY_IDS } + 1
+        writeNew(
+            File(campaignDir(scope, id), "campaign.json"),
+            JSONObject().put("created_at", Instant.now().toString())
+                .put("apk_version", apkVersion)
+                .put("creation_order", order)
+                .put("questions_sha256", questionsHash),
+        )
+        id
     }
 
-    fun record(
-        userId: String,
-        organizationId: String,
-        item: FptBenchmarkQuestion,
-        response: JSONObject,
-        elapsedMs: Long,
-    ) {
+    private fun readManifest(scope: String, id: String): JSONObject {
+        val file = File(campaignDir(scope, id), "campaign.json")
+        require(file.isFile) { "Campagne introuvable." }
+        return JSONObject(file.readText()).also { require(it.getString("questions_sha256") == questionsHash) }
+    }
+
+    private fun requireCampaign(scope: String, id: String) {
+        if (legacy(scope, id)?.isFile == true) return
+        readManifest(scope, id)
+    }
+
+    private fun JSONObject.text(key: String): String? =
+        (opt(key) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun answerRecord(
+        item: FptBenchmarkQuestion, response: JSONObject, elapsedMs: Long,
+        collectedAt: String?, version: String?,
+    ): JSONObject {
         require(elapsedMs >= 0)
-        require(item in questions())
-        val records = readAnswers(userId, organizationId)
-        require(records.none { it.getString("id") == item.id }) { "Cas déjà enregistré." }
         val status = response.optString("verification_status")
-        require(status in setOf("VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"))
-        val answer = response.optString("answer").trim()
-        require(answer.isNotEmpty()) { "Réponse Juris vide." }
+        require(status in STATUSES)
+        val answer = response.text("answer") ?: error("Réponse Juris vide.")
         val sources = response.optJSONArray("sources") ?: error("Sources manquantes.")
-        val record = JSONObject()
-            .put("id", item.id)
-            .put("question", item.question)
-            .put("answer", answer)
-            .put("verification_status", status)
-            .put("sources", JSONArray(sources.toString()))
-            .put("retrieval_mode", response.optString("retrieval_mode").takeIf {
-                it in setOf("HYBRID", "LEXICAL", "LEXICAL_FALLBACK", "NOT_RUN")
-            } ?: JSONObject.NULL)
-            .put("revision", response.optString("revision").takeIf { it.isNotBlank() } ?: JSONObject.NULL)
-            .put("deadline_exceeded", if (response.has("deadline_exceeded")) {
-                response.optBoolean("deadline_exceeded")
-            } else JSONObject.NULL)
-            .put(
-                "benchmark_retrieval_mode",
-                response.optString("benchmark_retrieval_mode").takeIf {
-                    it in setOf("HYBRID_REQUESTED", "LEXICAL_FALLBACK")
-                } ?: "NOT_RECORDED"
-            )
-            .put("elapsed_ms", elapsedMs)
-            .put("request_id", response.optString("request_id"))
-            .put("collected_at", Instant.now().toString())
-        val file = resultsFile(userId, organizationId)
-        FileOutputStream(file, true).use { output ->
-            output.write((record.toString() + "\n").toByteArray(Charsets.UTF_8))
-            output.fd.sync()
+        return JSONObject()
+            .put("id", item.id).put("question", item.question)
+            .put("answer", answer).put("verification_status", status).put("sources", sources)
+            .put("retrieval_mode", response.optString("retrieval_mode").takeIf { it in RETRIEVAL_MODES } ?: JSONObject.NULL)
+            .put("revision", response.text("revision")?.takeUnless { it == "unknown" } ?: JSONObject.NULL)
+            .put("answer_model", response.text("answer_model") ?: JSONObject.NULL)
+            .put("deadline_exceeded", (response.opt("deadline_exceeded") as? Boolean) ?: JSONObject.NULL)
+            .put("benchmark_retrieval_mode", response.optString("benchmark_retrieval_mode").takeIf {
+                it in setOf("HYBRID_REQUESTED", "LEXICAL_FALLBACK")
+            } ?: "NOT_RECORDED")
+            .put("elapsed_ms", elapsedMs).put("request_id", response.optString("request_id"))
+            .put("collected_at", collectedAt ?: JSONObject.NULL)
+            .put("apk_version", version ?: JSONObject.NULL)
+    }
+
+    private fun answers(scope: String, id: String): List<JSONObject> {
+        requireCampaign(scope, id)
+        val previous = legacy(scope, id)?.takeIf(File::isFile)?.useLines { lines ->
+            lines.filter(String::isNotBlank).map { JSONObject(it) }.toList()
+        }.orEmpty()
+        val files = File(campaignDir(scope, id), "answers").listFiles().orEmpty()
+        val rows = previous + files.filter { it.extension == "json" }.map { JSONObject(it.readText()) }
+        val byId = rows.associateBy { it.getString("id") }
+        require(byId.size == rows.size && byId.keys.all(questionById::containsKey))
+        return questions().mapNotNull { item ->
+            val row = byId[item.id] ?: return@mapNotNull null
+            require(row.getString("question") == item.question)
+            answerRecord(item, row, row.getLong("elapsed_ms"), row.text("collected_at"), row.text("apk_version"))
         }
     }
 
-    fun export(userId: String, organizationId: String): ByteArray {
-        val questions = questions()
-        val byId = readAnswers(userId, organizationId).associateBy { it.getString("id") }
+    fun readAnswers(userId: String, organizationId: String, campaignId: String): List<JSONObject> =
+        answers(scope(userId, organizationId), campaignId)
+
+    @Synchronized
+    fun record(userId: String, organizationId: String, campaignId: String, item: FptBenchmarkQuestion,
+               response: JSONObject, elapsedMs: Long) {
+        val scope = scope(userId, organizationId)
+        requireCampaign(scope, campaignId)
+        require(questionById[item.id] == item)
+        if (campaignId in LEGACY_IDS) require(answers(scope, campaignId).none { it.getString("id") == item.id })
+        writeNew(File(campaignDir(scope, campaignId), "answers/${item.id}.json"),
+            answerRecord(item, response, elapsedMs, Instant.now().toString(), apkVersion))
+    }
+
+    @Synchronized
+    fun recordClientTimeout(userId: String, organizationId: String, campaignId: String,
+                            item: FptBenchmarkQuestion, elapsedMs: Long) {
+        val scope = scope(userId, organizationId)
+        requireCampaign(scope, campaignId)
+        require(questionById[item.id] == item && elapsedMs >= 0)
+        writeNew(File(campaignDir(scope, campaignId), "timeouts/${UUID.randomUUID()}.json"),
+            JSONObject().put("id", item.id).put("elapsed_ms", elapsedMs)
+                .put("collected_at", Instant.now().toString()).put("apk_version", apkVersion))
+    }
+
+    private fun timeouts(scope: String, id: String): List<JSONObject> =
+        File(campaignDir(scope, id), "timeouts").listFiles().orEmpty()
+            .filter { it.extension == "json" }.map { JSONObject(it.readText()) }
+            .sortedBy { it.optString("collected_at") }
+
+    private fun initialDate(scope: String, id: String, rows: List<JSONObject>): Instant {
+        val file = legacy(scope, id)?.takeIf(File::isFile)
+            ?: return Instant.parse(readManifest(scope, id).getString("created_at"))
+        return rows.mapNotNull { row ->
+            row.text("collected_at")?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        }.minOrNull() ?: Instant.ofEpochMilli(file.lastModified())
+    }
+
+    private fun ids(scope: String): List<String> =
+        root(scope).listFiles().orEmpty().filter {
+            it.name !in LEGACY_IDS && !it.name.startsWith("pending-") && File(it, "campaign.json").isFile
+        }.map { it.name } + LEGACY_IDS.keys.filter { legacy(scope, it)?.isFile == true }
+
+    private fun percentile(sorted: List<Long>, fraction: Double): Long? {
+        if (sorted.isEmpty()) return null
+        val index = fraction * (sorted.size - 1)
+        val lower = index.toInt()
+        return (sorted[lower].toDouble() +
+            (sorted[(lower + 1).coerceAtMost(sorted.lastIndex)] - sorted[lower]) * (index - lower)).roundToLong()
+    }
+
+    private fun metrics(rows: List<JSONObject>, clientTimeouts: Int): FptBenchmarkMetrics {
+        val latencies = rows.map { it.getLong("elapsed_ms") }.sorted()
+        val deadlines = rows.mapNotNull { it.opt("deadline_exceeded") as? Boolean }
+        return FptBenchmarkMetrics(
+            rows.size, latencies.takeIf { it.isNotEmpty() }?.average()?.roundToLong(),
+            percentile(latencies, 0.5), percentile(latencies, 0.95),
+            rows.count { it.optString("verification_status") == "NON_VERIFIE" },
+            deadlines.size, deadlines.count { it }, clientTimeouts,
+            rows.groupingBy { it.text("retrieval_mode") ?: "UNREPORTED" }.eachCount().toSortedMap(),
+        )
+    }
+
+    private fun summarize(scope: String, id: String, rows: List<JSONObject>,
+                          incidents: List<JSONObject>): FptBenchmarkCampaign {
+        val manifest = if (id in LEGACY_IDS) null else readManifest(scope, id)
+        return FptBenchmarkCampaign(
+            id, initialDate(scope, id, rows), false, manifest?.optBoolean("imported") == true,
+            manifest?.optInt("creation_order") ?: 0,
+            (listOfNotNull(manifest?.text("apk_version")) + (rows + incidents).mapNotNull { it.text("apk_version") }).distinct(),
+            rows.mapNotNull { it.text("revision") }.distinct(),
+            rows.mapNotNull { it.text("answer_model") }.distinct(),
+            metrics(rows, incidents.size),
+        )
+    }
+
+    fun history(userId: String, organizationId: String): List<FptBenchmarkCampaign> {
+        val scope = scope(userId, organizationId)
+        return ids(scope).map { id -> summarize(scope, id, answers(scope, id), timeouts(scope, id)) }
+            .sortedWith(compareByDescending<FptBenchmarkCampaign> { it.creationOrder }.thenByDescending { it.startedAt })
+            .mapIndexed { index, item -> item.copy(archived = index > 0 || item.creationOrder == 0) }
+    }
+
+    fun compare(userId: String, organizationId: String, referenceId: String, candidateId: String): FptBenchmarkComparison {
+        require(referenceId != candidateId)
+        val scope = scope(userId, organizationId)
+        val reference = answers(scope, referenceId).associateBy { it.getString("id") }
+        val candidate = answers(scope, candidateId).associateBy { it.getString("id") }
+        val paired = reference.keys.intersect(candidate.keys)
+        val deltas = paired.map { candidate.getValue(it).getLong("elapsed_ms") - reference.getValue(it).getLong("elapsed_ms") }
+        return FptBenchmarkComparison(
+            referenceId, candidateId,
+            metrics(paired.map(reference::getValue), timeouts(scope, referenceId).count { it.optString("id") in paired }),
+            metrics(paired.map(candidate::getValue), timeouts(scope, candidateId).count { it.optString("id") in paired }),
+            paired.size,
+            percentile(deltas.sorted(), 0.5),
+        )
+    }
+
+    fun export(userId: String, organizationId: String, campaignId: String): ByteArray {
+        val scope = scope(userId, organizationId)
+        val rows = answers(scope, campaignId)
+        val incidents = timeouts(scope, campaignId)
+        val campaign = summarize(scope, campaignId, rows, incidents)
         val report = JSONObject()
-            .put("benchmark", "FPT_Juridique_100_Questions")
-            .put("schema_version", "1.0")
-            .put("questions_total", TOTAL)
-            .put("responses_collected", byId.size)
+            .put("benchmark", BENCHMARK).put("schema_version", "1.0")
+            .put("campaign_id", campaignId).put("started_at", campaign.startedAt.toString())
+            .put("imported", campaign.imported)
+            .put("questions_sha256", questionsHash)
+            .put("questions_total", TOTAL).put("responses_collected", rows.size)
+            .put("apk_versions", JSONArray(campaign.apkVersions))
+            .put("backend_revisions", JSONArray(campaign.revisions))
+            .put("answer_models", JSONArray(campaign.models))
             .put("reliability_percent", JSONObject.NULL)
             .put("legal_validation", "HUMAN_REVIEW_NOT_PERFORMED")
             .put("exported_at", Instant.now().toString())
-            .put("responses", JSONArray().apply {
-                questions.forEach { q -> byId[q.id]?.let { put(it) } }
-            })
+            .put("metrics", campaign.metrics.toJson())
+            .put("client_timeouts", JSONArray(incidents))
+            .put("responses", JSONArray(rows))
         return report.toString(2).toByteArray(Charsets.UTF_8)
     }
 
-    fun deleteResults(userId: String, organizationId: String) {
-        val file = resultsFile(userId, organizationId)
-        if (file.exists() && !file.delete()) error("Impossible d'effacer la recette locale.")
+    fun importReport(userId: String, organizationId: String, report: JSONObject): String {
+        require(report.optString("benchmark") == BENCHMARK && report.optString("schema_version") == "1.0")
+        require(report.optInt("questions_total") == TOTAL)
+        require(report.text("questions_sha256") in setOf(null, questionsHash))
+        val rows = report.getJSONArray("responses")
+        require(rows.length() in 1..TOTAL && rows.length() == report.getInt("responses_collected"))
+        val seen = mutableSetOf<String>()
+        val records = (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            val item = requireNotNull(questionById[row.getString("id")])
+            require(seen.add(item.id) && row.getString("question") == item.question)
+            answerRecord(item, row, row.getLong("elapsed_ms"), row.text("collected_at"), row.text("apk_version"))
+        }
+        val incidents = report.optJSONArray("client_timeouts") ?: JSONArray()
+        val startedAt = report.text("started_at")?.let { Instant.parse(it) }
+            ?: records.mapNotNull { row ->
+                row.text("collected_at")?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            }.minOrNull() ?: Instant.now()
+        val scope = scope(userId, organizationId)
+        val id = UUID.randomUUID().toString()
+        val staging = File(root(scope), "pending-$id")
+        try {
+            for (record in records) writeNew(File(staging, "answers/${record.getString("id")}.json"), record)
+            for (index in 0 until incidents.length()) {
+                val event = incidents.getJSONObject(index)
+                val caseId = event.getString("id")
+                val elapsed = event.getLong("elapsed_ms")
+                require(caseId in questionById && elapsed >= 0)
+                writeNew(File(staging, "timeouts/$index.json"),
+                    JSONObject().put("id", caseId).put("elapsed_ms", elapsed)
+                        .put("collected_at", event.text("collected_at") ?: JSONObject.NULL)
+                        .put("apk_version", event.text("apk_version") ?: JSONObject.NULL))
+            }
+            writeNew(File(staging, "campaign.json"), JSONObject()
+                .put("created_at", startedAt.toString()).put("questions_sha256", questionsHash).put("imported", true))
+            check(staging.renameTo(campaignDir(scope, id))) { "Impossible d'archiver la campagne importée." }
+            return id
+        } finally {
+            if (staging.exists()) staging.deleteRecursively()
+        }
     }
 }

@@ -89,6 +89,8 @@ class AskResponse(BaseModel):
     verification_status: Literal["VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"]
     answer: str
     revision: str | None = None
+    # Model identifier reported by the provider for the answer generation call.
+    answer_model: str | None = None
     retrieval_mode: Literal["NOT_RUN", "LEXICAL", "LEXICAL_FALLBACK", "HYBRID"] = "NOT_RUN"
     # A turn, generation or mandatory verification deadline prevented a legal answer.
     deadline_exceeded: bool = False

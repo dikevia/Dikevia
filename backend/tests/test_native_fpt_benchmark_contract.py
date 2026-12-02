@@ -10,6 +10,15 @@ APP = ROOT / "android" / "app"
 JAVA = APP / "src" / "main" / "java" / "fr" / "dikevia" / "commercial"
 
 
+def test_native_benchmark_can_start_a_new_campaign_after_100_answers():
+    screen = (JAVA / "feature" / "home" / "NativeHomeScreen.kt").read_text(encoding="utf-8")
+    activity = (JAVA / "NativePreviewActivity.kt").read_text(encoding="utf-8")
+    assert '"Lancer un nouveau benchmark"' in screen
+    assert '"Reprendre le benchmark"' in screen
+    assert 'benchmarkStore.createCampaign(userId, organizationId)' in activity
+    assert "benchmarkStore.compare(userId, organizationId," in activity
+
+
 def test_native_benchmark_bundles_exact_100_canonical_questions():
     source = json.loads(
         (ROOT / "docs" / "quality" / "fpt_chatbot_eval_v1.json").read_text(
@@ -51,18 +60,18 @@ def test_native_benchmark_is_opt_in_resumable_and_never_invents_accuracy():
     screen = (JAVA / "feature" / "home" / "NativeHomeScreen.kt").read_text(
         encoding="utf-8"
     )
-    assert "private fun startBenchmark()" in activity
+    assert "private fun startBenchmark(resumeCampaignId: String? = null)" in activity
     assert "private fun stopBenchmark()" in activity
-    assert "private fun exportBenchmark()" in activity
+    assert "private fun exportBenchmark(campaignId: String)" in activity
     assert "benchmarkStore.readAnswers" in activity
     assert "benchmarkStore.record" in activity
-    assert "onStartBenchmark = ::startBenchmark" in activity
+    assert "onStartBenchmark = { startBenchmark() }" in activity
     assert "benchmarkProgress.available" in screen
     assert "onStartBenchmark" in screen
     assert 'report.toString(2).toByteArray' in store
     assert 'put("reliability_percent", JSONObject.NULL)' in store
     assert 'put("legal_validation", "HUMAN_REVIEW_NOT_PERFORMED")' in store
-    assert 'File(context.filesDir,' in store
+    assert 'this(context.filesDir,' in store
     assert "accessToken" not in store
     assert "idToken" not in store
 
@@ -77,7 +86,7 @@ def test_native_benchmark_founder_menu_is_visible_even_without_optional_billing_
     assert 'billing.has("billing_enabled")' in client
     assert 'billing.optBoolean("founder_entitlement", false)' in client
     assert "showBenchmark = authenticated," in screen
-    assert "benchmarkProgress.completed < benchmarkProgress.total" in screen
+    assert "campaign.metrics.responses < benchmarkProgress.total" in screen
     assert "benchmarkProgress.available &&" in screen
     assert "Accès fondateur non confirmé" in screen
 
@@ -107,7 +116,7 @@ def test_native_benchmark_sends_same_embedding_as_normal_chat_and_exports_mode()
     assert '"HYBRID_REQUESTED" else "LEXICAL_FALLBACK"' in activity
     assert 'awaitReadyBlocking()' in activity
     assert 'response.optString("retrieval_mode")' in store
-    assert 'response.optBoolean("deadline_exceeded")' in store
-    assert 'fpt_legal_benchmark_v2_' in store
+    assert 'response.opt("deadline_exceeded") as? Boolean' in store
+    assert 'mapOf("legacy-v1" to 1, "legacy-v2" to 2)' in store
     assert '"benchmark_retrieval_mode"' in store
     assert '"NOT_RECORDED"' in store
