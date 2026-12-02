@@ -196,13 +196,36 @@ def _is_private_test_source(source: dict) -> bool:
 
 
 def _is_public_documentary_source(source: dict) -> bool:
-    return (
-        source.get("source_type") in {
-            "LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT", "CGFP_SNAPSHOT",
-        }
-        and not _is_private_test_source(source)
-        and source.get("content_kind") != "METADATA"
-    )
+    if _is_private_test_source(source) or source.get("content_kind") == "METADATA":
+        return False
+    source_type = source.get("source_type")
+    if source_type in {
+        "LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT", "CGFP_SNAPSHOT",
+    }:
+        return True
+    # Reuse the already imported open public collections for documentary
+    # excerpts, not as a substitute for claim or applicability validation.
+    if (
+        source.get("content_kind") != "FULL_TEXT"
+        or source.get("source_registry_status") != "VERIFIED"
+        or source.get("source_full_text_ingestion_allowed") is not True
+        or (source.get("citation_integrity") or {}).get("text_hash_verified") is not True
+    ):
+        return False
+    if source_type == "SERVICE_PUBLIC_PART":
+        return (
+            source.get("source_key") == "SERVICE_PUBLIC_DATA"
+            and source.get("source_license_name") == "Licence Ouverte / Open Licence"
+            and source.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY"
+        )
+    if source_type == "OTHER_OFFICIAL":
+        return (
+            source.get("source_key") == "JUSTICE_ADMIN_OPEN_DATA"
+            and source.get("source_license_name") == "Licence Ouverte 2.0"
+            and source.get("source_status") == "OFFICIAL_XML_IMPORTED"
+            and source.get("document_kind") == "ADMIN_CASELAW"
+        )
+    return False
 
 
 def _documentary_excerpt(source: dict) -> str | None:
