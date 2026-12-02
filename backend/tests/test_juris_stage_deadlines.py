@@ -180,6 +180,25 @@ async def test_neon_timeout_preserves_batches_from_completed_queries(monkeypatch
     assert response.diagnostic_reason == "NO_ADMISSIBLE_SOURCE"
     assert "diagnostic_reason" not in response.model_dump()
     assert "JURIS_NEON_RETRIEVAL_TIMEOUT" in caplog.text
+    # A timed-out retrieval still produces numeric stage timings; neither the
+    # question nor document contents belong in these diagnostic records.
+    stage_records = [
+        record.getMessage() for record in caplog.records
+        if record.getMessage().startswith("JURIS_STAGE_TIMING ")
+    ]
+    import re
+    phases = [
+        "initial_retrieval", "case_law", "local_documents", "personal_documents",
+        "corpus_merge", "source_preparation", "deterministic_relevance",
+        "semantic_relevance", "source_assessment",
+    ]
+    assert len(stage_records) == len(phases)
+    for phase, record in zip(phases, stage_records):
+        assert re.search(
+            rf" phase={phase} elapsed_ms=[0-9]+ cumulative_ms=[0-9]+$", record,
+        )
+        assert "Quelles primes" not in record
+
 
 
 @pytest.mark.asyncio
