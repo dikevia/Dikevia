@@ -3224,7 +3224,11 @@ class LegalOrchestrator:
                 provider_status = {"status": "UNAVAILABLE"}
             # The provider check is catalog-only: it confirms the configured model is
             # listed and generative, not that a live inference request will succeed.
-            if provider_status.get("status") not in {"MODEL_CONFIGURED", "AVAILABLE"}:
+            # A transient catalog transport failure is not proof that inference
+            # is unavailable. Permit the existing bounded inference path only
+            # for this uncertain status; explicit quota, auth, model and paid
+            # plan refusals still block it.
+            if provider_status.get("status") not in {"MODEL_CONFIGURED", "AVAILABLE", "UNAVAILABLE"}:
                 ai_answer = None
                 if provider_status.get("status") == "MODEL_DISABLED" and provider_status.get("reason") == "paid_plan_required":
                     missing.insert(
