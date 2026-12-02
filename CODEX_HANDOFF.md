@@ -1,6 +1,14 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Recherche initiale et conséquences pratiques après `05031ebe`
+
+- À 12 h 53 UTC, le tour réel sur le demi-traitement a abouti en 49,485 s avec le statut `PARTIELLEMENT_VERIFIE` et deux citations PISTE vérifiées. La recherche initiale a pris 31,915 s, les documents personnels 3,327 s et la préparation et le filtrage 0,080 s. La sortie PISTE contient 13 articles, trois résultats réglementaires et dix métadonnées CETAT. Quatre requêtes LODA et la recherche Neon ont atteint un délai. La dernière consultation CODE a été enregistrée près de 14 s avant la fin de la recherche PISTE.
+- Le premier lot CODE, LODA et CETAT démarre en parallèle de l’index CGFP local. Les références supplémentaires découvertes dans cet index restent consultées par CODE dans la limite de requêtes existante. Les appels PISTE réutilisent un client HTTP pendant le cycle de vie FastAPI, avec la même limite de quatre appels simultanés. Les traces séparent désormais la planification, l’index CGFP et les branches PISTE. Aucun plafond de recherche ou contrôle de citation n’a été abaissé.
+- Une simulation avant/après sur sept tours par version, avec les mêmes délais amont, a mesuré 277 puis 194 ms en médiane sur la seule phase initiale. Un nouveau tour authentifié sur la version déployée est nécessaire pour mesurer le gain Render.
+- Juris demande le mode de décompte lors de la recherche et met la conséquence pratique en premier. Les deux validations contrôlent le rang d’un jour. Le 91ᵉ jour doit être cité dans l’extrait ou découler d’un seuil explicite au-delà de 90 jours. L’argument juridique, le régime, la période de référence et le cas déclaré restent soumis aux vérifications ordinaires. Les articles L. 822-2 et L. 822-3 restent les références confirmées du test. La fiche publique F490 illustre le décompte et ne devient pas un fondement juridique autonome.
+- Tests locaux de cette étape : 1 823 réussis et 10 ignorés, contrôle Ruff et audit des variables d’environnement réussis.
+
 ## Reprise Juris après `4e372522`
 
 - `cc06ecf1` a passé la CI `46867107090`. `4e372522` a passé la CI `46870492770` et `/ready` a confirmé cette révision sur Render. Ce dernier commit contient les recherches ciblées dans Neon et `JURIS_STAGE_TIMING`. Les modifications concurrentes de `main` ont été intégrées en avance rapide.

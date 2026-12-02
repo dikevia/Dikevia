@@ -11,7 +11,7 @@ import unicodedata
 from datetime import date
 from typing import Any
 
-from .evidence_text import build_legal_evidence_text, normalize_evidence_text
+from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
 
 # This is a review order, not a universal rule for resolving every conflict.
 _SOURCE_CLASS = {
@@ -997,7 +997,7 @@ def validate_claim_evidence(
             if _normalized_evidence_text(value).casefold() not in quote_folded
             and not _same_legal_date(value, endpoint_date)
         ]
-        if unsupported_numbers or unsupported_dates:
+        if unsupported_numbers or unsupported_dates or unsupported_day_ordinals(claim_text, normalized_quote):
             invalid.append(f"claim_{index}:unsupported_numeric_or_date_detail")
             continue
         source_title = str(source.get("title") or source_id).strip()

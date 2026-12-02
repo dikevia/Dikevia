@@ -108,7 +108,7 @@ def test_concurrent_retrieval_and_ai_boundaries_have_explicit_timeouts():
         Path(__file__).resolve().parents[1] / "app" / "orchestrator.py"
     ).read_text(encoding="utf-8")
     assert "bounded_initial_index_search()" in source
-    assert "search_official_pillars_with_deadline(cgfp_article_queries)" in source
+    assert "search_official_pillars_with_deadline(snapshot_task=snapshot_task)" in source
     assert "JURIS_NEON_RETRIEVAL_TIMEOUT" in source
     assert "timeout=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS" in source
     assert "remaining_budget=optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)" in source

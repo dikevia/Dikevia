@@ -23,11 +23,27 @@ _TYPOGRAPHIC_TRANSLATION = str.maketrans({
     )},
 })
 
+_DAY_ORDINAL_RE = re.compile(r"\b(\d{1,6})(?:er|e|eme|ème) jour\b", re.I)
+_AFTER_COUNTED_DAYS_RE = re.compile(r"\bau-delà de (\d{1,6}) jours?\b", re.I)
+
 
 def normalize_evidence_text(value: object) -> str:
     """Normalize Unicode composition, selected typography and whitespace."""
     normalized = unicodedata.normalize("NFC", str(value or "")).translate(_TYPOGRAPHIC_TRANSLATION)
     return re.sub(r"\s+", " ", normalized).strip()
+
+
+def unsupported_day_ordinals(claim: str, exact_quote: str) -> list[str]:
+    """Check explicit ordinal days or the first day beyond a stated day count."""
+    # NFKC is used only for the numeric check, after exact quote validation.
+    # It allows the same ordinal to be written 91e or 91ᵉ.
+    claim_days = _DAY_ORDINAL_RE.findall(unicodedata.normalize("NFKC", normalize_evidence_text(claim)))
+    if not claim_days:
+        return []
+    quote = unicodedata.normalize("NFKC", normalize_evidence_text(exact_quote))
+    allowed = {int(day) for day in _DAY_ORDINAL_RE.findall(quote)}
+    allowed.update(int(day) + 1 for day in _AFTER_COUNTED_DAYS_RE.findall(quote))
+    return [day for day in claim_days if int(day) not in allowed]
 
 def bound_evidence_text(value: object, max_chars: int = 12000, head_chars: int = 9000) -> str:
     """Bound evidence sent to a model while retaining both the opening and closing provisions."""

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from typing import Any
 from urllib.parse import urljoin
@@ -102,12 +103,36 @@ class LegifranceUnavailable(RuntimeError):
 class LegifranceConnector:
     def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None):
         self.transport = transport
+        self._pooled_client: httpx.AsyncClient | None = None
         self._token: str | None = None
         self._token_expires_at = 0.0
         # The orchestrator fans out independent legal research axes. Bound
         # upstream pressure and ensure concurrent requests share one OAuth refresh.
         self._token_refresh_lock = asyncio.Lock()
         self._request_semaphore = asyncio.Semaphore(4)
+
+    @asynccontextmanager
+    async def connection_pool(self):
+        """Share HTTP connections within the application lifespan."""
+        async with httpx.AsyncClient(
+            timeout=settings.legifrance_timeout_seconds, transport=self.transport,
+        ) as client:
+            self._pooled_client = client
+            try:
+                yield
+            finally:
+                self._pooled_client = None
+
+    @asynccontextmanager
+    async def _http_client(self):
+        if self._pooled_client is not None:
+            yield self._pooled_client
+            return
+        # Standalone scripts and tests can use the connector without FastAPI.
+        async with httpx.AsyncClient(
+            timeout=settings.legifrance_timeout_seconds, transport=self.transport,
+        ) as client:
+            yield client
 
     @property
     def configured(self) -> bool:
@@ -139,8 +164,7 @@ class LegifranceConnector:
             if self._token and time.monotonic() < self._token_expires_at - TOKEN_TTL_SAFETY_SECONDS:
                 return self._token
             try:
-                async with httpx.AsyncClient(timeout=settings.legifrance_timeout_seconds,
-                                             transport=self.transport) as client:
+                async with self._http_client() as client:
                     response = await client.post(
                         self.token_url,
                         data={"grant_type": "client_credentials", "client_id": settings.legifrance_client_id,
@@ -184,8 +208,7 @@ class LegifranceConnector:
             token = await self._get_token()
             url = urljoin(self.api_base, path.lstrip("/"))
             try:
-                async with httpx.AsyncClient(timeout=settings.legifrance_timeout_seconds,
-                                             transport=self.transport) as client:
+                async with self._http_client() as client:
                     response = await client.request(method, url, json=json_body,
                         headers={"Authorization": f"Bearer {token}", "Accept": "application/json",
                                  "Content-Type": "application/json"})
@@ -219,8 +242,7 @@ class LegifranceConnector:
         token = await self._get_token()
         headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
         results: dict[str, int | str] = {}
-        async with httpx.AsyncClient(timeout=settings.legifrance_timeout_seconds,
-                                     transport=self.transport) as client:
+        async with self._http_client() as client:
             for path in ("search/ping", "consult/ping", "list/ping"):
                 try:
                     response = await client.get(urljoin(self.api_base, path), headers=headers)
@@ -242,8 +264,7 @@ class LegifranceConnector:
         """
         token = await self._get_token()
         headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
-        async with httpx.AsyncClient(timeout=settings.legifrance_timeout_seconds,
-                                     transport=self.transport) as client:
+        async with self._http_client() as client:
             for path in ("list/ping", "consult/ping"):
                 try:
                     response = await client.get(urljoin(self.api_base, path), headers=headers)

@@ -215,6 +215,15 @@ def test_all_versants_allow_documented_application_and_options_without_overclaim
         assert "options documentées" in prompt
         assert "Ne demande pas automatiquement la date des faits" in prompt
 
+
+def test_all_versants_explain_the_first_day_of_a_regime_change_with_a_verified_count():
+    for versant in ("FPT", "FPE", "FPH"):
+        prompt = _system_prompt_for_versant(versant)
+        assert "premier jour du nouveau palier" in prompt
+        assert "jours effectivement comptabilisés" in prompt
+        assert "ne convertis pas des mois en jours" in prompt
+        assert "assiette du taux" in prompt
+
 def test_fpt_prompt_explains_procedures_as_options_and_preserves_agent_choice():
     assert "même si l'utilisateur n'a pas explicitement demandé" in SYSTEM_PROMPT
     assert "l'autorité compétente" in SYSTEM_PROMPT

@@ -113,6 +113,7 @@ async def test_live_legifrance_success_uses_snapshot_as_article_discovery_only(m
 
 @pytest.mark.asyncio
 async def test_cgfp_snapshot_article_leads_are_verified_live_and_used_as_fallback_on_outage(monkeypatch):
+    import asyncio
     import app.orchestrator as module
     from app.legifrance import LegifranceUnavailable
 
@@ -122,14 +123,26 @@ async def test_cgfp_snapshot_article_leads_are_verified_live_and_used_as_fallbac
 
     call_order = []
     code_queries = []
+    independent_searches_started = asyncio.Event()
+    started_pillars = set()
+
+    def record_live_pillar(pillar):
+        started_pillars.add(pillar)
+        if started_pillars == {"code", "loda", "cetat"}:
+            independent_searches_started.set()
 
     async def failed_live_code_search(*args, **kwargs):
         call_order.append("live-cgfp")
         code_queries.append(args[0])
+        if args[0] == "article L123-4":
+            assert "snapshot-complete" in call_order
+        else:
+            record_live_pillar("code")
         raise LegifranceUnavailable("temporary upstream outage")
 
     async def live_regulatory_search(query, effective_date, limit=3):
         call_order.append("live-loda")
+        record_live_pillar("loda")
         return [{
             "source_type": "LEGIFRANCE_LODA",
             "source_id": "LEGITEXT000000000001",
@@ -149,6 +162,7 @@ async def test_cgfp_snapshot_article_leads_are_verified_live_and_used_as_fallbac
 
     async def no_case_law(*args, **kwargs):
         call_order.append("live-cetat")
+        record_live_pillar("cetat")
         return []
 
     def snapshot_search(*args, **kwargs):
@@ -169,7 +183,15 @@ async def test_cgfp_snapshot_article_leads_are_verified_live_and_used_as_fallbac
     monkeypatch.setattr(module.legifrance, "search_code_articles", failed_live_code_search)
     monkeypatch.setattr(module.legifrance, "search_regulatory_texts", live_regulatory_search)
     monkeypatch.setattr(module.case_law_connector, "search", no_case_law)
-    monkeypatch.setattr(module, "search_cgfp", snapshot_search)
+    async def delayed_snapshot(queries, *, budget_seconds):
+        try:
+            await asyncio.wait_for(independent_searches_started.wait(), timeout=0.1)
+        except asyncio.TimeoutError:
+            call_order.append("initial-piste-blocked")
+        call_order.append("snapshot-complete")
+        return [snapshot_search(query) for query in queries]
+
+    monkeypatch.setattr(module, "_bounded_cgfp_discovery", delayed_snapshot)
     monkeypatch.setattr(module, "get_cgfp_article", lambda ref: {
         "text": "Le présent article concerne les agents territoriaux et la fonction publique territoriale."
     })
@@ -203,7 +225,7 @@ async def test_cgfp_snapshot_article_leads_are_verified_live_and_used_as_fallbac
     assert "live-cgfp" in call_order
     assert "live-loda" in call_order
     assert "live-cetat" in call_order
-    assert call_order.index("snapshot") < call_order.index("live-cgfp")
+    assert "initial-piste-blocked" not in call_order
     assert "article L123-4" in code_queries
     assert any(
         source.get("source_type") == "CGFP_SNAPSHOT"

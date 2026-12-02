@@ -7,6 +7,35 @@ from app.legifrance import LegifranceConnector, LegifranceUnavailable
 
 ARTICLE_ID = "LEGIARTI000012345678"
 
+
+@pytest.mark.asyncio
+async def test_legifrance_reuses_one_http_client_for_oauth_and_api_during_lifespan(monkeypatch):
+    monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
+    monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
+    clients = []
+    client_type = httpx.AsyncClient
+
+    def create_client(**kwargs):
+        client = client_type(**kwargs)
+        clients.append(client)
+        return client
+
+    def handler(request):
+        if request.url.path == "/api/oauth/token":
+            assert "Authorization" not in request.headers
+            return httpx.Response(200, json={"access_token": "unit-token", "expires_in": 3600})
+        assert request.headers["Authorization"] == "Bearer unit-token"
+        return httpx.Response(200, json={"results": []})
+
+    monkeypatch.setattr(httpx, "AsyncClient", create_client)
+    connector = LegifranceConnector(transport=httpx.MockTransport(handler))
+    async with connector.connection_pool():
+        await connector._request("POST", "/search", json_body={"fond": "CODE_DATE"})
+        await connector._request("POST", "/search", json_body={"fond": "LODA_DATE"})
+        assert len(clients) == 1
+        assert not clients[0].is_closed
+    assert clients[0].is_closed
+
 @pytest.mark.asyncio
 async def test_legifrance_oauth_ping_and_article_roundtrip(monkeypatch):
     monkeypatch.setattr(settings, "legifrance_environment", "sandbox")

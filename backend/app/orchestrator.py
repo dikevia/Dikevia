@@ -1800,6 +1800,12 @@ class LegalOrchestrator:
             )
             stage_started_at = now
 
+        def log_retrieval_time(branch: str, started_at: float) -> None:
+            logger.warning(
+                "JURIS_RETRIEVAL_TIMING request_id=%s branch=%s elapsed_ms=%d",
+                request_id, branch, round((time.perf_counter() - started_at) * 1000),
+            )
+
         def remaining_stage_budget(cap: float) -> float:
             return min(cap, max(
                 0.0, JURIS_PIPELINE_WORK_BUDGET_SECONDS -
@@ -2025,6 +2031,7 @@ class LegalOrchestrator:
             contextual_question, request.public_service,
         )
         research_plan = None
+        planning_started_at = time.perf_counter()
         try:
             research_plan = await asyncio.wait_for(
                 plan_legal_research(
@@ -2042,6 +2049,7 @@ class LegalOrchestrator:
                 "Planification IA indisponible ou trop lente ; utilisation du plan déterministe (request_id=%s, error_type=%s).",
                 request_id, type(exc).__name__,
             )
+        log_retrieval_time("planning", planning_started_at)
         if research_plan is not None and research_plan.clarification_needed and not research_plan.queries:
             clarification = research_plan.clarification_needed
             logger.info("Clarification juridique demandée avant recherche documentaire (request_id=%s).", request_id)
@@ -2100,6 +2108,7 @@ class LegalOrchestrator:
         async def search_cgfp_index(refinement_queries: list[str] | None = None):
             if not settings.cgfp_enabled:
                 return None, "Index documentaire CGFP désactivé : le pilier CGFP n'a pas été interrogé."
+            snapshot_started_at = time.perf_counter()
             # Search the national CGFP discovery index once per recognized
             # sub-question. A single broad query can otherwise let its strongest
             # topic hide articles relevant to the other parts of a compound request.
@@ -2119,6 +2128,7 @@ class LegalOrchestrator:
                 cgfp_discovery_queries,
                 budget_seconds=remaining_stage_budget(JURIS_CGFP_DISCOVERY_TIMEOUT_SECONDS),
             )
+            log_retrieval_time("cgfp_snapshot", snapshot_started_at)
             merged: dict[str, dict] = {}
             detected_topics: list[str] = []
             failed_queries = []
@@ -2271,9 +2281,12 @@ class LegalOrchestrator:
 
         completed_official_searches: dict[tuple, list] = {}
 
-        async def search_official_pillars(cgfp_article_queries: list[str] | None, deadline: float):
+        async def search_official_pillars(
+            cgfp_article_queries: list[str] | None, deadline: float, *, snapshot_task: asyncio.Task | None = None,
+        ):
             nonlocal code_research_queries, regulatory_queries
             loop = asyncio.get_running_loop()
+            piste_started_at = time.perf_counter()
 
             async def search_within_budget(search, *args, **kwargs):
                 key = (search, args, tuple(kwargs.items()))
@@ -2331,24 +2344,69 @@ class LegalOrchestrator:
                 *research_queries,
                 *_build_targeted_regulatory_queries(contextual_question, request.public_service),
             ]))
-            # Exact article leads go only to the CGFP article endpoint, never
-            # to regulatory-text or administrative case-law search.
-            endpoint_results, case_results = await asyncio.gather(asyncio.gather(*[
-                asyncio.gather(
-                    asyncio.gather(*[
-                        search_within_budget(legifrance.search_code_articles, query, requested_date)
-                        for query in code_research_queries
-                    ], return_exceptions=True),
-                    asyncio.gather(*[
+            async def search_code_pillar():
+                nonlocal code_research_queries
+                code_started_at = time.perf_counter()
+
+                async def fetch_article(query, requested_date):
+                    try:
+                        return await search_within_budget(legifrance.search_code_articles, query, requested_date)
+                    except Exception as exc:
+                        return exc
+
+                tasks = {}
+                async with asyncio.TaskGroup() as group:
+                    # Send the known exact references first when upstream slots
+                    # are shared by many code searches. Keep result order stable.
+                    initial_order = sorted(code_research_queries, key=lambda query: query not in targeted_cgfp_articles)
+                    for requested_date in comparison_dates:
+                        for query in initial_order:
+                            tasks[requested_date, query] = group.create_task(fetch_article(query, requested_date))
+                    if snapshot_task is not None:
+                        found, _ = await snapshot_task
+                        discovered = _cgfp_article_discovery_queries(found, request.public_service)
+                        code_research_queries = _build_code_research_queries(
+                            code_query_inputs, [*targeted_cgfp_articles, *discovered], max_queries=8,
+                        )
+                        for requested_date in comparison_dates:
+                            for query in code_research_queries:
+                                if (requested_date, query) not in tasks:
+                                    tasks[requested_date, query] = group.create_task(fetch_article(query, requested_date))
+                log_retrieval_time("code", code_started_at)
+                return [
+                    [tasks[requested_date, query].result() for query in code_research_queries]
+                    for requested_date in comparison_dates
+                ]
+
+            async def search_regulatory_pillar():
+                regulatory_started_at = time.perf_counter()
+                results = await asyncio.gather(*(
+                    asyncio.gather(*(
                         search_within_budget(legifrance.search_regulatory_texts, query, requested_date, limit=3)
                         for query in regulatory_queries
-                    ], return_exceptions=True),
-                )
-                for requested_date in comparison_dates
-            ]), asyncio.gather(*[
-                search_within_budget(case_law_connector.search, query, effective_date)
-                for query in research_queries
-            ], return_exceptions=True))
+                    ), return_exceptions=True)
+                    for requested_date in comparison_dates
+                ))
+                log_retrieval_time("loda", regulatory_started_at)
+                return results
+
+            async def search_case_law_pillar():
+                case_started_at = time.perf_counter()
+                results = await asyncio.gather(*(
+                    search_within_budget(case_law_connector.search, query, effective_date)
+                    for query in research_queries
+                ), return_exceptions=True)
+                log_retrieval_time("cetat_search", case_started_at)
+                return results
+
+            # Only the supplemental article lookups depend on the snapshot.
+            # LODA and CETAT use the same search axes and deadlines as before.
+            async with asyncio.TaskGroup() as group:
+                code_task = group.create_task(search_code_pillar())
+                regulatory_task = group.create_task(search_regulatory_pillar())
+                case_task = group.create_task(search_case_law_pillar())
+            endpoint_results = list(zip(code_task.result(), regulatory_task.result()))
+            case_results = case_task.result()
             timeout_count = sum(
                 isinstance(result, asyncio.TimeoutError)
                 for groups in endpoint_results
@@ -2449,6 +2507,7 @@ class LegalOrchestrator:
                 ),
                 timeout_count,
             )
+            log_retrieval_time("piste", piste_started_at)
             return (
                 code_result, regulatory_result, case_result,
                 code_issue, regulatory_search_issue, case_search_issue, temporal_issue,
@@ -2457,7 +2516,9 @@ class LegalOrchestrator:
 
         piste_search_deadline: float | None = None
 
-        async def search_official_pillars_with_deadline(cgfp_article_queries: list[str] | None = None):
+        async def search_official_pillars_with_deadline(
+            cgfp_article_queries: list[str] | None = None, *, snapshot_task: asyncio.Task | None = None,
+        ):
             """Prioritize live PISTE within one shared budget for the complete request."""
             nonlocal piste_search_deadline
             loop = asyncio.get_running_loop()
@@ -2472,7 +2533,7 @@ class LegalOrchestrator:
                 logger.warning("PISTE_SEARCH_BUDGET_EXHAUSTED request_id=%s", request_id)
                 return [], [], [], issue, issue, issue, None, [issue]
             try:
-                return await search_official_pillars(cgfp_article_queries, piste_search_deadline)
+                return await search_official_pillars(cgfp_article_queries, piste_search_deadline, snapshot_task=snapshot_task)
             except asyncio.TimeoutError:
                 issue = (
                     f"Recherche PISTE interrompue après {PISTE_SEARCH_TIMEOUT_SECONDS:.0f} secondes ; "
@@ -2525,13 +2586,11 @@ class LegalOrchestrator:
                 return True
 
         async def discover_and_verify_official_sources():
-            found, cgfp_issue = await search_cgfp_index()
+            async with asyncio.TaskGroup() as group:
+                snapshot_task = group.create_task(search_cgfp_index())
+                official = await search_official_pillars_with_deadline(snapshot_task=snapshot_task)
+            found, cgfp_issue = snapshot_task.result()
             cgfp_partial_issue = found.get("partial_issue") if isinstance(found, dict) else None
-            cgfp_article_queries = list(dict.fromkeys([
-                *_build_targeted_cgfp_article_queries(contextual_question, request.public_service),
-                *_cgfp_article_discovery_queries(found, request.public_service),
-            ]))
-            official = await search_official_pillars_with_deadline(cgfp_article_queries)
             return found, cgfp_issue, cgfp_partial_issue, official
 
         official_discovery, stored_search_failed = await asyncio.gather(

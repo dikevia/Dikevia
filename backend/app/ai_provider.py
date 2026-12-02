@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 from .config import settings
 from .legal_qualification import RECENT_USER_CONTEXT_LIMIT
-from .evidence_text import build_legal_evidence_text, normalize_evidence_text
+from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
 from .ai_privacy import redact_direct_identifiers, redact_provider_payload
 
 logger = logging.getLogger(__name__)
@@ -229,7 +229,7 @@ Retourne uniquement un objet JSON valide de la forme :
 - Un document marqué CGFP_SNAPSHOT_FALLBACK_EVIDENCE peut soutenir uniquement une affirmation décrivant fidèlement le contenu exact de l'article reproduit. Formule-la comme une disposition figurant dans le snapshot daté ; ne certifie pas son entrée en vigueur, son maintien en vigueur ou son applicabilité historique.
 - Si le snapshot ne contient pas les dispositions réglementaires nécessaires pour répondre à la question, indique précisément cette limite et marque l'axe concerné comme non couvert. Ne comble jamais le manque par tes connaissances internes.
 - N'utilise jamais une métadonnée CETAT comme preuve ; seule une décision intégrale fournie peut soutenir un claim.
-- Ne cite aucun numéro, date, montant, délai ou seuil qui n'apparaît pas dans la citation exacte.
+- Ne cite aucun numéro, date, montant, délai ou seuil qui n'apparaît pas dans la citation exacte. Le passage au premier jour au-delà d'un seuil explicitement chiffré en jours peut être reformulé avec le rang de ce jour, en respectant le décompte établi par la source.
 - Si aucune proposition ne peut être directement soutenue par une citation exacte, retourne exactement {"claims": []}.
 """
 
@@ -241,12 +241,18 @@ _PUBLIC_SERVICE_LABELS = {
 }
 
 
+_PRACTICAL_CONSEQUENCES_PROMPT = """
+CONSÉQUENCES PRATIQUES :
+- Donne en premier la conséquence directement demandée, avec ses conditions. Puis explique les termes utiles et les éléments qui peuvent changer la réponse, dans des propositions distinctes et chacune citée.
+- Si la question porte sur un changement de régime, explique le fait déclencheur, le premier jour du nouveau palier et son effet concret lorsque ce sont des éléments établis. Distingue jours effectivement comptabilisés, durée de l'événement en cours et période de référence. Si seule une durée en mois est démontrée, ne convertis pas des mois en jours. Garde l'unité des textes et indique quelle règle de décompte doit être vérifiée.
+- Pour un changement de rémunération, précise l'assiette du taux et les éléments que la source distingue, sans déduire une variation du net ou des primes à partir du seul traitement indiciaire. Si le statut ou la nature du congé manque, énonce le régime avec cette condition.
+"""
+
+
 def _system_prompt_for_versant(public_service: str) -> str:
     selected = str(public_service or "FPT").upper()
-    if selected == "FPT":
-        return SYSTEM_PROMPT
-    if selected not in _PUBLIC_SERVICE_LABELS:
-        return SYSTEM_PROMPT
+    if selected == "FPT" or selected not in _PUBLIC_SERVICE_LABELS:
+        return SYSTEM_PROMPT + _PRACTICAL_CONSEQUENCES_PROMPT
     label = _PUBLIC_SERVICE_LABELS[selected]
     return f"""Tu es JURIS, l’assistant juridique de Dikévia, spécialisé dans le droit de la {label} française. Tu aides à comprendre les situations et les documents officiels ; tu ne remplaces ni un avocat, ni un juriste, ni une autorité administrative.
 
@@ -318,9 +324,9 @@ Retourne uniquement un objet JSON valide de la forme :
 - source_id reprend exactement l'identifiant d'un seul document fourni.
 - Si axes_recherche_documentaire n'est pas vide, axis reprend exactement un axe fourni ; chaque axe non couvert figure exactement une fois dans uncovered_axes. N'omets aucun axe. Si la liste est vide, axis est une chaîne vide.
 - quote est copiée mot pour mot depuis l'extrait du même document et contient au moins 20 caractères.
-- Ne cite aucun numéro, date, montant, délai ou seuil absent de la citation exacte.
+- Ne cite aucun numéro, date, montant, délai ou seuil absent de la citation exacte. Le passage au premier jour au-delà d'un seuil explicitement chiffré en jours peut être reformulé avec le rang de ce jour, en respectant le décompte établi par la source.
 - Si aucune proposition ne peut être directement soutenue par une citation exacte, retourne exactement {{"claims": []}}.
-"""
+""" + _PRACTICAL_CONSEQUENCES_PROMPT
 
 
 
@@ -845,6 +851,7 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
         "Ne demande une clarification préalable que si aucune recherche utile et sûre ne peut être engagée sans cette information. "
         "Produis 3 à 5 axes de recherche réellement distincts, chacun correspondant à une sous-question juridique ou à un mécanisme différent. "
         "Chaque requête doit être courte, autonome et centrée sur 2 à 6 termes juridiques ou factuels discriminants ; évite les longues phrases, les mots génériques et les paraphrases redondantes. "
+        "Si la demande porte sur le moment où un effet commence, recherche le seuil, son mode de décompte et sa période de référence. Préfère cet axe distinct à une paraphrase de la règle de fond. "
         "Couvre séparément, lorsque c'est pertinent, le fondement juridique, les conditions d'application, les exceptions, les conséquences et les voies de recours. "
         "Produis des requêtes exploitables pour Légifrance (codes, lois, décrets, arrêtés) et la jurisprudence administrative. "
         "Ne pars d'aucune liste prédéfinie d'articles ou de problématiques. N'invente pas de références d'articles, décrets ou décisions : "
@@ -1230,6 +1237,7 @@ Le champ versant_selectionne du message utilisateur fixe le contexte de portée.
 Contrôle notamment : correspondance entre la question actuelle et le sujet précis de la proposition, même sujet/personne, même champ d'application, même action ou droit, modalité obligatoire/facultative, négations, conditions cumulatives, exceptions, réserves, dates d'effet et niveau de certitude.
 Pour une période de faits couvrant plusieurs dates, une version récupérée uniquement au début (version_endpoint=START) ou à la fin (version_endpoint=END) ne prouve que son état à cette date précise. La proposition doit nommer explicitement la date ISO correspondante et ne peut pas généraliser à toute la période. Une date de début ou de fin ne doit jamais être présentée comme une vérification continue entre les deux bornes.
 Une simple proximité de vocabulaire, un thème commun ou une citation exacte ne suffisent jamais.
+Pour un changement de palier exprimé sous la forme d'un rang de jour, vérifie que l'extrait cite ce rang ou établit le seuil au-delà d'un nombre explicite de jours. Vérifie également que le décompte et la période de référence concordent et que le passage au nouveau palier découle bien du texte. N'accepte pas une conversion implicite de mois en jours.
 Si la proposition comporte une hypothèse factuelle explicite, vérifie que la règle et ses exceptions sont entièrement établies et que la conséquence découle de cette règle dans l'hypothèse énoncée. L'hypothèse peut rester à vérifier dans la situation réelle. Si le droit, son champ ou ses conditions demeurent incertains, ou si l'hypothèse ne suffit pas à justifier la conséquence, réponds INSUFFICIENT.
 Si le texte contredit le noyau juridique de la proposition, réponds CONTRADICTED.
 Réponds SUPPORTED uniquement si le noyau juridique est démontré par le passage et si l'application éventuelle est cohérente avec les faits explicitement présents dans la question. Une proposition qui ajoute des faits ou des conclusions non établis doit recevoir INSUFFICIENT.
@@ -1284,6 +1292,7 @@ def _claim_facts_missing_from_quote(claim_text, quote, allowed_dates=None):
         item for item in _ENTAILMENT_NUMBER_RE.findall(claim_text)
         if _normalize_entailment_text(item).casefold() not in quote_folded
     ]
+    missing_numbers.extend(unsupported_day_ordinals(claim_text, quote))
     missing_dates = [
         item for item in _ENTAILMENT_DATE_RE.findall(claim_text)
         if _normalize_entailment_text(item).casefold() not in quote_folded

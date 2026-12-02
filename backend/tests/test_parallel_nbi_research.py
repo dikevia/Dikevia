@@ -207,7 +207,7 @@ def test_full_rag_executes_dual_retrieval_and_keeps_refined_axes():
     assert "initial_document_queries = list(research_queries)" in source
     assert "official_discovery, stored_search_failed = await asyncio.gather(" in source
     assert "discover_and_verify_official_sources()" in source
-    assert "search_official_pillars_with_deadline(cgfp_article_queries)" in source
+    assert "search_official_pillars_with_deadline(snapshot_task=snapshot_task)" in source
     assert "bounded_initial_index_search()" in source
     assert "initial_document_queries, stored_by_query, include_vector=True" in source
     assert "timeout=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS" in source

@@ -382,24 +382,27 @@ async def lifespan(app: FastAPI):
         await assert_runtime_role_is_safe()
         if settings.app_env != "test":
             await _log_active_corpus_inventory()
-    diagnostics_enabled = settings.app_env != "test" and settings.startup_external_diagnostics_enabled
-    diagnostic_tasks = (
-        [asyncio.create_task(_startup_external_diagnostics())]
-        if diagnostics_enabled else []
-    )
-    # Explicit operator opt-in, off by default. Import happens only on the
-    # configured ingestion database, and chunks stay invisible to non-founders.
-    if os.environ.get("CIG_PRIVATE_TEST_INGEST_ON_STARTUP") == "1":
-        logger.warning("PRIVATE_CIG_IMPORT_SCHEDULED")
-        diagnostic_tasks.append(asyncio.create_task(_private_cig_ingestion_once()))
     try:
-        yield
+        async with legifrance.connection_pool():
+            diagnostics_enabled = settings.app_env != "test" and settings.startup_external_diagnostics_enabled
+            diagnostic_tasks = (
+                [asyncio.create_task(_startup_external_diagnostics())]
+                if diagnostics_enabled else []
+            )
+            # Explicit operator opt-in, off by default. Import happens only on the
+            # configured ingestion database, and chunks stay invisible to non-founders.
+            if os.environ.get("CIG_PRIVATE_TEST_INGEST_ON_STARTUP") == "1":
+                logger.warning("PRIVATE_CIG_IMPORT_SCHEDULED")
+                diagnostic_tasks.append(asyncio.create_task(_private_cig_ingestion_once()))
+            try:
+                yield
+            finally:
+                for task in diagnostic_tasks:
+                    if not task.done():
+                        task.cancel()
+                if diagnostic_tasks:
+                    await asyncio.gather(*diagnostic_tasks, return_exceptions=True)
     finally:
-        for task in diagnostic_tasks:
-            if not task.done():
-                task.cancel()
-        if diagnostic_tasks:
-            await asyncio.gather(*diagnostic_tasks, return_exceptions=True)
         await close_pool()
 
 app = FastAPI(title="Dikevia API", version="3.38.0", debug=settings.debug, lifespan=lifespan,

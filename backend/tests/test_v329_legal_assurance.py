@@ -306,6 +306,29 @@ def test_claim_evidence_rejects_unsupported_numeric_or_date_details():
     assert "claim_0:unsupported_numeric_or_date_detail" in result["invalid_claims"]
 
 
+@pytest.mark.parametrize(("count", "day", "expected"), [
+    ("au-delà de 90 jours", "91ᵉ", True),
+    ("dès le 91e jour", "91ᵉ", True),
+    ("au-delà de 3 mois", "91ᵉ", False),
+    ("à partir de 90 jours", "91ᵉ", False),
+    ("au-delà de 90 jours", "92e", False),
+])
+def test_day_ordinal_requires_explicit_ordinal_or_number_of_days_in_both_checks(count, day, expected):
+    from app.ai_provider import validate_entailment_verdicts
+    from app.legal_assurance import validate_claim_evidence
+
+    quote = f"Le traitement indiciaire est réduit de moitié {count} dans la période de référence."
+    claim = f"L'agent passe à demi-traitement indiciaire au {day} jour de la période de référence."
+    source = _verified_evidence_source(excerpt=quote, text=quote)
+    proposal = _evidence_claim(claim, quote, source_id=source["source_id"])
+    verdicts = {"verdicts": [{
+        "claim_index": 0, "source_id": source["source_id"],
+        "verdict": "SUPPORTED", "support_quote": quote,
+    }]}
+    assert validate_claim_evidence(proposal, [source])["valid"] is expected
+    assert validate_entailment_verdicts(verdicts, proposal["claims"], [source])["valid"] is expected
+
+
 def test_claim_evidence_rejects_a_quote_that_is_not_present_verbatim():
     from app.legal_assurance import validate_claim_evidence
 
