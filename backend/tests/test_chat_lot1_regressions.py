@@ -457,3 +457,37 @@ async def test_tenant_rls_context_batches_all_four_transaction_local_settings():
     assert args == ["issuer", "subject", "org", "user"]
     for index, name in enumerate(("oidc_issuer", "oidc_subject", "current_org_id", "current_user_id"), 1):
         assert f"set_config('app.{name}',${index},true)" in sql
+
+
+@pytest.mark.asyncio
+async def test_planner_with_useful_queries_does_not_block_retrieval_for_missing_facts(monkeypatch):
+    queries = []
+    clarification = "Votre collectivité a-t-elle formalisé son refus ?"
+
+    async def plan(**kwargs):
+        return LegalResearchPlan(
+            queries=["compte épargne temps collectivité refus de versement"],
+            legal_issues=["conditions d’alimentation du compte"],
+            clarification_needed=clarification,
+        )
+
+    def cgfp_search(query, *args, **kwargs):
+        queries.append(query)
+        return {"results": []}
+
+    monkeypatch.setattr(orchestrator_module, "plan_legal_research", plan)
+    monkeypatch.setattr(orchestrator_module, "search_cgfp", cgfp_search)
+    monkeypatch.setattr(
+        type(orchestrator_module.legifrance), "configured", property(lambda self: False),
+    )
+    response = await LegalOrchestrator().ask(
+        AskRequest(
+            employer="NATIONAL",
+            question="Ils veulent pas que je mette mes jours de côté pour plus tard au boulot, que faire ?",
+        ),
+        "00000000-0000-0000-0000-000000000001",
+    )
+
+    assert any("épargne temps collectivité" in query for query in queries)
+    assert response.clarification_question != clarification
+    assert response.verification_status == "NON_VERIFIE"

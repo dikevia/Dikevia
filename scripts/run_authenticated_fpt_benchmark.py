@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fpt_benchmark import EXPECTED_IDS, validate_dataset
+from fpt_benchmark import validate_dataset
 
 DEFAULT_URL = "https://dikevia-vector-beta-staging.onrender.com"
 DEFAULT_DATASET = (
@@ -147,7 +147,7 @@ def run(
         raise ValueError("delay_seconds ne peut pas être négatif.")
     questions = validate_dataset(dataset_path)
     stored = read_previous(output)
-    unexpected_ids = set(stored) - set(EXPECTED_IDS)
+    unexpected_ids = set(stored) - {question["id"] for question in questions}
     if unexpected_ids:
         raise ValueError("Résultats contenant des identifiants inconnus.")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -192,6 +192,15 @@ def run(
             successes += 1
             if successes < max_requests and delay_seconds:
                 time.sleep(delay_seconds)
+    durations = sorted(
+        row["elapsed_ms"] for row in stored.values()
+        if type(row.get("elapsed_ms")) is int and row["elapsed_ms"] >= 0
+    )
+    count = len(durations)
+    latency = {"sample_count": count, "p50_ms": None, "p95_ms": None}
+    if count:
+        latency["p50_ms"] = durations[(50 * count + 99) // 100 - 1]
+        latency["p95_ms"] = durations[(95 * count + 99) // 100 - 1]
     # No score is calculated: response collection and legal validation are
     # separate, with a mandatory human reviewer for every case.
     return {
@@ -201,6 +210,7 @@ def run(
         "cases_remaining": len(questions) - len(stored),
         "halted_reason": halted,
         "failures": failures,
+        "response_latency": latency,
         "legal_reliability_percentage": None,
         "legal_validation": "HUMAN_REVIEW_NOT_PERFORMED",
         "output_path": str(output),

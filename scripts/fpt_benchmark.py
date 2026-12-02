@@ -59,6 +59,19 @@ def load_json(path: str) -> Any:
         raise ValueError(f"Impossible de lire {path}: {exc}") from exc
 
 
+def load_responses(path: str) -> dict[str, dict]:
+    """Accept legacy JSON and JSON Lines from the authenticated collector."""
+    response_path = Path(path)
+    if response_path.suffix.lower() != ".jsonl":
+        return records_by_id(load_json(path), "réponses")
+    try:
+        with response_path.open(encoding="utf-8") as handle:
+            rows = [json.loads(line) for line in handle if line.strip()]
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Impossible de lire les réponses JSONL de {path}.") from exc
+    return records_by_id(rows, "réponses")
+
+
 def questions_from(data: Any) -> list[dict]:
     if isinstance(data, dict):
         data = data.get("questions", data.get("cases"))
@@ -213,7 +226,7 @@ def prepare_review(dataset_path: str, responses_path: str, output_path: str) -> 
     questions = validate_dataset(dataset_path)
     dimensions = dimensions_for_dataset(dataset)
     canonical = dimensions == CANONICAL_DIMENSIONS
-    by_id = records_by_id(load_json(responses_path), "réponses")
+    by_id = load_responses(responses_path)
     expected = set(expected_ids_for_dataset(dataset))
     if set(by_id) != expected:
         raise ValueError(json.dumps({
@@ -259,7 +272,7 @@ def score(dataset_path: str, responses_path: str, reviews_path: str, output_path
     max_points = len(dimensions) * 2
     # Ensure responses are complete even if the review sheet was edited manually.
     expected_ids = set(expected_ids_for_dataset(dataset))
-    response_by_id = records_by_id(load_json(responses_path), "réponses")
+    response_by_id = load_responses(responses_path)
     if set(response_by_id) != expected_ids:
         raise ValueError(f"Le fichier de réponses doit contenir exactement une réponse pour chacun des {len(expected_ids)} cas du jeu.")
     review_by_id = records_by_id(load_json(reviews_path), "revue")

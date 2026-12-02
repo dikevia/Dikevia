@@ -1055,3 +1055,47 @@ async def test_deadline_in_semantic_triage_preserves_collected_public_article(mo
     assert article["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
     assert article["claim_eligible"] is False
     assert article["excerpt"] is None
+
+
+@pytest.mark.asyncio
+async def test_official_search_preserves_completed_code_results_when_loda_times_out(monkeypatch):
+    import app.orchestrator as module
+
+    _enable_legifrance(monkeypatch, module)
+    monkeypatch.setattr(module, "PISTE_SEARCH_TIMEOUT_SECONDS", 0.03)
+
+    async def code_articles(*args, **kwargs):
+        text = "Le fonctionnaire conserve l’intégralité de son traitement jusqu’à ce qu’il soit en état de reprendre son service."
+        return [{
+            "source_type": "LEGIFRANCE_API",
+            "source_id": "LEGIARTI000000000022",
+            "article": "L822-22",
+            "title": "Article L822-22",
+            "text": text,
+            "excerpt": text,
+        }]
+
+    async def stalled_loda(*args, **kwargs):
+        await module.asyncio.Event().wait()
+
+    async def empty_case_law(*args, **kwargs):
+        return []
+
+    async def verify_retrieval(**kwargs):
+        article = next(source for source in kwargs["sources"] if source.get("article") == "L822-22")
+        assert article["source_type"] == "LEGIFRANCE_API"
+        assert article["citation_integrity"]["valid"]
+        article["semantic_relevance"] = "DIRECT"
+
+    monkeypatch.setattr(module.legifrance, "search_code_articles", code_articles)
+    monkeypatch.setattr(module.legifrance, "search_regulatory_texts", stalled_loda)
+    monkeypatch.setattr(module.case_law_connector, "search", empty_case_law)
+    monkeypatch.setattr(module, "apply_semantic_source_relevance", verify_retrieval)
+
+    response = await LegalOrchestrator().ask(
+        AskRequest(employer="NATIONAL", question="Que prévoit l’article L822-22 du CGFP ?"),
+        "00000000-0000-0000-0000-000000000001",
+    )
+
+    assert any(source.get("article") == "L822-22" for source in response.sources)
+    assert any("recherche des lois, décrets et arrêtés" in item for item in response.missing_information)

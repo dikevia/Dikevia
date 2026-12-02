@@ -1873,7 +1873,7 @@ class LegalOrchestrator:
                 "Planification IA indisponible ou trop lente ; utilisation du plan déterministe (request_id=%s, error_type=%s).",
                 request_id, type(exc).__name__,
             )
-        if research_plan is not None and research_plan.clarification_needed:
+        if research_plan is not None and research_plan.clarification_needed and not research_plan.queries:
             clarification = research_plan.clarification_needed
             logger.info("Clarification juridique demandée avant recherche documentaire (request_id=%s).", request_id)
             return AskResponse(
@@ -1896,7 +1896,10 @@ class LegalOrchestrator:
             legal_context["strategie_recherche"] = "PLANIFIEE_PAR_IA_AVANT_CONSULTATION"
             legal_context["axes_recherche_documentaire"] = research_axes
             legal_context["clarification_recherche"] = research_plan.clarification_needed
-            legal_context["faits_extraits_de_la_question"] = research_plan.extracted_facts or []
+            legal_context["faits_extraits_de_la_question"] = [
+                {"evidence_quote": fact["evidence_quote"]}
+                for fact in research_plan.extracted_facts or []
+            ]
             legal_context["faits_extraits_statut"] = "CITATIONS_TEXTUELLES_VERIFIEES_CONTRE_QUESTION"
             legal_context["faits_extraits_limite"] = (
                 "Ces faits reprennent uniquement des passages explicitement présents dans la question. "
@@ -2071,14 +2074,22 @@ class LegalOrchestrator:
             )
             return results_by_query, any_failed
 
-        async def search_official_pillars(cgfp_article_queries: list[str] | None = None):
+        async def search_official_pillars(cgfp_article_queries: list[str] | None, deadline: float):
             nonlocal code_research_queries, regulatory_queries
+            loop = asyncio.get_running_loop()
+
+            async def search_within_budget(search, *args, **kwargs):
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                return await asyncio.wait_for(search(*args, **kwargs), timeout=remaining)
+
             if not legifrance.configured:
                 issue = "Identifiants PISTE non configurés : les recherches officielles Légifrance n'ont pas été exécutées."
                 return [], [], [], issue, issue, issue, issue, []
             try:
                 # Refresh OAuth once before the date-scoped searches to avoid token races.
-                await legifrance._get_token()
+                await search_within_budget(legifrance._get_token)
             except LegifranceUnavailable:
                 logger.exception("Authentification PISTE indisponible avant la recherche multi-sources.")
                 issue = "Authentification PISTE impossible : les recherches officielles n'ont pas pu être exécutées."
@@ -2122,17 +2133,17 @@ class LegalOrchestrator:
             endpoint_results, case_results = await asyncio.gather(asyncio.gather(*[
                 asyncio.gather(
                     asyncio.gather(*[
-                        legifrance.search_code_articles(query, requested_date)
+                        search_within_budget(legifrance.search_code_articles, query, requested_date)
                         for query in code_research_queries
                     ], return_exceptions=True),
                     asyncio.gather(*[
-                        legifrance.search_regulatory_texts(query, requested_date, limit=3)
+                        search_within_budget(legifrance.search_regulatory_texts, query, requested_date, limit=3)
                         for query in regulatory_queries
                     ], return_exceptions=True),
                 )
                 for requested_date in comparison_dates
             ]), asyncio.gather(*[
-                case_law_connector.search(query, effective_date)
+                search_within_budget(case_law_connector.search, query, effective_date)
                 for query in research_queries
             ], return_exceptions=True))
             code_result, regulatory_result = [], []
@@ -2243,10 +2254,7 @@ class LegalOrchestrator:
                 logger.warning("PISTE_SEARCH_BUDGET_EXHAUSTED request_id=%s", request_id)
                 return [], [], [], issue, issue, issue, None, [issue]
             try:
-                return await asyncio.wait_for(
-                    search_official_pillars(cgfp_article_queries),
-                    timeout=remaining,
-                )
+                return await search_official_pillars(cgfp_article_queries, piste_search_deadline)
             except asyncio.TimeoutError:
                 issue = (
                     f"Recherche PISTE interrompue après {PISTE_SEARCH_TIMEOUT_SECONDS:.0f} secondes ; "

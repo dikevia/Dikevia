@@ -136,3 +136,27 @@ def test_duplicate_benchmark_results_fail_closed(tmp_path):
     output.write_text(row + "\n" + row + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="doublon"):
         runner.read_previous(output)
+
+
+
+def test_collected_jsonl_can_be_used_directly_to_prepare_human_review(tmp_path):
+    from fpt_benchmark import prepare_review
+
+    responses = tmp_path / "responses.jsonl"
+    review = tmp_path / "review.json"
+    _run(responses, max_requests=100)
+
+    prepare_review(str(DATASET), str(responses), str(review))
+
+    items = json.loads(review.read_text(encoding="utf-8"))
+    assert len(items) == 100
+    assert items[0]["id"] == "FPT-001"
+    assert items[0]["reponse_dikevia"] == "Réponse simulée (test de transport uniquement)"
+    assert all(value is None for value in items[0]["evaluations"].values())
+
+
+def test_benchmark_latency_summary_uses_recorded_response_times(monkeypatch, tmp_path):
+    times = iter((0.0, 0.1, 1.0, 1.4, 2.0, 2.9))
+    monkeypatch.setattr(runner, "time", type("Clock", (), {"monotonic": lambda: next(times)}))
+    summary = _run(tmp_path / "responses.jsonl")
+    assert summary["response_latency"] == {"sample_count": 3, "p50_ms": 400, "p95_ms": 900}

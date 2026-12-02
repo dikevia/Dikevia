@@ -2542,3 +2542,15 @@ async def test_chat_completion_adds_json_mode_only_for_explicitly_supported_prov
     assert ("response_format" in observed["request_json"]) is expected
     if expected:
         assert observed["request_json"]["response_format"] == {"type": "json_object"}
+
+
+def test_initial_legal_plan_accepts_clarification_only_when_it_is_a_question():
+    from app.ai_provider import _parse_research_plan
+
+    clarification = "Quel est votre employeur juridique ?"
+    plan = _parse_research_plan(json.dumps({"queries": [], "clarification_needed": clarification}))
+
+    assert plan is not None
+    assert plan.queries == []
+    assert plan.clarification_needed == clarification
+    assert _parse_research_plan('{"queries": [], "clarification_needed": "Recherche non lancée."}') is None

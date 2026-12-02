@@ -58,7 +58,7 @@ Après collecte autorisée des réponses :
 ```bash
 python scripts/fpt_benchmark.py prepare-review \
   --dataset docs/quality/fpt_chatbot_eval_v1.json \
-  --responses reponses_juris_100.json \
+  --responses reponses_juris_100.jsonl \
   --out revue_juridique_100.json
 ```
 
@@ -67,7 +67,7 @@ Puis renseigner les évaluations avec un référent FPT et calculer la note :
 ```bash
 python scripts/fpt_benchmark.py score \
   --dataset docs/quality/fpt_chatbot_eval_v1.json \
-  --responses reponses_juris_100.json \
+  --responses reponses_juris_100.jsonl \
   --reviews revue_juridique_100.json \
   --out resultat_recette_juridique.json
 ```
