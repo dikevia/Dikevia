@@ -292,6 +292,7 @@ async def _run_administrative_case_law_search_sql_scenario():
 
     source_id = "CI_ADMIN_CASELAW_" + uuid.uuid4().hex
     version_key = "ci-version-" + uuid.uuid4().hex
+    title = "Répertoire du greffe albâtre " + uuid.uuid4().hex
     paragraphs = [
         (
             "Le Conseil d'État examine les conditions de travail d'un agent territorial. "
@@ -312,7 +313,7 @@ async def _run_administrative_case_law_search_sql_scenario():
             "source_type": "OTHER_OFFICIAL",
             "source_key": "JUSTICE_ADMIN_OPEN_DATA",
             "source_id": source_id,
-            "title": "Décision administrative de test — agent territorial et temps de travail",
+            "title": title,
             "document_kind": "ADMIN_CASELAW",
             "official_number": "CI-" + uuid.uuid4().hex[:12],
             "jurisdiction": "Conseil d'État",
@@ -399,6 +400,20 @@ async def _run_administrative_case_law_search_sql_scenario():
         assert vector_item["retrieval_mode"] == "HYBRID_LEXICAL_VECTOR"
         assert vector_item["citation_integrity"]["text_hash_verified"] is True
         assert vector_item["citation_integrity"]["valid"] is True
+
+        for query in (title, source_id.lower()):
+            exact = await search_legal_corpus(admin, query, date(2026, 11, 21), limit=1)
+            assert [(row["source_id"], row["version_key"]) for row in exact] == [(source_id, version_key)]
+
+        await admin.execute("""
+            UPDATE legal_documents SET raw_metadata = raw_metadata || '{"private_test_only": true}'::jsonb
+            WHERE source_type='OTHER_OFFICIAL' AND source_id=$1
+        """, source_id)
+        private = await search_legal_corpus(
+            admin, title, date(2026, 11, 21), limit=6,
+            query_embedding=[1.0] + [0.0] * 383,
+        )
+        assert all(row["source_id"] != source_id for row in private)
     finally:
         await admin.execute(
             "DELETE FROM legal_documents WHERE source_type='OTHER_OFFICIAL' AND source_id=$1",

@@ -48,6 +48,12 @@ L’audit public des guides et l’audit de classement excluent les fiches rése
 Le test par famille utilise un titre public issu de l’index. La comparaison pilote
 mesure les requêtes lexicale et hybride du backend, avant reranking et génération.
 
+Sur le premier passage, les deux modes ont produit cinq résultats pour les 15
+questions. Le test par titre a retrouvé le document attendu dans 6 familles sur
+18. La recherche admet désormais les correspondances exactes de titre ou
+d’identifiant dans le classement, après contrôle de la date et de la
+restriction d’accès. La qualification juridique est effectuée en aval.
+
 ## Qualification en conditions réelles
 
 Le workflow d’audit peut lancer des sondes indépendantes pour OAuth PISTE production,

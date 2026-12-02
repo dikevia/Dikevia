@@ -564,30 +564,37 @@ async def search_legal_corpus(
           to_tsquery('french', public.unaccent(array_to_string(
             tsvector_to_array(to_tsvector('french',public.unaccent($2))), ' | '
           ))) AS expansion_query
+      ), exact_documents AS MATERIALIZED (
+        SELECT d.id
+        FROM legal_documents d
+        WHERE lower(public.unaccent(btrim(d.title))) = lower(public.unaccent($1))
+           OR lower(d.source_id) = lower($1)
       ), lexical_candidates AS (
-        SELECT c.id chunk_id,c.version_id,c.ordinal,
+        SELECT c.id chunk_id,c.version_id,c.ordinal,(exact.id IS NOT NULL) AS exact_match,
           (2.0 * ts_rank_cd(c.search_vector,st.original_query)
              + 0.65 * ts_rank_cd(c.search_vector,st.loose_query)
              + ts_rank_cd(c.search_vector,st.expansion_query)) lexical_score
         FROM legal_chunks c
         JOIN legal_document_versions v ON v.id=c.version_id
         JOIN legal_documents d ON d.id=v.document_id
+        LEFT JOIN exact_documents exact ON exact.id=d.id
         CROSS JOIN search_terms st
         WHERE c.content_kind='FULL_TEXT'
-          AND (st.topic_anchor_query IS NULL
+          AND (exact.id IS NOT NULL OR st.topic_anchor_query IS NULL
                OR c.search_vector @@ st.topic_anchor_query)
           AND (coalesce(d.raw_metadata ->> 'private_test_only','false') != 'true'
                OR current_setting('app.private_cig_corpus',true) = 'on')
           AND (v.valid_from IS NULL OR v.valid_from <= $5::date)
           AND (v.valid_to IS NULL OR v.valid_to >= $5::date)
           AND (
-            c.search_vector @@ st.original_query
+            exact.id IS NOT NULL
+            OR c.search_vector @@ st.original_query
             OR c.search_vector @@ st.loose_query
             OR c.search_vector @@ st.expansion_query
           )
       ), lexical_ranked AS (
-        SELECT chunk_id,version_id,ordinal,
-          row_number() OVER(ORDER BY lexical_score DESC,ordinal) candidate_rank
+        SELECT chunk_id,version_id,ordinal,exact_match,
+          row_number() OVER(ORDER BY exact_match DESC,lexical_score DESC,ordinal,chunk_id) candidate_rank
         FROM lexical_candidates
       ), vector_ranked AS (
         SELECT c.id chunk_id,c.version_id,c.ordinal,
@@ -610,7 +617,10 @@ async def search_legal_corpus(
       ), candidate_scores AS (
         SELECT chunk_id,version_id,ordinal,sum(score) AS rank
         FROM (
-          SELECT chunk_id,version_id,ordinal,2.0/(60.0+candidate_rank) AS score
+          -- Exact metadata affects discovery rank only. Both date and privacy
+          -- predicates still ran on the matched version before candidates entered RRF.
+          SELECT chunk_id,version_id,ordinal,
+                 2.0/(60.0+candidate_rank) + CASE WHEN exact_match THEN 1.0 ELSE 0.0 END AS score
           FROM lexical_ranked WHERE candidate_rank<=120
           UNION ALL
           SELECT chunk_id,version_id,ordinal,1.0/(60.0+candidate_rank) AS score
