@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Read-only vector-only retrieval benchmark against the Neon staging corpus.
+"""Audit vector-only, lexical or hybrid corpus retrieval on read-only staging.
 
-The 100 FPT questions come from docs/quality/fpt_chatbot_eval_v1.json. Candidate
-sources in that fixture are explicitly unvalidated; this script reports retrieval
-evidence for human review and never certifies legal relevance or correctness.
+The report contains public source references. Relevance metrics require explicit
+human judgments for source identities, independently of legal answer review.
 """
 from __future__ import annotations
 
@@ -12,19 +11,21 @@ import asyncio
 import json
 import math
 import os
+import time
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 
-import asyncpg
-from fastembed import TextEmbedding
-from generate_legal_embeddings import DIMENSIONS, MODEL_NAME, normalized_mean, split_for_embedding
+if __package__:
+    from .generate_legal_embeddings import DIMENSIONS, MODEL_NAME, normalized_mean, split_for_embedding
+else:
+    from generate_legal_embeddings import DIMENSIONS, MODEL_NAME, normalized_mean, split_for_embedding
 
 STAGING_MARKER = "br-billowing-haze-bd5a1cns"
 FIXTURE_PATH = Path(__file__).resolve().parents[1] / "docs" / "quality" / "fpt_chatbot_eval_v1.json"
 
 
-def load_evaluation_cases(limit: int = 100) -> list[dict]:
+def load_evaluation_cases(limit: int = 100, *, pilot: bool = False) -> list[dict]:
     """Load bounded, uniquely identified questions from the reviewed eval fixture."""
     payload = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
     cases = payload.get("cases")
@@ -33,6 +34,10 @@ def load_evaluation_cases(limit: int = 100) -> list[dict]:
     ids = [case.get("id") for case in cases if isinstance(case, dict)]
     if len(ids) != 100 or len(set(ids)) != 100:
         raise RuntimeError("The FPT evaluation fixture contains missing or duplicate case IDs.")
+    if pilot:
+        pilot_manifest = json.loads(FIXTURE_PATH.with_name("fpt_pilot_15_v1.json").read_text(encoding="utf-8"))
+        by_id = {case["id"]: case for case in cases}
+        cases = [by_id[case_id] for case_id in pilot_manifest["case_ids"]]
     selected = cases[:limit]
     for case in selected:
         if not isinstance(case.get("question"), str) or not case["question"].strip():
@@ -40,7 +45,7 @@ def load_evaluation_cases(limit: int = 100) -> list[dict]:
     return selected
 
 
-def _query_vector(model: TextEmbedding, question: str) -> list[float]:
+def _query_vector(model, question: str) -> list[float]:
     segments = split_for_embedding(question)
     if not segments:
         raise ValueError("Question vide après segmentation.")
@@ -53,107 +58,183 @@ def _query_vector(model: TextEmbedding, question: str) -> list[float]:
     return vector
 
 
-async def main(limit: int = 100, top_k: int = 5) -> int:
-    database_url = os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", "")
-    if not database_url:
-        raise RuntimeError("LEGAL_CORPUS_INGEST_DATABASE_URL is required.")
-    if urlparse(database_url).username != "cfdt_juris_ingest":
-        raise RuntimeError("This read-only benchmark requires the dedicated staging ingestion role.")
+def _source_identity(source: dict) -> tuple[str, str]:
+    kind = source.get("source_type")
+    identifier = source.get("source_id")
+    if not isinstance(kind, str) or not kind.strip() or not isinstance(identifier, str) or not identifier.strip():
+        raise ValueError("Identité documentaire invalide. Les deux champs sont obligatoires.")
+    return kind, identifier
 
-    cases = load_evaluation_cases(limit)
-    conn = await asyncpg.connect(database_url, command_timeout=300)
+
+def load_judgments(path: Path, case_ids: set[str], as_of: date) -> dict[str, set[tuple[str, str]]]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or payload.get("status") != "HUMAN_VALIDATED":
+        raise ValueError("Le fichier de jugements doit déclarer une revue humaine effectuée.")
+    if payload.get("as_of") != as_of.isoformat():
+        raise ValueError("La date documentaire des jugements diffère de celle de l’audit.")
+    cases = payload.get("cases")
+    if not isinstance(cases, dict) or not cases or set(cases) - case_ids:
+        raise ValueError("Les identifiants des cas jugés doivent appartenir au jeu exécuté.")
+    judgments = {}
+    for case_id, sources in cases.items():
+        if not isinstance(sources, list) or not sources or not all(isinstance(source, dict) for source in sources):
+            raise ValueError("Chaque cas jugé doit inclure au moins une source pertinente.")
+        judgments[case_id] = {_source_identity(source) for source in sources}
+    return judgments
+
+
+def score_rankings(
+    results: list[dict], judgments: dict[str, set[tuple[str, str]]], top_k: int,
+) -> dict:
+    by_method = {}
+    for method in dict.fromkeys(result["method"] for result in results):
+        entries = [result for result in results if result["method"] == method]
+        recalls = []
+        reciprocal_ranks = []
+        for result in entries:
+            relevant = judgments.get(result["case_id"])
+            if not relevant:
+                continue
+            hits = [_source_identity(hit) for hit in result["top_hits"][:top_k]]
+            recalls.append(len(set(hits) & relevant) / len(relevant))
+            reciprocal_ranks.append(next((1 / rank for rank, hit in enumerate(hits, 1) if hit in relevant), 0.0))
+        by_method[method] = {
+            "evaluated_queries": len(recalls),
+            "total_queries": len(entries),
+            "recall_at_k": round(sum(recalls) / len(recalls), 6) if recalls else None,
+            "mrr_at_k": round(sum(reciprocal_ranks) / len(reciprocal_ranks), 6) if reciprocal_ranks else None,
+        }
+    return by_method
+
+
+async def _vector_hits(conn, vector: list[float], as_of: date, top_k: int) -> list:
+    vector_literal = "[" + ",".join(f"{value:.8f}" for value in vector) + "]"
+    return await conn.fetch(
+        """
+        SELECT d.source_type, d.source_id, d.title, d.official_url,
+               c.embedding_384 <=> $1::vector AS cosine_distance
+        FROM legal_chunks c
+        JOIN legal_document_versions v ON v.id = c.version_id
+        JOIN legal_documents d ON d.id = v.document_id
+        WHERE c.embedding_384 IS NOT NULL
+          AND c.embedding_384_model = $2
+          AND c.embedding_384_dimensions = $3
+          AND c.content_kind = 'FULL_TEXT'
+          AND coalesce(d.raw_metadata ->> 'private_test_only', 'false') != 'true'
+          AND (v.valid_from IS NULL OR v.valid_from <= $4::date)
+          AND (v.valid_to IS NULL OR v.valid_to >= $4::date)
+        ORDER BY c.embedding_384 <=> $1::vector
+        LIMIT $5
+        """,
+        vector_literal, MODEL_NAME, DIMENSIONS, as_of, top_k,
+    )
+
+
+def public_reference(row) -> dict:
+    kind, identifier = _source_identity(dict(row))
+    reference = {
+        "source_type": kind,
+        "source_id": identifier,
+        "title": str(row["title"])[:200],
+        "official_url": row.get("official_url"),
+    }
+    if "cosine_distance" in row:
+        distance = float(row["cosine_distance"])
+        if not math.isfinite(distance) or not -1e-6 <= distance <= 2.0 + 1e-6:
+            raise RuntimeError("Distance cosinus invalide.")
+        reference["cosine_similarity"] = round(1.0 - min(2.0, max(0.0, distance)), 6)
+    return reference
+
+
+async def main(
+    limit: int = 100, top_k: int = 5, *, method: str = "vector_only",
+    pilot: bool = False, as_of: date | None = None, judgments_path: Path | None = None,
+) -> int:
+    import asyncpg
+
+    database_url = os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", "")
+    if not database_url or urlparse(database_url).username != "cfdt_juris_ingest":
+        raise RuntimeError("Le rôle dédié cfdt_juris_ingest est requis.")
+
+    cases = load_evaluation_cases(limit, pilot=pilot)
+    as_of = as_of or date.today()
+    judgments = (
+        load_judgments(judgments_path, {case["id"] for case in cases}, as_of) if judgments_path else {}
+    )
+    methods = ("lexical", "hybrid") if method == "comparison" else (method,)
+    if method != "vector_only":
+        from app.legal_corpus import search_legal_corpus
+
+    model = None
+    if any(name != "lexical" for name in methods):
+        from fastembed import TextEmbedding
+
+        model = TextEmbedding(model_name=MODEL_NAME)
+
+    vectors = {case["id"]: _query_vector(model, case["question"]) for case in cases} if model is not None else {}
+    conn = await asyncpg.connect(database_url, command_timeout=30)
     try:
-        async with conn.transaction(readonly=True):
+        # Keep corpus versions and filters identical across ranking methods.
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
             identity = await conn.fetchval("SELECT current_user")
             marker = await conn.fetchval(
                 "SELECT marker FROM public.dikevia_staging_guard WHERE marker=$1",
                 STAGING_MARKER,
             )
             if identity != "cfdt_juris_ingest" or marker != STAGING_MARKER:
-                raise RuntimeError("Database identity or staging marker mismatch.")
+                raise RuntimeError("La base ou le rôle dédié ne correspond pas au staging.")
+            await conn.execute("SET LOCAL app.private_cig_corpus = 'off'")
+            await conn.execute("SET LOCAL hnsw.ef_search = 160")
 
-            model = TextEmbedding(model_name=MODEL_NAME)
             results = []
-            for case in cases:
+            for index, case in enumerate(cases):
                 question = case["question"]
-                vector = _query_vector(model, question)
-                vector_literal = "[" + ",".join(f"{value:.8f}" for value in vector) + "]"
-                rows = await conn.fetch(
-                    """
-                    SELECT d.source_type, d.source_id, d.title, left(c.content, 700) AS excerpt,
-                           c.embedding_384_model, c.embedding_384_dimensions,
-                           c.embedding_384 <=> $1::vector AS cosine_distance
-                    FROM legal_chunks c
-                    JOIN legal_document_versions v ON v.id = c.version_id
-                    JOIN legal_documents d ON d.id = v.document_id
-                    WHERE c.embedding_384 IS NOT NULL
-                      AND c.embedding_384_model = $2
-                      AND c.embedding_384_dimensions = $3
-                      AND c.content_kind = 'FULL_TEXT'
-                      AND (v.valid_from IS NULL OR v.valid_from <= $4::date)
-                      AND (v.valid_to IS NULL OR v.valid_to >= $4::date)
-                    ORDER BY c.embedding_384 <=> $1::vector
-                    LIMIT $5
-                    """,
-                    vector_literal, MODEL_NAME, DIMENSIONS, date.today(), top_k,
-                )
-                if len(rows) < top_k:
-                    raise RuntimeError(
-                        f"Vector-only retrieval returned {len(rows)} rows for case {case['id']}."
-                    )
-                hits = []
-                for row in rows:
-                    distance = float(row["cosine_distance"])
-                    if not math.isfinite(distance) or not 0.0 <= distance <= 2.0:
-                        raise RuntimeError("Invalid cosine distance in staging vector results.")
-                    if (
-                        row["embedding_384_model"] != MODEL_NAME
-                        or row["embedding_384_dimensions"] != DIMENSIONS
-                        or not row["source_type"] or not row["title"]
-                    ):
-                        raise RuntimeError("Incomplete or incompatible vector retrieval result.")
-                    hits.append({
-                        "source_type": row["source_type"],
-                        "source_id": row["source_id"],
-                        "title": str(row["title"])[:200],
-                        "cosine_similarity": round(1.0 - distance, 6),
-                        "excerpt": " ".join(str(row["excerpt"] or "").split())[:700],
+                vector = vectors.get(case["id"])
+                # Alternate execution order to balance shared database cache effects.
+                for name in methods if index % 2 == 0 else reversed(methods):
+                    started = time.perf_counter()
+                    if name == "vector_only":
+                        rows = await _vector_hits(conn, vector, as_of, top_k)
+                        if len(rows) < top_k:
+                            raise RuntimeError(f"Résultats vectoriels incomplets pour {case['id']}.")
+                    else:
+                        rows = await search_legal_corpus(
+                            conn, question, as_of, limit=top_k,
+                            query_embedding=vector if name == "hybrid" else None,
+                        )
+                    elapsed = round((time.perf_counter() - started) * 1000)
+                    results.append({
+                        "case_id": case["id"], "method": name, "category": case.get("category"),
+                        "retrieval_elapsed_ms": elapsed,
+                        "top_hits": [public_reference(row) for row in rows],
                     })
-                candidates = [
-                    {
-                        "title": str(source.get("title") or "")[:250],
-                        "url": str(source.get("url") or "")[:500],
-                        "verification_status": source.get("verification_status"),
-                    }
-                    for source in case.get("candidate_sources", [])
-                    if isinstance(source, dict)
-                ]
-                results.append({
-                    "case_id": case["id"],
-                    "category": case.get("category"),
-                    "question": question,
-                    "expected_intent": case.get("expected_intent"),
-                    "candidate_sources_for_human_review_only": candidates,
-                    "top_hits": hits,
-                })
+
+        coverage = {}
+        for name in methods:
+            entries = [result for result in results if result["method"] == name]
+            durations = sorted(result["retrieval_elapsed_ms"] for result in entries)
+            coverage[name] = {
+                "queries_with_hits": sum(bool(result["top_hits"]) for result in entries),
+                "queries_with_k_hits": sum(len(result["top_hits"]) == top_k for result in entries),
+                "p50_retrieval_ms": durations[(50 * len(durations) + 99) // 100 - 1],
+                "p95_retrieval_ms": durations[(95 * len(durations) + 99) // 100 - 1],
+            }
 
         print(json.dumps({
-            "status": "PASS",
-            "method": "vector_only",
-            "model": MODEL_NAME,
-            "dimensions": DIMENSIONS,
-            "evaluation_fixture": str(FIXTURE_PATH.name),
-            "queries": len(results),
-            "results_per_query": top_k,
+            "status": "COMPLETED",
+            "method": method,
+            "model": MODEL_NAME if model is not None else None,
+            "dimensions": DIMENSIONS if model is not None else None,
+            "evaluation_fixture": "fpt_pilot_15_v1.json" if pilot else FIXTURE_PATH.name,
+            "as_of": as_of.isoformat(),
+            "top_k": top_k,
+            "queries": len(cases),
+            "hnsw_ef_search": 160,
             "database_writes": 0,
             "database_transaction": "READ ONLY",
-            "candidate_sources_are_human_validated": False,
-            "semantic_relevance_certified": False,
-            "scope_note": (
-                "This benchmark measures vector retrieval structure and exposes top hits. "
-                "It does not certify source relevance, FPT applicability, legal accuracy, "
-                "hybrid retrieval, reranker quality, or final answer quality."
-            ),
+            "coverage": coverage,
+            "relevance_metrics": score_rankings(results, judgments, top_k),
+            "human_judgments_provided": bool(judgments),
             "results": results,
         }, ensure_ascii=False, sort_keys=True))
         return 0
@@ -163,11 +244,18 @@ async def main(limit: int = 100, top_k: int = 5) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=100, help="Number of evaluation questions (1-100).")
-    parser.add_argument("--top-k", type=int, default=5, help="Number of vector hits per question (1-20).")
+    parser.add_argument("--limit", type=int, default=100, help="Nombre maximal de questions (1 à 100).")
+    parser.add_argument("--top-k", type=int, default=5, help="Profondeur du classement (1 à 20).")
+    parser.add_argument("--method", choices=("vector_only", "lexical", "hybrid", "comparison"), default="vector_only")
+    parser.add_argument("--pilot", action="store_true", help="Utiliser les 15 cas du manifeste pilote.")
+    parser.add_argument("--as-of", type=date.fromisoformat, help="Date documentaire ISO pour figer la comparaison.")
+    parser.add_argument("--judgments", type=Path, help="Fichier JSON des références jugées pertinentes par un réviseur.")
     args = parser.parse_args()
     if not 1 <= args.limit <= 100:
-        parser.error("--limit must be between 1 and 100.")
+        parser.error("--limit doit être compris entre 1 et 100.")
     if not 1 <= args.top_k <= 20:
-        parser.error("--top-k must be between 1 and 20.")
-    raise SystemExit(asyncio.run(main(args.limit, args.top_k)))
+        parser.error("--top-k doit être compris entre 1 et 20.")
+    raise SystemExit(asyncio.run(main(
+        args.limit, args.top_k, method=args.method, pilot=args.pilot,
+        as_of=args.as_of, judgments_path=args.judgments,
+    )))

@@ -51,30 +51,34 @@ Les fichiers d'export peuvent contenir des textes de questions et des vecteurs ;
 Le code active désormais la recherche vectorielle par défaut (`VECTOR_SEARCH_ENABLED=true`), mais un paramètre d'environnement Render peut remplacer cette valeur. Le passage de ce protocole n'est pas encore attesté : la parité numérique des embeddings navigateur/FastEmbed et la pertinence du retrieval doivent être mesurées avant de considérer pgvector comme validé en production. La recherche vectorielle ne s'exécute que si le frontend reçoit le feature flag actif et transmet un vecteur de 384 dimensions. Ne pas modifier les paramètres d'environnement Render ni déployer sans autorisation explicite. Prévoir une procédure de retour arrière en désactivant le feature flag.
 
 
-## Benchmark de retrieval vectoriel staging (100 questions FPT)
+## Audit documentaire sur Neon staging
 
-Le smoke test vectoriel a été étendu pour utiliser les 100 questions du jeu
-`docs/quality/fpt_chatbot_eval_v1.json`. Il interroge uniquement les fragments
-`FULL_TEXT` portant un embedding 384 dimensions compatible et dont la période
-de validité couvre la date de l'audit. Pour chaque question, il exporte les cinq
-premiers résultats, leur similarité cosinus et un extrait de texte pour revue.
+L’audit utilise le rôle dédié `cfdt_juris_ingest`, vérifie le marqueur de branche
+et ouvre une transaction PostgreSQL en lecture seule. Il exclut les documents
+réservés aux tests et exporte les références publiques sans extrait de texte.
 
-Depuis la racine du dépôt, après installation de
-`backend/requirements-embeddings.txt` et configuration locale de
-`LEGAL_CORPUS_INGEST_DATABASE_URL` avec le rôle dédié `cfdt_juris_ingest` :
+Le mode par défaut audite le classement vectoriel des 100 questions FPT.
+Le mode `comparison` lance les requêtes lexicale et hybride du backend sur les
+mêmes questions et à la même date. Les deux classements sont comparés avant le
+reranking et les contrôles d’applicabilité de Juris. Les latences du rapport
+couvrent la recherche documentaire, hors calcul des embeddings.
 
 ```bash
-python scripts/audit_staging_vector_retrieval.py --limit 100 --top-k 5 > /tmp/dikevia-vector-audit.json
+PYTHONPATH=backend:scripts python scripts/audit_staging_vector_retrieval.py \
+  --pilot --method comparison --as-of 2026-12-02 --top-k 5
 ```
 
-Le script vérifie le marqueur de la branche Neon staging et exécute toutes les
-requêtes dans une transaction PostgreSQL `READ ONLY`. Il n'écrit aucune donnée.
-Le rapport inclut les sources candidates du jeu d'évaluation uniquement comme
-pistes de revue humaine : elles ne sont pas validées juridiquement et ne servent
-pas de vérité terrain automatisée.
+Le workflow manuel **Dikévia — audit corpus juridique staging** propose aussi le
+profil `comparison-pilot`. Il conserve le rapport des 15 cas comme artefact GitHub.
 
-Ce benchmark mesure la disponibilité et le classement vectoriel structurel. Il
-ne certifie ni la pertinence sémantique, ni l'applicabilité FPT, ni la qualité du
-retrieval hybride du backend, du reranker ou des réponses finales. Une revue
-juridique humaine des résultats est indispensable avant de définir des scores
-de rappel ou des seuils de qualité.
+Pour calculer Recall@k et MRR@k, fournir `--judgments` avec un objet JSON dont
+`status` vaut `HUMAN_VALIDATED` et dont `as_of` indique la date documentaire ISO. Son champ `cases` associe chaque identifiant de
+question jugée à une liste d’objets `source_type` et `source_id` pertinents,
+confirmés par le réviseur. Les identifiants sont ceux du classement et la date
+de l’audit doit correspondre à celle de la revue. Les cas non jugés figurent
+dans la couverture. Ils ne contribuent pas aux scores. Un passage répété du
+même document ne compte qu’une fois dans le rappel. Le rang réciproque utilise
+la position du premier résultat pertinent.
+
+Sans jugements, le rapport fournit la présence de résultats et les latences
+observées. Les scores de pertinence restent à `null`.

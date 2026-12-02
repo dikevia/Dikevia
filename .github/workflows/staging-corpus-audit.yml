@@ -1,6 +1,14 @@
 name: "Dikévia — audit corpus juridique staging"
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Corpus audit profile
+        type: choice
+        default: vector-full
+        options:
+          - vector-full
+          - comparison-pilot
 permissions:
   contents: read
 jobs:
@@ -58,4 +66,23 @@ jobs:
       - name: Audit non-normative guidance classification and provenance
         run: PYTHONPATH=backend python scripts/audit_staging_guidance_eligibility.py
       - name: Audit vector-only retrieval quality and metadata
+        if: inputs.profile == 'vector-full'
         run: PYTHONPATH=backend:scripts python scripts/audit_staging_vector_retrieval.py
+      - name: Compare lexical and hybrid retrieval on the 15 pilot cases
+        if: inputs.profile == 'comparison-pilot'
+        run: |
+          PYTHONPATH=backend:scripts python scripts/audit_staging_vector_retrieval.py \
+            --pilot --method comparison > corpus-retrieval-pilot.json
+          python - <<'PY'
+          import json
+          with open("corpus-retrieval-pilot.json", encoding="utf-8") as handle:
+              report = json.load(handle)
+          print(json.dumps({key: report[key] for key in ("queries", "top_k", "as_of", "coverage", "relevance_metrics")}))
+          PY
+      - name: Upload public-reference retrieval report
+        if: inputs.profile == 'comparison-pilot'
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-retrieval-pilot
+          path: corpus-retrieval-pilot.json
+          if-no-files-found: error
