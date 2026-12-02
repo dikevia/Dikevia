@@ -1,0 +1,204 @@
+name: Solon Base - bounded staging backfill
+# Isolated free standard CPU runner, existing staging role, public licensed text only.
+# No production schema migration, no private documents, no external inference API.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/solon-staging-backfill.yml']
+permissions:
+  contents: read
+concurrency:
+  group: solon-staging-backfill
+  cancel-in-progress: false
+jobs:
+  backfill:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - name: Install local CPU-only dependencies
+        run: |
+          python3 -m venv /tmp/solon-stage
+          /tmp/solon-stage/bin/pip install --disable-pip-version-check --no-cache-dir 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          /tmp/solon-stage/bin/pip install --disable-pip-version-check --no-cache-dir 'sentence-transformers==4.1.0' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'numpy==1.26.4' 'sentencepiece==0.2.0' 'asyncpg==0.30.0'
+      - name: Download pinned public model before accessing staging credentials
+        run: |
+          /tmp/solon-stage/bin/python - <<'PY'
+          from huggingface_hub import snapshot_download
+          from pathlib import Path
+          local = snapshot_download(
+              repo_id="OrdalieTech/Solon-embeddings-base-0.1",
+              revision="d9cfe58bd70941b8642f2b97c5949041dc829d08",
+              token=False,
+              allow_patterns=["*.json", "model.safetensors", "sentencepiece.bpe.model",
+                              "1_Pooling/config.json"],
+              ignore_patterns=["onnx/*", "openvino/*"],
+          )
+          Path("/tmp/solon-stage/model-path").write_text(local, encoding="utf-8")
+          PY
+      - name: Generate and store a fixed pilot of 512 public passages
+        env:
+          LEGAL_CORPUS_INGEST_DATABASE_URL: ${{ secrets.LEGAL_CORPUS_INGEST_DATABASE_URL }}
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          /tmp/solon-stage/bin/python - <<'PY'
+          import asyncio
+          import hashlib
+          import json
+          import os
+          import time
+          from pathlib import Path
+          from urllib.parse import urlparse
+          import asyncpg
+          import numpy as np
+          import torch
+          from sentence_transformers import SentenceTransformer
+
+          REVISION = "OrdalieTech/Solon-embeddings-base-0.1@d9cfe58bd70941b8642f2b97c5949041dc829d08:normalized-direct-v1"
+          MARKER = "br-billowing-haze-bd5a1cns"
+
+          async def main():
+              dsn = os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", "")
+              if not dsn or urlparse(dsn).username != "cfdt_juris_ingest":
+                  raise RuntimeError("Dedicated staging role required")
+              conn = await asyncpg.connect(dsn, command_timeout=30)
+              try:
+                  async with conn.transaction(readonly=True):
+                      if await conn.fetchval("SELECT current_user") != "cfdt_juris_ingest":
+                          raise RuntimeError("Unexpected database role")
+                      if await conn.fetchval("SELECT marker FROM public.dikevia_staging_guard") != MARKER:
+                          raise RuntimeError("Wrong database branch")
+                      if await conn.fetchval("SELECT to_regclass('public.legal_chunks_embedding_solon_768_hnsw') IS NOT NULL") is not True:
+                          raise RuntimeError("Pilot schema absent")
+                      await conn.execute("SET LOCAL app.private_cig_corpus='off'")
+                      rows = await conn.fetch("""
+                          WITH eligible AS (
+                            SELECT c.id, c.content, d.source_key, c.embedding_solon_768 IS NOT NULL AS already_embedded,
+                              c.embedding_solon_content_sha256 AS stored_hash,
+                              row_number() OVER (PARTITION BY d.source_key ORDER BY md5(c.id::text), c.id) AS rn
+                            FROM public.legal_chunks c
+                            JOIN public.legal_document_versions v ON v.id=c.version_id
+                            JOIN public.legal_documents d ON d.id=v.document_id
+                            JOIN public.legal_source_registry sr ON sr.source_key=d.source_key
+                            WHERE c.content_kind='FULL_TEXT'
+                              AND coalesce(d.raw_metadata->>'private_test_only','false')!='true'
+                              AND sr.full_text_ingestion_allowed IS TRUE
+                              AND sr.verification_status='VERIFIED'
+                              AND sr.reuse_basis='OPEN_LICENSE'
+                              AND (
+                                (d.source_key='SERVICE_PUBLIC_DATA' AND d.source_type='SERVICE_PUBLIC_PART'
+                                 AND sr.license_name='Licence Ouverte / Open Licence')
+                                OR (d.source_key='JUSTICE_ADMIN_OPEN_DATA' AND d.source_type='OTHER_OFFICIAL'
+                                 AND sr.license_name='Licence Ouverte 2.0')
+                              )
+                          )
+                          SELECT id,content,source_key,already_embedded,stored_hash
+                          FROM eligible WHERE rn<=256 ORDER BY source_key,rn
+                      """)
+                      before = await conn.fetchrow("SELECT count(*) AS total,count(embedding_384) AS minilm,count(embedding_solon_768) AS solon FROM public.legal_chunks")
+                  if len(rows) != 512:
+                      raise RuntimeError("Unexpected pilot cohort size")
+                  pending = []
+                  for row in rows:
+                      content = row["content"]
+                      if not isinstance(content, str) or not content.strip() or len(content)>8000:
+                          raise RuntimeError("Unexpected passage shape")
+                      digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+                      if row["already_embedded"]:
+                          if row["stored_hash"] != digest:
+                              raise RuntimeError("Existing Solon embedding stale; no overwrite")
+                      else:
+                          pending.append((row["id"], content, digest))
+                  if before["solon"] > 512 or before["solon"] != len(rows)-len(pending):
+                      raise RuntimeError("Pilot storage already contains vectors outside fixed cohort")
+                  print(json.dumps({"pilot_passages": len(rows), "pending": len(pending),
+                                    "minilm_before": before["minilm"]}), flush=True)
+                  torch.set_num_threads(2)
+                  torch.set_num_interop_threads(1)
+                  started = time.monotonic()
+                  if pending:
+                      model = SentenceTransformer(
+                          Path("/tmp/solon-stage/model-path").read_text(encoding="utf-8"),
+                          device="cpu", trust_remote_code=False, local_files_only=True,
+                          model_kwargs={"use_safetensors": True},
+                      ).eval()
+                      # Direct encoding is the same recipe as the completed corpus probe.
+                      matrix = model.encode([row[1] for row in pending], batch_size=8,
+                                            normalize_embeddings=True, convert_to_numpy=True,
+                                            show_progress_bar=False)
+                      if matrix.shape != (len(pending), 768) or not np.isfinite(matrix).all():
+                          raise RuntimeError("Invalid vector shape or value")
+                      if not np.allclose(np.linalg.norm(matrix,axis=1),1,atol=1e-4):
+                          raise RuntimeError("Invalid vector norm")
+                      updates = [
+                          (row[0], "[" + ",".join(format(float(x), ".8f") for x in vector) + "]",
+                           REVISION, row[2])
+                          for row, vector in zip(pending, matrix)
+                      ]
+                      # Single transaction, fail closed if source policy, content, or identity changed.
+                      async with conn.transaction():
+                          await conn.execute("SET LOCAL app.private_cig_corpus='off'")
+                          await conn.execute("SET LOCAL lock_timeout='3s'")
+                          for chunk_id, vector, revision, digest in updates:
+                              changed = await conn.execute("""
+                                  UPDATE public.legal_chunks c
+                                  SET embedding_solon_768=$2::vector,
+                                      embedding_solon_revision=$3,
+                                      embedding_solon_content_sha256=$4,
+                                      embedding_solon_updated_at=now()
+                                  FROM public.legal_document_versions v,
+                                       public.legal_documents d,public.legal_source_registry sr
+                                  WHERE c.id=$1 AND c.version_id=v.id AND v.document_id=d.id
+                                    AND sr.source_key=d.source_key
+                                    AND c.embedding_solon_768 IS NULL AND c.content_kind='FULL_TEXT'
+                                    AND encode(digest(c.content,'sha256'),'hex')=$4
+                                    AND coalesce(d.raw_metadata->>'private_test_only','false')!='true'
+                                    AND sr.full_text_ingestion_allowed IS TRUE
+                                    AND sr.verification_status='VERIFIED' AND sr.reuse_basis='OPEN_LICENSE'
+                                    AND (
+                                      (d.source_key='SERVICE_PUBLIC_DATA' AND d.source_type='SERVICE_PUBLIC_PART'
+                                       AND sr.license_name='Licence Ouverte / Open Licence')
+                                      OR (d.source_key='JUSTICE_ADMIN_OPEN_DATA' AND d.source_type='OTHER_OFFICIAL'
+                                       AND sr.license_name='Licence Ouverte 2.0')
+                                    )
+                              """, chunk_id, vector, revision, digest)
+                              if changed != "UPDATE 1":
+                                  raise RuntimeError("Cohort changed during encoding; transaction cancelled")
+                  async with conn.transaction(readonly=True):
+                      await conn.execute("SET LOCAL app.private_cig_corpus='off'")
+                      after = await conn.fetchrow("""
+                          SELECT count(*) AS total,count(embedding_384) AS minilm,
+                            count(embedding_solon_768) AS solon,
+                            count(*) FILTER (WHERE embedding_solon_768 IS NOT NULL
+                              AND (embedding_solon_revision IS DISTINCT FROM $1
+                               OR embedding_solon_content_sha256 IS DISTINCT FROM encode(digest(content,'sha256'),'hex')
+                               OR vector_dims(embedding_solon_768)<>768)) AS inconsistent
+                          FROM public.legal_chunks
+                      """, REVISION)
+                  report = dict(after)
+                  report.update(status="STAGING_PILOT_ONLY",
+                                newly_embedded=len(pending),
+                                elapsed_seconds=round(time.monotonic()-started,2),
+                                minilm_before=before["minilm"],
+                                model=REVISION, production_enabled=False)
+                  print(json.dumps(report), flush=True)
+                  if after["solon"]!=512 or after["inconsistent"]!=0 or after["minilm"]!=before["minilm"]:
+                      raise RuntimeError("Final coverage check failed")
+              finally:
+                  await conn.close()
+
+          try:
+              asyncio.run(main())
+          except Exception as exc:
+              # Never print credentials, raw passages or provider payload.
+              print("Solon staging pilot failed:", type(exc).__name__)
+              raise SystemExit(1) from None
+          PY
