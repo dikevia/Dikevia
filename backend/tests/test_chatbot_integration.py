@@ -323,6 +323,48 @@ def test_documentary_cards_quote_only_integrity_checked_public_text():
     assert original["claim_eligible"] is True
 
 
+def test_public_open_corpus_documentary_excerpts_preserve_legal_limits():
+    from app.orchestrator import _documentary_excerpt, _documentary_source_cards
+
+    common = {
+        "source_id": "F32574", "source_type": "SERVICE_PUBLIC_PART",
+        "source_key": "SERVICE_PUBLIC_DATA",
+        "source_registry_status": "VERIFIED",
+        "source_license_name": "Licence Ouverte / Open Licence",
+        "source_full_text_ingestion_allowed": True,
+        "title": "Protection fonctionnelle", "content_kind": "FULL_TEXT",
+        "semantic_relevance": "DIRECT", "excerpt": "Passage documentaire de test.",
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+        "reference_role": "NON_NORMATIVE_CONTEXT_ONLY", "claim_eligible": False,
+    }
+    decision = {
+        **common, "source_id": "decision-test", "source_type": "OTHER_OFFICIAL",
+        "source_key": "JUSTICE_ADMIN_OPEN_DATA",
+        "source_license_name": "Licence Ouverte 2.0",
+        "source_status": "OFFICIAL_XML_IMPORTED", "document_kind": "ADMIN_CASELAW",
+    }
+    assert _documentary_excerpt(common) == common["excerpt"]
+    assert _documentary_excerpt(decision) == decision["excerpt"]
+    for source in (
+        {**common, "source_registry_status": "CONDITIONAL"},
+        {**common, "source_full_text_ingestion_allowed": False},
+        {**common, "source_license_name": None},
+        {**common, "citation_integrity": {"valid": True}},
+        {**common, "raw_metadata": {"private_test_only": True}},
+        {**common, "semantic_relevance": "INDIRECT"},
+        {**common, "source_type": "LOCAL_DOCUMENT"},
+        {**common, "source_type": "INSTITUTIONAL_GUIDANCE"},
+        {**decision, "source_status": "IMPORTED_UNVERIFIED"},
+    ):
+        assert _documentary_excerpt(source) is None
+    cards = _documentary_source_cards([common, decision], limit=2)
+    assert len(cards) == 2
+    assert all(card["excerpt"] for card in cards)
+    assert all(card["reference_role"] == "DOCUMENTARY_LEAD_ONLY" for card in cards)
+    assert all(card["claim_eligible"] is False for card in cards)
+
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("requested_article", ["L822-22", "L999-999"])
 async def test_chat_deadline_after_collection_requires_exact_article(monkeypatch, requested_article):
