@@ -503,6 +503,19 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     return [f"article L822-{number}" for number in range(1, 6)]
 
 
+def _indexed_research_queries(question: str, public_service: str, axes: list[str]) -> list[str]:
+    """Use known CGFP article titles as bounded exact-match Neon discovery leads.
+
+    This is retrieval only; date, scope, source integrity and claim eligibility
+    remain unchanged. Preserve all original axes for unrecognized questions.
+    """
+    exact_titles = [
+        f"Code général de la fonction publique — {query}"
+        for query in _build_targeted_cgfp_article_queries(question, public_service)[:3]
+    ]
+    return list(dict.fromkeys([*exact_titles, *axes]))
+
+
 def _build_code_research_queries(
     research_queries: list[str],
     cgfp_article_queries: list[str] | None = None,
@@ -2165,9 +2178,25 @@ class LegalOrchestrator:
                                 stage_cap=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS * 0.4 if queries else None,
                             )
                         else:
-                            result = await bounded_search(
-                                conn, query, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
-                            )
+                            exact_cgfp_title = bool(re.fullmatch(
+                                r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*",
+                                query,
+                            ))
+                            if exact_cgfp_title:
+                                result = await bounded_search(
+                                    conn, query, effective_date, limit=1, stage_cap=2.0,
+                                )
+                                # An absent exact article must not import a broad
+                                # lexical match merely because its rank is first.
+                                if isinstance(result, list):
+                                    result = [
+                                        item for item in result
+                                        if str(item.get("title") or "").casefold() == query.casefold()
+                                    ]
+                            else:
+                                result = await bounded_search(
+                                    conn, query, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
+                                )
                     except Exception as exc:
                         logger.warning(
                             "Recherche Neon indisponible (request_id=%s vector=%s error_type=%s)",
@@ -2435,6 +2464,9 @@ class LegalOrchestrator:
         # A local PostgreSQL timeout retains the normal source-by-source
         # fallback path rather than waiting until the 65s global deadline.
         initial_document_queries = list(research_queries)
+        initial_document_queries = _indexed_research_queries(
+            contextual_question, request.public_service, initial_document_queries,
+        )
         stored_by_query: list[list[dict]] = []
 
         async def bounded_initial_index_search():
