@@ -269,3 +269,21 @@ def test_documentary_fallback_prioritizes_direct_relevance_without_promoting_evi
     assert [source["source_id"] for source in result] == ["direct", "unknown"]
     assert result[0]["claim_eligible"] is False
     assert result[0]["temporal_status"] == "TEMPORAL_SCOPE_INCOMPLETE"
+
+
+
+def test_conditional_claim_rendering_preserves_citations():
+    from app.orchestrator import _render_integrated_claims
+
+    claims = [
+        {"text": "Si cette condition est remplie, la règle s'applique.",
+         "source_id": "source-1", "source_title": "Texte A", "axis": "Conditions"},
+        {"text": "Le texte prévoit une exception.",
+         "source_id": "source-2", "source_title": "Texte B", "axis": "Exceptions"},
+    ]
+    answer, references = _render_integrated_claims(claims)
+    assert "Hypothèse conditionnelle — Si cette condition est remplie" in answer
+    assert "Le texte prévoit une exception. [source:source-2]" in answer
+    assert answer.count("Hypothèse conditionnelle") == 1
+    assert "[source:source-1]" in answer
+    assert references == {"source-1": "Texte A", "source-2": "Texte B"}
