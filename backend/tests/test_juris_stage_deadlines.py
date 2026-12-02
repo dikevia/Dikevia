@@ -317,3 +317,25 @@ async def test_scoped_neon_retrieval_overlaps_two_reads_and_preserves_axis_order
     )
     assert peak == 2
     assert captured == [str(i) for i in range(len(calls))]
+
+
+@pytest.mark.parametrize("question,article", [
+    ("a partir de combien de temps en arret je serais a demi traitement ?", "L822-3"),
+    ("Quels sont mes droits avec une RQTH ?", "L131-8"),
+    ("Comment est fixée mon IFSE ?", "L714-4"),
+])
+def test_exact_cgfp_leads_precede_broad_neon_axes(question, article):
+    axes = ["premier axe", "second axe"]
+    result = orchestrator._indexed_research_queries(question, "FPT", axes)
+    assert result[0] == f"Code général de la fonction publique — article {article}"
+    assert result[-2:] == axes
+    assert len(result) <= len(axes) + 3
+    assert len(result) == len(set(result))
+    assert orchestrator._indexed_research_queries(question, "FPH", axes) == axes
+
+
+def test_unrecognized_question_keeps_all_general_neon_axes():
+    axes = ["premier axe", "second axe"]
+    assert orchestrator._indexed_research_queries(
+        "Quelle démarche effectuer ?", "FPT", axes,
+    ) == axes
