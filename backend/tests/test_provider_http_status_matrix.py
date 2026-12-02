@@ -204,3 +204,68 @@ async def test_primary_deadline_reserves_time_for_gemini_fallback(monkeypatch):
     assert 0 < observed[0] <= 3.6
     assert observed[1] > 0
     assert client.models == ["gemini-3.5-flash-lite"]
+
+
+def test_gemini_retry_after_respects_bounded_provider_hint():
+    for value, expected in (
+        ("120", 120.0), ("3600", 3600.0), ("9999999", 86400.0),
+        ("2", 60.0), ("NaN", 60.0), ("invalid", 60.0), ("-1", 60.0),
+    ):
+        response = httpx.Response(429, headers={"Retry-After": value})
+        assert ai_provider._gemini_retry_after_seconds(response) == expected
+    assert ai_provider._gemini_retry_after_seconds(httpx.Response(429)) == 60.0
+
+
+@pytest.mark.asyncio
+async def test_available_primary_keeps_entire_budget_if_fallback_is_cooling_down(monkeypatch):
+    import time
+    monkeypatch.setattr(settings, "ai_timeout_seconds", 6.0)
+    monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {
+        "gemini-3.5-flash-lite": time.monotonic() + 120,
+    })
+    observed = []
+
+    async def bounded_wait(awaitable, timeout):
+        observed.append(timeout)
+        return await awaitable
+
+    monkeypatch.setattr(ai_provider.asyncio, "wait_for", bounded_wait)
+    client = SequenceClient([200])
+    response = await ai_provider._post_chat_completion(
+        client, "https://example.test/v1/chat/completions",
+        headers={}, payload={"model": "gemini-2.5-flash"},
+    )
+    assert response.status_code == 200
+    assert client.models == ["gemini-2.5-flash"]
+    assert len(observed) == 1
+    assert 5.9 < observed[0] <= 6.0
+
+
+@pytest.mark.asyncio
+async def test_http_429_records_longer_retry_after_and_does_not_repeat_primary():
+    import time
+
+    class HeaderClient:
+        def __init__(self):
+            self.models = []
+
+        async def post(self, url, *, headers, json):
+            model = json["model"]
+            self.models.append(model)
+            if model == "gemini-2.5-flash":
+                return httpx.Response(429, headers={"Retry-After": "180"},
+                                      request=httpx.Request("POST", url))
+            return httpx.Response(200, request=httpx.Request("POST", url))
+
+    client = HeaderClient()
+    before = time.monotonic()
+    for _ in range(2):
+        result = await ai_provider._post_chat_completion(
+            client, "https://example.test/v1/chat/completions",
+            headers={}, payload={"model": "gemini-2.5-flash"},
+        )
+        assert result.status_code == 200
+    assert client.models == [
+        "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite",
+    ]
+    assert ai_provider._gemini_quota_cooldowns["gemini-2.5-flash"] >= before + 180
