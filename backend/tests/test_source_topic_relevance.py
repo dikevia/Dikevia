@@ -793,5 +793,14 @@ def test_targeted_cgfp_leads_are_also_searched_in_local_index():
     ).read_text(encoding="utf-8")
     assert "cgfp_discovery_queries = list(dict.fromkeys([" in source
     assert "*_build_targeted_cgfp_article_queries(" in source
-    assert "for query in cgfp_discovery_queries:" in source
+    # Discovery now delegates to the bounded helper rather than looping inline.
+    # Preserve the requirement that the complete combined query list reaches
+    # the snapshot search and that each result remains attached to its query.
+    assert "results_by_query = await _bounded_cgfp_discovery(" in source
+    assert "cgfp_discovery_queries,\n                budget_seconds=" in source
+    helper = source.split("async def _bounded_cgfp_discovery(", 1)[1].split(
+        "\n\nasync def ", 1
+    )[0]
+    assert "for query in queries:" in helper
+    assert "asyncio.to_thread(search_cgfp, query, limit=8)" in helper
     assert "zip(cgfp_discovery_queries, results_by_query)" in source
