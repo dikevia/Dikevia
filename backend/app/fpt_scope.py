@@ -792,13 +792,20 @@ _TOPIC_FAMILIES = {
 }
 
 
-def _matched_topic_families(value: str) -> set[str]:
-    folded = _fold(value)
-    padded_text = f" {folded} "
+# These markers are static legal vocabulary, not user data. Normalize once
+# rather than on every source/axis comparison.
+_FOLDED_TOPIC_FAMILY_MARKERS = {
+    family: tuple(f" {_fold(marker)} " for marker in markers)
+    for family, markers in _TOPIC_FAMILIES.items()
+}
+
+
+def _matched_topic_families(value: str, *, folded: str | None = None) -> set[str]:
+    padded_text = f" {_fold(value) if folded is None else folded} "
     matched = {
         family
-        for family, markers in _TOPIC_FAMILIES.items()
-        if any(f" {_fold(marker)} " in padded_text for marker in markers)
+        for family, markers in _FOLDED_TOPIC_FAMILY_MARKERS.items()
+        if any(marker in padded_text for marker in markers)
     }
     # CET is also the ordinary French demonstrative "cet". Recognize it as
     # an acronym only when explicitly written in uppercase; the full phrase
@@ -822,8 +829,10 @@ def is_topic_relevant_source(
     source_text = " ".join(str(source.get(key) or "") for key in (
         "title", "article", "official_number", "excerpt", "text", "full_text"
     ))
-    source_topics = _matched_topic_families(source_text[:500_000])
     source_text_folded = _fold(source_text[:500_000])
+    source_topics = _matched_topic_families(
+        source_text[:500_000], folded=source_text_folded,
+    )
     report_context_markers = (
         "communication des documents", "communication des pieces",
         "acces aux documents administratifs", "droit d acces aux documents",
