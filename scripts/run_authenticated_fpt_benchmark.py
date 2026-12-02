@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -105,6 +106,8 @@ def read_previous(path: Path) -> dict[str, dict]:
         if not isinstance(row, dict):
             raise ValueError("Lignes de résultats invalides.")
         identifier = row.get("id")
+        if not isinstance(identifier, str) or not identifier:
+            raise ValueError("Identifiant de résultat invalide.")
         if identifier in stored:
             raise ValueError("Résultats déjà enregistrés avec identifiant en doublon : " + str(identifier))
         stored[identifier] = row
@@ -113,18 +116,25 @@ def read_previous(path: Path) -> dict[str, dict]:
 
 def record_answer(case_id: str, question: str, payload: dict, elapsed_ms: int) -> dict:
     status = payload.get("verification_status")
-    if status not in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"}:
+    if not isinstance(status, str) or status not in {
+        "VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE",
+    }:
         raise ValueError("Statut de vérification inattendu.")
     answer = payload.get("answer")
     sources = payload.get("sources")
     if not isinstance(answer, str) or not isinstance(sources, list):
         raise ValueError("Réponse ou références manquantes.")
+    deadline_exceeded = payload.get("deadline_exceeded")
+    if type(deadline_exceeded) is not bool:
+        raise ValueError("Indicateur de délai absent ou invalide.")
     return {
         "id": case_id,
         "question": question,
         "answer": answer,
         "sources": sources,
         "verification_status": status,
+        "revision": payload["revision"],
+        "deadline_exceeded": deadline_exceeded,
         "request_id": str(payload.get("request_id") or ""),
         "elapsed_ms": elapsed_ms,
         "collected_at": datetime.now(timezone.utc).isoformat(),
@@ -134,23 +144,35 @@ def record_answer(case_id: str, question: str, payload: dict, elapsed_ms: int) -
 
 
 def run(
-    *, dataset_path: str, output: Path, base_url: str,
+    *, dataset_path: str, output: Path, base_url: str, expected_revision: str,
     access_token: str, id_token: str, organization_id: str,
     max_requests: int = 100, delay_seconds: float = 2.0,
     request_func=request_answer,
 ) -> dict:
     if not all((access_token, id_token, organization_id)):
         raise ValueError("Session Auth0 autorisée et organisation requises.")
-    require_safe_base_url(base_url)
+    base_url = require_safe_base_url(base_url)
+    if not re.fullmatch(r"[a-f0-9]{40}", expected_revision):
+        raise ValueError("Le SHA Git attendu doit contenir 40 caractères hexadécimaux.")
     if not 1 <= max_requests <= 100:
         raise ValueError("max_requests doit être entre 1 et 100.")
     if delay_seconds < 0:
         raise ValueError("delay_seconds ne peut pas être négatif.")
     questions = validate_dataset(dataset_path)
     stored = read_previous(output)
-    unexpected_ids = set(stored) - {question["id"] for question in questions}
-    if unexpected_ids:
-        raise ValueError("Résultats contenant des identifiants inconnus.")
+    case_texts = {question["id"]: question["question"] for question in questions}
+    if any(
+        case_id not in case_texts or row.get("question") != case_texts[case_id]
+        or row.get("revision") != expected_revision or type(row.get("deadline_exceeded")) is not bool
+        for case_id, row in stored.items()
+    ):
+        raise ValueError("Résultats existants incompatibles avec le jeu ou la révision attendue.")
+    try:
+        ready_status, ready = request_func(urllib.request.Request(base_url + "/ready"))
+    except (TimeoutError, urllib.error.URLError, ValueError) as exc:
+        raise ValueError("Contrôle de la révision du service indisponible.") from exc
+    if ready_status != 200 or ready.get("status") != "ready" or ready.get("revision") != expected_revision:
+        raise ValueError("La révision du service ne correspond pas au SHA attendu.")
     output.parent.mkdir(parents=True, exist_ok=True)
     successes = 0
     failures: list[dict] = []
@@ -179,6 +201,10 @@ def run(
                     # than trigger 99 additional potentially billable calls.
                     halted = "SERVER_HTTP_" + str(status)
                     break
+                if payload.get("revision") != expected_revision:
+                    halted = "RESPONSE_REVISION_MISMATCH"
+                    failures.append({"id": case_id, "error": halted})
+                    break
                 record = record_answer(
                     case_id, case["question"], payload,
                     round((time.monotonic() - started) * 1000),
@@ -205,7 +231,10 @@ def run(
     # No score is calculated: response collection and legal validation are
     # separate, with a mandatory human reviewer for every case.
     return {
-        "benchmark": "FPT_Juridique_100_Questions",
+        "benchmark": "FPT_Juridique",
+        "cases_total": len(questions),
+        "revision": expected_revision,
+        "server_deadlines_exceeded": sum(row["deadline_exceeded"] for row in stored.values()),
         "real_responses_collected": len(stored),
         "requests_added_this_run": successes,
         "cases_remaining": len(questions) - len(stored),
@@ -223,6 +252,7 @@ def main() -> int:
     parser.add_argument("--dataset", default=str(DEFAULT_DATASET))
     parser.add_argument("--out", required=True, help="Fichier JSONL local, privé, des réponses réelles.")
     parser.add_argument("--api", default=DEFAULT_URL)
+    parser.add_argument("--expected-revision", required=True, help="SHA Git complet du déploiement à évaluer.")
     parser.add_argument("--max-requests", type=int, default=100)
     parser.add_argument("--delay-seconds", type=float, default=2.0)
     args = parser.parse_args()
@@ -232,7 +262,7 @@ def main() -> int:
     try:
         summary = run(
             dataset_path=args.dataset, output=Path(args.out),
-            base_url=args.api, access_token=access,
+            base_url=args.api, expected_revision=args.expected_revision, access_token=access,
             id_token=identity, organization_id=org,
             max_requests=args.max_requests,
             delay_seconds=args.delay_seconds,

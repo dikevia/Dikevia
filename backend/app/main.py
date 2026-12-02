@@ -1908,6 +1908,7 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
         )
         result = failure
     result.conversation_id = conversation_id
+    result.revision = os.getenv("RENDER_GIT_COMMIT")
     legacy_status = result.for_client(False).verification_status
 
     # Persist the generated answer and usage in a second short transaction.

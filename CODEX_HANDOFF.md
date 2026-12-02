@@ -1,9 +1,15 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Recette et admission documentaire
+
+- Le collecteur Python exige le SHA du déploiement. Il vérifie la révision avant la collecte, pour chaque réponse et à la reprise d’un fichier JSONL. La révision, le temps observé et le dépassement du plafond Juris suivent chaque cas jusqu’à la grille de revue.
+- Les documents locaux admis pour la génération suivent la même règle de consentement, de validation, de dates et d’intégrité que le filtre documentaire amont. Le modèle reçoit en priorité les preuves déjà admises quand la liste est tronquée.
+- La collecte Auth0, la revue juridique, le rappel documentaire sur des références jugées pertinentes et la recette sur téléphone restent à effectuer. Le plafond de comptes Render reste à un.
+
 ## Vérifications de la reprise à partir de `0639b219`
 
-- Render a confirmé le statut `CONDITIONNEL` dans le contrat des clients qui en déclarent la prise en charge. La décision repose sur une condition structurée conservée après la validation de la citation et le contrôle contradictoire. L’API historique conserve `PARTIELLEMENT_VERIFIE`. Le nouveau web affiche « Sous condition » et l’historique conserve les deux représentations.
+- Le serveur expose `CONDITIONNEL` aux clients qui en déclarent la prise en charge. La CI couvre la projection du statut pour les anciens clients. La décision repose sur une condition structurée conservée après la validation de la citation et le contrôle contradictoire. L’API historique conserve `PARTIELLEMENT_VERIFIE`. Le nouveau web affiche « Sous condition » et l’historique conserve les deux représentations.
 - L’empreinte de connexion loguée par le processus Render de `0f5d4c76` correspond à `neondb` sur Neon `dikevia-corpus-ingestion-test` (`br-billowing-haze-bd5a1cns`). La table de quota existe sur cette base. La migration 033 est enregistrée, et la politique RLS par utilisateur est active et forcée. `BETA_MAX_USERS=1` est le plafond distinct d’admission des comptes. La facturation est désactivée.
 - Deux abstentions antérieures à la reprise apparaissent dans les journaux Render accessibles, à 38,5 s et 48,2 s. Les deux traces montrent l’expiration de la recherche Neon, des échecs PISTE et un démarrage de génération sans étape contradictoire enregistrée. Le motif final et les codes HTTP PISTE sont absents de ces traces historiques. Les journaux de diagnostic de la reprise rendent ces cas distinguables sans enregistrer le contenu des questions.
 - La recherche Neon conserve les lots déjà obtenus à l’expiration d’une requête. L’affinage écarte les variantes orthographiques des axes déjà traités et réutilise les réponses PISTE reçues pour une même recherche. Le corpus réévalué lors d’une relance utilise la question résolue à partir du contexte de ce tour. Les gardes juridiques restent actives après le classement documentaire.

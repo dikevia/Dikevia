@@ -227,3 +227,20 @@ async def test_refinement_queries_add_legal_coverage_without_repeating_completed
     assert any(query == added for query, _ in calls["regulatory"])
     for kind in ("code", "regulatory", "case"):
         assert calls[kind] and len(calls[kind]) == len(set(calls[kind]))
+
+
+
+def test_generation_budget_reserves_claim_evidence_ahead_of_context():
+    sources = [
+        {"source_id": "context", "reference_role": "GENERAL_PUBLIC_SERVICE_CONTEXT_ONLY",
+         "research_axis_matches": ["a", "b"]},
+        {"source_id": "covers-both", "research_axis_matches": ["a", "b"]},
+        {"source_id": "another-a", "research_axis_matches": ["a"]},
+        {"source_id": "last-article"},
+    ]
+
+    chosen = orchestrator._bound_generation_sources(sources, ["a", "b"], limit=3)
+
+    assert [source["source_id"] for source in chosen] == [
+        "covers-both", "another-a", "last-article",
+    ]

@@ -88,6 +88,8 @@ class AskResponse(BaseModel):
     conversation_id: UUID | None = None
     verification_status: Literal["VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"]
     answer: str
+    revision: str | None = None
+    deadline_exceeded: bool = False
     clarification_question: str | None = None
     sources: list[dict] = Field(default_factory=list)
     missing_information: list[str] = Field(default_factory=list)

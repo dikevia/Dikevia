@@ -562,7 +562,8 @@ async def test_ai_receives_cgfp_as_baseline_context_not_temporal_proof(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_orchestrator_uses_only_verified_local_documents_for_local_employer(monkeypatch):
+@pytest.mark.parametrize("source_type", ["LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"])
+async def test_orchestrator_uses_only_verified_local_documents_for_local_employer(monkeypatch, source_type):
     import app.orchestrator as module
 
     _enable_legifrance(monkeypatch, module)
@@ -571,7 +572,7 @@ async def test_orchestrator_uses_only_verified_local_documents_for_local_employe
 
     monkeypatch.setattr(module, "search_legal_corpus", no_permanent)
     local_source = {
-        "source_type": "LOCAL_DOCUMENT",
+        "source_type": source_type,
         "source_id": "LOCAL-DOC:00000000-0000-0000-0000-000000000123",
         "title": "Délibération sur le temps de travail",
         "document_kind": "LOCAL_DOCUMENT",
@@ -595,7 +596,7 @@ async def test_orchestrator_uses_only_verified_local_documents_for_local_employe
 
     async def fake_ai(**kwargs):
         captured["sources"] = kwargs["sources"]
-        source = next(s for s in kwargs["sources"] if s["source_type"] == "LOCAL_DOCUMENT")
+        source = next(s for s in kwargs["sources"] if s["source_type"] == source_type)
         return _structured_claim(source, "L'article L. 123-4 doit être examiné avec la délibération locale.")
 
     async def code_articles(*args, **kwargs):
@@ -631,8 +632,8 @@ async def test_orchestrator_uses_only_verified_local_documents_for_local_employe
         allow_local_documents=True,
     )
     assert response.verification_status == "PARTIELLEMENT_VERIFIE", response.missing_information
-    assert any(s["source_type"] == "LOCAL_DOCUMENT" for s in response.sources)
-    assert any(s["source_type"] == "LOCAL_DOCUMENT" for s in captured["sources"])
+    assert any(s["source_type"] == source_type for s in response.sources)
+    assert any(s["source_type"] == source_type for s in captured["sources"])
 
 
 @pytest.mark.asyncio

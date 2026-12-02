@@ -177,6 +177,7 @@ async def test_chat_request_deadline_returns_explicit_non_verified_response(monk
     assert response.verification_status == "NON_VERIFIE"
     assert response.sources == []
     assert "dépassé le délai maximal" in response.answer
+    assert response.deadline_exceeded is True
     assert "aucune conclusion juridique" in response.answer.lower()
     assert response.missing_information
 

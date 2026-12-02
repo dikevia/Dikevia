@@ -22,6 +22,7 @@ assert SPEC and SPEC.loader
 runner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runner)
 DATASET = ROOT / "docs" / "quality" / "fpt_chatbot_eval_v1.json"
+REVISION = "a" * 40
 
 
 def _fake_transport(request):
@@ -31,19 +32,29 @@ def _fake_transport(request):
         "answer": "Réponse simulée (test de transport uniquement)",
         "sources": [],
         "verification_status": "NON_VERIFIE",
+        "revision": REVISION,
+        "deadline_exceeded": False,
         "conversation_id": "must-not-be-persisted",
     }
 
 
-def _run(output, fake=_fake_transport, max_requests=3):
+def _run(output, fake=_fake_transport, max_requests=3, ready_revision=REVISION):
+    def transport(request):
+        if request.get_method() == "GET":
+            assert request.full_url.endswith("/ready")
+            assert not request.header_items()
+            return 200, {"status": "ready", "revision": ready_revision}
+        return fake(request)
+
     return runner.run(
         dataset_path=str(DATASET), output=output,
         base_url=runner.DEFAULT_URL,
+        expected_revision=REVISION,
         access_token="test-access-token",
         id_token="test-id-token",
         organization_id="00000000-0000-0000-0000-000000000001",
         max_requests=max_requests, delay_seconds=0,
-        request_func=fake,
+        request_func=transport,
     )
 
 
@@ -125,7 +136,7 @@ def test_no_credentials_or_non_https_base_are_rejected(tmp_path):
     with pytest.raises(ValueError, match="Session Auth0"):
         runner.run(
             dataset_path=str(DATASET), output=tmp_path / "file.jsonl",
-            base_url=runner.DEFAULT_URL,
+            base_url=runner.DEFAULT_URL, expected_revision=REVISION,
             access_token="", id_token="", organization_id="",
         )
 
@@ -160,3 +171,48 @@ def test_benchmark_latency_summary_uses_recorded_response_times(monkeypatch, tmp
     monkeypatch.setattr(runner, "time", type("Clock", (), {"monotonic": lambda: next(times)}))
     summary = _run(tmp_path / "responses.jsonl")
     assert summary["response_latency"] == {"sample_count": 3, "p50_ms": 400, "p95_ms": 900}
+
+
+
+def test_wrong_ready_revision_stops_before_authenticated_turn(tmp_path):
+    output = tmp_path / "responses.jsonl"
+
+    def unexpected_turn(request):
+        pytest.fail("A turn must not run against another deployment")
+
+    with pytest.raises(ValueError, match="SHA attendu"):
+        _run(output, fake=unexpected_turn, ready_revision="b" * 40)
+    assert not output.exists()
+
+
+def test_deployment_change_stops_collection_and_keeps_completed_turn(tmp_path):
+    output = tmp_path / "responses.jsonl"
+    calls = []
+
+    def changes_revision(request):
+        status, response = _fake_transport(request)
+        calls.append(request)
+        if len(calls) == 1:
+            response["deadline_exceeded"] = True
+        else:
+            response["revision"] = "b" * 40
+        return status, response
+
+    summary = _run(output, fake=changes_revision)
+
+    assert len(calls) == 2
+    assert summary["halted_reason"] == "RESPONSE_REVISION_MISMATCH"
+    assert summary["server_deadlines_exceeded"] == 1
+    assert summary["real_responses_collected"] == 1
+    assert runner.read_previous(output)["FPT-001"]["revision"] == REVISION
+
+
+@pytest.mark.parametrize("changes", [{"revision": "b" * 40}, {"question": "Ancienne question"}])
+def test_resume_rejects_mixed_revision_or_changed_question(tmp_path, changes):
+    output = tmp_path / "responses.jsonl"
+    _run(output, max_requests=1)
+    row = runner.read_previous(output)["FPT-001"]
+    output.write_text(json.dumps({**row, **changes}) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="incompatibles"):
+        _run(output)

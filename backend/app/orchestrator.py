@@ -896,7 +896,7 @@ def _classify_permanent_source_scope(source: dict, target_versant: str) -> dict:
 
 
 def _is_usable_general_guidance_source(source: dict) -> bool:
-    """Allow verified full-text guidance to answer general questions, never to prove law."""
+    """Identify guidance whose reference can be shown as documentary context."""
     if not isinstance(source, dict):
         return False
     if source.get("source_type") not in {"SERVICE_PUBLIC_PART", "INSTITUTIONAL_GUIDANCE"}:
@@ -1180,6 +1180,17 @@ def _select_semantic_relevance_candidates(
     return selected
 
 
+def _can_ground_claim(source: dict) -> bool:
+    return (
+        source.get("claim_eligible", True) is not False
+        and source.get("reference_role") not in {
+            "BASELINE_CONTEXT_ONLY", "INTERPRETIVE_CONTEXT_ONLY",
+            "GENERAL_PUBLIC_SERVICE_CONTEXT_ONLY", "NON_NORMATIVE_CONTEXT_ONLY",
+            "PERSONAL_CONTEXT_ONLY", "FACTUAL_CONTEXT_ONLY",
+        }
+    )
+
+
 def _bound_generation_sources(
     sources: list[dict], research_axes: list[str], limit: int = 12,
 ) -> list[dict]:
@@ -1198,18 +1209,21 @@ def _bound_generation_sources(
         axis for axis in research_axes
         if isinstance(axis, str) and axis.strip()
     ))
+    eligible = [index for index, source in enumerate(sources) if _can_ground_claim(source)]
     for axis in axes:
+        if any(axis in (sources[index].get("research_axis_matches") or []) for index in chosen):
+            continue
         match = next(
-            (index for index, source in enumerate(sources)
-             if index not in chosen
-             and axis in (source.get("research_axis_matches") or [])
-             and source.get("claim_eligible", True) is not False),
+            (index for index in eligible if axis in (sources[index].get("research_axis_matches") or [])),
             None,
         )
         if match is not None:
             chosen.add(match)
         if len(chosen) >= limit:
             break
+
+    if not chosen and eligible:
+        chosen.add(eligible[0])
 
     # An explicitly transferred personal dossier supplies facts only and must
     # not be crowded out by unrelated legal results.
@@ -1223,7 +1237,7 @@ def _bound_generation_sources(
             chosen.add(index)
             break
 
-    for index in range(len(sources)):
+    for index in (*eligible, *range(len(sources))):
         if len(chosen) >= limit:
             break
         chosen.add(index)
@@ -1603,6 +1617,7 @@ class LegalOrchestrator:
             return AskResponse(
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
+                deadline_exceeded=True,
                 answer=(
                     "La recherche juridique a dépassé le délai maximal de traitement. "
                     "Je préfère ne pas produire de conclusion incomplète ou insuffisamment vérifiée. "
@@ -3169,9 +3184,7 @@ class LegalOrchestrator:
             and s.get("research_axis_relevant") is True
             and _citation_is_valid(s)
         ]
-        # A non-normative full-text guide may answer a basic definition or explain
-        # terminology when no primary text is available. It must not be mistaken
-        # for a legal basis: claim_eligible remains false and the AI prompt labels it.
+        # Without claim evidence, eligible guidance stays documentary context.
         usable_general_guidance = [
             s for s in sources if _is_usable_general_guidance_source(s)
         ]
@@ -3394,17 +3407,11 @@ class LegalOrchestrator:
                                 "LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT",
                             }
                         )
-                        # FPT and explicitly common sources can support claims.
-                        # Generic public-service sources may accompany the prompt
-                        # as context, but are marked context-only and cannot ground claims.
                         and (
-                            s.get("analysis_eligible") is True
-                            or (
-                                s.get("source_type") == "LOCAL_DOCUMENT"
-                                and s.get("validation_status") in {"VERIFIED_APPLICABLE", "VERIFIED_HISTORICAL"}
-                            )
+                            s in usable_local
+                            if s.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"}
+                            else s.get("analysis_eligible") is True
                         )
-                        and s.get("research_axis_relevant", True) is not False
                         and _source_allowed_for_period_analysis(
                             s, bool(period_version_comparison), period_start,
                             comparison_end_date,
@@ -3711,14 +3718,7 @@ class LegalOrchestrator:
                         }
         # Context-only sources may inform retrieval context, but they cannot
         # ground legal assertions or citations in the final answer.
-        claim_sources = [
-            source for source in ai_sources
-            if source.get("claim_eligible", True) is not False
-            and source.get("reference_role") not in {
-                "BASELINE_CONTEXT_ONLY", "INTERPRETIVE_CONTEXT_ONLY",
-                "GENERAL_PUBLIC_SERVICE_CONTEXT_ONLY", "NON_NORMATIVE_CONTEXT_ONLY",
-            }
-        ]
+        claim_sources = [source for source in ai_sources if _can_ground_claim(source)]
         allowed_refs = {s.get("article") for s in claim_sources if s.get("article")}
         allowed_authorities = {
             value for s in claim_sources

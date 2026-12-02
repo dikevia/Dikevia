@@ -28,6 +28,11 @@ L'état actuel est **NON VALIDÉ JURIDIQUEMENT** :
    Conserver l'identifiant du cas, la réponse, le statut de vérification,
    les références affichées et, si disponibles, les temps de réponse.
    Ne pas générer une réponse fictive ni remplacer un échec réseau par une réponse inventée.
+   Le collecteur Python exige le SHA complet via `--expected-revision`. Il vérifie
+   `/ready` avant tout appel authentifié et contrôle le SHA de chaque réponse. La
+   reprise d’un fichier JSONL exige les mêmes questions et la même révision. Le
+   compteur de délais dépassés correspond au plafond global Juris. Les échecs de
+   transport sont signalés séparément.
 3. **Vérifier juridiquement les références**, leur version applicable à la date des faits,
    la situation fonctionnaire/contractuel, les exceptions et la pertinence des décrets,
    lois et décisions effectivement cités. Les fiches institutionnelles ne remplacent pas
