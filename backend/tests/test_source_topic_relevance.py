@@ -331,6 +331,31 @@ def test_cmo_questions_trigger_exact_cgfp_and_territorial_regulatory_queries():
     assert any("loi n° 2017-1837" in query and "article 115" in query for query in regulatory)
 
 
+def test_colloquial_sick_pay_prioritizes_actual_remuneration_article():
+    for question in (
+        "a partir de combien de temps en arret je serais a demi traitement ?",
+        "Au bout de combien de jours d'arrêt maladie passe-t-on à demi-traitement ?",
+        "Quand je suis malade en arrêt, quand vais-je toucher la moitié du traitement ?",
+    ):
+        exact = _build_targeted_cgfp_article_queries(question, "FPT")
+        assert exact == ["article L822-3", "article L822-2", "article L822-1"]
+        # The five broad research axes must not crowd out the core pay rule.
+        planned = _build_code_research_queries(
+            [f"axe {i}" for i in range(5)], exact, max_queries=8,
+        )
+        assert planned[5:] == exact
+        assert _build_targeted_cgfp_article_queries(question, "FPE") == []
+        assert _build_targeted_cgfp_article_queries(question, "FPH") == []
+
+    for question in (
+        "Quand passe-t-on à demi-traitement en congé de longue maladie ?",
+        "Arrêt en CITIS et demi-traitement",
+        "Demi-traitement après un accident",
+        "Qu'est-ce que le demi-traitement ?",
+    ):
+        assert "article L822-3" not in _build_targeted_cgfp_article_queries(question, "FPT")
+
+
 def test_cmo_exact_queries_are_not_added_for_fpe_or_fph():
     question = "Congé de maladie ordinaire et jour de carence"
     assert _build_targeted_cgfp_article_queries(question, "FPE") == []
