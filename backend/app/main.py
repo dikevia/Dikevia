@@ -116,7 +116,17 @@ async def _startup_external_diagnostics() -> None:
         settings.legifrance_cetat_fulltext_enabled,
     )
 
+    piste_available = False
     if legifrance.configured:
+        try:
+            await asyncio.wait_for(legifrance._get_token(), timeout=12.0)
+        except Exception as exc:
+            logger.warning("DIKEVIA_DIAGNOSTIC PISTE_OAUTH_PROBE verdict=ERROR error_type=%s", type(exc).__name__)
+        else:
+            piste_available = True
+            logger.warning("DIKEVIA_DIAGNOSTIC PISTE_OAUTH_PROBE verdict=PASS")
+
+    if piste_available:
         probe_date = datetime.now(ZoneInfo("Europe/Paris")).date()
         probes = (
             ("CGFP_L111_1", "article L. 111-1", None),
@@ -172,12 +182,13 @@ async def _startup_external_diagnostics() -> None:
                     label, type(exc).__name__,
                 )
 
-    else:
+    elif not legifrance.configured:
         logger.warning("DIKEVIA_DIAGNOSTIC PISTE=NOT_CONFIGURED")
 
     # Probe the regulatory-text pillar with several grounded FPT overtime query forms.
-    if legifrance.configured:
+    if piste_available:
         for label, query, expected_number in (
+            ("PUBLIC_SERVICE_LAW", "loi n° 2019-828", "2019-828"),
             ("IHTS_FPT_FRAMEWORK", "décret n° 91-875", "91-875"),
             ("IHTS_FPT_WORKTIME", "décret n° 2001-623", "2001-623"),
             ("IHTS_NUMBER", "décret n° 2002-60", "2002-60"),
@@ -202,20 +213,20 @@ async def _startup_external_diagnostics() -> None:
                     not expected_number or exact_reference_count > 0
                 )
                 logger.warning(
-                    "DIKEVIA_DIAGNOSTIC PISTE_LODA_IHTS_PROBE name=%s verdict=%s result_count=%d full_text_count=%d exact_reference_count=%d",
+                    "DIKEVIA_DIAGNOSTIC PISTE_LODA_PROBE name=%s verdict=%s result_count=%d full_text_count=%d exact_reference_count=%d",
                     label, "PASS" if passed else "NO_RESULT",
                     len(regulatory_probe), full_text_count, exact_reference_count,
                 )
             except Exception as exc:
                 logger.warning(
-                    "DIKEVIA_DIAGNOSTIC PISTE_LODA_IHTS_PROBE name=%s verdict=ERROR error_type=%s",
+                    "DIKEVIA_DIAGNOSTIC PISTE_LODA_PROBE name=%s verdict=ERROR error_type=%s",
                     label, type(exc).__name__,
                 )
 
     # Validate the experimental CETAT consultation contract independently.
     # Search metadata is never promoted to legal evidence unless the returned
     # decision identifier and a substantial full text both match.
-    if legifrance.configured:
+    if piste_available:
         try:
             cetat_probe = AdministrativeCaseLawConnector(legifrance)
             decisions = await cetat_probe.search(
@@ -363,8 +374,9 @@ async def lifespan(app: FastAPI):
     await open_pool(settings.database_url, settings.legal_corpus_ingest_database_url, settings.platform_admin_database_url)
     if settings.app_env != "test":
         logger.warning(
-            "DIKEVIA_PISTE_CONFIGURATION environment=%s configured=%s cetat_fulltext=%s",
+            "DIKEVIA_PISTE_CONFIGURATION environment=%s configured=%s cetat_fulltext=%s startup_probes=%s",
             legifrance.environment, legifrance.configured, settings.legifrance_cetat_fulltext_enabled,
+            settings.startup_external_diagnostics_enabled,
         )
     if settings.database_url:
         await assert_runtime_role_is_safe()
