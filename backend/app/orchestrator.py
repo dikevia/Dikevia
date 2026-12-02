@@ -484,6 +484,16 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
         "glisse au travail", "imputable au service", "citis",
     )):
         return ["article L822-18", "article L822-21"]
+    # Ordinary language frequently describes the pay transition without
+    # naming the legal leave category. Discover the CMO provisions first;
+    # this is a search lead, not an assumption about the agent's status.
+    sick_pay_words = re.sub(r"[^a-z0-9]+", " ", folded).strip()
+    if (
+        re.search(r"\b(demi traitement|moitie du traitement|50 pour cent|50 de mon traitement)\b", sick_pay_words)
+        and re.search(r"\b(arret|arrets|maladie|cmo)\b", sick_pay_words)
+        and not re.search(r"\b(citis|accident|longue maladie|longue duree|grave maladie|therapeutique)\b", sick_pay_words)
+    ):
+        return ["article L822-3", "article L822-2", "article L822-1"]
     if not any(marker in folded for marker in (
         "conge de maladie ordinaire", "maladie ordinaire",
         "conge maladie", "conge de maladie",
@@ -2035,10 +2045,10 @@ class LegalOrchestrator:
             cgfp_discovery_queries = refinement_queries
             if cgfp_discovery_queries is None:
                 cgfp_discovery_queries = list(dict.fromkeys([
-                    *research_queries,
                     *_build_targeted_cgfp_article_queries(
                         contextual_question, request.public_service,
                     ),
+                    *research_queries,
                 ]))[:12]
             results_by_query = await _bounded_cgfp_discovery(
                 cgfp_discovery_queries,
