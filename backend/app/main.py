@@ -536,6 +536,9 @@ class _TenantScopedReadConnection:
                 # Transaction-local setting is reset before returning to the pool.
                 if "vector_ranked AS (" in query and len(args) >= 4 and args[3] is not None:
                     await conn.execute("SET LOCAL hnsw.ef_search = 160")
+                    # Continue scanning when date/access predicates discard ANN hits.
+                    # Strict ordering preserves the rank order consumed by RRF.
+                    await conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
                 return await conn.fetch(query, *args)
 
 
