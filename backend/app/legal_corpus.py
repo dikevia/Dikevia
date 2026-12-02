@@ -414,7 +414,7 @@ def _differs_by_one_typo(left: str, right: str) -> bool:
     return len(left) != len(right)
 
 
-def _single_spelling_variant(query: str) -> str | None:
+def _single_spelling_variant(query: str) -> tuple[str, str] | None:
     corrections = []
     for word in re.finditer(r"\b[a-z]{7,}\b", query):
         token = word[0]
@@ -428,17 +428,22 @@ def _single_spelling_variant(query: str) -> str | None:
     if not corrections:
         return None
     start, end, term = corrections[0]
-    return query[:start] + term + query[end:]
+    return query[:start] + term + query[end:], term
 
 
 def expand_legal_query(query: str, max_variants: int = 6) -> list[str]:
     """Expand user wording with curated synonyms while keeping the original query first."""
+    variants, _ = _expand_legal_query(query, max_variants)
+    return variants
+
+
+def _expand_legal_query(query: str, max_variants: int) -> tuple[list[str], str | None]:
     if not isinstance(query, str) or not query.strip() or not 1 <= max_variants <= 20:
         raise ValueError("La requête doit être non vide et max_variants compris entre 1 et 20.")
     original = re.sub(r"\s+", " ", query).strip()
     variants = [original]
     if max_variants == 1:
-        return variants
+        return variants, None
     seen = {_normalize_legal_phrase(original)}
     # Match the savings-account acronym CET and mask the demonstrative « cet ».
     searchable = re.sub(r"\bcet\b", lambda match: match[0] if match[0] == "CET" else "#", original, flags=re.I)
@@ -458,13 +463,17 @@ def expand_legal_query(query: str, max_variants: int = 6) -> list[str]:
     # search leads, without changing user facts or the original query weight.
     for pattern, terms in _LEXICAL_TRIGGER_RULES:
         if pattern.search(normalized) and append_terms(terms):
-            return variants
-    corrected = _single_spelling_variant(normalized)
-    if corrected is not None:
+            return variants, None
+    correction = _single_spelling_variant(normalized)
+    if correction is not None:
+        corrected, term = correction
+        before_correction = len(variants)
         for pattern, terms in _LEXICAL_TRIGGER_RULES:
             if pattern.search(corrected) and append_terms(terms):
                 break
-    return variants
+        if len(variants) > before_correction:
+            return variants, term
+    return variants, None
 
 
 def corpus_version_citation_id(source_id: object, version_id: object = None) -> str | None:
@@ -583,7 +592,7 @@ async def search_legal_corpus(
             raise ValueError("Le vecteur de requête ne peut pas être nul.")
         vector_literal = "[" + ",".join(f"{float(value) / norm:.8f}" for value in query_embedding) + "]"
 
-    variants = expand_legal_query(query.strip())
+    variants, spelling_term = _expand_legal_query(query.strip(), max_variants=6)
     # The original wording keeps twice the lexical weight; curated variants widen recall.
     expansion_expression = " OR ".join(variants[1:])
     rows = await conn.fetch("""
@@ -606,7 +615,8 @@ async def search_legal_corpus(
           )) AS loose_query,
           to_tsquery('french', public.unaccent(array_to_string(
             tsvector_to_array(to_tsvector('french',public.unaccent($2))), ' | '
-          ))) AS expansion_query
+          ))) AS expansion_query,
+          plainto_tsquery('french',$6::text) AS spelling_query
       ), exact_documents AS MATERIALIZED (
         SELECT d.id
         FROM legal_documents d
@@ -614,6 +624,11 @@ async def search_legal_corpus(
            OR lower(d.source_id) = lower($1)
       ), lexical_candidates AS (
         SELECT c.id chunk_id,c.version_id,c.ordinal,(exact.id IS NOT NULL) AS exact_match,
+          -- Prefer titles about the recovered legal term before loose body hits.
+          -- This ordering leaves the original and vector candidates eligible.
+          CASE WHEN st.spelling_query IS NULL THEN false
+               ELSE to_tsvector('french',public.unaccent(d.title)) @@ st.spelling_query
+          END AS spelling_title_match,
           (2.0 * ts_rank_cd(c.search_vector,st.original_query)
              + 0.65 * ts_rank_cd(c.search_vector,st.loose_query)
              + ts_rank_cd(c.search_vector,st.expansion_query)) lexical_score
@@ -634,10 +649,11 @@ async def search_legal_corpus(
             OR c.search_vector @@ st.original_query
             OR c.search_vector @@ st.loose_query
             OR c.search_vector @@ st.expansion_query
+            OR c.search_vector @@ st.spelling_query
           )
       ), lexical_ranked AS (
         SELECT chunk_id,version_id,ordinal,exact_match,
-          row_number() OVER(ORDER BY exact_match DESC,lexical_score DESC,ordinal,chunk_id) candidate_rank
+          row_number() OVER(ORDER BY exact_match DESC,spelling_title_match DESC,lexical_score DESC,ordinal,chunk_id) candidate_rank
         FROM lexical_candidates
       ), vector_ranked AS (
         SELECT c.id chunk_id,c.version_id,c.ordinal,
@@ -732,7 +748,7 @@ async def search_legal_corpus(
         selected_chunks.page_start,selected_chunks.page_end,selected_chunks.page_numbers
       FROM document_metadata metadata JOIN selected_chunks USING(version_id)
       ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
-    """, query.strip(), expansion_expression, limit, vector_literal, requested_date)
+    """, query.strip(), expansion_expression, limit, vector_literal, requested_date, spelling_term)
     results = []
     for row in rows:
         item = dict(row)

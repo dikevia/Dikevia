@@ -61,4 +61,5 @@ async def test_explicit_rqth_research_filters_broad_or_and_vector_results_by_dis
     assert "st.topic_anchor_query IS NULL" in conn.query
     # The initial question, its curated expansion, and query vector stay intact.
     assert conn.args[0].startswith("J ai une reconnaissance RQTH")
-    assert len(conn.args) == 5
+    assert conn.args[3].startswith("[1.00000000,")
+    assert conn.args[5] is None

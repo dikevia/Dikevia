@@ -580,9 +580,26 @@ async def test_search_prioritizes_original_terms_over_fpt_expansions():
     assert "c.search_vector @@ st.expansion_query" in conn.query
     assert conn.args[0] == original
     assert "IHTS" in conn.args[1]
-    assert len(conn.args) == 5
+    assert len(conn.args) == 6
     assert conn.args[3] is None
     assert conn.args[4] == date(2026, 1, 1)
+    assert conn.args[5] is None
+
+
+@pytest.mark.asyncio
+async def test_corpus_prioritizes_title_matching_confirmed_spelling_without_removing_raw_query():
+    from app.legal_corpus import search_legal_corpus
+
+    class CaptureQuery:
+        async def fetch(self, sql, *args):
+            assert args[0] == "Je voudrais une mise en disponnibilité"
+            assert "mise en disponibilité" in args[1]
+            assert args[5] == "disponibilite"
+            assert "ORDER BY exact_match DESC,spelling_title_match DESC,lexical_score" in sql
+            assert "OR c.search_vector @@ st.loose_query" in sql
+            return []
+
+    await search_legal_corpus(CaptureQuery(), "Je voudrais une mise en disponnibilité", date(2026, 12, 2))
 
 
 def test_saint_etienne_local_sources_require_explicit_city_mention():
