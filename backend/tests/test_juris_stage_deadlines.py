@@ -244,3 +244,57 @@ def test_generation_budget_reserves_claim_evidence_ahead_of_context():
     assert [source["source_id"] for source in chosen] == [
         "covers-both", "another-a", "last-article",
     ]
+
+
+@pytest.mark.asyncio
+async def test_scoped_neon_retrieval_overlaps_two_reads_and_preserves_axis_order(monkeypatch):
+    from app.ai_provider import LegalResearchPlan
+    from app.schemas import AskRequest
+
+    class ScopedReader:
+        supports_parallel_corpus_reads = True
+
+    started = asyncio.Event()
+    active = 0
+    peak = 0
+    calls = []
+    captured = []
+
+    async def plan(**kwargs):
+        return LegalResearchPlan(
+            queries=["prime de mobilité territoriale", "indemnité de changement de résidence"],
+            legal_issues=[],
+        )
+
+    async def search(conn, query, *args, **kwargs):
+        nonlocal active, peak
+        index = len(calls)
+        calls.append(query)
+        active += 1
+        peak = max(peak, active)
+        try:
+            if index == 0:
+                await asyncio.wait_for(started.wait(), timeout=0.5)
+            elif index == 1:
+                started.set()
+            return [{"source_id": str(index)}]
+        finally:
+            active -= 1
+
+    def capture_batches(batches, **kwargs):
+        captured.extend(item["source_id"] for batch in batches for item in batch)
+        return []
+
+    monkeypatch.setattr(orchestrator, "plan_legal_research", plan)
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", search)
+    monkeypatch.setattr(orchestrator, "select_multi_source_chunks", capture_batches)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: False))
+
+    await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Quelles primes existent quand on change de résidence administrative ?"),
+        "00000000-0000-0000-0000-000000000001",
+        conn=ScopedReader(),
+    )
+    assert peak == 2
+    assert captured == [str(i) for i in range(len(calls))]
