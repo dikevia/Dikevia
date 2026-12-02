@@ -145,3 +145,43 @@ async def search_local_documents(
             },
         })
     return results
+
+
+async def count_pending_local_documents(
+    conn: Any, organization_id: str, collectivity_id: str | None,
+    queries: list[str],
+) -> int:
+    """Count matching unscanned local records without exposing their content.
+
+    This is a tenant-scoped diagnostic, never a source of legal evidence.
+    Infected files are excluded, and the original scan requirements are unchanged.
+    """
+    if not collectivity_id:
+        return 0
+    terms = list(dict.fromkeys(
+        q.strip()[:500] for q in queries if isinstance(q, str) and len(q.strip()) >= 3
+    ))[:5]
+    if not terms:
+        return 0
+    rows = await conn.fetch(
+        """
+        SELECT count(DISTINCT d.id) AS pending_count
+        FROM document_text dt
+        JOIN documents d ON d.organization_id=dt.organization_id
+          AND d.id=dt.document_id AND d.sha256=dt.sha256
+        JOIN document_versions dv ON dv.organization_id=dt.organization_id
+          AND dv.document_id=dt.document_id AND dv.version_number=dt.version_number
+          AND dv.sha256=dt.sha256
+        WHERE dt.organization_id=$1::uuid AND d.collectivity_id=$2::uuid
+          AND dt.extraction_status='EXTRACTED'
+          AND d.scan_status IN ('NOT_SCANNED','CLEAN')
+          AND dv.scan_status IN ('NOT_SCANNED','CLEAN')
+          AND (d.scan_status='NOT_SCANNED' OR dv.scan_status='NOT_SCANNED')
+          AND EXISTS (
+              SELECT 1 FROM unnest($3::text[]) AS q(term)
+              WHERE dt.search_vector @@ plainto_tsquery('french', q.term)
+          )
+        """,
+        organization_id, collectivity_id, terms,
+    )
+    return int(rows[0]["pending_count"]) if rows else 0
