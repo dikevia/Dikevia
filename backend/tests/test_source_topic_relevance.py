@@ -848,7 +848,7 @@ def test_normalized_topic_markers_preserve_original_matching():
             family for family, markers in _TOPIC_FAMILIES.items()
             if any(f" {_fold(marker)} " in padded for marker in markers)
         }
-        if re.search(r"\\bCET\\b", value):
+        if re.search(r"\bCET\b", value):
             expected.add("LEAVE")
         assert _matched_topic_families(value) == expected
         assert _matched_topic_families(value, folded=folded) == expected
