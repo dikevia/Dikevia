@@ -1796,6 +1796,21 @@ def _provider_usage_kwargs(provider_function, events: list[dict]) -> dict:
     return {"usage_events": events} if supported else {}
 
 
+def _entailment_model_kwargs(provider_function, result) -> dict:
+    """Prefer the observed generation model only with compatible adapters."""
+    model = result.reported_model if isinstance(result, AIAnalysisResult) else None
+    if not model:
+        return {}
+    try:
+        supported = any(
+            p.name == "preferred_model" or p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in inspect.signature(provider_function).parameters.values()
+        )
+    except (TypeError, ValueError):
+        supported = False
+    return {"preferred_model": model} if supported else {}
+
+
 def _immediate_prior_assistant_messages(history: list[dict]) -> list[str]:
     """Only the immediately preceding turn may answer a clarification prompt."""
     if not history or not isinstance(history[-1], dict):
@@ -4228,6 +4243,7 @@ class LegalOrchestrator:
                                     allow_local_documents=allow_local_documents,
                                     facts_period=temporal_context,
                                     **_provider_usage_kwargs(verify_claim_entailment, ai_usage_events),
+                                    **_entailment_model_kwargs(verify_claim_entailment, provider_result),
                                 ),
                                 # Keep sufficient time to validate, render and
                                 # persist the fallback when the checker is slow.
