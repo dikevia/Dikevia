@@ -897,3 +897,20 @@ def test_negative_status_correction_is_not_overridden_by_inherited_positive_stat
     assert context.is_followup is True
     assert "Contexte de statut déclaré précédemment" not in context.question
     assert qualification["agent_status"] == "NOT_SPECIFIED"
+def test_hypothetical_status_in_a_followup_is_not_an_asserted_personal_fact():
+    from app.legal_qualification import build_legal_conversation_state, qualify_legal_question
+
+    question = "Et si je suis contractuel ?"
+    assert qualify_legal_question(question)["agent_status"] == "NOT_SPECIFIED"
+    assert qualify_legal_question(question)["hypothetical_agent_status"] == "CONTRACTUEL_EXPLICIT"
+    assert build_legal_conversation_state(question)["agent_status_declare"] is None
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("Je suis en cat. B et je travaille dans une mairie.", {"categorie": "B", "type_employeur_declare": "mairie"}),
+    ("Je relève de catégorie C.", {"categorie": "C"}),
+    ("Si je suis en cat. B, la règle change ?", {}),
+    ("Mon collègue est en catégorie A et travaille à la mairie.", {}),
+])
+def test_agent_entities_require_an_explicit_declaration(question, expected):
+    assert qualify_legal_question(question)["entites_agent_declarees"] == expected

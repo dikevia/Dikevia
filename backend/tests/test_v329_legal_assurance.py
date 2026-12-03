@@ -1223,3 +1223,11 @@ def test_structured_condition_is_included_in_the_proposition_checked_against_the
         "claim_2:unsupported_numeric_or_date_detail",
         "claim_3:quote_not_exactly_found_in_source",
     ]
+def test_linked_legal_conclusion_requires_each_independent_documentary_premise():
+    from app.legal_assurance import retain_claim_dependencies
+
+    independent = {"claim_index": 0, "source_id": "SOURCE_A"}
+    conclusion = {"claim_index": 2, "source_id": "SOURCE_B", "depends_on": [0]}
+    other = {"claim_index": 3, "source_id": "SOURCE_C"}
+    assert retain_claim_dependencies([independent, conclusion, other]) == [independent, conclusion, other]
+    assert retain_claim_dependencies([conclusion, other]) == [other]

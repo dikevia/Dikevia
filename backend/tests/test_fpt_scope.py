@@ -822,3 +822,20 @@ def test_dated_91_875_is_territorial_despite_the_state_comparator():
     ):
         result = classify_public_service_scope({**decree, **changed})
         assert result.get("claim_eligible") is not True
+def test_complementary_legal_axis_keeps_direct_regulation_without_accepting_incidental_mention():
+    from app.orchestrator import _source_relevant_to_any_research_axis
+
+    queries = ["heures supplémentaires IHTS", "temps non complet heures complémentaires IHTS décret 2020-592"]
+    regulation = {
+        "source_type": "LEGIFRANCE_LODA",
+        "official_number": "2020-592",
+        "title": "Décret relatif aux heures complémentaires des agents à temps non complet",
+        "text": "Dispositions relatives aux heures complémentaires des agents à temps non complet des collectivités territoriales.",
+    }
+    incidental = {
+        "source_type": "LEGIFRANCE_API",
+        "title": "Article relatif aux astreintes et au télétravail",
+        "text": "Voir le décret 2020-592 cité dans la note de bas de page.",
+    }
+    assert _source_relevant_to_any_research_axis(queries, regulation)
+    assert not _source_relevant_to_any_research_axis(queries, incidental)

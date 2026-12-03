@@ -60,6 +60,34 @@ _EXPLICIT_STATUS_DECLARATION = re.compile(
     re.IGNORECASE,
 )
 
+def _hypothetical_turn(question: str) -> bool:
+    return bool(re.match(r"^(?:et )?(?:si|a supposer que|dans l hypothese ou)\b", _fold(question)))
+
+
+def _declared_status(question: str):
+    return None if _hypothetical_turn(question) else _EXPLICIT_STATUS_DECLARATION.search(question)
+
+
+def _declared_agent_entities(question: str) -> dict[str, str]:
+    """Extract routing hints only from explicit first-person clauses."""
+    if _hypothetical_turn(question):
+        return {}
+    folded = _fold(question)
+    entities = {}
+    category = re.search(
+        r"\b(?:je suis|je releve|mon emploi est) (?:un agent )?(?:(?:en|de) )?cat\s*(?:egorie\s*)?([abc])\b",
+        folded,
+    )
+    if category:
+        entities["categorie"] = category.group(1).upper()
+    employer = re.search(
+        r"\bje travaille (?:pour|a|dans) (?:la|le|une|un) (mairie|commune|departement|region|epci)\b",
+        folded,
+    )
+    if employer:
+        entities["type_employeur_declare"] = employer.group(1)
+    return entities
+
 
 _CONTEXTUAL_FOLLOWUP = re.compile(
     r"^(?:"
@@ -110,6 +138,8 @@ class ContextualResearchContext:
 
 
 def _explicit_working_time_declaration(question: str) -> str | None:
+    if _hypothetical_turn(question):
+        return None
     folded = _fold(str(question or ""))
     if re.search(r"\b(?:emploi\s+)?(?:a\s+)?temps\s+non\s+complet\b", folded):
         return "temps non complet"
@@ -170,9 +200,9 @@ def build_contextual_research_context(
                 if str(item).strip()
             ]
             contextual = f"{current[:5000]}\nContexte antérieur de la situation : {prior[:1200]}"
-            if not _EXPLICIT_STATUS_DECLARATION.search(current):
+            if not _declared_status(current):
                 for earlier_question in reversed(prior_questions):
-                    declaration = _EXPLICIT_STATUS_DECLARATION.search(earlier_question)
+                    declaration = _declared_status(earlier_question)
                     if declaration:
                         contextual += (
                             "\nContexte de statut déclaré précédemment : "
@@ -216,9 +246,9 @@ def build_contextual_research_context(
         if current_topics and prior_topics and current_topics.isdisjoint(prior_topics):
             return ContextualResearchContext(question=current[:5000], is_followup=False)
         contextual = f"{current[:5000]}\n{prior[:1200]}"
-        if not _EXPLICIT_STATUS_DECLARATION.search(current):
+        if not _declared_status(current):
             for earlier_question in reversed(prior_questions):
-                declaration = _EXPLICIT_STATUS_DECLARATION.search(earlier_question)
+                declaration = _declared_status(earlier_question)
                 if declaration:
                     contextual += (
                         "\nContexte de statut déclaré précédemment : "
@@ -277,9 +307,9 @@ def build_contextual_research_context(
         contextual = f"{current[:5000]}\n{prior[:1200]}"
         # Retain a first-person status declared in an earlier user turn across
         # a genuine follow-up, unless the current turn declares a new status.
-        if not _EXPLICIT_STATUS_DECLARATION.search(current):
+        if not _declared_status(current):
             for earlier_question in reversed(prior_questions):
-                declaration = _EXPLICIT_STATUS_DECLARATION.search(earlier_question)
+                declaration = _declared_status(earlier_question)
                 if declaration:
                     contextual += (
                         "\nContexte de statut déclaré précédemment : "
@@ -472,7 +502,7 @@ def qualify_legal_question(
     current_line = current_lines[0] if current_lines else ""
     # Only the contextualizer may add this dedicated line, based on an
     # explicit first-person declaration in a previous user turn.
-    if not _EXPLICIT_STATUS_DECLARATION.search(current_line):
+    if not _hypothetical_turn(current_line) and not _declared_status(current_line):
         inherited_status = next((
             line.split(":", 1)[1].strip()
             for line in current_lines[1:]
@@ -601,7 +631,8 @@ def qualify_legal_question(
     else:
         agent_working_time_status = "NOT_SPECIFIED"
 
-    explicit_self_versant = _explicit_self_versant(question)
+    hypothetical = _hypothetical_turn(current_line)
+    explicit_self_versant = None if hypothetical else _explicit_self_versant(question)
     scope_mismatch_versant = (
         explicit_self_versant
         if explicit_self_versant and explicit_self_versant != public_service
@@ -624,8 +655,10 @@ def qualify_legal_question(
         "explicit_self_versant_mismatch": scope_mismatch_versant,
         "topic": topic,
         "topics": matched_topics,
-        "agent_status": status,
-        "agent_working_time_status": agent_working_time_status,
+        "agent_status": "NOT_SPECIFIED" if hypothetical else status,
+        **({"hypothetical_agent_status": status} if hypothetical and status != "NOT_SPECIFIED" else {}),
+        "agent_working_time_status": "NOT_SPECIFIED" if hypothetical else agent_working_time_status,
+        "entites_agent_declarees": _declared_agent_entities(current_lines[0] if current_lines else ""),
         "public_service": public_service,
         "employer_document_scope": (
             "LOCAL_EMPLOYER_SELECTED" if public_service == "FPT" and local_employer_selected else "NATIONAL_CORPUS_ONLY"
@@ -701,6 +734,8 @@ def build_legal_conversation_state(
     contract_declaration = None
     for record in reversed(records):
         content = str(record.get("content") or "")
+        if _hypothetical_turn(content):
+            continue
         if status_declaration is None:
             match = re.search(
                 r"\bje ne suis (?:plus|pas|jamais) "
@@ -708,7 +743,7 @@ def build_legal_conversation_state(
                 r"stagiaires?|titulaires?|fonctionnaires?)\b",
                 content,
                 re.IGNORECASE,
-            ) or _EXPLICIT_STATUS_DECLARATION.search(content)
+            ) or _declared_status(content)
             if match:
                 status_declaration = match.group(0)[:180]
         if working_time_declaration is None:

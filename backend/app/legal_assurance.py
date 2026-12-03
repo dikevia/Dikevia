@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from collections import Counter
 from datetime import date
 from typing import Any
 
@@ -889,6 +890,18 @@ def prepare_claim_sources(source_records, public_service: str):
     return eligible_by_id, temporal_reservations
 
 
+def retain_claim_dependencies(claims: list[dict]) -> list[dict]:
+    """Keep only conclusions whose earlier premises survived this stage."""
+    retained = []
+    confirmed_indices = set()
+    for claim in claims:
+        if set(claim.get("depends_on", ())) <= confirmed_indices:
+            retained.append(claim)
+            if "claim_index" in claim:
+                confirmed_indices.add(claim["claim_index"])
+    return retained
+
+
 def validate_claim_evidence(
     payload: Any, sources: list[dict[str, Any]], required_axes: list[str] | None = None,
     facts_period: dict[str, Any] | None = None, public_service: str = "FPT",
@@ -922,6 +935,11 @@ def validate_claim_evidence(
         }
 
     eligible_by_id, temporal_reservations = prepare_claim_sources(source_records, public_service)
+    offered_ids = Counter(
+        source["source_id"] for source in source_records
+        if isinstance(source, dict) and isinstance(source.get("source_id"), str)
+    )
+    source_binding_rejections = Counter()
 
     validated: list[dict[str, str]] = []
     invalid: list[str] = []
@@ -963,7 +981,12 @@ def validate_claim_evidence(
             invalid.append(f"claim_{index}:invalid_quote")
             continue
         matching_sources = eligible_by_id.get(source_id, [])
-        if len(matching_sources) != 1:
+        offered_count = offered_ids[source_id]
+        if offered_count != 1 or len(matching_sources) != 1:
+            source_binding_rejections[
+                "unknown_id" if offered_count == 0 else
+                "ambiguous_id" if offered_count > 1 else "ineligible_source"
+            ] += 1
             invalid.append(f"claim_{index}:source_missing_ineligible_or_ambiguous")
             continue
         # In compound questions, a source must be deterministically associated
@@ -1035,13 +1058,37 @@ def validate_claim_evidence(
         source_reference = source.get("article") or source.get("official_number") or source.get("case_number")
         if source_reference and str(source_reference).casefold() not in source_title.casefold():
             source_title = f"{source_title} — réf. {source_reference}"
+        dependencies = item.get("depends_on", [])
+        if not isinstance(dependencies, list) or len(dependencies) > 3 or any(
+            type(position) is not int or not 0 <= position < index for position in dependencies
+        ) or len(set(dependencies)) != len(dependencies):
+            invalid.append(f"claim_{index}:invalid_evidence_dependencies")
+            continue
+        earlier = {claim["claim_index"]: claim for claim in validated}
+        premises = [earlier[position] for position in dependencies if position in earlier]
+        if dependencies and (
+            len(premises) != len(dependencies)
+            or all(premise["source_id"] == source_id for premise in premises)
+            or any(premise.get("condition") not in (None, condition) for premise in premises)
+        ):
+            invalid.append(f"claim_{index}:missing_or_incompatible_evidence_dependency")
+            continue
         validated.append({
+            "claim_index": index,
             "text": " ".join(claim_text.split()),
             "source_id": source_id,
             "source_title": source_title[:300],
             "quote": " ".join(quote.split()),
             **({"condition": condition} if condition is not None else {}),
             **({"axis": axis} if required_axes else {}),
+            **({
+                "depends_on": dependencies,
+                "premise_source_ids": list(dict.fromkeys(
+                    identifier for premise in premises
+                    for identifier in (premise["source_id"], *premise.get("premise_source_ids", ()))
+                    if identifier != source_id
+                )),
+            } if dependencies else {}),
         })
 
     uncovered_axes: list[str] = []
@@ -1125,6 +1172,7 @@ def validate_claim_evidence(
         "partial": bool(invalid or uncovered_axes),
         "claims": validated,
         "invalid_claims": invalid,
+        "source_binding_rejections": dict(source_binding_rejections),
         "claim_count": len(validated),
         "uncovered_axes": uncovered_axes,
         "axis_coverage": axis_coverage,

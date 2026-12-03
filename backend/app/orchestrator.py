@@ -18,14 +18,14 @@ from .cross_encoder_reranker import (
 )
 from .cgfp import get_cgfp_article
 from .cgfp_relevance import search_cgfp
-from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
+from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .evidence_text import normalize_evidence_text
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id
-from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, validate_answer_citations, validate_claim_evidence
+from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .personal_documents import search_personal_document_hits
 from .article_lookup import missing_direct_article_reference
@@ -107,7 +107,10 @@ def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
                 text, flags=re.IGNORECASE,
             ))
             prefix = "Hypothèse conditionnelle — " if conditional else ""
-            current_parts.append(f"{prefix}{text} [source:{source_id}]")
+            markers = " ".join(
+                f"[source:{identifier}]" for identifier in (source_id, *claim.get("premise_source_ids", ()))
+            )
+            current_parts.append(f"{prefix}{text} {markers}")
     if current_parts:
         paragraphs.append(" ".join(current_parts))
     return "\n\n".join(paragraphs).strip(), unique_sources
@@ -1616,6 +1619,12 @@ def _source_relevant_to_any_research_axis(
     """Require topic relevance while preserving independent axes in compound questions."""
     queries = [query for query in research_queries if isinstance(query, str) and query.strip()]
     topic_evidence = topic_evidence or SourceTopicEvidence(source)
+    if str(target_versant).upper() == "FPT" and any(
+        is_complementary_working_time_authority(query, source)
+        and is_topic_relevant_source(query, source, target_versant=target_versant, topic_evidence=topic_evidence)
+        for query in queries
+    ):
+        return True
     ihts_queries = [query for query in queries if is_ihts_question(query)]
     # A genuinely independent, topic-specific axis may keep its own evidence
     # even when the same user request also contains an IHTS question.
@@ -4145,6 +4154,11 @@ class LegalOrchestrator:
                                 coverage["status"] for coverage in claim_validation.get("axis_coverage", [])
                             ).items())),
                         )
+                        if claim_validation.get("source_binding_rejections"):
+                            logger.warning(
+                                "JURIS_CLAIM_SOURCE_BINDING request_id=%s counts=%s",
+                                request_id, claim_validation["source_binding_rejections"],
+                            )
                         for reservation in claim_validation.get("temporal_reservations", []):
                             title = str(reservation.get("source_title") or "Source juridique")
                             reason = str(reservation.get("reason") or "Applicabilité temporelle non démontrée.")
@@ -4185,10 +4199,10 @@ class LegalOrchestrator:
                             if claims_to_verify else set()
                         )
                         if citation_issues:
-                            claims_to_verify = [
+                            claims_to_verify = retain_claim_dependencies([
                                 claim for claim in claims_to_verify
                                 if _answer_citations_grounded(_render_integrated_claims([claim])[0], claim_sources, validated_claims=[claim])
-                            ]
+                            ])
                         precheck_rejected = len(claim_validation["claims"]) - len(claims_to_verify)
                         if precheck_rejected:
                             logger.warning(
@@ -4274,7 +4288,7 @@ class LegalOrchestrator:
                                     "La réponse IA a été bloquée : aucune proposition n'a passé le contrôle contradictoire de son appui documentaire. Aucune conclusion n'est formulée.",
                                 )
                             else:
-                                claims = (
+                                claims = retain_claim_dependencies(
                                     claims_to_verify
                                     if entailment_validation.get("valid")
                                     else [
@@ -4297,10 +4311,10 @@ class LegalOrchestrator:
                                 integrated_answer, unique_sources = _render_integrated_claims(claims)
                                 grounded_claims = claims
                                 if not _answer_citations_grounded(integrated_answer, claim_sources, validated_claims=claims):
-                                    grounded_claims = [
+                                    grounded_claims = retain_claim_dependencies([
                                         claim for claim in claims
                                         if _answer_citations_grounded(_render_integrated_claims([claim])[0], claim_sources, validated_claims=[claim])
-                                    ]
+                                    ])
                                     integrated_answer, unique_sources = _render_integrated_claims(grounded_claims)
                                 rejected_citations = len(claims) - len(grounded_claims)
                                 logger.warning(

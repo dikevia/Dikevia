@@ -639,6 +639,21 @@ def is_ihts_question(question: str) -> bool:
     return any(_fold(marker) in folded_question for marker in _IHTS_QUERY_MARKERS)
 
 
+def is_complementary_working_time_authority(question: str, source: dict[str, Any]) -> bool:
+    """Keep distinct legal layers when the query explicitly calls for them."""
+    if source.get("source_type") != "LEGIFRANCE_LODA":
+        return False
+    number = _fold(str(source.get("official_number") or ""))
+    query = _fold(question)
+    if number == "2020 592":
+        return bool(re.search(r"\b(?:temps non complet|heures complementaires)\b", query))
+    if number == "68 1250":
+        return bool(re.search(r"\b(?:prescription|creance|creances)\b", query))
+    if number in {"2001 623", "2000 815"}:
+        return bool(re.search(r"\b(?:cycles?|annualisation|compteur)\b", query))
+    return False
+
+
 def is_ihts_relevant_source(
     question: str, source: dict[str, Any], target_versant: str = "FPT",
 ) -> bool:

@@ -1169,10 +1169,17 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 "Ne déduis aucun droit individuel d'une source dont le champ ou la version est incompatible. "
                 "Pour chaque proposition, choisis d'abord un extrait qui démontre la règle. Utilise uniquement une source avec "
                 "admissible_pour_citation vrai. Renseigne axis avec un identifiant présent dans axes_citables et lis le libellé "
-                "correspondant dans libelles_axes_recherche. Sans axe imposé, laisse axis vide. Recopie un seul passage continu "
+                "correspondant dans libelles_axes_recherche. Dans source_id, recopie identifiant_source, jamais l'identifiant officiel "
+                "d'origine ni une référence trouvée dans le texte. Dans text, laisse l'application afficher la référence de la source. "
+                "Sans axe imposé, laisse axis vide. Recopie un seul passage continu "
                 "de l'extrait affiché, sans crochets ajoutés ni points de suspension. Sépare règle, conséquence et démarche "
                 "lorsqu'elles reposent sur des preuves différentes. Donne la conséquence et toute démarche qui découle du texte, "
                 "en distinguant ce qui est établi des conditions à vérifier."
+                " Pour rapprocher plusieurs textes, formule chaque prémisse utile dans sa propre proposition avec sa preuve. "
+                "Si une conclusion dépend de ces prémisses et s'appuie aussi sur un autre texte applicable, ajoute à cette conclusion "
+                "le champ facultatif depends_on avec au plus trois positions antérieures dans claims, comptées à partir de zéro. "
+                "Explique le renvoi ou le lien qui ressort des textes. Une analogie ou un guide ne suffit pas à établir ce lien. "
+                "Pour répondre clairement, expose d'abord les propositions utiles à la décision, puis les exceptions et démarches démontrées."
             )},
             {"role": "user", "content": json.dumps(redact_provider_payload({
                 "question_actuelle": redact_direct_identifiers(question), "employeur": employer, "date_de_reference_pour_la_recherche": facts_date,
@@ -1602,6 +1609,7 @@ def validate_entailment_verdicts(payload, claims, sources):
             source_by_id.setdefault(source_id, []).append(source)
 
     supported_claim_indices = []
+    supported_original_indices = set()
     for index, claim in enumerate(claims):
         invalid_count_before = len(invalid)
         verdict = verdict_by_index.get(index)
@@ -1651,7 +1659,11 @@ def validate_entailment_verdicts(payload, claims, sources):
         if missing_numbers or missing_dates:
             invalid.append(f"verdict_{index}:support_quote_missing_claim_facts")
         if len(invalid) == invalid_count_before:
-            supported_claim_indices.append(index)
+            if not set(claim.get("depends_on", ())) <= supported_original_indices:
+                invalid.append(f"verdict_{index}:unsupported_evidence_dependency")
+            else:
+                supported_claim_indices.append(index)
+                supported_original_indices.add(claim.get("claim_index", index))
     return {
         "valid": not invalid,
         "invalid": invalid,
@@ -1681,10 +1693,19 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
         if isinstance(source_id, str):
             source_by_id.setdefault(source_id, []).append(source)
     encode_ids, decode_ids = _document_wire_aliases(source_by_id)
+    original_to_wire_indices = {
+        claim.get("claim_index", index): index for index, claim in enumerate(claims)
+    }
     source_evidence = {}
     items_to_verify = []
     for index, claim in enumerate(claims):
         claim_source_id = claim.get("source_id")
+        dependencies = claim.get("depends_on", [])
+        if not isinstance(dependencies, list) or any(
+            type(position) is not int or original_to_wire_indices.get(position, index) >= index
+            for position in dependencies
+        ):
+            return {"valid": False, "invalid": [f"claim_{index}:invalid_evidence_dependencies"]}
         if not isinstance(claim_source_id, str) or not claim_source_id:
             return {"valid": False, "invalid": [f"claim_{index}:invalid_source_id"]}
         if claim_source_id not in source_evidence:
@@ -1739,6 +1760,8 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
             "candidate_exact_quote": claim.get("quote"),
             **({"condition": claim["condition"]} if claim.get("condition") else {}),
             **({"research_axis": claim["axis"]} if claim.get("axis") else {}),
+            **({"depends_on": [original_to_wire_indices[position] for position in dependencies]}
+               if dependencies else {}),
         })
     verifier_input = {
         "question_actuelle": redact_direct_identifiers(question),
@@ -1751,7 +1774,14 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
         "model": settings.ai_model,
         "temperature": 0,
         "messages": [
-            {"role": "system", "content": ENTAILMENT_SYSTEM_PROMPT},
+            {"role": "system", "content": ENTAILMENT_SYSTEM_PROMPT + (
+                "\nPour une entrée avec depends_on, vérifie aussi le lien juridique entre son passage et les propositions "
+                "antérieures indexées. Seuls leurs passages expressément cités peuvent compléter le passage principal. "
+                "Vérifie le renvoi, le champ, la compatibilité des versions et la conséquence juridique commune. "
+                "Une source de contexte ou une proximité de vocabulaire ne suffit pas. Si une prémisse ou le lien manque, "
+                "réponds INSUFFICIENT. Le champ support_quote reste une citation exacte de la source principale."
+                if any(item.get("depends_on") for item in items_to_verify) else ""
+            )},
             {"role": "user", "content": json.dumps(redact_provider_payload(verifier_input), ensure_ascii=False)},
         ],
     }

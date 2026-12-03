@@ -241,6 +241,43 @@ def test_claim_evidence_requires_exact_quote_from_the_exact_eligible_source():
     assert result["claim_count"] == 1
 
 
+@pytest.mark.parametrize("premise_supported", [True, False])
+def test_multisource_conclusion_requires_each_exact_and_independently_verified_passage(premise_supported):
+    from app.ai_provider import validate_entailment_verdicts
+    from app.legal_assurance import validate_claim_evidence
+    from app.orchestrator import _render_integrated_claims
+
+    evidence = [
+        _claim_source(),
+        _claim_source(
+            source_id="LEGIARTI000087654321", article="L123-5",
+            text="Le repos compensateur est fixé par l'autorité compétente selon la procédure applicable.",
+            excerpt="Le repos compensateur est fixé par l'autorité compétente selon la procédure applicable.",
+        ),
+    ]
+    claims = [{
+        "text": source["excerpt"], "quote": source["excerpt"], "source_id": source["source_id"],
+        **({"depends_on": [0]} if index else {}),
+    } for index, source in enumerate(evidence)]
+    checked = validate_claim_evidence(
+        {"claims": claims}, evidence,
+        transmitted_excerpts={source["source_id"]: source["excerpt"] for source in evidence},
+    )["claims"]
+    assert len(checked) == 2
+    assert " ".join(f"[source:{source['source_id']}]" for source in reversed(evidence)) in _render_integrated_claims(checked)[0]
+    verdicts = [{
+        "claim_index": index, "source_id": claim["source_id"], "support_quote": claim["quote"],
+        "verdict": "SUPPORTED" if index or premise_supported else "INSUFFICIENT",
+    } for index, claim in enumerate(checked)]
+    result = validate_entailment_verdicts({"verdicts": verdicts}, checked, evidence)
+    if premise_supported:
+        assert result["valid"] is True
+        assert result["supported_claim_indices"] == [0, 1]
+    else:
+        assert result["supported_claim_indices"] == []
+        assert "verdict_1:unsupported_evidence_dependency" in result["invalid"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider_model", ["gemini-fallback-test", None])
 async def test_generation_replay_preserves_supported_claim_and_labels_wire_eligibility(monkeypatch, provider_model):
@@ -285,6 +322,7 @@ async def test_generation_replay_preserves_supported_claim_and_labels_wire_eligi
     checked = validate_claim_evidence(parsed, [normative, guide], [axis], transmitted_excerpts=result.transmitted_excerpts)
     assert [claim["source_id"] for claim in checked["claims"]] == [normative["source_id"]]
     assert checked["invalid_claims"] == ["claim_1:source_missing_ineligible_or_ambiguous"]
+    assert checked["source_binding_rejections"] == {"ineligible_source": 1}
 
 
 def test_later_administrative_case_law_is_interpretative_but_not_claim_evidence():
