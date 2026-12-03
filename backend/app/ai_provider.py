@@ -430,30 +430,74 @@ def _gemini_model_cooling_down(model: str | None) -> bool:
         return False
 
 
+def _gemini_quota_details(response) -> tuple[str, float | None]:
+    """Read only typed Google RPC metadata; never return free text or identifiers."""
+    import math
+
+    try:
+        payload = response.json()
+    except (ValueError, TypeError):
+        return "UNKNOWN", None
+    records = payload if isinstance(payload, list) else [payload]
+    categories: set[str] = set()
+    delays: list[float] = []
+    for record in records:
+        error = _as_mapping(_as_mapping(record).get("error"))
+        details = error.get("details")
+        if not isinstance(details, list):
+            continue
+        for detail in details:
+            detail = _as_mapping(detail)
+            kind = detail.get("@type")
+            if kind == "type.googleapis.com/google.rpc.RetryInfo":
+                value = detail.get("retryDelay")
+                if isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,9})?s", value):
+                    delay = float(value[:-1])
+                    if math.isfinite(delay) and delay > 0:
+                        delays.append(delay)
+            elif kind == "type.googleapis.com/google.rpc.QuotaFailure":
+                violations = detail.get("violations")
+                if not isinstance(violations, list):
+                    continue
+                for violation in violations:
+                    violation = _as_mapping(violation)
+                    value = violation.get("quotaValue")
+                    if str(value) == "0":
+                        categories.add("ZERO_LIMIT")
+                    quota_id = violation.get("quotaId")
+                    if isinstance(quota_id, str):
+                        folded = quota_id.casefold()
+                        if "perday" in folded:
+                            categories.add("DAILY")
+                        elif "perminute" in folded:
+                            categories.add("PER_MINUTE")
+    category = next((name for name in ("ZERO_LIMIT", "DAILY", "PER_MINUTE") if name in categories), "UNKNOWN")
+    return category, max(delays, default=None)
+
+
 def _gemini_retry_after_seconds(response) -> float:
-    """Honor valid HTTP Retry-After hints, without logging response data."""
+    """Honor valid HTTP and typed RPC retry hints without logging response data."""
     from datetime import datetime, timezone
     from email.utils import parsedate_to_datetime
     import math
 
     header = response.headers.get("Retry-After", "").strip()
-    if not header:
-        return 60.0
-    try:
-        delay = float(header)
-    except ValueError:
+    delay = 0.0
+    if header:
         try:
-            target = parsedate_to_datetime(header)
-            if target.tzinfo is None:
-                target = target.replace(tzinfo=timezone.utc)
-            delay = (target - datetime.now(timezone.utc)).total_seconds()
-        except (ValueError, TypeError, OverflowError):
-            return 60.0
+            delay = float(header)
+        except ValueError:
+            try:
+                target = parsedate_to_datetime(header)
+                if target.tzinfo is None:
+                    target = target.replace(tzinfo=timezone.utc)
+                delay = (target - datetime.now(timezone.utc)).total_seconds()
+            except (ValueError, TypeError, OverflowError):
+                delay = 0.0
     if not math.isfinite(delay) or delay <= 0:
-        return 60.0
-    # Keep a process-local bounded circuit breaker; do not retry sooner than
-    # the existing default, and allow daily quota-reset hints.
-    return min(86400.0, max(60.0, delay))
+        delay = 0.0
+    _, rpc_delay = _gemini_quota_details(response)
+    return min(86400.0, max(60.0, delay, rpc_delay or 0.0))
 
 
 async def _post_chat_completion(client, url: str, *, headers: dict, payload: dict, budget_seconds: float = 6.0,
@@ -547,7 +591,9 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 break
             if response.status_code == 429:
                 if _is_gemini_provider() and model:
+                    quota_kind, _ = _gemini_quota_details(response)
                     cooldown_seconds = _gemini_retry_after_seconds(response)
+                    logger.warning("AI_PROVIDER_QUOTA_KIND provider=gemini model=%s kind=%s", model, quota_kind)
                     cooldown_until = time.monotonic() + cooldown_seconds
                     logger.warning("AI_PROVIDER_RATE_LIMIT provider=gemini model=%s cooldown_seconds=%d optional=%s",
                                    model, round(cooldown_seconds), reserve_fallback_for_answer)
