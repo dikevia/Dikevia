@@ -3,6 +3,7 @@ package fr.dikevia.commercial.core.api
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Color
+import android.os.Build
 import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -25,7 +26,16 @@ internal data class NativeEmbeddingAttempt(
     val readinessMs: Long?,
     val pageAttempts: Int,
     val pageHttpStatus: Int?,
+    val failureCode: FailureCode?,
+    val webViewMajor: Int?,
 ) {
+    enum class FailureCode {
+        WASM_UNAVAILABLE, WASM_INITIALIZATION, TOKENIZER_DOWNLOAD, TOKENIZER_INITIALIZATION,
+        MODEL_DOWNLOAD, ASSET_DOWNLOAD, ONNX_INITIALIZATION, MODEL_INITIALIZATION_FAILED,
+        WARMUP_INFERENCE, WARMUP_INVALID_VECTOR, CSP_BLOCKED, WARMUP_TIMEOUT,
+        WORKER_LOAD_FAILED, WORKER_START_FAILED, MODEL_RUNTIME_FAILED,
+    }
+
     enum class Status { ENCODED, NOT_INITIALIZED, PAGE_NETWORK, PAGE_HTTP, MODEL_FAILED, ENCODING_FAILED, ENCODING_TIMEOUT, INTERRUPTED }
 
     fun diagnostics() = JSONObject()
@@ -34,6 +44,8 @@ internal data class NativeEmbeddingAttempt(
         .put("readiness_ms", readinessMs ?: JSONObject.NULL)
         .put("page_attempts", pageAttempts)
         .put("page_http_status", pageHttpStatus ?: JSONObject.NULL)
+        .put("failure_code", failureCode?.name ?: JSONObject.NULL)
+        .put("webview_major", webViewMajor ?: JSONObject.NULL)
 }
 
 /**
@@ -66,6 +78,10 @@ class NativeQueryEmbeddingRuntime(
     @Volatile private var retryScheduled = false
     @Volatile private var pageAttempts = 1
     @Volatile private var pageHttpStatus: Int? = null
+    @Volatile private var failureCode: NativeEmbeddingAttempt.FailureCode? = null
+    private val webViewMajor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull()
+    } else null
     private var bridgeUrl = "$origin/static/native-embedding.html?attempt=1"
     @Volatile private var pageReady = false
     @Volatile private var runtimeDisabled = false
@@ -127,10 +143,21 @@ class NativeQueryEmbeddingRuntime(
     }
 
     @Throws(InterruptedException::class)
-    fun awaitReadyBlocking(): Boolean = try {
-        readiness.get(45, TimeUnit.SECONDS)
-    } catch (_: java.util.concurrent.TimeoutException) {
-        false
+    internal fun benchmarkPreflight(): NativeEmbeddingAttempt {
+        val waitStarted = SystemClock.elapsedRealtime()
+        try {
+            // The page can retry a full 40 s model load once before reporting failure.
+            readiness.get(90, TimeUnit.SECONDS)
+        } catch (_: TimeoutException) {
+            return NativeEmbeddingAttempt(
+                null, NativeEmbeddingAttempt.Status.NOT_INITIALIZED,
+                SystemClock.elapsedRealtime() - waitStarted, readinessMs,
+                pageAttempts, pageHttpStatus, NativeEmbeddingAttempt.FailureCode.WARMUP_TIMEOUT, webViewMajor,
+            )
+        }
+        // Confirm that the real question path works across the JavaScript bridge.
+        // This is a fixed local probe. It does not go through the chat API.
+        return embedWithDiagnostics("Autotest local de recherche documentaire Dikévia.")
     }
 
     init {
@@ -152,6 +179,7 @@ class NativeQueryEmbeddingRuntime(
         fun result(status: NativeEmbeddingAttempt.Status, vector: List<Float>? = null) =
             NativeEmbeddingAttempt(
                 vector, status, SystemClock.elapsedRealtime() - start, readinessMs, pageAttempts, pageHttpStatus,
+                failureCode, webViewMajor,
             )
 
         if (disposed || runtimeDisabled || text.isBlank()) {
@@ -260,8 +288,11 @@ class NativeQueryEmbeddingRuntime(
         }
 
         @JavascriptInterface
-        fun onRuntimeError(@Suppress("UNUSED_PARAMETER") message: String) {
+        fun onRuntimeError(message: String) {
             main.post {
+                if (disposed || runtimeDisabled || retryScheduled) return@post
+                failureCode = NativeEmbeddingAttempt.FailureCode.entries.firstOrNull { it.name == message }
+                    ?: NativeEmbeddingAttempt.FailureCode.MODEL_INITIALIZATION_FAILED
                 onBridgeFailure(EmbeddingPageRetry.Failure.MODEL, NativeEmbeddingAttempt.Status.MODEL_FAILED)
             }
         }

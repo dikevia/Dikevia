@@ -96,8 +96,9 @@ def test_replay_preserves_bounded_embedding_diagnostics(replay):
     questions = json.loads(replay.DATASET.read_text(encoding="utf-8"))["cases"][:10]
     questions[0]["embedding_diagnostics"] = {
         "status": "ENCODED", "encoding_ms": 180, "readiness_ms": 5120, "page_attempts": 2,
-        "embedding": [0.5], "error": "private string",
+        "embedding": [0.5], "error": "private string", "failure_code": "CSP_BLOCKED", "webview_major": 129,
     }
     assert replay.report(questions)["cases"][0]["embedding_diagnostics"] == {
         "status": "ENCODED", "encoding_ms": 180, "readiness_ms": 5120, "page_attempts": 2,
+        "failure_code": "CSP_BLOCKED", "webview_major": 129,
     }

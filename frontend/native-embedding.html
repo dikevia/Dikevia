@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- Chromium also checks worker-src for the module worker's static imports. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2; connect-src 'self' https://cdn.jsdelivr.net https://huggingface.co https://cdn-lfs.huggingface.co https://cas-bridge.xethub.hf.co;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2; connect-src 'self' https://cdn.jsdelivr.net https://huggingface.co https://cdn-lfs.huggingface.co https://cas-bridge.xethub.hf.co https://us.aws.cdn.hf.co;">
   <title>Dikévia – moteur sémantique local</title>
 </head>
 <body>
@@ -15,21 +15,32 @@
   let attempts = 0;
   let ready = false;
   let warmupTimer;
-  function failInitialization() {
+  let cspBlocked = false;
+  const knownFailures = new Set([
+    "WASM_UNAVAILABLE", "WASM_INITIALIZATION", "TOKENIZER_DOWNLOAD", "TOKENIZER_INITIALIZATION",
+    "MODEL_DOWNLOAD", "ASSET_DOWNLOAD", "ONNX_INITIALIZATION", "MODEL_INITIALIZATION_FAILED",
+    "WARMUP_INFERENCE", "WARMUP_INVALID_VECTOR",
+  ]);
+  window.addEventListener("securitypolicyviolation", (event) => {
+    if (["worker-src", "script-src", "connect-src"].includes(event.effectiveDirective)) cspBlocked = true;
+  });
+  function failInitialization(code) {
+    const safeCode = cspBlocked ? "CSP_BLOCKED" : code;
     clearTimeout(warmupTimer);
     if (worker) worker.terminate();
     worker = null;
     if (attempts < 2) {
       setTimeout(startWorker, 750);
     } else if (window.AndroidEmbedding) {
-      window.AndroidEmbedding.onRuntimeError("MODEL_INITIALIZATION_FAILED");
+      window.AndroidEmbedding.onRuntimeError(safeCode);
     }
   }
   function startWorker() {
     attempts += 1;
+    cspBlocked = false;
     try {
     worker = new Worker("/static/legal-embedding-worker.js", { type: "module" });
-    warmupTimer = setTimeout(failInitialization, 40000);
+    warmupTimer = setTimeout(() => failInitialization("WARMUP_TIMEOUT"), 40000);
     const currentWorker = worker;
     worker.onmessage = (event) => {
       if (worker !== currentWorker) return;
@@ -40,14 +51,14 @@
         ready = true;
         window.AndroidEmbedding.onReady();
       } else if (result.type === "initialization_failed") {
-        if (!ready) failInitialization();
+        if (!ready) failInitialization(knownFailures.has(result.code) ? result.code : "MODEL_INITIALIZATION_FAILED");
       } else if (Number.isInteger(result.id)) {
         window.AndroidEmbedding.onResult(String(result.id), JSON.stringify(result));
       }
     };
     worker.onerror = (event) => {
       if (worker !== currentWorker) return;
-      if (!ready) failInitialization();
+      if (!ready) failInitialization("WORKER_LOAD_FAILED");
       else if (window.AndroidEmbedding) window.AndroidEmbedding.onRuntimeError("MODEL_RUNTIME_FAILED");
     };
     window.generateDikeviaEmbedding = (id, text) => {
@@ -58,7 +69,7 @@
     };
     worker.postMessage({ warmup: true });
     } catch (error) {
-      failInitialization();
+      failInitialization("WORKER_START_FAILED");
     }
   }
   startWorker();

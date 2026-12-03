@@ -35,7 +35,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.json.JSONObject
 
 /**
  * Native end-to-end preview: Auth0 -> organization membership -> existing chat API.
@@ -800,19 +799,30 @@ class NativePreviewActivity : FragmentActivity() {
                     "Le benchmark nécessite l'accès fondateur gratuit sur cette organisation."
                 }
                 if (!sameSession() || stopRequested.get()) return@execute
-                val campaignId = resumeCampaignId ?: benchmarkStore.createCampaign(userId, organizationId)
                 val allCases = benchmarkStore.questions()
-                val finished = benchmarkStore.readAnswers(userId, organizationId, campaignId)
-                    .map { it.getString("id") }.toMutableSet()
+                val finished = resumeCampaignId?.let { existing ->
+                    benchmarkStore.readAnswers(userId, organizationId, existing)
+                        .map { it.getString("id") }.toMutableSet()
+                } ?: mutableSetOf()
                 completed = finished.size
                 val initialCount = completed
                 runOnUiThread {
-                    if (sameSession()) benchmarkProgress = benchmarkProgress.copy(completed = initialCount)
+                    if (sameSession()) benchmarkProgress = benchmarkProgress.copy(
+                        completed = initialCount,
+                        message = "Autotest local MiniLM en cours…",
+                    )
                 }
-                if (completed < allCases.size && !stopRequested.get()) {
-                    // Model initialization is a one-time cost outside the per-question timings.
-                    queryEmbeddingRuntime?.awaitReadyBlocking()
+                if (completed < allCases.size) {
+                    val probe = queryEmbeddingRuntime?.benchmarkPreflight()
+                    if (stopRequested.get() || !sameSession()) return@execute
+                    if (probe?.vector == null) {
+                        val code = probe?.failureCode ?: probe?.status ?: "NOT_INITIALIZED"
+                        val browser = probe?.webViewMajor?.let { ", WebView $it" }.orEmpty()
+                        outcome = "Autotest MiniLM échoué ($code$browser). Aucune question juridique envoyée."
+                        return@execute
+                    }
                 }
+                val campaignId = resumeCampaignId ?: benchmarkStore.createCampaign(userId, organizationId)
                 for (case in allCases) {
                     if (stopRequested.get() || !sameSession()) {
                         outcome = "Arrêt demandé. Reprise possible sur les questions restantes."
@@ -828,12 +838,16 @@ class NativePreviewActivity : FragmentActivity() {
                     }
                     val started = SystemClock.elapsedRealtime()
                     // Use the identical local semantic encoder as normal chat.
-                    // Failed embeddings fall back explicitly to lexical search,
-                    // without creating a fake vector or changing legal evidence.
+                    // Do not mix a client-side lexical fallback into a hybrid campaign.
                     val embeddingAttempt = queryEmbeddingRuntime?.embedWithDiagnostics(case.question)
                     val benchmarkEmbedding = embeddingAttempt?.vector
                     if (stopRequested.get() || !sameSession()) {
                         outcome = "Arrêt demandé avant l'appel à Juris."
+                        break
+                    }
+                    if (embeddingAttempt == null || benchmarkEmbedding == null) {
+                        val code = embeddingAttempt?.failureCode ?: embeddingAttempt?.status ?: "NOT_INITIALIZED"
+                        outcome = "MiniLM indisponible ($code). Campagne interrompue, reprise possible."
                         break
                     }
                     val response = try {
@@ -852,12 +866,8 @@ class NativePreviewActivity : FragmentActivity() {
                     // Preserve the actual retrieval path used in the test:
                     // a benchmark must not silently count lexical fallback as
                     // a successful hybrid retrieval.
-                    response.put("embedding_diagnostics", embeddingAttempt?.diagnostics() ?: JSONObject()
-                        .put("status", "NOT_INITIALIZED"))
-                    response.put(
-                        "benchmark_retrieval_mode",
-                        if (benchmarkEmbedding != null) "HYBRID_REQUESTED" else "LEXICAL_FALLBACK"
-                    )
+                    response.put("embedding_diagnostics", embeddingAttempt.diagnostics())
+                    response.put("benchmark_retrieval_mode", "HYBRID_REQUESTED")
                     // A logout or organisation switch invalidates all further
                     // local writes, even if an in-flight API call just finished.
                     if (!sameSession()) {

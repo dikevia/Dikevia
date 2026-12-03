@@ -183,6 +183,15 @@ class NativeFptBenchmark(
         }
         val httpStatus = raw.opt("page_http_status")
         if (httpStatus is Int && httpStatus in 100..599) diagnostic.put("page_http_status", httpStatus)
+        val webViewMajor = raw.opt("webview_major")
+        if (webViewMajor is Int && webViewMajor in 1..999) diagnostic.put("webview_major", webViewMajor)
+        val failureCode = raw.optString("failure_code")
+        if (failureCode in setOf(
+            "WASM_UNAVAILABLE", "WASM_INITIALIZATION", "TOKENIZER_DOWNLOAD", "TOKENIZER_INITIALIZATION",
+            "MODEL_DOWNLOAD", "ASSET_DOWNLOAD", "ONNX_INITIALIZATION", "MODEL_INITIALIZATION_FAILED",
+            "WARMUP_INFERENCE", "WARMUP_INVALID_VECTOR", "CSP_BLOCKED", "WARMUP_TIMEOUT",
+            "WORKER_LOAD_FAILED", "WORKER_START_FAILED", "MODEL_RUNTIME_FAILED",
+        )) diagnostic.put("failure_code", failureCode)
         return diagnostic
     }
 

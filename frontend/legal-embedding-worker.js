@@ -2,7 +2,9 @@
 import { env, pipeline } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2";
 
 env.allowLocalModels = false;
-env.useBrowserCache = true;
+// Some WebViews expose no CacheStorage. Transformers.js treats forcing the
+// absent API as a fatal model-loading error.
+env.useBrowserCache = typeof globalThis.caches !== "undefined";
 if (env.backends?.onnx?.wasm) {
   env.backends.onnx.wasm.numThreads = 1;
   // Already in a dedicated worker: avoid a nested blob proxy worker under CSP.
@@ -23,6 +25,19 @@ function getExtractor() {
       });
   }
   return extractorPromise;
+}
+
+function initializationErrorCode(error) {
+  const message = String(error?.message || error || "");
+  if (/webassembly|\bwasm\b|no available backend/i.test(message)) return "WASM_INITIALIZATION";
+  const download = /fetch|network|HTTP|locate file|could not load|download|404|403/i.test(message);
+  if (/tokenizer|sentencepiece|unigram/i.test(message)) {
+    return download ? "TOKENIZER_DOWNLOAD" : "TOKENIZER_INITIALIZATION";
+  }
+  if (/\.onnx\b/i.test(message) && download) return "MODEL_DOWNLOAD";
+  if (download) return "ASSET_DOWNLOAD";
+  if (/onnx|session/i.test(message)) return "ONNX_INITIALIZATION";
+  return "MODEL_INITIALIZATION_FAILED";
 }
 
 function splitForEmbedding(value) {
@@ -66,15 +81,23 @@ function normalizedMean(vectors) {
 self.onmessage = async (event) => {
   const { id, text, warmup } = event.data || {};
   if (warmup === true) {
+    if (typeof WebAssembly !== "object") {
+      self.postMessage({ type: "initialization_failed", code: "WASM_UNAVAILABLE" });
+      return;
+    }
+    let stage = "initialize";
     try {
       const extractor = await getExtractor();
-      // A loaded pipeline alone does not demonstrate that WASM inference works.
-      // Use synthetic text only; no user information is sent or retained.
+      // Use synthetic text only; readiness requires a real WASM inference.
+      stage = "infer";
       const output = await extractor("Initialisation du moteur sémantique.", { pooling: "mean", normalize: false });
+      stage = "validate";
       normalizedMean([Array.from(output.data, Number)]);
       self.postMessage({ type: "ready" });
-    } catch {
-      self.postMessage({ type: "initialization_failed" });
+    } catch (error) {
+      const code = stage === "initialize" ? initializationErrorCode(error)
+        : stage === "infer" ? "WARMUP_INFERENCE" : "WARMUP_INVALID_VECTOR";
+      self.postMessage({ type: "initialization_failed", code });
     }
     return;
   }

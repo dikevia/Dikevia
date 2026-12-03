@@ -116,8 +116,12 @@ def test_native_benchmark_sends_same_embedding_as_normal_chat_and_exports_mode()
     for statement in contract:
         assert statement in benchmark_method
         assert statement in normal_method
-    assert '"HYBRID_REQUESTED" else "LEXICAL_FALLBACK"' in activity
-    assert 'awaitReadyBlocking()' in activity
+    campaign = activity.split("val probe = queryEmbeddingRuntime?.benchmarkPreflight()", 1)[1]
+    assert campaign.index("probe?.vector == null") < campaign.index("benchmarkStore.createCampaign")
+    assert campaign.index("benchmarkEmbedding == null") < campaign.index("api.askBenchmark(")
+    assert 'response.put("benchmark_retrieval_mode", "HYBRID_REQUESTED")' in campaign
+    assert 'return embedWithDiagnostics("Autotest local de recherche documentaire Dikévia.")' in runtime
+    assert '0.99..1.01' in runtime and 'array.length() != 384' in runtime
     assert 'response.optString("retrieval_mode")' in store
     assert 'response.opt("deadline_exceeded") as? Boolean' in store
     assert 'mapOf("legacy-v1" to 1, "legacy-v2" to 2)' in store

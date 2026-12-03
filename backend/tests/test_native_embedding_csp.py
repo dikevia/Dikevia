@@ -36,6 +36,7 @@ def test_native_embedding_csp_allows_only_the_pinned_remote_worker_module():
     )
     assert set(policy.directives["worker-src"]) == {"'self'", imports[0]}
     assert policy.directives["default-src"] == ["'none'"]
+    assert "https://us.aws.cdn.hf.co" in policy.directives["connect-src"]
 
 
 def test_embedding_worker_uses_single_thread_wasm_and_real_warmup():
@@ -70,7 +71,7 @@ function scenario() {
     postMessage(message) { this.messages.push(message); }
     terminate() { this.terminated = true; }
   }
-  const window = { AndroidEmbedding: {
+  const window = { addEventListener: (type, callback) => { window.onCsp = callback; }, AndroidEmbedding: {
     onReady: () => events.push("ready"),
     onRuntimeError: reason => events.push(reason),
     onResult: (id, payload) => events.push([id, JSON.parse(payload)])
@@ -111,9 +112,62 @@ function scenario() {
   fire(40000);
   assert.equal(workers.length, 2);
   assert.ok(workers.every(w => w.terminated));
-  assert.deepEqual(events, ["MODEL_INITIALIZATION_FAILED"]);
+  assert.deepEqual(events, ["WARMUP_TIMEOUT"]);
+}
+{
+  const {workers, events, fire} = scenario();
+  workers[0].onmessage({data: {type:"initialization_failed",code:"TOKENIZER_DOWNLOAD"}});
+  fire(750);
+  workers[1].onmessage({data: {type:"initialization_failed",code:"TOKENIZER_DOWNLOAD"}});
+  assert.deepEqual(events, ["TOKENIZER_DOWNLOAD"]);
+}
+{
+  const {workers, events, fire, window} = scenario();
+  workers[0].onerror({});
+  fire(750);
+  window.onCsp({effectiveDirective:"connect-src"});
+  workers[1].onerror({});
+  assert.deepEqual(events, ["CSP_BLOCKED"]);
 }
 """
     result = subprocess.run([node, "-e", harness], input=script, text=True,
+                            capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+def test_worker_reports_initialization_failure_by_stage_and_accepts_missing_cache():
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for the worker initialization test")
+    worker = (FRONTEND / "legal-embedding-worker.js").read_text(encoding="utf-8").splitlines()
+    worker = "\n".join(line for line in worker if not line.startswith("import "))
+    harness = """
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const code = require("node:fs").readFileSync(0, "utf8");
+async function run(pipeline, WebAssembly) {
+  const events = [];
+  const env = {useBrowserCache:true, backends: {onnx: {wasm: {}}}};
+  const self = {postMessage: value => events.push(value)};
+  vm.runInNewContext(code, {self,env,pipeline,WebAssembly});
+  assert.equal(env.useBrowserCache, false);
+  await self.onmessage({data:{warmup:true}});
+  return events[0];
+}
+(async () => {
+  const good = async () => async () => ({data:[1,...Array(383).fill(0)]});
+  const bad = async (reason) => { throw new Error(reason); };
+  assert.equal((await run(good, {})).type, "ready");
+  assert.equal((await run(good, undefined)).code, "WASM_UNAVAILABLE");
+  assert.equal((await run(() => bad("HTTP 403 on tokenizer.json"), {})).code, "TOKENIZER_DOWNLOAD");
+  assert.equal((await run(() => bad("Failed to fetch model.onnx"), {})).code, "MODEL_DOWNLOAD");
+  assert.equal((await run(() => bad("Failed to create ONNX inference session"), {})).code, "ONNX_INITIALIZATION");
+  assert.equal((await run(async () => async () => ({data:[0]}), {})).code, "WARMUP_INVALID_VECTOR");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    result = subprocess.run([node, "-e", harness], input=worker, text=True,
                             capture_output=True, timeout=10)
     assert result.returncode == 0, result.stderr

@@ -146,6 +146,17 @@ def report(export, logs=(), fixtures=None) -> dict:
             http_status = embedding.get("page_http_status")
             if type(http_status) is int and 100 <= http_status <= 599:
                 diagnostics["page_http_status"] = http_status
+            webview = embedding.get("webview_major")
+            if type(webview) is int and 1 <= webview <= 999:
+                diagnostics["webview_major"] = webview
+            failure = embedding.get("failure_code")
+            if failure in (
+                "WASM_UNAVAILABLE", "WASM_INITIALIZATION", "TOKENIZER_DOWNLOAD", "TOKENIZER_INITIALIZATION",
+                "MODEL_DOWNLOAD", "ASSET_DOWNLOAD", "ONNX_INITIALIZATION", "MODEL_INITIALIZATION_FAILED",
+                "WARMUP_INFERENCE", "WARMUP_INVALID_VECTOR", "CSP_BLOCKED", "WARMUP_TIMEOUT",
+                "WORKER_LOAD_FAILED", "WORKER_START_FAILED", "MODEL_RUNTIME_FAILED",
+            ):
+                diagnostics["failure_code"] = failure
         cases.append({
             "id": case_id,
             **{name: record.get(name) for name in (
