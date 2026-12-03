@@ -20,6 +20,7 @@ from .cgfp import get_cgfp_article
 from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
+from .evidence_text import normalize_evidence_text
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
@@ -112,7 +113,81 @@ def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
     return "\n\n".join(paragraphs).strip(), unique_sources
 
 
-def _answer_citation_issues(answer: str, claim_sources: list[dict]) -> set[str]:
+_LODA_NUMBERED_ARTICLE_HEADING = re.compile(
+    r"(?m)^[ \t]*Article[ \t]+(\d+(?:-\d+)*[A-Z]*)[ \t]*$"
+)
+_LODA_NUMBERED_ARTICLE_REFERENCE = re.compile(
+    r"\b(?:articles?|art\.?)\s+(\d+(?:-\d+)*[A-Z]*)\b", re.IGNORECASE,
+)
+_LODA_AUTHORITY_REFERENCE = re.compile(
+    r"\b(?:décret|decret|loi|arrêté|arrete|ordonnance|circulaire)\s+"
+    r"(?:n[°o]\s*)?(\d{2,4}[-/]\d+[A-Za-z0-9./-]*)", re.IGNORECASE,
+)
+
+
+def _verified_loda_article_metadata(claim: dict, sources: list[dict]) -> list[dict]:
+    """Recover a missing numeric article only from its own dated source and exact quote.
+
+    This is internal validation metadata, never a new source or an applicability
+    decision. Fail closed on ambiguous headings, cross-instrument references,
+    amendment texts and excerpts that do not establish the cited article.
+    """
+    refs = {m.group(1).upper() for m in _LODA_NUMBERED_ARTICLE_REFERENCE.finditer(
+        str(claim.get("text") or "")
+    )}
+    if len(refs) != 1:
+        return []
+    ref = next(iter(refs))
+    matches = [s for s in sources if s.get("source_id") == claim.get("source_id")]
+    if len(matches) != 1:
+        return []
+    source = matches[0]
+    integrity = source.get("citation_integrity") or {}
+    if (
+        source.get("source_type") != "LEGIFRANCE_LODA"
+        or source.get("source_status") != "OFFICIAL_TEXT_ID_VERIFIED"
+        or integrity.get("valid") is not True
+        or integrity.get("verification_scope") != "PISTE_LODA_DATE_CONSULT_ID_AND_FULL_TEXT"
+        or not source.get("official_number")
+        or re.search(r"\b(?:modifiant|modification|abrogeant|rectificatif)\b",
+                     str(source.get("title") or ""), re.IGNORECASE)
+    ):
+        return []
+    authority_refs = {m.group(1) for m in _LODA_AUTHORITY_REFERENCE.finditer(
+        str(claim.get("text") or "")
+    )}
+    if authority_refs - {str(source["official_number"])}:
+        return []
+    full = str(source.get("full_text") or "")
+    quote = normalize_evidence_text(claim.get("quote"))
+    if not full or len(quote) < 20:
+        return []
+    headings = list(_LODA_NUMBERED_ARTICLE_HEADING.finditer(full))
+    matching_sections = []
+    for i, heading in enumerate(headings):
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(full)
+        section = full[heading.end():end]
+        if quote in normalize_evidence_text(section):
+            matching_sections.append(heading.group(1))
+    if matching_sections != [ref] or sum(h.group(1) == ref for h in headings) != 1:
+        return []
+    return [{**source, "article": ref}]
+
+
+def _answer_citation_issues(
+    answer: str, claim_sources: list[dict], *, validated_claims: list[dict] | None = None,
+) -> set[str]:
+    claim_issues: set[str] = set()
+    extra_metadata: list[dict] = []
+    if validated_claims:
+        # Never let an article recovered for one claim legitimize another.
+        for claim in validated_claims:
+            metadata = _verified_loda_article_metadata(claim, claim_sources)
+            claim_issues.update(_answer_citation_issues(
+                _render_integrated_claims([claim])[0], [*claim_sources, *metadata],
+            ))
+            extra_metadata.extend(metadata)
+    claim_sources = [*claim_sources, *extra_metadata]
     allowed_refs = {source.get("article") for source in claim_sources if source.get("article")}
     allowed_authorities = {
         value for source in claim_sources
@@ -125,11 +200,13 @@ def _answer_citation_issues(answer: str, claim_sources: list[dict]) -> set[str]:
     }
     if not answer_references_are_grounded(answer, allowed_refs, allowed_authorities):
         issues.add("reference_missing_from_structured_metadata")
-    return issues
+    return issues | claim_issues
 
 
-def _answer_citations_grounded(answer: str, claim_sources: list[dict]) -> bool:
-    return not _answer_citation_issues(answer, claim_sources)
+def _answer_citations_grounded(
+    answer: str, claim_sources: list[dict], *, validated_claims: list[dict] | None = None,
+) -> bool:
+    return not _answer_citation_issues(answer, claim_sources, validated_claims=validated_claims)
 
 
 def _sources_cited_in_answer(answer: str, sources: list[dict]) -> list[dict]:
@@ -3816,6 +3893,7 @@ class LegalOrchestrator:
 
         ai_sources: list[dict] = []
         supporting_quotes: dict[str, str] = {}
+        final_validated_claims: list[dict] = []
         ai_usage = None
         has_supported_condition = False
         deadline_exceeded = False
@@ -4078,13 +4156,13 @@ class LegalOrchestrator:
                         claim_sources = [source for source in ai_sources if _can_ground_claim(source)]
                         claims_to_verify = claim_validation["claims"]
                         citation_issues = (
-                            _answer_citation_issues(_render_integrated_claims(claims_to_verify)[0], claim_sources)
+                            _answer_citation_issues(_render_integrated_claims(claims_to_verify)[0], claim_sources, validated_claims=claims_to_verify)
                             if claims_to_verify else set()
                         )
                         if citation_issues:
                             claims_to_verify = [
                                 claim for claim in claims_to_verify
-                                if _answer_citations_grounded(_render_integrated_claims([claim])[0], claim_sources)
+                                if _answer_citations_grounded(_render_integrated_claims([claim])[0], claim_sources, validated_claims=[claim])
                             ]
                         precheck_rejected = len(claim_validation["claims"]) - len(claims_to_verify)
                         if precheck_rejected:
@@ -4192,10 +4270,10 @@ class LegalOrchestrator:
                                             )
                                 integrated_answer, unique_sources = _render_integrated_claims(claims)
                                 grounded_claims = claims
-                                if not _answer_citations_grounded(integrated_answer, claim_sources):
+                                if not _answer_citations_grounded(integrated_answer, claim_sources, validated_claims=claims):
                                     grounded_claims = [
                                         claim for claim in claims
-                                        if _answer_citations_grounded(_render_integrated_claims([claim])[0], claim_sources)
+                                        if _answer_citations_grounded(_render_integrated_claims([claim])[0], claim_sources, validated_claims=[claim])
                                     ]
                                     integrated_answer, unique_sources = _render_integrated_claims(grounded_claims)
                                 rejected_citations = len(claims) - len(grounded_claims)
@@ -4241,6 +4319,7 @@ class LegalOrchestrator:
                                     )
                                 if rendered_claims and claims:
                                     ai_answer = "\n".join(rendered_claims).strip()
+                                    final_validated_claims = claims
                                     has_supported_condition = any(claim.get("condition") for claim in claims)
                                     for claim in claims:
                                         if claim.get("quote"):
@@ -4301,7 +4380,7 @@ class LegalOrchestrator:
         # Context-only sources may inform retrieval context, but they cannot
         # ground legal assertions or citations in the final answer.
         claim_sources = [source for source in ai_sources if _can_ground_claim(source)]
-        if ai_answer and not _answer_citations_grounded(ai_answer, claim_sources):
+        if ai_answer and not _answer_citations_grounded(ai_answer, claim_sources, validated_claims=final_validated_claims):
             diagnostic_reason = "FINAL_CITATION_REJECTED"
             ai_answer = None
             if ai_usage is not None:
