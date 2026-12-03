@@ -21,7 +21,7 @@ from .config import settings
 from .legal_qualification import RECENT_USER_CONTEXT_LIMIT
 from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
 from .ai_privacy import redact_direct_identifiers, redact_provider_payload
-from .legal_assurance import prepare_claim_sources
+from .legal_assurance import ARTICLE_NUMBER_PATTERN, CODE_ARTICLE_CITATION_RE, prepare_claim_sources
 
 logger = logging.getLogger(__name__)
 
@@ -136,8 +136,8 @@ RÈGLES DE QUALIFICATION JURIDIQUE FPT — PRIORITÉ ABSOLUE :
 - Une réponse antérieure de l'assistant peut aider à comprendre une référence comme « le deuxième point », mais ne constitue jamais une règle de droit, un fait établi ou une preuve.
 
 CITATIONS OBLIGATOIRES :
-- Toute proposition juridique doit être immédiatement suivie d'une citation précise présente dans les sources injectées.
-- Reprends exactement les références disponibles : numéro d'article, numéro et date du décret/arrêté, juridiction, date et numéro de décision.
+- Pour chaque proposition, renseigne source_id et quote. L'application ajoute la référence officielle de cette source à la proposition affichée. Dans text, explique la règle utile à la question.
+- Si un numéro est indispensable pour distinguer deux règles dans text, reprends la référence exacte telle qu'elle figure dans la preuve. Une mention d'un autre texte par renvoi ne permet pas de citer sa disposition comme consultée.
 - N'invente pas de référence pour donner une apparence de précision.
 - Si une source ne contient pas la référence exacte, décris-la sans fabriquer une citation et indique la limite.
 
@@ -284,7 +284,7 @@ SOURCES ET CITATIONS :
 - Les affirmations juridiques doivent être étayées par les textes applicables ou une décision juridictionnelle admissible, avec citation exacte.
 - Les sources officielles Légifrance/PISTE et les décisions administratives intégrales vérifiées constituent les références ; le modèle n'est jamais une source.
 - Une métadonnée, un résultat de recherche ou un extrait de jurisprudence incomplet ne prouve pas une règle absente du texte fourni.
-- Toute proposition juridique doit être immédiatement suivie d'une référence précise et d'un extrait probant présents dans les sources.
+- Pour chaque proposition, renseigne source_id et quote avec la référence exacte et l'extrait probant. L'application ajoute la référence officielle à la proposition affichée. Dans text, explique la règle utile à la question.
 - Distingue le texte officiel de ton résumé en langage clair. Ne fabrique jamais de référence ni de lien entre deux textes.
 - Si un axe n'est pas documenté, indique-le sans supprimer les affirmations indépendantes qui sont établies sur d'autres axes.
 
@@ -323,6 +323,7 @@ Retourne uniquement un objet JSON valide de la forme :
 }}
 - N'ajoute aucune clé, aucun commentaire, aucun Markdown et aucun texte hors JSON.
 - Chaque claim formule une proposition utile à la réponse : règle, interprétation fidèle, condition, exception ou application prudente aux faits déclarés. Explique la portée concrète de la source et son incidence possible, sans ajouter de fait ni de condition absents des preuves ; signale les éléments manquants et nuance toute conclusion.
+- Si un fait nécessaire reste incertain alors que la règle peut être établie, mets l'hypothèse factuelle dans condition, sans « si » initial ni ponctuation finale. Mets la conséquence dans text. Pour une proposition sans hypothèse, utilise null.
 - source_id reprend exactement l'identifiant d'un seul document fourni.
 - Si axes_recherche_documentaire n'est pas vide, axis reprend exactement un axe fourni ; chaque axe non couvert figure exactement une fois dans uncovered_axes. N'omets aucun axe. Si la liste est vide, axis est une chaîne vide.
 - quote est copiée mot pour mot depuis l'extrait du même document et contient au moins 20 caractères.
@@ -1107,10 +1108,10 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         "temperature": 0.1,
         "messages": [
             {"role": "system", "content": _system_prompt_for_versant(context.get("versant_fonction_publique", "FPT")) + (
-                "\nVALIDATION GRADUÉE : lorsque le statut, une condition ou un fait individuel manque, "
-                "formule la règle documentée sous une condition explicite dans le texte de la proposition, "
-                "sans affirmer que cette condition est remplie. Sépare les régimes possibles en propositions autonomes. "
-                "Ne transforme jamais une hypothèse en fait établi. Chaque proposition conditionnelle doit conserver "
+                "\nVALIDATION GRADUÉE : commence par la règle documentée qui répond le plus directement à la demande. "
+                "Si l'application individuelle dépend d'un fait manquant, utilise le champ condition pour ce fait et "
+                "garde la conséquence dans text. Sépare les régimes possibles en propositions autonomes. "
+                "Chaque proposition conditionnelle doit conserver "
                 "sa citation exacte et satisfaire les mêmes exigences de preuve que toute autre proposition. "
                 "Si une sous-question reste sans preuve, conserve les propositions indépendantes étayées et signale la lacune. "
                 "Ne déduis aucun droit individuel d'une source dont le champ ou la version est incompatible. "
@@ -1408,9 +1409,8 @@ def answer_references_are_grounded(answer: str, allowed_refs: set[str | None],
     allowed = {re.sub(r"[.\s]+", "", str(ref)).upper() for ref in allowed_refs if ref}
     authority_values = allowed_authorities or set()
     allowed_authority = {re.sub(r"[^A-Z0-9]", "", str(ref).upper()) for ref in authority_values if ref}
-    prefixed = re.compile(r"\b(?:article\s+|art\.?\s*)?([LDR]\.?\s*\d+(?:-\d+)*)\b", re.I)
-    bare_article = re.compile(r"\barticles?\s+(\d+(?:-\d+)*)\b", re.I)
-    for pattern in (prefixed, bare_article):
+    bare_article = re.compile(rf"\barticles?\s+({ARTICLE_NUMBER_PATTERN})\b", re.I)
+    for pattern in (CODE_ARTICLE_CITATION_RE, bare_article):
         for match in pattern.finditer(answer):
             reference = re.sub(r"[.\s]+", "", match.group(1)).upper()
             if reference not in allowed:

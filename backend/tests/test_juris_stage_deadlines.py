@@ -518,7 +518,8 @@ async def test_cooling_primary_skips_optional_gemini_but_keeps_document_retrieva
 
 
 @pytest.mark.asyncio
-async def test_generation_quota_keeps_official_excerpt_without_a_verified_answer(monkeypatch):
+@pytest.mark.parametrize("reason", ["ANSWER_GENERATION_QUOTA", "NO_SUPPORTED_CLAIMS"])
+async def test_generation_without_claims_keeps_official_excerpt_without_a_verified_answer(monkeypatch, reason):
     from app.ai_provider import AIProviderQuotaUnavailable
     from app.schemas import AskRequest
 
@@ -545,8 +546,10 @@ async def test_generation_quota_keeps_official_excerpt_without_a_verified_answer
     async def available():
         return {"status": "AVAILABLE"}
 
-    async def quota(**kwargs):
-        raise AIProviderQuotaUnavailable()
+    async def generate(**kwargs):
+        if reason == "ANSWER_GENERATION_QUOTA":
+            raise AIProviderQuotaUnavailable()
+        return '{"claims": [], "uncovered_axes": []}'
 
     monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
     monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
@@ -556,12 +559,12 @@ async def test_generation_quota_keeps_official_excerpt_without_a_verified_answer
     monkeypatch.setattr(orchestrator.case_law_connector, "search", empty)
     monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
     monkeypatch.setattr(orchestrator, "check_provider_availability", available)
-    monkeypatch.setattr(orchestrator, "analyze_question", quota)
+    monkeypatch.setattr(orchestrator, "analyze_question", generate)
     response = await orchestrator.LegalOrchestrator().ask(
         AskRequest(question="Quels sont les frais de déplacement remboursés aux agents territoriaux ?"),
         "00000000-0000-0000-0000-000000000001",
     )
-    assert response.diagnostic_reason == "ANSWER_GENERATION_QUOTA"
+    assert response.diagnostic_reason == reason
     assert response.deadline_exceeded is False
     assert response.verification_status == "NON_VERIFIE"
     assert passage in response.answer

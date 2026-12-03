@@ -62,6 +62,22 @@ def test_ai_answer_rejects_unretrieved_bare_article_numbers_and_other_authoritie
     assert not answer_references_are_grounded("Le décret n° 2024-123 prévoit…", {"L123-4"})
 
 
+def test_final_citation_checks_the_whole_article_number_including_suffix():
+    from app.orchestrator import _answer_citations_grounded
+
+    answer = "L'article L. 135-6A prévoit une procédure. [source:LEGIARTI000045392569]"
+    source = {
+        "article": "L135-6A",
+        "source_id": "LEGIARTI000045392569",
+        "citation_integrity": {"valid": True},
+    }
+
+    assert _answer_citations_grounded(answer, [source])
+    assert not _answer_citations_grounded(answer, [{**source, "article": "L135"}])
+    assert not _answer_citations_grounded(answer, [{**source, "article": "L135-6B"}])
+    assert not _answer_citations_grounded(answer, [{**source, "citation_integrity": {"valid": False}}])
+
+
 def test_provider_token_usage_parser_preserves_unknown_values():
     assert _nonnegative_token_count(12) == 12
     assert _nonnegative_token_count(0) == 0

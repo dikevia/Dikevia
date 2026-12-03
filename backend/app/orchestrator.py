@@ -4310,7 +4310,10 @@ class LegalOrchestrator:
             technical_failure = diagnostic_reason == "PROVIDER_PRECHECK_REFUSAL" or diagnostic_reason.endswith(
                 ("_UNAVAILABLE", "_QUOTA", "_TIMEOUT"),
             )
-            excerpts = _verified_documentary_excerpts(sources, contextual_question, research_axes) if technical_failure else []
+            excerpts = (
+                _verified_documentary_excerpts(sources, contextual_question, research_axes)
+                if technical_failure or diagnostic_reason == "NO_SUPPORTED_CLAIMS" else []
+            )
             fallback_sources = excerpts or _documentary_source_cards(sources)
             if technical_failure:
                 lines[0:2] = [
@@ -4319,7 +4322,11 @@ class LegalOrchestrator:
                 ]
             if excerpts:
                 lines[0:2] = [
-                    "La synthèse juridique est indisponible. Voici les extraits officiels dont la version a été contrôlée pour la date interrogée.",
+                    (
+                        "La synthèse juridique est indisponible."
+                        if technical_failure else
+                        "Aucune conclusion juridique n'a pu être validée."
+                    ) + " Voici les extraits officiels dont la version a été contrôlée pour la date interrogée.",
                     "Ces extraits sont destinés à la consultation. Leur application à votre situation reste à établir.",
                 ]
             if fallback_sources:

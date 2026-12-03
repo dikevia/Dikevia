@@ -499,15 +499,17 @@ def _normalize_citation_reference(value: Any) -> str:
     return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
 
 
+ARTICLE_NUMBER_PATTERN = r"\d+[A-Z]*(?:-\d+[A-Z]*)*"
+_CODE_ARTICLE_PATTERN = rf"[LDR]\.?\s*{ARTICLE_NUMBER_PATTERN}"
 _ARTICLE_CITATION_RE = re.compile(
-    r"\b(?:articles?|art\.?)\s+([LDR]\.?\s*\d+(?:-\d+)*|\d+(?:-\d+)*)",
+    rf"\b(?:articles?|art\.?)\s+({_CODE_ARTICLE_PATTERN}|{ARTICLE_NUMBER_PATTERN})\b",
     re.IGNORECASE,
 )
-_STANDALONE_CODE_ARTICLE_RE = re.compile(
-    r"\b([LDR])\.?\s*(\d+(?:-\d+)*)\b", re.IGNORECASE
+CODE_ARTICLE_CITATION_RE = re.compile(
+    rf"\b({_CODE_ARTICLE_PATTERN})\b", re.IGNORECASE
 )
 _ARTICLE_IN_SOURCE_RE = re.compile(
-    r"\b(?:articles?|art\.?)\s*([LDR]\.?\s*\d+(?:-\d+)*|\d+(?:-\d+)*)",
+    rf"\b(?:articles?|art\.?)\s*({_CODE_ARTICLE_PATTERN}|{ARTICLE_NUMBER_PATTERN})\b",
     re.IGNORECASE,
 )
 _AUTHORITY_CITATION_RE = re.compile(
@@ -647,8 +649,8 @@ def validate_answer_citations(
     detected: list[tuple[str, str]] = []
     for match in _ARTICLE_CITATION_RE.finditer(answer or ""):
         detected.append(("article", match.group(1)))
-    for match in _STANDALONE_CODE_ARTICLE_RE.finditer(answer or ""):
-        detected.append(("article", match.group(1) + match.group(2)))
+    for match in CODE_ARTICLE_CITATION_RE.finditer(answer or ""):
+        detected.append(("article", match.group(1)))
     for match in _AUTHORITY_CITATION_RE.finditer(answer or ""):
         detected.append(("authority", match.group(1)))
     for match in _CASE_CITATION_RE.finditer(answer or ""):
@@ -676,7 +678,7 @@ def validate_answer_citations(
     # Every line that makes a legal/operative assertion must carry a reference
     # on that same line; a citation elsewhere in the answer cannot validate it.
     citation_patterns = (
-        _ARTICLE_CITATION_RE, _STANDALONE_CODE_ARTICLE_RE,
+        _ARTICLE_CITATION_RE, CODE_ARTICLE_CITATION_RE,
         _AUTHORITY_CITATION_RE, _CASE_CITATION_RE, _OFFICIAL_ID_RE,
         _SOURCE_ID_CITATION_RE,
     )

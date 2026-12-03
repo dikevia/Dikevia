@@ -430,6 +430,18 @@ def test_loda_excerpt_selects_relevant_sentences_instead_of_only_the_document_st
     assert "durée annuelle du temps de travail" in excerpt
 
 
+def test_legal_excerpt_keeps_rule_and_adjacent_exception_in_one_continuous_passage():
+    introduction = "Dispositions générales relatives à la nomination. " * 60
+    rule = "Le congé annuel peut être reporté après cessation de l'empêchement."
+    exception = "Toutefois, cette faculté est exclue dans les situations prévues au dernier alinéa."
+    text = introduction + rule + "\n" + exception
+
+    excerpt = LegifranceConnector._relevant_excerpt(text, "report congé annuel")
+
+    assert rule + "\n" + exception in excerpt
+    assert len(excerpt) <= 1800
+
+
 def test_dated_versions_keep_official_id_and_have_distinct_citation_ids():
     from app.orchestrator import _tag_official_versions, _compare_official_period_versions
 

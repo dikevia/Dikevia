@@ -435,10 +435,9 @@ class LegifranceConnector:
         }
         if not terms:
             return text[:max_chars]
-        sentences = [
-            part.strip() for part in re.split(r"(?<=[.!?;])\s+|\n+", text)
-            if part.strip()
-        ]
+        # Retain separators to keep adjacent provisions quotable verbatim.
+        parts = re.split(r"((?<=[.!?;])\s+|\n+)", text)
+        sentences = parts[::2]
         ranked = []
         for index, sentence in enumerate(sentences):
             folded = sentence.casefold()
@@ -448,17 +447,40 @@ class LegifranceConnector:
         if not ranked:
             return text[:max_chars]
         ranked.sort(key=lambda item: (-item[0], item[1]))
-        chosen = []
+        chosen: set[int] = set()
         used = 0
         for _, index, sentence in ranked:
-            if used + len(sentence) + 1 > max_chars:
+            if index in chosen:
                 continue
-            chosen.append((index, sentence))
-            used += len(sentence) + 1
+            separator_budget = max(3, len(parts[index * 2 - 1])) if index else 3
+            cost = len(sentence) + separator_budget
+            if used + cost > max_chars:
+                continue
+            chosen.add(index)
+            used += cost
+            following = index + 1
+            if following < len(sentences) and following not in chosen:
+                next_sentence = sentences[following]
+                next_cost = max(3, len(parts[index * 2 + 1])) + len(next_sentence)
+                # Exceptions and conditions can refer back to the rule without
+                # sharing any of its search terms.
+                if re.match(
+                    r"\s*(?:toutefois|cependant|néanmoins|sauf|par dérogation|sous réserve|à condition)\b",
+                    next_sentence, re.IGNORECASE,
+                ) and used + next_cost <= max_chars:
+                    chosen.add(following)
+                    used += next_cost
         if not chosen:
             return text[:max_chars]
-        chosen.sort(key=lambda item: item[0])
-        return " … ".join(sentence for _, sentence in chosen)[:max_chars]
+        passages: list[str] = []
+        previous = -2
+        for index in sorted(chosen):
+            if index == previous + 1:
+                passages[-1] += parts[index * 2 - 1] + sentences[index]
+            else:
+                passages.append(sentences[index])
+            previous = index
+        return " … ".join(passages).strip()
 
     @staticmethod
     def _requested_article_excerpt(text: str, query: str, max_chars: int = 10000) -> str:
