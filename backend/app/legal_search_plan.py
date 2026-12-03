@@ -309,6 +309,33 @@ def _contains_trigger(text: str, trigger: str) -> bool:
     return normalized_trigger in normalized_text
 
 
+_PUBLIC_PAY_DEADLINE_TRIGGERS = ("prescription quadriennale", "prescription de ma creance")
+PUBLIC_PAY_CLAIM_LAW_QUERY = (
+    "loi 68-1250 du 31 décembre 1968 articles 1 et 2 prescription quadriennale "
+    "créances rémunération collectivités territoriales point de départ interruption"
+)
+
+
+def is_public_pay_claim_deadline(question: str) -> bool:
+    """Recognize a dated payment dispute without inferring an exact date."""
+    folded = _fold(str(question or ""))
+    if any(_contains_trigger(folded, trigger) for trigger in _PUBLIC_PAY_DEADLINE_TRIGGERS):
+        return True
+    payment = re.search(
+        r"\b(?:primes?|paie|traitement|remuneration|indemnites?|heures? (?:sup|supp|supplementaires?|en plus))\b",
+        folded,
+    )
+    dispute = re.search(
+        r"\b(?:reclamer|regulariser|recuperer|rappel|impaye(?:e|s|es)?|me doit|pas paye(?:e|s|es)?)\b",
+        folded,
+    )
+    timing = re.search(
+        r"\b(?:il y a|depuis|trop tard|(?:an|annee) derniere?|(?:en|de) (?:19|20)\d{2})\b",
+        folded,
+    )
+    return bool(payment and dispute and timing)
+
+
 
 def _is_union_assistance_convocation_question(question: str) -> bool:
     """Recognize a request about bringing union assistance to a hierarchical summons."""
@@ -588,11 +615,9 @@ _TOPIC_RESEARCH_AXES = (
         ),
     ),
     (
-        ("prescription quadriennale", "prescription de ma creance",
-         "heures supplementaires realisees il y a deux ans",
-         "reclamer des heures supplementaires il y a deux ans"),
+        _PUBLIC_PAY_DEADLINE_TRIGGERS,
         (
-            "prescription quadriennale créance de rémunération agent public territorial loi 68-1250",
+            PUBLIC_PAY_CLAIM_LAW_QUERY,
             "jurisprudence administrative prescription créances salariales heures supplémentaires fonction publique territoriale interruption suspension",
         ),
     ),
@@ -940,6 +965,9 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
             and not independent_working_time_present
         ):
             continue
+        if triggers == _PUBLIC_PAY_DEADLINE_TRIGGERS and is_public_pay_claim_deadline(current_turn):
+            matched_axes.insert(0, axes)
+            continue
         if not any(_contains_trigger(folded, trigger) for trigger in triggers):
             continue
         # "Je suis contractuel" identifies status, not the legal topic. Do not
@@ -1188,6 +1216,9 @@ def build_official_research_axes(question: str) -> list[str]:
             trigger for trigger in triggers
             if _contains_trigger(folded, trigger)
         ]
+        if triggers == _PUBLIC_PAY_DEADLINE_TRIGGERS and is_public_pay_claim_deadline(current_turn):
+            axes_found.append(axes[0][:500])
+            continue
         if not matched_triggers:
             continue
         if triggers == contract_triggers and other_topic_present:

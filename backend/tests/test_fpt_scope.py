@@ -839,3 +839,25 @@ def test_complementary_legal_axis_keeps_direct_regulation_without_accepting_inci
     }
     assert _source_relevant_to_any_research_axis(queries, regulation)
     assert not _source_relevant_to_any_research_axis(queries, incidental)
+def test_public_debt_prescription_requires_official_identity_and_territorial_text():
+    source = {
+        "source_type": "LEGIFRANCE_LODA",
+        "document_kind": "LAW",
+        "official_number": "68-1250",
+        "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+        "title": "Loi n° 68-1250 du 31 décembre 1968 relative à la prescription des créances sur l'Etat, les départements, les communes et les établissements publics",
+        "full_text": (
+            "Sont prescrites, au profit de l'Etat, des départements et des communes, sans préjudice des "
+            "déchéances particulières édictées par la loi, et sous réserve des dispositions de la présente loi, "
+            "toutes créances qui n'ont pas été payées dans un délai de quatre ans à partir du premier jour "
+            "de l'année suivant celle au cours de laquelle les droits ont été acquis."
+        ),
+    }
+    scope = classify_public_service_scope(source, target_versant="FPT")
+    assert scope["scope"] == "FPT"
+    assert scope["claim_eligible"] is True
+    for changed in (
+        {**source, "source_status": "SEARCH_ONLY"},
+        {**source, "full_text": "Sont prescrites les seules créances détenues contre l'État."},
+    ):
+        assert not classify_public_service_scope(changed, target_versant="FPT").get("claim_eligible", False)

@@ -431,6 +431,23 @@ def classify_public_service_scope(
             ),
         }
 
+    if (
+        target_versant == "FPT"
+        and source.get("source_type") == "LEGIFRANCE_LODA"
+        and source.get("source_status") == "OFFICIAL_TEXT_ID_VERIFIED"
+        and source.get("document_kind") == "LAW"
+        and _fold(str(source.get("official_number") or "")) == "68 1250"
+        and re.match(r"^loi (?:n )?68 1250\b", title_folded)
+        and "sont prescrites au profit de l etat des departements et des communes"
+        in _fold(str(source.get("full_text") or text)[:12000])
+    ):
+        return {
+            "scope": "FPT",
+            "evidence": ["La loi n° 68-1250 vise expressément les départements et les communes."],
+            "analysis_eligible": True,
+            "claim_eligible": True,
+        }
+
     fpt_hits = [marker for marker in _FPT_MARKERS if _fold(marker) in corpus]
     fph_hits = [marker for marker in _FPH_MARKERS if _fold(marker) in corpus]
     fpe_hits = [marker for marker in _FPE_MARKERS if _fold(marker) in corpus]

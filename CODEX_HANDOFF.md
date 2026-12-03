@@ -1,6 +1,13 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Recherche des règles de prescription d’une créance de rémunération
+
+- Dans le benchmark réel `8.json`, FPT-010 ne produit aucune affirmation. Render retrouve la loi relative à la prescription des créances publiques sous `LEGITEXT000006068317`. Elle disparaît entre la récupération et la sélection pour Gemini. Le classement du versant rejette la source comme périmètre indéterminé dans le test qui reprend le titre et l'article 1 vérifiés sur le site officiel. Le plan de recherche dépendait par ailleurs de formulations fixes. [Légifrance](https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068317)
+- Les formulations combinant une rémunération, une demande de paiement et une indication de délai déclenchent la même recherche datée de la loi 68-1250 pour plusieurs paraphrases. La recherche cible les articles 1 et 2 tout en conservant la question initiale et les autres axes. Une date ou une sanction seules ne déclenchent pas ce parcours. L’axe et le connecteur partagent une requête identique pour éviter un doublon.
+- Le classement reconnaît le champ territorial de la loi lorsque l'identifiant, le titre et la consultation officielle concordent et que le texte vise expressément les départements et communes. Ce classement ne confirme ni la date d'exigibilité de la créance, ni son interruption, ni l'issue de la demande individuelle.
+- Le déploiement du lot NLU a été bloqué par la revue automatique Render faute d'autorisation explicite. Le dernier déploiement observé reste `b2268b3f`. Les vérifications du nouveau lot se font hors production.
+
 ## Benchmark 8.json et raisonnement sur plusieurs textes
 
 - `8.json` mesure `b2268b3f`, sur les mêmes onze questions que `7.json` (`0c241d26`). Cinq réponses partielles et six abstentions dans chaque campagne. Le délai moyen passe de 26,393 à 25,895 s et les dépassements internes de deux à zéro. Les onze questions ont été encodées et dix recherches hybrides ont été exécutées dans chaque campagne. La validation humaine n'a pas été réalisée.

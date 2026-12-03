@@ -30,8 +30,10 @@ from .local_corpus import search_local_documents, local_document_temporal_status
 from .personal_documents import search_personal_document_hits
 from .article_lookup import missing_direct_article_reference
 from .legal_search_plan import (
+    PUBLIC_PAY_CLAIM_LAW_QUERY,
     build_official_search_queries,
     build_official_research_axes,
+    is_public_pay_claim_deadline,
     select_required_research_axes,
     merge_ai_and_fallback_research_queries,
     unique_research_queries,
@@ -863,6 +865,9 @@ def _build_targeted_regulatory_queries(
     # health/absence regimes and must never be sent as FPE/FPH requirements.
     if public_service != "FPT":
         return list(dict.fromkeys(queries))
+
+    if is_public_pay_claim_deadline(question.splitlines()[0] if question else ""):
+        queries.append(PUBLIC_PAY_CLAIM_LAW_QUERY)
 
     # Target the FPT overtime framework explicitly. These searches complement,
     # rather than replace, the user's wording and the ordinary research axes.
