@@ -12,36 +12,56 @@
 (() => {
   "use strict";
   let worker;
-  try {
+  let attempts = 0;
+  let ready = false;
+  let warmupTimer;
+  function failInitialization() {
+    clearTimeout(warmupTimer);
+    if (worker) worker.terminate();
+    worker = null;
+    if (attempts < 2) {
+      setTimeout(startWorker, 750);
+    } else if (window.AndroidEmbedding) {
+      window.AndroidEmbedding.onRuntimeError("MODEL_INITIALIZATION_FAILED");
+    }
+  }
+  function startWorker() {
+    attempts += 1;
+    try {
     worker = new Worker("/static/legal-embedding-worker.js", { type: "module" });
+    warmupTimer = setTimeout(failInitialization, 40000);
+    const currentWorker = worker;
     worker.onmessage = (event) => {
+      if (worker !== currentWorker) return;
       const result = event.data || {};
       if (!window.AndroidEmbedding) return;
       if (result.type === "ready") {
+        clearTimeout(warmupTimer);
+        ready = true;
         window.AndroidEmbedding.onReady();
       } else if (result.type === "initialization_failed") {
-        window.AndroidEmbedding.onRuntimeError("MODEL_INITIALIZATION_FAILED");
+        if (!ready) failInitialization();
       } else if (Number.isInteger(result.id)) {
         window.AndroidEmbedding.onResult(String(result.id), JSON.stringify(result));
       }
     };
     worker.onerror = (event) => {
-      if (window.AndroidEmbedding) {
-        window.AndroidEmbedding.onRuntimeError(String(event.message || "Erreur du moteur sémantique."));
-      }
+      if (worker !== currentWorker) return;
+      if (!ready) failInitialization();
+      else if (window.AndroidEmbedding) window.AndroidEmbedding.onRuntimeError("MODEL_RUNTIME_FAILED");
     };
     window.generateDikeviaEmbedding = (id, text) => {
-      if (!worker || !Number.isInteger(id) || typeof text !== "string") {
+      if (!ready || !worker || !Number.isInteger(id) || typeof text !== "string") {
         throw new Error("Paramètres d'embedding invalides.");
       }
       worker.postMessage({ id, text });
     };
     worker.postMessage({ warmup: true });
-  } catch (error) {
-    if (window.AndroidEmbedding) {
-      window.AndroidEmbedding.onRuntimeError(String(error && error.message || error));
+    } catch (error) {
+      failInitialization();
     }
   }
+  startWorker();
 })();
 </script>
 </body>
