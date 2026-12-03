@@ -1,6 +1,31 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Diagnostic de génération après déploiement de `de7cca31`
+
+Render confirme `de7cca31` actif au 3 décembre à 08 h 47 UTC. Le présent lot ajoute un rejeu hors ligne et des tests. La recette Android de cette révision est attendue avant une révision du moteur juridique.
+
+### Ce que montrent les traces historiques
+
+Sur `bench2.json` (`08dd79f6`), la corrélation des dix identifiants donne 269 documents retrouvés et 75 entrées transmises, avec répétitions entre questions. Les deux réponses partiellement vérifiées citent chacune un texte Légifrance. Six recherches sont hybrides. Le mode hybride confirme l’exécution de la branche et ne donne pas l’origine MiniLM de chaque source, après fusion et dédoublonnage.
+
+- FPT-001, 006, 007, 009 et 010 ont rendu un JSON valide avec zéro affirmation. Ils ont reçu 38 entrées, dont 9 textes LODA et 29 fiches ou guides. FPT-010 avait des sources déterministement admissibles sur deux axes, sans proposition validée. La phrase du prompt qui autorise `{"claims":[]}` exige une citation exacte et directement probante. Les traces ne permettent pas de départager un passage trop large, une règle insuffisante ou une abstention excessive du modèle.
+- FPT-002, 003 et 005 ont envoyé respectivement 3, 3 et 1 affirmations à la vérification contradictoire après le premier contrôle. Zéro a été retenue. FPT-004 et FPT-005 ont également chacune perdu une proposition plus tôt, sous le code groupé `source_missing_ineligible_or_ambiguous`. L’historique ne conserve ni les propositions, ni les verdicts bruts, ni la cause fine des sept rejets contradictoires. Une conclusion sur leur bien-fondé exige le couple affirmation–extrait et un jugement humain.
+- Les tests contrôlés distinguent un JSON invalide, une liste vide, un passage absent de l’extrait transmis, un verdict défavorable, un mauvais identifiant et une preuve reformulée. Un test témoin confirme que le même passage exact et le bon identifiant restent admissibles. Les tests existants couvrent les formulations courantes, les axes citables et la conservation d’une affirmation indépendante. Ces contrôles ne mesurent aucun gain de justesse juridique.
+
+### Rejeu reproductible
+
+```bash
+PYTHONPATH=backend python scripts/replay_juris_fpt10.py export-android.json \
+  --logs render-turns.json --logs render-evidence.json > fpt10-diagnostic.json
+```
+
+Le script compare le texte des dix cas avec le référentiel dans l’APK. Les options de journaux sont répétables et acceptent une liste JSON de messages Render, ou l’objet Render contenant `logs`. Conserver les lignes `JURIS_TURN_DURATION`, `JURIS_DOCUMENTARY_STAGE`, `JURIS_PISTE_RETRIEVAL`, `JURIS_CLAIM_VALIDATION` et `JURIS_CLAIM_ENTAILMENT`. Les étapes absentes du relevé restent absentes dans le rapport. La liste publique de références des journaux est plafonnée par le serveur.
+
+L’option `--fixtures` exécute les validateurs actuels sur un objet indexé par identifiant FPT. Chaque entrée contient `sources` (objets tels que reçus par le validateur), `transmitted_excerpts` (identifiant exact vers extrait envoyé), `generation` (texte JSON brut) et, si disponible, `entailment` (texte JSON brut rappelant les indices des affirmations acceptées au premier contrôle). Ajouter `required_axes`, `axis_labels`, `facts_period` et `public_service` lorsque ces éléments ont été fixés dans le scénario. Les captures doivent rester publiques ou synthétiques. Le rapport affiche les décomptes et codes, sans reproduire les textes. Le scénario contrôlé ne contacte aucun service distant.
+
+Après réception de l’export Android, utiliser les mêmes cas et examiner en priorité les tours avec une preuve exacte et admissible parmi les extraits envoyés. Tester les variations de formulation et l’effet d’un extrait ciblé avec le même corpus de preuves, avant d’envisager une modification de sélection ou de prompt.
+
 ## Qualité des réponses après `fe75fb89`
 
 - Point de restauration local `juris-restauration-20261203`, sur `fe75fb894d540f1f7b0d3914c5467ff236c5b2c6`. La CI de cette base a réussi. Render signale cette révision active, sur le service Free existant avec déploiement automatique désactivé.
