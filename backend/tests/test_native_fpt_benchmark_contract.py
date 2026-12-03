@@ -101,7 +101,10 @@ def test_native_benchmark_sends_same_embedding_as_normal_chat_and_exports_mode()
     )
     # Both native paths use the same local encoder, without a remote AI call.
     assert "queryEmbeddingRuntime?.embedBlocking(question.trim())" in activity
-    assert "queryEmbeddingRuntime?.embedBlocking(case.question)" in activity
+    runtime = (JAVA / "core" / "api" / "NativeQueryEmbeddingRuntime.kt").read_text(encoding="utf-8")
+    assert "queryEmbeddingRuntime?.embedWithDiagnostics(case.question)" in activity
+    assert "embedWithDiagnostics(text).vector" in runtime
+    assert '"embedding_diagnostics"' in activity and '"embedding_diagnostics"' in store
     assert "case.question, queryEmbedding = benchmarkEmbedding" in activity
     benchmark_method = client.split("fun askBenchmark(", 1)[1].split("fun ask(", 1)[0]
     normal_method = client.split("fun ask(", 1)[1]

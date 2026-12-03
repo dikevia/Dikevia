@@ -3,6 +3,7 @@ package fr.dikevia.commercial.core.api
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Color
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -14,7 +15,26 @@ import java.net.URI
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
+
+internal data class NativeEmbeddingAttempt(
+    val vector: List<Float>?,
+    val status: Status,
+    val elapsedMs: Long,
+    val readinessMs: Long?,
+    val pageAttempts: Int,
+    val pageHttpStatus: Int?,
+) {
+    enum class Status { ENCODED, NOT_INITIALIZED, PAGE_NETWORK, PAGE_HTTP, MODEL_FAILED, ENCODING_FAILED, ENCODING_TIMEOUT, INTERRUPTED }
+
+    fun diagnostics() = JSONObject()
+        .put("status", status.name)
+        .put("encoding_ms", elapsedMs)
+        .put("readiness_ms", readinessMs ?: JSONObject.NULL)
+        .put("page_attempts", pageAttempts)
+        .put("page_http_status", pageHttpStatus ?: JSONObject.NULL)
+}
 
 /**
  * Runs the same Transformers.js model and preprocessing as the web client,
@@ -39,6 +59,14 @@ class NativeQueryEmbeddingRuntime(
     private val pending = ConcurrentHashMap<Long, CompletableFuture<List<Float>?>>()
     private val texts = ConcurrentHashMap<Long, String>()
     private val readiness = CompletableFuture<Boolean>()
+    private val pageRetry = EmbeddingPageRetry()
+    private val startedAtMs = SystemClock.elapsedRealtime()
+    @Volatile private var readinessMs: Long? = null
+    @Volatile private var terminalStatus: NativeEmbeddingAttempt.Status? = null
+    @Volatile private var retryScheduled = false
+    @Volatile private var pageAttempts = 1
+    @Volatile private var pageHttpStatus: Int? = null
+    private var bridgeUrl = "$origin/static/native-embedding.html?attempt=1"
     @Volatile private var pageReady = false
     @Volatile private var runtimeDisabled = false
     @Volatile private var disposed = false
@@ -71,9 +99,13 @@ class NativeQueryEmbeddingRuntime(
                 error: android.webkit.WebResourceError?
             ) {
                 super.onReceivedError(view, request, error)
-                if (request?.isForMainFrame == true) {
-                    runtimeDisabled = true
-                    failAll()
+                if (request?.isForMainFrame == true && request.url.toString() == bridgeUrl) {
+                    val failure = when (error?.errorCode) {
+                        WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT,
+                        WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_IO -> EmbeddingPageRetry.Failure.NETWORK
+                        else -> EmbeddingPageRetry.Failure.PERMANENT_HTTP
+                    }
+                    onBridgeFailure(failure, NativeEmbeddingAttempt.Status.PAGE_NETWORK)
                 }
             }
 
@@ -83,9 +115,12 @@ class NativeQueryEmbeddingRuntime(
                 errorResponse: android.webkit.WebResourceResponse?
             ) {
                 super.onReceivedHttpError(view, request, errorResponse)
-                if (request?.isForMainFrame == true) {
-                    runtimeDisabled = true
-                    failAll()
+                if (request?.isForMainFrame == true && request.url.toString() == bridgeUrl) {
+                    pageHttpStatus = errorResponse?.statusCode
+                    onBridgeFailure(
+                        EmbeddingPageRetry.Failure.forHttp(pageHttpStatus),
+                        NativeEmbeddingAttempt.Status.PAGE_HTTP,
+                    )
                 }
             }
         }
@@ -105,29 +140,63 @@ class NativeQueryEmbeddingRuntime(
                     webView,
                     FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START)
                 )
-                webView.loadUrl("$origin/static/native-embedding.html")
+                webView.loadUrl(bridgeUrl)
             }
         }
     }
 
-    fun embedBlocking(text: String): List<Float>? {
-        if (disposed || runtimeDisabled || text.isBlank()) return null
+    fun embedBlocking(text: String): List<Float>? = embedWithDiagnostics(text).vector
+
+    internal fun embedWithDiagnostics(text: String): NativeEmbeddingAttempt {
+        val start = SystemClock.elapsedRealtime()
+        fun result(status: NativeEmbeddingAttempt.Status, vector: List<Float>? = null) =
+            NativeEmbeddingAttempt(
+                vector, status, SystemClock.elapsedRealtime() - start, readinessMs, pageAttempts, pageHttpStatus,
+            )
+
+        if (disposed || runtimeDisabled || text.isBlank()) {
+            return result(terminalStatus ?: NativeEmbeddingAttempt.Status.NOT_INITIALIZED)
+        }
         val id = sequence.getAndIncrement()
         val future = CompletableFuture<List<Float>?>()
         pending[id] = future
         texts[id] = text.take(5000)
         main.post { dispatch(id) }
         return try {
-            // Bound client-side preparation; the API can fall back to lexical retrieval.
-            future.get(2_500, TimeUnit.MILLISECONDS)
+            val vector = future.get(2_500, TimeUnit.MILLISECONDS)
+            if (vector != null) result(NativeEmbeddingAttempt.Status.ENCODED, vector)
+            else result(terminalStatus ?: NativeEmbeddingAttempt.Status.ENCODING_FAILED)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            null
+            result(NativeEmbeddingAttempt.Status.INTERRUPTED)
+        } catch (_: TimeoutException) {
+            result(if (pageReady) NativeEmbeddingAttempt.Status.ENCODING_TIMEOUT else NativeEmbeddingAttempt.Status.NOT_INITIALIZED)
         } catch (_: Exception) {
-            null
+            result(NativeEmbeddingAttempt.Status.ENCODING_FAILED)
         } finally {
             pending.remove(id)
             texts.remove(id)
+        }
+    }
+
+    private fun onBridgeFailure(failure: EmbeddingPageRetry.Failure, status: NativeEmbeddingAttempt.Status) {
+        if (disposed || runtimeDisabled || retryScheduled) return
+        pageReady = false
+        if (pageRetry.reserveRetry(failure)) {
+            retryScheduled = true
+            pageAttempts = pageRetry.attempts
+            bridgeUrl = "$origin/static/native-embedding.html?attempt=$pageAttempts"
+            webView.stopLoading()
+            main.postDelayed({
+                if (!disposed && !runtimeDisabled) {
+                    retryScheduled = false
+                    webView.loadUrl(bridgeUrl)
+                }
+            }, 1_000)
+        } else {
+            terminalStatus = status
+            runtimeDisabled = true
+            failAll()
         }
     }
 
@@ -147,7 +216,8 @@ class NativeQueryEmbeddingRuntime(
         @JavascriptInterface
         fun onReady() {
             main.post {
-                if (runtimeDisabled || disposed) return@post
+                if (runtimeDisabled || disposed || retryScheduled) return@post
+                readinessMs = SystemClock.elapsedRealtime() - startedAtMs
                 pageReady = true
                 readiness.complete(true)
                 texts.keys.toList().forEach(::dispatch)
@@ -192,8 +262,7 @@ class NativeQueryEmbeddingRuntime(
         @JavascriptInterface
         fun onRuntimeError(@Suppress("UNUSED_PARAMETER") message: String) {
             main.post {
-                runtimeDisabled = true
-                failAll()
+                onBridgeFailure(EmbeddingPageRetry.Failure.MODEL, NativeEmbeddingAttempt.Status.MODEL_FAILED)
             }
         }
     }

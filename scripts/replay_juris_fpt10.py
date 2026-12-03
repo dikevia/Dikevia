@@ -130,12 +130,29 @@ def report(export, logs=(), fixtures=None) -> dict:
         record = responses.get(case_id)
         if record is None or record.get("question") != canonical[case_id]["question"]:
             raise ValueError(f"{case_id} absent ou différent du référentiel Android.")
+        embedding = record.get("embedding_diagnostics")
+        diagnostics = {}
+        if isinstance(embedding, dict):
+            status = embedding.get("status")
+            if status in (
+                "ENCODED", "NOT_INITIALIZED", "PAGE_NETWORK", "PAGE_HTTP", "MODEL_FAILED",
+                "ENCODING_FAILED", "ENCODING_TIMEOUT", "INTERRUPTED",
+            ):
+                diagnostics["status"] = status
+            diagnostics.update({
+                key: value for key in ("encoding_ms", "readiness_ms", "page_attempts")
+                if type(value := embedding.get(key)) is int and value >= 0
+            })
+            http_status = embedding.get("page_http_status")
+            if type(http_status) is int and 100 <= http_status <= 599:
+                diagnostics["page_http_status"] = http_status
         cases.append({
             "id": case_id,
             **{name: record.get(name) for name in (
                 "revision", "retrieval_mode", "verification_status", "elapsed_ms", "deadline_exceeded",
             )},
             "trace": stage_records(logs, record.get("request_id")),
+            **({"embedding_diagnostics": diagnostics} if diagnostics else {}),
             **({"controlled_replay": controlled_replay(fixtures[case_id])} if case_id in fixtures else {}),
         })
     return {"cases": cases}

@@ -169,6 +169,23 @@ class NativeFptBenchmark(
     private fun JSONObject.text(key: String): String? =
         (opt(key) as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
+    private fun embeddingDiagnostics(row: JSONObject): JSONObject? {
+        val raw = row.optJSONObject("embedding_diagnostics") ?: return null
+        val status = raw.optString("status")
+        if (status !in setOf(
+            "ENCODED", "NOT_INITIALIZED", "PAGE_NETWORK", "PAGE_HTTP", "MODEL_FAILED",
+            "ENCODING_FAILED", "ENCODING_TIMEOUT", "INTERRUPTED",
+        )) return null
+        val diagnostic = JSONObject().put("status", status)
+        for (key in listOf("encoding_ms", "readiness_ms", "page_attempts")) {
+            val value = raw.opt(key)
+            if ((value is Int && value >= 0) || (value is Long && value >= 0L)) diagnostic.put(key, value)
+        }
+        val httpStatus = raw.opt("page_http_status")
+        if (httpStatus is Int && httpStatus in 100..599) diagnostic.put("page_http_status", httpStatus)
+        return diagnostic
+    }
+
     private fun answerRecord(
         item: FptBenchmarkQuestion, response: JSONObject, elapsedMs: Long,
         collectedAt: String?, version: String?,
@@ -188,6 +205,7 @@ class NativeFptBenchmark(
             .put("benchmark_retrieval_mode", response.optString("benchmark_retrieval_mode").takeIf {
                 it in setOf("HYBRID_REQUESTED", "LEXICAL_FALLBACK")
             } ?: "NOT_RECORDED")
+            .put("embedding_diagnostics", embeddingDiagnostics(response))
             .put("elapsed_ms", elapsedMs).put("request_id", response.optString("request_id"))
             .put("collected_at", collectedAt ?: JSONObject.NULL)
             .put("apk_version", version ?: JSONObject.NULL)

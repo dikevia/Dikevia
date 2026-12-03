@@ -410,6 +410,27 @@ def classify_public_service_scope(
             "analysis_eligible": False,
         }
 
+    # The decree applies CGFP L. 714-4 to territorial employers. Its references
+    # to State bodies establish equivalences and do not determine its versant.
+    if (
+        source.get("document_kind") == "DECREE"
+        and _fold(str(source.get("official_number") or "")) == "91 875"
+        and re.match(r"^decret (?:n )?91 875(?: |$)", title_folded)
+    ):
+        return {
+            "scope": "FPT",
+            "evidence": [
+                "Décret n° 91-875 : cadre territorial du régime indemnitaire et équivalences avec les corps de l'État",
+                "La délibération locale et les conditions propres à l'indemnité restent à vérifier",
+            ],
+            "analysis_eligible": target_versant == "FPT",
+            "claim_eligible": (
+                target_versant == "FPT"
+                and source.get("source_type") == "LEGIFRANCE_LODA"
+                and source.get("source_status") == "OFFICIAL_TEXT_ID_VERIFIED"
+            ),
+        }
+
     fpt_hits = [marker for marker in _FPT_MARKERS if _fold(marker) in corpus]
     fph_hits = [marker for marker in _FPH_MARKERS if _fold(marker) in corpus]
     fpe_hits = [marker for marker in _FPE_MARKERS if _fold(marker) in corpus]

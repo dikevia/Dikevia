@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.json.JSONObject
 
 /**
  * Native end-to-end preview: Auth0 -> organization membership -> existing chat API.
@@ -829,7 +830,8 @@ class NativePreviewActivity : FragmentActivity() {
                     // Use the identical local semantic encoder as normal chat.
                     // Failed embeddings fall back explicitly to lexical search,
                     // without creating a fake vector or changing legal evidence.
-                    val benchmarkEmbedding = queryEmbeddingRuntime?.embedBlocking(case.question)
+                    val embeddingAttempt = queryEmbeddingRuntime?.embedWithDiagnostics(case.question)
+                    val benchmarkEmbedding = embeddingAttempt?.vector
                     if (stopRequested.get() || !sameSession()) {
                         outcome = "Arrêt demandé avant l'appel à Juris."
                         break
@@ -850,6 +852,8 @@ class NativePreviewActivity : FragmentActivity() {
                     // Preserve the actual retrieval path used in the test:
                     // a benchmark must not silently count lexical fallback as
                     // a successful hybrid retrieval.
+                    response.put("embedding_diagnostics", embeddingAttempt?.diagnostics() ?: JSONObject()
+                        .put("status", "NOT_INITIALIZED"))
                     response.put(
                         "benchmark_retrieval_mode",
                         if (benchmarkEmbedding != null) "HYBRID_REQUESTED" else "LEXICAL_FALLBACK"

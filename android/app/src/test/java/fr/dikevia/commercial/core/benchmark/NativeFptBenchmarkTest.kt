@@ -80,6 +80,26 @@ class NativeFptBenchmarkTest {
         assertThrows(IllegalArgumentException::class.java) { after.export(user, otherOrg, id) }
     }
 
+    @Test fun embeddingDiagnosticsPreserveOnlyMeasuredStagesAndRemainOptional() {
+        val store = store()
+        val campaign = store.createCampaign(user, org)
+        val cases = store.questions()
+        val result = payload().put("embedding_diagnostics", JSONObject()
+            .put("status", "ENCODED").put("encoding_ms", 185).put("readiness_ms", 1_234L)
+            .put("page_attempts", 2).put("page_http_status", 503).put("vector", JSONArray().put(0.5)).put("error", "PRIVATE"))
+        store.record(user, org, campaign, cases[0], result, 10_000)
+        store.record(user, org, campaign, cases[1], payload(), 20_000)
+        val answers = JSONObject(store.export(user, org, campaign).decodeToString()).getJSONArray("responses")
+        val diagnostic = answers.getJSONObject(0).getJSONObject("embedding_diagnostics")
+        assertEquals(185L, diagnostic.getLong("encoding_ms"))
+        assertEquals(1_234L, diagnostic.getLong("readiness_ms"))
+        assertEquals(2, diagnostic.getInt("page_attempts"))
+        assertEquals(503, diagnostic.getInt("page_http_status"))
+        assertFalse(diagnostic.has("vector"))
+        assertFalse(diagnostic.has("error"))
+        assertFalse(answers.getJSONObject(1).has("embedding_diagnostics"))
+    }
+
     @Test fun comparisonMatchesCaseIdsAndKeepsUnknownTelemetrySeparate() {
         val store = store()
         val a = store.createCampaign(user, org)

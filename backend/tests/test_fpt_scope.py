@@ -788,3 +788,37 @@ def test_state_public_service_title_with_contracted_article_is_out_of_fpt_scope(
     assert territorial["scope"] == "FPE"
     assert territorial["analysis_eligible"] is False
     assert classify_public_service_scope(source, target_versant="FPE")["analysis_eligible"] is True
+
+
+def test_dated_91_875_is_territorial_despite_the_state_comparator():
+    decree = {
+        "source_type": "LEGIFRANCE_LODA",
+        "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+        "official_number": "91-875",
+        "document_kind": "DECREE",
+        "title": (
+            "Décret n°91-875 du 6 septembre 1991 pris pour l'application de l'article "
+            "L. 714-4 du code général de la fonction publique — version consultée au 2026-12-03"
+        ),
+        "excerpt": (
+            "Le régime indemnitaire fixé par les assemblées délibérantes des collectivités territoriales "
+            "ne doit pas être plus favorable que celui dont bénéficient les fonctionnaires de l'État. "
+            "Le tableau précise les équivalences avec les corps de la fonction publique de l'État."
+        ),
+    }
+    territorial = classify_public_service_scope(decree)
+    assert territorial["scope"] == "FPT"
+    assert territorial["analysis_eligible"] and territorial["claim_eligible"]
+    for versant in ("FPE", "FPH"):
+        other = classify_public_service_scope(decree, versant)
+        assert other["scope"] == "FPT"
+        assert not other["analysis_eligible"] and not other["claim_eligible"]
+
+    for changed in (
+        {"source_type": "INSTITUTIONAL_GUIDANCE"},
+        {"source_status": "METADATA_ONLY"},
+        {"official_number": "91-876"},
+        {"title": "Décret n° 91-8750 cité par une note"},
+    ):
+        result = classify_public_service_scope({**decree, **changed})
+        assert result.get("claim_eligible") is not True

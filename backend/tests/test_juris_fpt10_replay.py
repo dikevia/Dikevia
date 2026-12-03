@@ -90,3 +90,14 @@ def test_replay_rejects_modified_benchmark_wording(replay):
     questions[0]["question"] += " modifiée"
     with pytest.raises(ValueError, match="FPT-001"):
         replay.report(questions)
+
+
+def test_replay_preserves_bounded_embedding_diagnostics(replay):
+    questions = json.loads(replay.DATASET.read_text(encoding="utf-8"))["cases"][:10]
+    questions[0]["embedding_diagnostics"] = {
+        "status": "ENCODED", "encoding_ms": 180, "readiness_ms": 5120, "page_attempts": 2,
+        "embedding": [0.5], "error": "private string",
+    }
+    assert replay.report(questions)["cases"][0]["embedding_diagnostics"] == {
+        "status": "ENCODED", "encoding_ms": 180, "readiness_ms": 5120, "page_attempts": 2,
+    }
