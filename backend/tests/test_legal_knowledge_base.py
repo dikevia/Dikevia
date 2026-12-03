@@ -408,7 +408,15 @@ async def test_upsert_persists_text_as_fulltext_chunks_and_hash():
     })
     assert result["text_imported"] is True
     assert result["chunks"] >= 1
-    assert any("INSERT INTO legal_chunks" in call[0] and "FULL_TEXT" in call[0] for call in conn.calls)
+    import json
+    chunk_insert = next(call for call in conn.calls if "INSERT INTO legal_chunks" in call[0])
+    chunks = json.loads(chunk_insert[1][1])
+    assert chunks and all(chunk["content_kind"] == "FULL_TEXT" for chunk in chunks)
+    assert "ON CONFLICT(version_id,ordinal) DO NOTHING" in chunk_insert[0]
+    chunk_delete = next(call for call in conn.calls if "DELETE FROM legal_chunks" in call[0])
+    assert "expected.content=c.content" in chunk_delete[0]
+    assert "expected.anchor IS NOT DISTINCT FROM c.anchor" in chunk_delete[0]
+    assert json.loads(chunk_delete[1][1]) == chunks
 
 
 @pytest.mark.asyncio
