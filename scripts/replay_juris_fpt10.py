@@ -67,6 +67,10 @@ def stage_records(logs: list, request_id: str | None) -> dict:
             result["entailment"] = {
                 name: int(fields[name]) for name in ("checked", "supported") if name in fields
             }
+        elif "JURIS_CLAIM_FINAL_CITATION " in message:
+            result["final_citation"] = {
+                name: int(fields[name]) for name in ("checked", "rejected") if name in fields
+            }
         elif "JURIS_PISTE_RETRIEVAL " in message:
             result.setdefault("piste", []).append({
                 name: int(fields[name]) for name in ("code_hits", "regulatory_hits", "case_hits", "failed", "timeouts")

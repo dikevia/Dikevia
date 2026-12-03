@@ -112,6 +112,19 @@ def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
     return "\n\n".join(paragraphs).strip(), unique_sources
 
 
+def _answer_citations_grounded(answer: str, claim_sources: list[dict]) -> bool:
+    allowed_refs = {source.get("article") for source in claim_sources if source.get("article")}
+    allowed_authorities = {
+        value for source in claim_sources
+        for value in (source.get("official_number"), source.get("source_id"), source.get("case_number"))
+        if value
+    }
+    return (
+        answer_references_are_grounded(answer, allowed_refs, allowed_authorities)
+        and validate_answer_citations(answer, claim_sources)["valid"]
+    )
+
+
 def _sources_cited_in_answer(answer: str, sources: list[dict]) -> list[dict]:
     """Return only source records explicitly cited by the validated answer."""
     cited_ids = set(re.findall(r"\[source:([^\]\s]+)\]", str(answer or "")))
@@ -3788,6 +3801,7 @@ class LegalOrchestrator:
             ))
 
         ai_sources: list[dict] = []
+        supporting_quotes: dict[str, str] = {}
         ai_usage = None
         has_supported_condition = False
         deadline_exceeded = False
@@ -4119,11 +4133,31 @@ class LegalOrchestrator:
                                             missing.append(
                                                 f"Le contrôle contradictoire n'a pas confirmé de conclusion pour « {axis} »."
                                             )
-                                # The model is instructed to put the direct answer first.
-                                # Render it immediately instead of prefacing it with legal boilerplate.
-                                # Render the validated claims as a coherent explanation;
-                                # detailed source titles and links remain in the source panel.
+                                claim_sources = [source for source in ai_sources if _can_ground_claim(source)]
                                 integrated_answer, unique_sources = _render_integrated_claims(claims)
+                                grounded_claims = claims
+                                if not _answer_citations_grounded(integrated_answer, claim_sources):
+                                    grounded_claims = [
+                                        claim for claim in claims
+                                        if _answer_citations_grounded(_render_integrated_claims([claim])[0], claim_sources)
+                                    ]
+                                    integrated_answer, unique_sources = _render_integrated_claims(grounded_claims)
+                                rejected_citations = len(claims) - len(grounded_claims)
+                                logger.warning(
+                                    "JURIS_CLAIM_FINAL_CITATION request_id=%s checked=%d rejected=%d",
+                                    request_id, len(claims), rejected_citations,
+                                )
+                                if rejected_citations:
+                                    missing.append(
+                                        "Le contrôle des références a écarté les propositions dont les références n'ont pas pu être confirmées."
+                                    )
+                                    covered_axes = {claim.get("axis") for claim in grounded_claims}
+                                    for axis in required_claim_axes:
+                                        if axis not in covered_axes and any(claim.get("axis") == axis for claim in claims):
+                                            missing.append(
+                                                f"Le contrôle des références n'a pas confirmé de conclusion pour « {axis} »."
+                                            )
+                                claims = grounded_claims
                                 rendered_claims = [integrated_answer, ""]
                                 if any(
                                     source.get("source_type") == "CGFP_SNAPSHOT"
@@ -4152,20 +4186,23 @@ class LegalOrchestrator:
                                 if rendered_claims and claims:
                                     ai_answer = "\n".join(rendered_claims).strip()
                                     has_supported_condition = any(claim.get("condition") for claim in claims)
+                                    for claim in claims:
+                                        if claim.get("quote"):
+                                            supporting_quotes.setdefault(claim["source_id"], claim["quote"])
                                     diagnostic_reason = "SUPPORTED_CLAIMS"
                                     if ai_usage is not None:
                                         ai_usage["outcome"] = (
                                             "ANSWERED_WITH_PARTIAL_VERIFIED_CLAIMS"
-                                            if claim_validation.get("partial")
+                                            if claim_validation.get("partial") or rejected_citations
                                             or len(claims) < claim_validation.get("claim_count", len(claims))
                                             else "ANSWERED_WITH_VERIFIED_QUOTES_AND_ENTAILMENT_CHECK"
                                         )
                                 else:
-                                    diagnostic_reason = "AMBIGUOUS_SOURCE"
+                                    diagnostic_reason = "FINAL_CITATION_REJECTED"
                                     ai_answer = None
                                     if ai_usage is not None:
-                                        ai_usage["outcome"] = "REJECTED_AMBIGUOUS_SOURCE"
-                                    missing.insert(0, "Une source citée n'a pas pu être retrouvée de façon univoque après validation.")
+                                        ai_usage["outcome"] = "REJECTED_UNGROUNDED"
+                                    missing.insert(0, "Aucune proposition n'a passé le contrôle final des références.")
                     else:
                         ai_answer = None
                         missing.insert(
@@ -4208,17 +4245,7 @@ class LegalOrchestrator:
         # Context-only sources may inform retrieval context, but they cannot
         # ground legal assertions or citations in the final answer.
         claim_sources = [source for source in ai_sources if _can_ground_claim(source)]
-        allowed_refs = {s.get("article") for s in claim_sources if s.get("article")}
-        allowed_authorities = {
-            value for s in claim_sources
-            for value in (s.get("official_number"), s.get("source_id"), s.get("case_number"))
-            if value
-        }
-        citation_validation = validate_answer_citations(ai_answer or "", claim_sources)
-        if ai_answer and (
-            not answer_references_are_grounded(ai_answer, allowed_refs, allowed_authorities)
-            or not citation_validation["valid"]
-        ):
+        if ai_answer and not _answer_citations_grounded(ai_answer, claim_sources):
             diagnostic_reason = "FINAL_CITATION_REJECTED"
             ai_answer = None
             if ai_usage is not None:
@@ -4324,6 +4351,12 @@ class LegalOrchestrator:
             # Keep the source panel aligned with the inline [source:...] markers:
             # retrieval context not cited by a validated claim is not presented as a used source.
             sources = _sources_cited_in_answer(ai_answer, sources)
+            for source in sources:
+                quote = supporting_quotes.get(source.get("source_id"))
+                if quote and _is_public_documentary_source(source):
+                    full_text = " ".join(str(source.get("full_text") or source.get("text") or "").split())
+                    if quote in full_text:
+                        source["excerpt"] = quote
             _log_documentary_stage(request_id, "cited", sources)
         else:
             sources = fallback_sources

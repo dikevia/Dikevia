@@ -1,6 +1,14 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Contrôle final des références après la recette Android `de7cca31`
+
+- L’export des dix premiers cas `10.json` donne 9 abstentions, 1 réponse partielle, 10 recherches lexicales et zéro dépassement utilisateur ou serveur. La latence moyenne est de 25,915 s et le P95 de 43,539 s. Les dix cas correspondent au référentiel Android. L’APK indique un repli lexical pour chaque requête, donc aucun vecteur n’a été transmis sur cette campagne. Le diagnostic détaillé du client reste à établir sur l’appareil.
+- En lecture seule, la télémétrie IA rattache FPT-002 au rejet final de références après le contrôle contradictoire. FPT-003 et FPT-008 ont été rejetées au contrôle contradictoire. Six cas ont été rejetés avant ce contrôle et FPT-005 a donné une réponse partiellement vérifiée. Le connecteur Render ne livre aucune ligne dans la fenêtre des dix tours. Les données disponibles ne conservent pas les propositions, les extraits exacts du prompt ni les verdicts bruts de cette campagne.
+- Un test synthétique reproduit le rejet global d’une réponse à cause d’une seule référence inconnue. Après une incompatibilité détectée dans le texte assemblé, Juris applique les mêmes deux contrôles aux propositions déjà vérifiées une à une. Il reconstruit la réponse avec les propositions restantes, signale les axes perdus et contrôle de nouveau le texte complet. Si toutes échouent, le résultat reste `NON_VERIFIE`. Les décomptes de rejets sont corrélables avec le rejeu hors ligne. Les prompts, le vérificateur de fond et les critères de preuve gardent leurs règles.
+- Pour chaque source publique citée, la fiche privilégie la première citation vérifiée conservée lorsqu’elle figure littéralement dans le texte de la source, à la normalisation des espaces près. Sur FPT-005, la fiche exportée montrait un autre passage du même décret. Le nouveau comportement est vérifié sur un cas contrôlé.
+- La correction est à revoir avant mise en service. Les tests contrôlés valident la conservation d’une proposition indépendante et l’abstention complète en l’absence de référence valide. Le résultat réel sur FPT-002 et la pertinence juridique de la prochaine campagne restent à mesurer. Aucune intervention sur Render ou sur Neon.
+
 ## Diagnostic de génération après déploiement de `de7cca31`
 
 Render confirme `de7cca31` actif au 3 décembre à 08 h 47 UTC. Le présent lot ajoute un rejeu hors ligne et des tests. La recette Android de cette révision est attendue avant une révision du moteur juridique.

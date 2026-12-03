@@ -74,12 +74,13 @@ def test_only_correlated_public_source_traces_are_rendered(replay):
     logs = [
         {"message": f"JURIS_TURN_DURATION request_id={other_request} reason=UNRELATED"},
         f"JURIS_DOCUMENTARY_STAGE request_id={request} phase=transmitted total=2 public_refs=LEGIFRANCE_API:official,PERSONAL_DOCUMENT:private",
-        f"JURIS_CLAIM_VALIDATION request_id={request} proposed=0 accepted=0 rejected={{}} coverage={{'ADMISSIBLE_SOURCES_NO_VALIDATED_CLAIM': 2}}",
+        f"JURIS_CLAIM_VALIDATION request_id={request} proposed=2 accepted=2 rejected={{}} coverage={{}}",
+        f"JURIS_CLAIM_FINAL_CITATION request_id={request} checked=2 rejected=1",
     ]
     assert replay.stage_records(logs, request) == {
         "documentary": {"transmitted": [{"total": 2, "public_refs": ["LEGIFRANCE_API:official"]}]},
-        "claim_validation": {"proposed": "0", "accepted": "0", "rejected": {},
-                             "coverage": {"ADMISSIBLE_SOURCES_NO_VALIDATED_CLAIM": 2}},
+        "claim_validation": {"proposed": "2", "accepted": "2", "rejected": {}, "coverage": {}},
+        "final_citation": {"checked": 2, "rejected": 1},
     }
 
 

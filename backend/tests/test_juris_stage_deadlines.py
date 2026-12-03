@@ -566,3 +566,81 @@ async def test_generation_quota_keeps_official_excerpt_without_a_verified_answer
     assert response.verification_status == "NON_VERIFIE"
     assert passage in response.answer
     assert response.sources[0]["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("include_independent_claim", [True, False])
+async def test_final_citation_rejects_bad_reference_without_losing_independent_claim(
+    monkeypatch, include_independent_claim,
+):
+    from app.ai_provider import AIAnalysisResult
+    from app.schemas import AskRequest
+    import json
+
+    source_id = "LEGIARTI000012345678"
+    passage = "Les agents territoriaux bénéficient du remboursement des frais de déplacement visés par le présent texte."
+    unsupported = passage.rstrip(".") + " en application de l'article L998-3."
+    texts = [unsupported, passage] if include_independent_claim else [unsupported]
+    verified = []
+    transmitted_ids = []
+
+    async def articles(query, effective_date, **kwargs):
+        return [{
+            "source_type": "LEGIFRANCE_API",
+            "source_id": source_id,
+            "title": "Dispositions applicables aux agents territoriaux – frais de déplacement",
+            "article": "L123-4",
+            "text": "Dispositions générales et définitions. " + passage,
+            "excerpt": "Dispositions générales et définitions.",
+            "applicability_verified_for_date": True,
+            "requested_effective_date": effective_date.isoformat(),
+        }]
+
+    async def empty(*args, **kwargs):
+        return []
+
+    async def token(self):
+        return "mock"
+
+    async def available():
+        return {"status": "AVAILABLE"}
+
+    async def generate(**kwargs):
+        transmitted_source_id = kwargs["sources"][0]["source_id"]
+        transmitted_ids.append(transmitted_source_id)
+        return AIAnalysisResult(content=json.dumps({"claims": [
+            {"text": text, "source_id": transmitted_source_id, "quote": passage} for text in texts
+        ]}), model="simulated", transmitted_excerpts={transmitted_source_id: passage})
+
+    async def entailment(**kwargs):
+        verified.extend(claim["text"] for claim in kwargs["claims"])
+        return {"valid": True, "supported_claim_indices": list(range(len(verified)))}
+
+    monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
+    monkeypatch.setattr(type(orchestrator.legifrance), "_get_token", token)
+    monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", articles)
+    monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", empty)
+    monkeypatch.setattr(orchestrator.case_law_connector, "search", empty)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(orchestrator, "check_provider_availability", available)
+    monkeypatch.setattr(orchestrator, "analyze_question", generate)
+    monkeypatch.setattr(orchestrator, "verify_claim_entailment", entailment)
+
+    response = await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Quels sont les frais de déplacement remboursés aux agents territoriaux ?"),
+        "00000000-0000-0000-0000-000000000001",
+    )
+
+    assert verified == texts
+    assert "L998-3" not in response.answer
+    if include_independent_claim:
+        assert response.verification_status == "PARTIELLEMENT_VERIFIE"
+        assert response.ai_usage["outcome"] == "ANSWERED_WITH_PARTIAL_VERIFIED_CLAIMS"
+        assert f"{passage} [source:{transmitted_ids[0]}]" in response.answer
+        assert response.sources[0]["excerpt"] == passage
+        assert any("contrôle des références" in reason for reason in response.missing_information)
+    else:
+        assert response.verification_status == "NON_VERIFIE"
+        assert response.diagnostic_reason == "FINAL_CITATION_REJECTED"
+        assert response.ai_usage["outcome"] == "REJECTED_UNGROUNDED"
