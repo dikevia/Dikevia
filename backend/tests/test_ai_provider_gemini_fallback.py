@@ -135,3 +135,36 @@ async def test_optional_gemini_calls_preserve_fallback_for_answer(monkeypatch, c
     assert response.status_code == 200
     assert calls == ["gemini-primary-model", "gemini-fallback-model"]
     assert "AI_PROVIDER_RATE_LIMIT provider=gemini model=gemini-primary-model cooldown_seconds=120 optional=True" in caplog.text
+
+
+@pytest.mark.parametrize("quota_id,quota_value,category", [
+    ("GenerateRequestsPerDayPerProjectPerModel-FreeTier", "20", "DAILY"),
+    ("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "5", "PER_MINUTE"),
+    ("GenerateRequestsPerDayPerProjectPerModel-FreeTier", "0", "ZERO_LIMIT"),
+    ("unknown", "5", "UNKNOWN"),
+])
+def test_gemini_structured_quota_metadata(quota_id, quota_value, category):
+    response = httpx.Response(429, headers={"Retry-After": "75"}, json={
+        "error": {
+            "message": "Do not log untrusted error text",
+            "details": [
+                {"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                 "violations": [{"quotaId": quota_id, "quotaValue": quota_value}]},
+                {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "123.5s"},
+            ],
+        },
+    })
+    assert ai_provider._gemini_quota_details(response) == (category, 123.5)
+    assert ai_provider._gemini_retry_after_seconds(response) == 123.5
+
+
+def test_gemini_quota_metadata_ignores_invalid_and_untyped_values():
+    response = httpx.Response(429, json=[{"error": {
+        "details": [
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "NaNs"},
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "-4s"},
+            {"quotaId": "PerDay", "quotaValue": "0", "retryDelay": "900s"},
+        ]
+    }}])
+    assert ai_provider._gemini_quota_details(response) == ("UNKNOWN", None)
+    assert ai_provider._gemini_retry_after_seconds(response) == 60.0
