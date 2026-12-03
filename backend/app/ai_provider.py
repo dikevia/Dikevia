@@ -456,19 +456,22 @@ def _gemini_retry_after_seconds(response) -> float:
     return min(86400.0, max(60.0, delay))
 
 
-async def _post_chat_completion(client, url: str, *, headers: dict, payload: dict, budget_seconds: float = 6.0):
+async def _post_chat_completion(client, url: str, *, headers: dict, payload: dict, budget_seconds: float = 6.0,
+                                reserve_fallback_for_answer: bool = False):
     """Retry transient failures and fail over on model-specific capacity/quota errors.
 
     Authentication and unrelated route/request errors are never retried or redirected.
     A 429 is not retried against the same model: one explicitly configured Gemini
     fallback may be tried because per-model rate limits can differ. The fallback uses
     the same provider and credentials; downstream legal evidence validation is unchanged.
+    Optional planning and relevance use the primary model only, preserving
+    the configured fallback quota for generation and mandatory entailment.
     """
     transient_statuses = {429, 500, 502, 503, 504}
     primary_model = payload.get("model")
     fallback_models = (
         _gemini_fallback_model_candidates(primary_model)
-        if _is_gemini_provider() else []
+        if _is_gemini_provider() and not reserve_fallback_for_answer else []
     )
 
     models = [(primary_model, 2)] + [(model, 1) for model in fallback_models]
@@ -532,6 +535,7 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 break
             if _is_gemini_provider() and _is_gemini_model_not_found_response(response):
                 model_not_found = True
+                logger.warning("AI_PROVIDER_MODEL_NOT_FOUND provider=gemini model=%s", model or "unknown")
                 break
             if response.status_code not in transient_statuses:
                 response.raise_for_status()
@@ -543,7 +547,10 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 break
             if response.status_code == 429:
                 if _is_gemini_provider() and model:
-                    cooldown_until = time.monotonic() + _gemini_retry_after_seconds(response)
+                    cooldown_seconds = _gemini_retry_after_seconds(response)
+                    cooldown_until = time.monotonic() + cooldown_seconds
+                    logger.warning("AI_PROVIDER_RATE_LIMIT provider=gemini model=%s cooldown_seconds=%d optional=%s",
+                                   model, round(cooldown_seconds), reserve_fallback_for_answer)
                     with _gemini_quota_lock:
                         _gemini_quota_cooldowns[model] = max(
                             _gemini_quota_cooldowns.get(model, 0.0), cooldown_until,
@@ -868,7 +875,7 @@ async def evaluate_source_relevance(*, question: str, research_axes: list[str], 
     data = None
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_chat_completion(client, _provider_api_base() + "/chat/completions", headers=headers, payload=payload, budget_seconds=5.0)
+            response = await _post_chat_completion(client, _provider_api_base() + "/chat/completions", headers=headers, payload=payload, budget_seconds=5.0, reserve_fallback_for_answer=True)
             response.raise_for_status()
             data = response.json()
         content = data["choices"][0]["message"]["content"]
@@ -961,7 +968,7 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
     data = None
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_chat_completion(client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=7.0)
+            response = await _post_chat_completion(client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=7.0, reserve_fallback_for_answer=True)
             response.raise_for_status()
             data = response.json()
         content = data["choices"][0]["message"]["content"]
