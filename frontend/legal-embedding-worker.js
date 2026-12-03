@@ -5,6 +5,8 @@ env.allowLocalModels = false;
 env.useBrowserCache = true;
 if (env.backends?.onnx?.wasm) {
   env.backends.onnx.wasm.numThreads = 1;
+  // Already in a dedicated worker: avoid a nested blob proxy worker under CSP.
+  env.backends.onnx.wasm.proxy = false;
 }
 
 const MODEL_ID = "Xenova/paraphrase-multilingual-MiniLM-L12-v2";
@@ -14,7 +16,7 @@ let extractorPromise = null;
 
 function getExtractor() {
   if (!extractorPromise) {
-    extractorPromise = pipeline("feature-extraction", MODEL_ID, { dtype: "q8" })
+    extractorPromise = pipeline("feature-extraction", MODEL_ID, { dtype: "q8", device: "wasm" })
       .catch(error => {
         extractorPromise = null;
         throw error;
@@ -65,7 +67,11 @@ self.onmessage = async (event) => {
   const { id, text, warmup } = event.data || {};
   if (warmup === true) {
     try {
-      await getExtractor();
+      const extractor = await getExtractor();
+      // A loaded pipeline alone does not demonstrate that WASM inference works.
+      // Use synthetic text only; no user information is sent or retained.
+      const output = await extractor("Initialisation du moteur sémantique.", { pooling: "mean", normalize: false });
+      normalizedMean([Array.from(output.data, Number)]);
       self.postMessage({ type: "ready" });
     } catch {
       self.postMessage({ type: "initialization_failed" });
