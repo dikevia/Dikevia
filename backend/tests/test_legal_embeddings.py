@@ -81,7 +81,7 @@ let initializations = 0;
 let finishInitialization;
 const self = { postMessage: value => messages.push(value) };
 const pipeline = async (task, model, options) => {
-  if (task !== 'feature-extraction' || model !== 'Xenova/paraphrase-multilingual-MiniLM-L12-v2' || options.dtype !== 'q8') {
+  if (task !== 'feature-extraction' || model !== 'Xenova/paraphrase-multilingual-MiniLM-L12-v2' || options.dtype !== 'q8' || options.device !== 'wasm') {
     throw new Error('Unexpected model contract');
   }
   initializations++;
@@ -115,7 +115,9 @@ new Function("self", "env", "pipeline", "Float32Array", "Math", "String", "Numbe
     assert result.returncode == 0, f"Browser worker harness failed: {result.stderr}"
     payload = json.loads(result.stdout)
     expected_segments = MODULE.split_for_embedding(sample[:5000])
-    assert payload["seen"] == expected_segments
+    # Real warmup must execute exactly one synthetic inference before processing
+    # the user query. Only query segments contribute to its final vector.
+    assert payload["seen"] == ["Initialisation du moteur sémantique.", *expected_segments]
 
     vectors = []
     for segment in expected_segments:
