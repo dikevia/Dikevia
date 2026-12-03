@@ -26,7 +26,8 @@ jobs:
         run: |
           python3 -m venv /tmp/solon-mini
           /tmp/solon-mini/bin/pip install --disable-pip-version-check --no-cache-dir 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
-          /tmp/solon-mini/bin/pip install --disable-pip-version-check --no-cache-dir 'sentence-transformers==5.1.2' 'transformers==4.57.1' 'huggingface-hub==0.35.3' 'numpy==1.26.4' 'sentencepiece==0.2.0'
+          /tmp/solon-mini/bin/pip install --disable-pip-version-check --no-cache-dir 'transformers==5.3.0' 'huggingface-hub==1.5.0' 'numpy==1.26.4' 'sentencepiece==0.2.0'
+          /tmp/solon-mini/bin/pip check
       - name: Resolve verified public revisions and download safetensors only
         run: |
           /tmp/solon-mini/bin/python - <<'PY'
@@ -38,7 +39,7 @@ jobs:
           for label, name, revision in [
               ("minilm", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", "e8f8c211226b894fcb81acc59f3b34ba3efd5f42"),
               ("base", "OrdalieTech/Solon-embeddings-base-0.1", "d9cfe58bd70941b8642f2b97c5949041dc829d08"),
-              ("mini", "OrdalieTech/Solon-embeddings-mini-beta-1.1", "8e4ea66"),
+              ("mini", "OrdalieTech/Solon-embeddings-mini-beta-1.1", "8e4ea66eb7eb6109b47b7d97d7556f154d9aec4a"),
           ]:
               info = api.model_info(name, revision=revision, token=False)
               if not info.sha or not info.sha.startswith(revision):
@@ -70,7 +71,7 @@ jobs:
           from pathlib import Path
           import numpy as np
           import torch
-          from sentence_transformers import SentenceTransformer
+          from transformers import AutoConfig, AutoModel, AutoTokenizer
 
           label = sys.argv[1]
           root = Path("/tmp/solon-mini")
@@ -98,18 +99,46 @@ jobs:
           torch.set_num_threads(2)
           torch.set_num_interop_threads(1)
           started = time.perf_counter()
-          # Deliberately fail closed if Mini requires custom Python code.
-          model = SentenceTransformer(
-              entry["directory"], device="cpu", trust_remote_code=False,
-              local_files_only=True, model_kwargs={"use_safetensors": True},
-          ).eval()
+          # Transformers 5.3 includes the native EuroBERT architecture.
+          # Load only JSON and safetensors; no repository Python or dynamic imports.
+          # Explicitly verify that the resolved implementation is from Transformers.
+          directory = Path(entry["directory"])
+          config = AutoConfig.from_pretrained(directory, trust_remote_code=False, local_files_only=True)
+          if label == "mini" and config.model_type != "eurobert":
+              raise RuntimeError("Unexpected Mini architecture")
+          tokenizer = AutoTokenizer.from_pretrained(directory, trust_remote_code=False, local_files_only=True)
+          model, loading = AutoModel.from_pretrained(
+              directory, config=config, trust_remote_code=False, local_files_only=True,
+              use_safetensors=True, output_loading_info=True,
+          )
+          if not model.__class__.__module__.startswith("transformers.models."):
+              raise RuntimeError("Unexpected model implementation")
+          # No silent random initialization of missing trained tensors.
+          if loading.get("missing_keys") or loading.get("mismatched_keys") or loading.get("error_msgs"):
+              raise RuntimeError("Incomplete checkpoint loading: " + str({k:len(v) for k,v in loading.items() if isinstance(v,list)}))
+          model.eval()
+          pooling = json.loads((directory / "1_Pooling" / "config.json").read_text())
+          if not pooling.get("pooling_mode_mean_tokens") or any(
+              pooling.get(key) for key in ("pooling_mode_cls_token","pooling_mode_max_tokens",
+                  "pooling_mode_mean_sqrt_len_tokens","pooling_mode_weightedmean_tokens","pooling_mode_lasttoken")
+          ):
+              raise RuntimeError("Unexpected pooling configuration")
+          sentence_config = json.loads((directory / "sentence_bert_config.json").read_text())
+          max_length = int(sentence_config["max_seq_length"])
+          def encode(batch):
+              tokens = tokenizer(batch, padding=True, truncation=True, max_length=max_length, return_tensors="pt")
+              with torch.inference_mode():
+                  hidden = model(**tokens).last_hidden_state
+                  mask = tokens["attention_mask"].unsqueeze(-1).to(hidden.dtype)
+                  vectors = (hidden*mask).sum(dim=1)/mask.sum(dim=1).clamp(min=1)
+                  return torch.nn.functional.normalize(vectors,p=2,dim=1).cpu().numpy()
           load_seconds = time.perf_counter()-started
-          doc = model.encode(passages, batch_size=4, normalize_embeddings=True, show_progress_bar=False)
+          doc = np.concatenate([encode(passages[i:i+4]) for i in range(0,len(passages),4)])
           result = []
           latency = []
           for question in queries:
               start = time.perf_counter()
-              result.append(model.encode([question],normalize_embeddings=True,show_progress_bar=False)[0])
+              result.append(encode([question])[0])
               latency.append((time.perf_counter()-start)*1000)
           result = np.asarray(result)
           dimensions = 384 if label == "minilm" else 768
@@ -128,7 +157,7 @@ jobs:
               "load_seconds":load_seconds,
               "peak_rss_mib":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,
               "safetensors_bytes":os.path.getsize(Path(entry["directory"])/"model.safetensors"),
-              "synthetic_only":True,"production_enabled":False,
+              "synthetic_only":True,"production_enabled":False,"native_implementation":model.__class__.__module__,
           }
           print(json.dumps(report),flush=True)
           PY
