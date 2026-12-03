@@ -2794,3 +2794,38 @@ async def test_generation_wire_alias_preserves_transmitted_source_and_evidence(m
     assert result.transmitted_source_ids == (source_id,)
     assert result.transmitted_excerpts == {source_id: passage}
     assert json.loads(result.content)["claims"][0]["source_id"] == source_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preferred,first,reject_first,expected", [
+    ("gemini-3.5-flash-lite", "gemini-3.5-flash-lite", False, ["gemini-3.5-flash-lite"]),
+    ("gemini-3.5-flash-lite", "gemini-3.5-flash-lite", True, ["gemini-3.5-flash-lite", "gemini-3.8-flash"]),
+    ("unconfigured-model", "gemini-3.8-flash", False, ["gemini-3.8-flash"]),
+])
+async def test_entailment_preferred_model_is_allowlisted_and_can_fail_over(
+    monkeypatch, preferred, first, reject_first, expected,
+):
+    import httpx
+    from app import ai_provider
+
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(settings, "ai_model", "gemini-3.8-flash")
+    monkeypatch.setattr(settings, "ai_fallback_models", "gemini-3.5-flash-lite")
+    monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {})
+    calls = []
+
+    def handler(request):
+        model = json.loads(request.content)["model"]
+        calls.append(model)
+        if model == first and reject_first:
+            return httpx.Response(429, request=request, json={"error": {"message": "quota"}})
+        return httpx.Response(200, request=request, json={"choices": [{"message": {"content": "ok"}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        response = await ai_provider._post_chat_completion(
+            client, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            headers={"Authorization": "Bearer test"}, payload={"model": "gemini-3.8-flash"},
+            budget_seconds=10.0, preferred_model=preferred,
+        )
+    assert response.status_code == 200
+    assert calls == expected
