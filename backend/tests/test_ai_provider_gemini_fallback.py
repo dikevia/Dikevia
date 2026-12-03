@@ -102,3 +102,36 @@ async def test_gemini_availability_uses_free_fallback_after_retired_primary(monk
 def test_gemini_model_not_found_detection_ignores_unrelated_route_404():
     response = httpx.Response(404, json={"error": {"status": "NOT_FOUND", "message": "route not found"}})
     assert ai_provider._is_gemini_model_not_found_response(response) is False
+
+
+@pytest.mark.asyncio
+async def test_optional_gemini_calls_preserve_fallback_for_answer(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(settings, "ai_fallback_models", "gemini-fallback-model")
+    monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {})
+    calls = []
+
+    def handler(request):
+        model = json.loads(request.content)["model"]
+        calls.append(model)
+        if model == "gemini-primary-model":
+            return httpx.Response(429, request=request, headers={"Retry-After": "120"})
+        return httpx.Response(200, request=request, json={"choices": [{"message": {"content": "ok"}}]})
+
+    url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    payload = {"model": "gemini-primary-model"}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            await ai_provider._post_chat_completion(
+                client, url, headers={}, payload=payload, reserve_fallback_for_answer=True,
+            )
+        assert calls == ["gemini-primary-model"]
+        with pytest.raises(ai_provider.AIProviderUnavailable, match="Quota"):
+            await ai_provider._post_chat_completion(
+                client, url, headers={}, payload=payload, reserve_fallback_for_answer=True,
+            )
+        assert calls == ["gemini-primary-model"]
+        response = await ai_provider._post_chat_completion(client, url, headers={}, payload=payload)
+    assert response.status_code == 200
+    assert calls == ["gemini-primary-model", "gemini-fallback-model"]
+    assert "AI_PROVIDER_RATE_LIMIT provider=gemini model=gemini-primary-model cooldown_seconds=120 optional=True" in caplog.text
