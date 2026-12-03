@@ -1,0 +1,227 @@
+name: Solon - isolated INT4 memory probe
+# Experimental CPU-only job. No application checkout, no secrets, no DB,
+# no hosted inference, no published model weights or persistent artifacts.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/solon-int4-isolated.yml']
+permissions: {}
+concurrency:
+  group: solon-int4-isolated
+  cancel-in-progress: true
+jobs:
+  parity:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - name: Install isolated conversion dependencies
+        run: |
+          python3 -m venv /tmp/solon-onnx
+          /tmp/solon-onnx/bin/pip install --disable-pip-version-check --no-cache-dir 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          /tmp/solon-onnx/bin/pip install --disable-pip-version-check --no-cache-dir 'sentence-transformers==4.1.0' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'numpy==1.26.4' 'sentencepiece==0.2.0' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+      - name: Export pinned model with original pooling and normalize
+        run: |
+          /tmp/solon-onnx/bin/python - <<'PY'
+          import json
+          import os
+          import numpy as np
+          import torch
+          from huggingface_hub import snapshot_download
+          from sentence_transformers import SentenceTransformer
+
+          root = "/tmp/solon-onnx"
+          revision = "d9cfe58bd70941b8642f2b97c5949041dc829d08"
+          local = snapshot_download(
+              repo_id="OrdalieTech/Solon-embeddings-base-0.1",
+              revision=revision, token=False,
+              allow_patterns=["*.json", "model.safetensors", "sentencepiece.bpe.model",
+                              "1_Pooling/config.json"],
+              ignore_patterns=["onnx/*", "openvino/*"],
+          )
+          torch.set_num_threads(2)
+          encoder = SentenceTransformer(
+              local, device="cpu", trust_remote_code=False, local_files_only=True,
+              model_kwargs={"use_safetensors": True, "attn_implementation": "eager"},
+          ).eval()
+          # Synthetic topic descriptions, not legal authorities or private text.
+          passages = [
+              "Protection fonctionnelle, agressions, menaces et insultes subies dans le cadre des fonctions.",
+              "Congé pour invalidité temporaire imputable au service, accident de service et traitement.",
+              "Congé de maladie ordinaire et rémunération pendant un arrêt maladie.",
+              "Procédure disciplinaire, sanction et communication du dossier individuel.",
+              "Nouvelle bonification indiciaire et points supplémentaires liés aux fonctions.",
+              "Indemnités horaires pour travaux supplémentaires et repos compensateur.",
+              "Entretien professionnel annuel et demande de révision du compte rendu.",
+              "Télétravail, autorisation et modalités du travail à distance.",
+          ]
+          queries = [
+              "Un usager m'a menacé au guichet, mon employeur doit-il m'aider ?",
+              "Je me suis blessé au boulot, mon arrêt est lié au service.",
+              "Je suis malade depuis plusieurs semaines, vais-je perdre du salaire ?",
+              "Je risque un blâme, puis-je consulter les pièces contre moi ?",
+              "Mon poste donne-t-il des points supplémentaires sur ma paie ?",
+              "Je reste après mes horaires sans être payé.",
+              "Je ne suis pas d'accord avec ma notation cette année.",
+              "Je voudrais travailler depuis chez moi deux jours par semaine.",
+          ]
+          texts = passages + ["query : " + query for query in queries]
+          # Keep the original SentenceTransformer modules including the pooling.
+          # No guessed mean/CLS pooling and no change of tokenizer.
+          class ExportEncoder(torch.nn.Module):
+              def __init__(self, base):
+                  super().__init__()
+                  self.base = base
+
+              def forward(self, input_ids, attention_mask):
+                  result = self.base({
+                      "input_ids": input_ids,
+                      "attention_mask": attention_mask,
+                  })["sentence_embedding"]
+                  return torch.nn.functional.normalize(result, p=2, dim=1)
+
+          wrapped = ExportEncoder(encoder).eval()
+          reference = encoder.encode(texts, batch_size=4, normalize_embeddings=True,
+                                     convert_to_numpy=True, show_progress_bar=False)
+          inputs = {}
+          for i, t in enumerate(texts):
+              tokens = encoder.tokenize([t])
+              for key in ("input_ids", "attention_mask"):
+                  inputs[f"{key}_{i}"] = tokens[key].cpu().numpy()
+              with torch.no_grad():
+                  direct = wrapped(tokens["input_ids"], tokens["attention_mask"]).numpy()[0]
+              if not np.allclose(direct, reference[i], atol=2e-5, rtol=2e-4):
+                  raise RuntimeError("Wrapper differs from original SentenceTransformer encoding")
+          if reference.shape != (16, 768):
+              raise RuntimeError(f"Unexpected reference shape: {reference.shape}")
+          np.savez(root + "/inputs.npz", reference=reference, **inputs)
+          sample = encoder.tokenize(texts[:2])
+          with torch.no_grad():
+              torch.onnx.export(
+                  wrapped, (sample["input_ids"], sample["attention_mask"]),
+                  root + "/model.fp32.onnx",
+                  input_names=["input_ids", "attention_mask"],
+                  output_names=["sentence_embedding"],
+                  dynamic_axes={
+                      "input_ids": {0: "batch", 1: "sequence"},
+                      "attention_mask": {0: "batch", 1: "sequence"},
+                      "sentence_embedding": {0: "batch"},
+                  },
+                  opset_version=21, dynamo=False,
+              )
+          print(json.dumps({"revision": revision, "dimension": 768,
+                            "fp32_onnx_bytes": os.path.getsize(root + "/model.fp32.onnx"),
+                            "max_sequence_length": encoder.max_seq_length,
+                            "pooling": str(encoder[1])}))
+          PY
+      - name: Quantize constant Gather and MatMul weights in blocks
+        run: |
+          /tmp/solon-onnx/bin/python - <<'PY'
+          from onnxruntime.quantization import matmul_4bits_quantizer as q, quant_utils
+          import onnx
+          import os
+          root = "/tmp/solon-onnx"
+          model = onnx.load(root + "/model.fp32.onnx")
+          config = q.DefaultWeightOnlyQuantConfig(
+              block_size=32, is_symmetric=True, accuracy_level=0,
+              quant_format=quant_utils.QuantFormat.QOperator,
+              op_types_to_quantize=("MatMul", "Gather"),
+              quant_axes=(("MatMul", 0), ("Gather", 1)),
+          )
+          # Retain tiny positional tables and shape operations; only quantize
+          # constant float32 weights with compatible tensor shapes.
+          initializers = {v.name: v for v in model.graph.initializer}
+          exclude = []
+          for node in model.graph.node:
+              if node.op_type == "Gather":
+                  value = initializers.get(node.input[0])
+                  if value is None or value.data_type != onnx.TensorProto.FLOAT or len(value.dims) != 2 or value.dims[0] < 10000:
+                      exclude.append(node.name)
+          quant = q.MatMul4BitsQuantizer(model, nodes_to_exclude=exclude, algo_config=config)
+          quant.process()
+          quant.model.save_model_to_file(root + "/model.int4.onnx", False)
+          converted = onnx.load(root + "/model.int4.onnx", load_external_data=False)
+          counts = {op: sum(n.op_type == op for n in converted.graph.node) for op in ("MatMulNBits", "GatherBlockQuantized")}
+          print(counts)
+          if not all(counts.values()):
+              raise RuntimeError("Both matrix weights and vocabulary table must be compressed")
+          print("INT4 bytes", os.path.getsize(root + "/model.int4.onnx"))
+          PY
+      - name: Measure INT4 independently against original document vectors
+        run: |
+          cat > /tmp/solon-onnx/measure.py <<'PY'
+          import json
+          import os
+          import resource
+          import statistics
+          import sys
+          import time
+          import numpy as np
+          import onnxruntime as ort
+
+          root = "/tmp/solon-onnx"
+          mode = sys.argv[1]
+          path = root + "/model." + mode + ".onnx"
+          with np.load(root + "/inputs.npz", allow_pickle=False) as data:
+              reference = data["reference"]
+              inputs = [{k: data[f"{k}_{i}"] for k in ("input_ids", "attention_mask")}
+                        for i in range(len(reference))]
+          options = ort.SessionOptions()
+          options.intra_op_num_threads = 2
+          options.inter_op_num_threads = 1
+          start = time.perf_counter()
+          session = ort.InferenceSession(path, sess_options=options,
+                                         providers=["CPUExecutionProvider"])
+          load_ms = 1000 * (time.perf_counter() - start)
+          start = time.perf_counter()
+          session.run(["sentence_embedding"], inputs[0])
+          first_ms = 1000 * (time.perf_counter() - start)
+          output, elapsed = [], []
+          for item in inputs:
+              start = time.perf_counter()
+              output.append(session.run(["sentence_embedding"], item)[0][0])
+              elapsed.append(1000 * (time.perf_counter() - start))
+          output = np.asarray(output)
+          if output.shape != reference.shape or not np.isfinite(output).all():
+              raise RuntimeError("Invalid ONNX vectors")
+          norms = np.linalg.norm(output, axis=1)
+          if not np.allclose(norms, 1, atol=1e-4):
+              raise RuntimeError("Invalid embedding norms")
+          cosine = np.sum(reference * output, axis=1) / (
+              np.linalg.norm(reference, axis=1) * norms)
+          count = len(output) // 2
+          ref_rank = np.argsort(-(reference[count:] @ reference[:count].T), axis=1)
+          # Production corpus vectors were generated with FP32 Solon Base:
+          # compressed query vectors must retrieve the original document vectors.
+          new_rank = np.argsort(-(output[count:] @ reference[:count].T), axis=1)
+          report = {
+              "mode": mode, "bytes": os.path.getsize(path),
+              "load_ms": round(load_ms, 2), "first_ms": round(first_ms, 2),
+              "warm_median_ms": round(statistics.median(elapsed), 2),
+              "warm_max_ms": round(max(elapsed), 2),
+              "peak_process_rss_mib": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
+              "min_cosine_vs_original": float(cosine.min()),
+              "mean_cosine_vs_original": float(cosine.mean()),
+              "top1_agreement": float(np.mean(ref_rank[:, 0] == new_rank[:, 0])),
+              "mean_top3_overlap": statistics.mean(
+                  len(set(a[:3]) & set(b[:3])) / 3 for a, b in zip(ref_rank, new_rank)),
+              "reference_target_ranks": [int(np.where(row == i)[0][0]) + 1 for i, row in enumerate(ref_rank)],
+              "onnx_target_ranks": [int(np.where(row == i)[0][0]) + 1 for i, row in enumerate(new_rank)],
+          }
+          print(json.dumps(report, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
+              stream.write("## " + mode + " — isolated synthetic parity\n\n")
+              stream.write("```json\n" + json.dumps(report, indent=2) + "\n```\n")
+          # Report degradation rather than assuming standalone parity is required.
+          # A synthetic probe cannot authorize production or establish fused retrieval quality.
+          print(json.dumps({"memory_target_met": report["peak_process_rss_mib"] <= 250,
+                            "eligible_for_live_deploy": False}))
+          PY
+          /tmp/solon-onnx/bin/python /tmp/solon-onnx/measure.py int4
