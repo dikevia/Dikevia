@@ -840,6 +840,41 @@ def parse_structured_answer(content: Any) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _document_wire_aliases(source_ids) -> tuple[dict[str, str], dict[str, str]]:
+    """Use collision-free opaque aliases for document IDs altered by privacy filters."""
+    identifiers = list(dict.fromkeys(s for s in source_ids if isinstance(s, str)))
+    occupied = set(identifiers)
+    encode = {}
+    for index, identifier in enumerate(identifiers, start=1):
+        if redact_direct_identifiers(identifier) == identifier:
+            continue
+        alias = f"DOCUMENT_REF_{index}"
+        while alias in occupied:
+            alias += "_X"
+        occupied.add(alias)
+        encode[identifier] = alias
+    return encode, {alias: identifier for identifier, alias in encode.items()}
+
+
+def _restore_document_ids(payload, field: str, aliases: dict[str, str]):
+    """Resolve only exact aliases from this request; never guess document bindings."""
+    if not isinstance(payload, dict) or not aliases or not isinstance(payload.get(field), list):
+        return payload
+    hidden_ids = set(aliases.values())
+    for item in payload[field]:
+        if not isinstance(item, dict):
+            continue
+        identifier = item.get("source_id")
+        if not isinstance(identifier, str):
+            continue
+        if identifier in aliases:
+            item["source_id"] = aliases[identifier]
+        elif identifier in hidden_ids:
+            # The original identifier was not offered as a selectable wire ID.
+            item["source_id"] = None
+    return payload
+
+
 def parse_generated_claims(content: Any, axis_labels: dict[str, str] | None = None) -> dict | None:
     payload = parse_structured_answer(content)
     if not payload or not axis_labels:
@@ -1086,6 +1121,8 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         source["source_id"] for source in sources if isinstance(source.get("source_id"), str)
     )
 
+    encode_ids, decode_ids = _document_wire_aliases(candidate_ids)
+
     def is_citable(source: dict) -> bool:
         identifier = source.get("source_id")
         return (
@@ -1135,7 +1172,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                     for m in history_records if m.get("role") == "assistant"
                 ][-1:],
                 "extraits_documentaires_valides": [{
-                    "type_source": s.get("source_type"), "identifiant_source": s.get("source_id"),
+                    "type_source": s.get("source_type"), "identifiant_source": encode_ids.get(s.get("source_id"), s.get("source_id")),
                     "admissible_pour_citation": is_citable(s),
                     "axes_citables": citable_axes(s),
                     "titre": s.get("title"), "article": s.get("article"),
@@ -1211,16 +1248,24 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             source["identifiant_source"] for source in wire_sources
             if isinstance(source.get("identifiant_source"), str)
         )
+        bounded_content = content.strip()[:24000]
+        if decode_ids:
+            parsed = parse_structured_answer(bounded_content)
+            if parsed is not None:
+                bounded_content = json.dumps(
+                    _restore_document_ids(parsed, "claims", decode_ids),
+                    ensure_ascii=False, separators=(",", ":"),
+                )
         return AIAnalysisResult(
-            content=content.strip()[:24000], model=model[:160],
+            content=bounded_content, model=model[:160],
             prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
             total_tokens=total_tokens,
             transmitted_source_ids=tuple(
-                source["identifiant_source"] for source in wire_sources
+                decode_ids.get(source["identifiant_source"], source["identifiant_source"]) for source in wire_sources
                 if isinstance(source.get("identifiant_source"), str)
             ),
             transmitted_excerpts={
-                source["identifiant_source"]: source["extrait"]
+                decode_ids.get(source["identifiant_source"], source["identifiant_source"]): source["extrait"]
                 for source in wire_sources
                 if isinstance(source.get("identifiant_source"), str)
                 and wire_ids[source["identifiant_source"]] == 1
@@ -1622,6 +1667,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
         source_id = source.get("source_id")
         if isinstance(source_id, str):
             source_by_id.setdefault(source_id, []).append(source)
+    encode_ids, decode_ids = _document_wire_aliases(source_by_id)
     source_evidence = {}
     items_to_verify = []
     for index, claim in enumerate(claims):
@@ -1655,7 +1701,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
             else:
                 requested_effective_date = period.get("facts_reference_date")
             source_evidence[claim_source_id] = {
-                "source_id": claim_source_id,
+                "source_id": encode_ids.get(claim_source_id, claim_source_id),
                 "source_title": source.get("title"),
                 "source_type": source.get("source_type"),
                 "reference_role": source.get("reference_role"),
@@ -1675,7 +1721,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
             }
         items_to_verify.append({
             "claim_index": index,
-            "source_id": claim_source_id,
+            "source_id": encode_ids.get(claim_source_id, claim_source_id),
             "claim": claim.get("text"),
             "candidate_exact_quote": claim.get("quote"),
             **({"condition": claim["condition"]} if claim.get("condition") else {}),
@@ -1707,6 +1753,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
             data = response.json()
         content = data["choices"][0]["message"]["content"]
         parsed = parse_structured_answer(content)
+        parsed = _restore_document_ids(parsed, "verdicts", decode_ids)
         verdicts = validate_entailment_verdicts(parsed, claims, sources)
         _record_provider_usage_event(usage_events, "claim_entailment", started_at, data)
         return verdicts
