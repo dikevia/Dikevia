@@ -546,7 +546,7 @@ _TOPIC_RESEARCH_AXES = (
         ("agresse par un usager", "agressee par un usager",
          "agression par un usager", "agression d un usager",
          "agent victime d une agression", "violence d un usager",
-         "menace d un usager", "usager m a frappe",
+         "menace d un usager", "usager m a frappe", "usager m a agresse", "usager m a agressee",
          "refuse que je fasse un rapport", "refuse de faire un rapport",
          "rapport d incident agent public"),
         (
@@ -654,7 +654,7 @@ _TOPIC_RESEARCH_AXES = (
         ),
     ),
     (
-        ("protection fonctionnelle", "proteger par la collectivite", "menaces contre un agent", "menacé au travail", "un usager m a menace", "menace pendant mon service", "agression pendant le service", "agression au travail", "agresse par un usager", "agressee par un usager", "agression par un usager", "agression d un usager", "violence d un usager", "refuse que je fasse un rapport", "refuse de faire un rapport", "poursuivi penalement", "poursuites penales", "agent victime de harcelement", "signalement de harcelement"),
+        ("protection fonctionnelle", "proteger par la collectivite", "menaces contre un agent", "menacé au travail", "un usager m a menace", "menace pendant mon service", "agression pendant le service", "agression au travail", "agresse par un usager", "agressee par un usager", "agression par un usager", "agression d un usager", "violence d un usager", "usager m a agresse", "usager m a agressee", "refuse que je fasse un rapport", "refuse de faire un rapport", "poursuivi penalement", "poursuites penales", "agent victime de harcelement", "signalement de harcelement"),
         (
             "protection fonctionnelle agent territorial CGFP obligation collectivité territoriale",
             "jurisprudence Conseil d'État protection fonctionnelle agents publics territoriaux conditions refus",

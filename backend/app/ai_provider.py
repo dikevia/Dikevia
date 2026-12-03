@@ -378,6 +378,14 @@ class AIProviderUnavailable(RuntimeError):
     pass
 
 
+class AIProviderQuotaUnavailable(AIProviderUnavailable):
+    """All usable models are throttled or a mandatory operation returned HTTP 429."""
+
+
+class AIProviderInvalidOutput(AIProviderUnavailable):
+    """The provider responded without a usable answer body."""
+
+
 class AIProviderTimeout(AIProviderUnavailable):
     """The provider exhausted its deadline without returning an answer."""
 
@@ -428,6 +436,10 @@ def _gemini_model_cooling_down(model: str | None) -> bool:
             return True
         _gemini_quota_cooldowns.pop(model, None)
         return False
+
+
+def gemini_primary_in_cooldown() -> bool:
+    return _is_gemini_provider() and _gemini_model_cooling_down(settings.ai_model)
 
 
 def _gemini_quota_details(response) -> tuple[str, float | None]:
@@ -623,7 +635,7 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
     if response is None:
         if observed_timeout is not None:
             raise observed_timeout
-        raise AIProviderUnavailable("Quota temporairement indisponible sur les modèles configurés.")
+        raise AIProviderQuotaUnavailable("Quota temporairement indisponible sur les modèles configurés.")
     response.raise_for_status()
 
 
@@ -1164,7 +1176,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             data = response.json()
         content = data["choices"][0]["message"]["content"]
         if not isinstance(content, str) or not content.strip():
-            raise AIProviderUnavailable("Réponse IA vide ou invalide.")
+            raise AIProviderInvalidOutput("Réponse IA vide ou invalide.")
         usage = data.get("usage") if isinstance(data, dict) else None
         usage = usage if isinstance(usage, dict) else {}
         prompt_tokens = _nonnegative_token_count(usage.get("prompt_tokens"))
@@ -1195,8 +1207,12 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         )
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         _log_provider_failure("answer_generation", exc)
+        if _is_gemini_provider() and isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+            raise AIProviderQuotaUnavailable("Le quota Gemini est temporairement indisponible.") from exc
         if isinstance(exc, httpx.TimeoutException):
             raise AIProviderTimeout("Le fournisseur IA a dépassé son délai de génération.") from exc
+        if not isinstance(exc, httpx.HTTPError):
+            raise AIProviderInvalidOutput("Réponse IA vide ou invalide.") from exc
         raise AIProviderUnavailable("Le fournisseur IA est temporairement indisponible.") from exc
 
 
@@ -1609,12 +1625,14 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
             "claim_index": index,
             "source_id": claim.get("source_id"),
             "claim": claim.get("text"),
+            "candidate_exact_quote": claim.get("quote"),
             **({"condition": claim["condition"]} if claim.get("condition") else {}),
             "source_title": source.get("title"),
             "source_type": source.get("source_type"),
             "reference_role": source.get("reference_role"),
             "source_status": source.get("source_status"),
             "public_service_scope": source.get("public_service_scope"),
+            "scope_evidence": source.get("scope_evidence"),
             "analysis_eligible": source.get("analysis_eligible"),
             "claim_eligible": source.get("claim_eligible"),
             "version_status": source.get("version_status"),
@@ -1653,6 +1671,8 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         _record_provider_usage_event(usage_events, "claim_entailment", started_at, data, "PROVIDER_ERROR")
         _log_provider_failure("claim_entailment", exc)
+        if _is_gemini_provider() and isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+            raise AIProviderQuotaUnavailable("Le quota Gemini est temporairement indisponible.") from exc
         if isinstance(exc, httpx.TimeoutException):
             raise AIProviderTimeout("Le contrôle contradictoire a dépassé son délai.") from exc
         raise AIProviderUnavailable("Le contrôle contradictoire des affirmations a échoué.") from exc

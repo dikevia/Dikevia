@@ -895,3 +895,9 @@ def test_semantic_queries_dedupe_french_spelling_without_dropping_distinct_legal
         "Priorité d’affectation après disponibilité",
         "Recours contre un refus de réintégration",
     ]
+
+
+def test_everyday_first_person_aggression_activates_protection_search():
+    question = "En accueillant du public, un usager m’a agressée."
+    axes = build_official_research_axes(question)
+    assert any("protection fonctionnelle" in axis for axis in axes)

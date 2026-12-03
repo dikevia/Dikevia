@@ -20,7 +20,7 @@ from .cgfp import get_cgfp_article
 from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
-from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderTimeout, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
+from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id
@@ -262,6 +262,31 @@ def _documentary_source_cards(sources: list[dict], *, limit: int = 3) -> list[di
         )
         cards.append(card)
     return cards
+
+
+def _verified_documentary_excerpts(sources: list[dict], question: str, axes: list[str]) -> list[dict]:
+    """Select literal extracts for a documentary response, separate from validated claims."""
+    candidates = []
+    for source in sources:
+        if (
+            source.get("source_type") not in {"LEGIFRANCE_API", "LEGIFRANCE_LODA"}
+            or not _is_public_documentary_source(source)
+            or not _citation_is_valid(source)
+            or source.get("analysis_eligible") is not True
+            or source.get("claim_eligible") is not True
+            or source.get("research_axis_relevant") is not True
+            or source.get("semantic_relevance") in {"IRRELEVANT", "BLOCKED_BY_TOPIC_GUARD"}
+            or source.get("applicability_verified_for_date") is not True
+            or not _ai_source_temporally_eligible(source)
+            or not _can_ground_claim(source)
+        ):
+            continue
+        passage = " ".join(str(source.get("excerpt") or "").split())
+        full_text = " ".join(str(source.get("full_text") or source.get("text") or "").split())
+        if len(passage) >= 30 and passage in full_text:
+            candidates.append({**source, "excerpt": passage, "semantic_relevance": "DIRECT"})
+    selected = rerank_legal_evidence_sources(candidates, question=question, research_axes=axes)
+    return _documentary_source_cards(selected)
 
 
 def _approved_local_documentary_cards(sources: list[dict]) -> list[dict]:
@@ -542,16 +567,16 @@ def _build_versant_fallback_research(
 
 def _prefer_deterministic_research(*, public_service: str, question_intent: str,
                                    question: str, fallback_axes: list[str],
-                                   standalone: bool, definition: bool) -> bool:
+                                   standalone: bool, definition: bool, exact_leads: bool = False) -> bool:
     """Reserve model calls for cases needing interpretation or uncertain retrieval.
 
     This is only a search-routing decision; it never waives evidence validation.
-    A recognized short FPT definition has a deterministic legal search plan.
+    Short FPT questions with recognized definitions or exact articles can start from the corpus.
     """
     return (
         public_service == "FPT" and question_intent == "GENERAL_INFORMATION"
-        and standalone and definition and 0 < len(question.strip()) <= 250
-        and len(fallback_axes) == 1 and question.count("?") <= 1
+        and standalone and (definition or exact_leads) and 0 < len(question.strip()) <= 250
+        and (len(fallback_axes) == 1 or (exact_leads and not fallback_axes)) and question.count("?") <= 1
     )
 
 
@@ -1153,6 +1178,7 @@ def classify_question_intent(question: str) -> str:
     personal_event_patterns = (
         r"\bon ne me (?:paie|paye|compense|donne)\b",
         r"\bon m['’]a (?:refusé|sanctionné|notifié|imposé|retiré|placé|licencié|convoqué)\b",
+        r"\b(?:un|l[’'])(?:\s+)?usager m[’']a (?:agressé|agressée|frappé|frappée|menacé|menacée)\b",
         r"\bje (?:n['’]ai pas (?:été payé|reçu|touché|obtenu)|ne suis pas payé|ne touche pas|subis)\b",
         # A named hierarchical colleague may be the person who conducted the
         # individual evaluation; this remains a personal case even without its date.
@@ -1160,7 +1186,7 @@ def classify_question_intent(question: str) -> str:
         r"\bmon\s+(?:chef|responsable|supérieur hiérarchique|superieur hierarchique)\b.{0,100}\b(?:a fait|a rédigé|a redige|a établi|a etabli|a transmis)\b.{0,100}\b(?:rapport|signalement|compte rendu)\b.{0,80}\bcontre moi\b",
         r"\bmon\s+(?:chef|responsable|supérieur|superieur|supérieur hiérarchique|superieur hierarchique)\b.{0,100}\bm['’]?\s*a(?:s)?\s+(?:fait|rédigé|redige|établi|etabli|transmis)\b.{0,100}\b(?:rapport|signalement|compte rendu)\b",
         r"\bj['’]ai (?:été sanctionné|été licencié|été convoqué|été refusé|reçu|déposé|contesté|effectué)\b",
-        r"\b(?:mon employeur|ma collectivité) (?:refuse|ne me paie|ne me paye|m['’]a refusé|m['’]a sanctionné|a refusé|a rejeté)\b.{0,100}\b(?:ma demande|mon congé|ma rémunération|ma protection fonctionnelle|mon recours)\b",
+        r"\b(?:mon employeur|ma collectivité) (?:refuse|ne me paie|ne me paye|m['’]a refusé|m['’]a sanctionné|a refusé|a rejeté)\b.{0,100}\b(?:ma demande|mon congé|ma rémunération|ma protection fonctionnelle|mon recours|ma réintégration)\b",
         r"\b(?:mon employeur|ma collectivité) refuse de me (?:payer|verser|compenser)\b",
         r"\b(?:mon|ma|mes)\s+[\wÀ-ÿ'’-]{2,40}\s+(?:a été|ont été)\s+(?:refusé|refusée|refusés|refusées|retiré|retirée|supprimé|supprimée|notifié|notifiée|rejeté|rejetée|suspendu|suspendue)\b",
         r"\b(?:ma demande|mon congé|mon arrêt|ma rémunération|mon dossier)\b.{0,80}\b(?:refusé|refusée|refusés|refusées|rejeté|rejetée|suspendu|suspendue)\b",
@@ -2161,9 +2187,15 @@ class LegalOrchestrator:
             standalone=not (is_followup or current_period_provided or inherited_period_used
                             or additional_local_sources or getattr(request, "local_document_ids", None)),
             definition=legal_context.get("requested_response_mode") == "GENERAL_DEFINITION",
+            exact_leads=bool(_build_targeted_cgfp_article_queries(contextual_question, request.public_service))
+            or is_ihts_question(contextual_question),
         )
-        if deterministic_first:
-            logger.info("JURIS_PLANNING_SKIPPED request_id=%s reason=RECOGNIZED_DEFINITION", request_id)
+        primary_cooling_down = gemini_primary_in_cooldown()
+        if deterministic_first or primary_cooling_down:
+            logger.warning(
+                "JURIS_PLANNING_SKIPPED request_id=%s reason=%s",
+                request_id, "PRIMARY_QUOTA_COOLDOWN" if primary_cooling_down else "DETERMINISTIC_PLAN",
+            )
         else:
             try:
                 research_plan = await asyncio.wait_for(
@@ -2183,7 +2215,15 @@ class LegalOrchestrator:
                     request_id, type(exc).__name__,
                 )
         log_retrieval_time("planning", planning_started_at)
-        if research_plan is not None and research_plan.clarification_needed and not research_plan.queries:
+        needs_clarification = bool(
+            research_plan is not None and research_plan.clarification_needed and not research_plan.queries
+        )
+        if needs_clarification and question_intent == "GENERAL_INFORMATION" and re.search(
+            r"\b(date|periode|annee)\b", _fold(research_plan.clarification_needed),
+        ):
+            research_plan = None
+            needs_clarification = False
+        if needs_clarification:
             clarification = research_plan.clarification_needed
             logger.info("Clarification juridique demandée avant recherche documentaire (request_id=%s).", request_id)
             return AskResponse(
@@ -2218,7 +2258,7 @@ class LegalOrchestrator:
         else:
             research_queries = fallback_queries
             legal_context["strategie_recherche"] = (
-                "DEFINITION_RECHERCHE_DETERMINISTE" if deterministic_first
+                "RECHERCHE_DETERMINISTE" if deterministic_first
                 else "SECOURS_DETERMINISTE_MODELE_INDISPONIBLE"
             )
             legal_context["axes_recherche_documentaire"] = research_axes
@@ -2755,17 +2795,12 @@ class LegalOrchestrator:
             # Avoid a second planning/network cycle for ordinary questions
             # when the initial indexed search already returned candidates.
             # Compound cases retain refinement; all evidence checks remain downstream.
-            and (len(fallback_axes or []) > 1 or not any(stored_by_query))
+            and (question_intent == "PERSONAL_CASE" or len(fallback_axes) > 1)
+            and not gemini_primary_in_cooldown()
+            and not (live_sources or regulatory_sources or case_law_sources or any(stored_by_query))
             and remaining_stage_budget(30.0) >= 30.0
         ):
-            indexed_leads = select_multi_source_chunks(stored_by_query, limit=8)
             first_pass_evidence = [
-                *(item for item in indexed_leads
-                  if item.get("source_type") in _TRACEABLE_SOURCE_TYPES
-                  and (item.get("citation_integrity") or {}).get("valid") is True
-                  and not _is_private_test_source(item)
-                  and _classify_permanent_source_scope(item, request.public_service)["analysis_eligible"]),
-                *live_sources, *regulatory_sources, *case_law_sources,
                 *(
                     [{"source_type": "CGFP_SNAPSHOT", **item}
                      for item in (found or {}).get("results", [])[:8]]
@@ -3490,6 +3525,24 @@ class LegalOrchestrator:
         # lexically misleading hit; downstream legal, temporal, citation and
         # claim-eligibility gates remain authoritative. Local documents are never
         # sent to the external evaluator by this pass.
+        # Run semantic recovery only when deterministic sources leave a gap.
+        statutory_sources = [
+            source for source in sources
+            if source.get("source_type") in {"LEGIFRANCE_API", "LEGIFRANCE_LODA"}
+            and source.get("analysis_eligible") is True
+            and source.get("claim_eligible", True) is not False
+            and source.get("research_axis_relevant") is True
+            and _citation_is_valid(source)
+            and source.get("applicability_verified_for_date") is True
+            and _ai_source_temporally_eligible(source)
+        ]
+        covered_axes = {axis for source in statutory_sources for axis in (source.get("research_axis_matches") or [])}
+        semantic_budget = (
+            optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)
+            if not gemini_primary_in_cooldown()
+            and (not statutory_sources or not set(research_axes).issubset(covered_axes))
+            else 0.0
+        )
         await apply_semantic_source_relevance(
             question=contextual_question,
             research_axes=research_axes or research_queries,
@@ -3497,7 +3550,7 @@ class LegalOrchestrator:
             target_versant=request.public_service,
             allow_local_documents=False,
             usage_events=ai_usage_events,
-            remaining_budget=optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS),
+            remaining_budget=semantic_budget,
         )
 
         mark_stage("semantic_relevance")
@@ -3873,6 +3926,7 @@ class LegalOrchestrator:
                         limit=12,
                     )
                     if ai_sources:
+                        _log_documentary_stage(request_id, "generation_selected", ai_sources)
                         ai_stage = "answer_generation"
                         answer_started_at = time.perf_counter()
                         generation_budget = remaining_stage_budget(
@@ -3985,7 +4039,8 @@ class LegalOrchestrator:
                             )
                         if not claim_validation["valid"]:
                             diagnostic_reason = (
-                                "CLAIM_VALIDATION_FAILED" if claim_validation.get("invalid_claims")
+                                "GENERATION_INVALID_FORMAT" if structured_answer is None
+                                else "CLAIM_VALIDATION_FAILED" if claim_validation.get("invalid_claims")
                                 else "NO_SUPPORTED_CLAIMS"
                             )
                             ai_answer = None
@@ -4129,7 +4184,9 @@ class LegalOrchestrator:
                     stage = locals().get("ai_stage", "generation_preparation")
                     deadline_exceeded = isinstance(provider_error, (asyncio.TimeoutError, AIProviderTimeout))
                     diagnostic_reason = f"{stage.upper()}_" + (
-                        "TIMEOUT" if deadline_exceeded else "UNAVAILABLE"
+                        "TIMEOUT" if deadline_exceeded else
+                        "QUOTA" if isinstance(provider_error, AIProviderQuotaUnavailable) else
+                        "INVALID_FORMAT" if isinstance(provider_error, AIProviderInvalidOutput) else "UNAVAILABLE"
                     )
                     logger.warning(
                         "Génération ou vérification IA indisponible ou trop lente ; aucune conclusion non vérifiée ne sera publiée (request_id=%s, operation=%s, error_type=%s).",
@@ -4213,9 +4270,26 @@ class LegalOrchestrator:
             if documentary_axes:
                 lines.append("\nAxes de recherche documentaire à vérifier (hypothèses de travail, non conclusions juridiques) :")
                 lines.extend(f"• {axis}" for axis in documentary_axes)
-            fallback_sources = _documentary_source_cards(sources)
+            technical_failure = diagnostic_reason == "PROVIDER_PRECHECK_REFUSAL" or diagnostic_reason.endswith(
+                ("_UNAVAILABLE", "_QUOTA", "_TIMEOUT"),
+            )
+            excerpts = _verified_documentary_excerpts(sources, contextual_question, research_axes) if technical_failure else []
+            fallback_sources = excerpts or _documentary_source_cards(sources)
+            if technical_failure:
+                lines[0:2] = [
+                    "La synthèse juridique est temporairement indisponible.",
+                    "Les références éventuellement affichées servent à poursuivre la recherche.",
+                ]
+            if excerpts:
+                lines[0:2] = [
+                    "La synthèse juridique est indisponible. Voici les extraits officiels dont la version a été contrôlée pour la date interrogée.",
+                    "Ces extraits sont destinés à la consultation. Leur application à votre situation reste à établir.",
+                ]
             if fallback_sources:
-                lines.append("\nSources retrouvées (pistes documentaires, non validées comme fondement d’une réponse) :")
+                lines.append(
+                    "\nExtraits des versions officielles consultées :" if excerpts else
+                    "\nSources retrouvées (pistes documentaires, non validées comme fondement d’une réponse) :"
+                )
                 for source in fallback_sources:
                     title = " ".join(str(source.get("title") or "Source juridique").split())[:250]
                     reference = source.get("article") or source.get("official_number")
@@ -4253,6 +4327,7 @@ class LegalOrchestrator:
             _log_documentary_stage(request_id, "cited", sources)
         else:
             sources = fallback_sources
+            _log_documentary_stage(request_id, "documentary_fallback", sources)
 
         sources = _merge_approved_local_cards(sources, approved_local_cards)
 

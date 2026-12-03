@@ -111,7 +111,8 @@ def test_concurrent_retrieval_and_ai_boundaries_have_explicit_timeouts():
     assert "search_official_pillars_with_deadline(snapshot_task=snapshot_task)" in source
     assert "JURIS_NEON_RETRIEVAL_TIMEOUT" in source
     assert "timeout=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS" in source
-    assert "remaining_budget=optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)" in source
+    assert "optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)" in source
+    assert "remaining_budget=semantic_budget" in source
     assert "timeout=generation_budget" in source
     assert "timeout=entailment_budget" in source
     assert "JURIS_TURN_DURATION" in source
@@ -454,3 +455,114 @@ def test_prefer_deterministic_research_only_for_recognized_standalone_definition
                    fallback_axes=["topic"], standalone=True, definition=True)
     options.update(overrides)
     assert orchestrator._prefer_deterministic_research(**options) is expected
+
+
+def test_documentary_fallback_extracts_only_literal_applicable_public_passages():
+    passage = "Le texte officiel distingue les deux procédures visées."
+    source = {
+        "source_id": "LEGIARTI000012345678",
+        "source_type": "LEGIFRANCE_API",
+        "content_kind": "FULL_TEXT",
+        "citation_integrity": {"valid": True},
+        "analysis_eligible": True,
+        "claim_eligible": True,
+        "research_axis_relevant": True,
+        "applicability_verified_for_date": True,
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "full_text": "Alinéa précédent.\n" + passage,
+        "excerpt": passage,
+    }
+    rejected = [
+        dict(source, source_id="private", private_test_only=True),
+        dict(source, source_id="old", applicability_verified_for_date=False),
+        dict(source, source_id="other-branch", analysis_eligible=False),
+        dict(source, source_id="unrelated", research_axis_relevant=False),
+        dict(source, source_id="fabricated", excerpt="Un extrait reformulé est dépourvu de valeur probante."),
+        dict(source, source_id="incomplete", temporal_status="TEMPORAL_SCOPE_INCOMPLETE"),
+    ]
+    cards = orchestrator._verified_documentary_excerpts([*rejected, source], "Quelles procédures ?", [])
+    assert [card["source_id"] for card in cards] == [source["source_id"]]
+    assert cards[0]["excerpt"] == passage
+    assert cards[0]["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
+    assert cards[0]["claim_eligible"] is False
+    assert "full_text" not in cards[0]
+
+
+@pytest.mark.asyncio
+async def test_cooling_primary_skips_optional_gemini_but_keeps_document_retrieval(monkeypatch):
+    from app.schemas import AskRequest
+
+    searches = []
+
+    async def fail_if_called(**kwargs):
+        pytest.fail("A call to the cooling primary cannot perform optional work")
+
+    async def search(conn, query, *args, **kwargs):
+        searches.append(query)
+        return []
+
+    monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
+    monkeypatch.setattr(orchestrator, "plan_legal_research", fail_if_called)
+    monkeypatch.setattr(orchestrator, "evaluate_source_relevance", fail_if_called)
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", search)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: False))
+    response = await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Puis-je contester cette décision de ma collectivité ?"),
+        "00000000-0000-0000-0000-000000000001",
+        conn=object(),
+    )
+    assert searches
+    assert response.retrieval_mode == "LEXICAL"
+    assert response.verification_status == "NON_VERIFIE"
+
+
+@pytest.mark.asyncio
+async def test_generation_quota_keeps_official_excerpt_without_a_verified_answer(monkeypatch):
+    from app.ai_provider import AIProviderQuotaUnavailable
+    from app.schemas import AskRequest
+
+    passage = "Les agents territoriaux bénéficient du remboursement des frais visés par le présent texte."
+
+    async def articles(query, effective_date, **kwargs):
+        return [{
+            "source_type": "LEGIFRANCE_API",
+            "source_id": "LEGIARTI000012345678",
+            "title": "Dispositions applicables aux agents territoriaux – frais de déplacement",
+            "article": "L123-4",
+            "text": passage,
+            "excerpt": passage,
+            "applicability_verified_for_date": True,
+            "requested_effective_date": effective_date.isoformat(),
+        }]
+
+    async def empty(*args, **kwargs):
+        return []
+
+    async def token(self):
+        return "mock"
+
+    async def available():
+        return {"status": "AVAILABLE"}
+
+    async def quota(**kwargs):
+        raise AIProviderQuotaUnavailable()
+
+    monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
+    monkeypatch.setattr(type(orchestrator.legifrance), "_get_token", token)
+    monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", articles)
+    monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", empty)
+    monkeypatch.setattr(orchestrator.case_law_connector, "search", empty)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(orchestrator, "check_provider_availability", available)
+    monkeypatch.setattr(orchestrator, "analyze_question", quota)
+    response = await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Quels sont les frais de déplacement remboursés aux agents territoriaux ?"),
+        "00000000-0000-0000-0000-000000000001",
+    )
+    assert response.diagnostic_reason == "ANSWER_GENERATION_QUOTA"
+    assert response.deadline_exceeded is False
+    assert response.verification_status == "NON_VERIFIE"
+    assert passage in response.answer
+    assert response.sources[0]["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
