@@ -22,7 +22,10 @@ if [[ "$badging" != "package: name='$package'"* ]]; then
 fi
 
 verification="$("$apksigner" verify --print-certs "$apk")"
-mapfile -t signers < <(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' <<< "$verification")
+# Build-tools releases report either numbered signers or signing-scheme labels.
+mapfile -t signers < <(awk '
+    /^(Signer #[0-9]+|V[123][0-9.]* Signer):? certificate SHA-256 digest:/ {print tolower($NF)}
+' <<< "$verification" | sort -u)
 if [[ ${#signers[@]} -ne 1 || "${signers[0],,}" != "${expected,,}" ]]; then
     echo "Android signing certificate differs from the pinned certificate for $apk." >&2
     exit 1
