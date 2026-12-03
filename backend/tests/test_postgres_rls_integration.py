@@ -335,7 +335,7 @@ async def _run_administrative_case_law_search_sql_scenario():
             "raw_version_payload": {"integration_test": True},
         }
         # Importing the same official decision twice must update the same
-        # document/version and replace, not duplicate, its indexed chunks.
+        # document/version and retain unchanged indexed chunks without duplication.
         await upsert_legal_document(admin, item)
         await upsert_legal_document(admin, item)
         future_text = ("Agent territorial temps de travail agent territorial temps de travail. " * 30)
@@ -360,6 +360,47 @@ async def _run_administrative_case_law_search_sql_scenario():
             WHERE c.version_id=v.id
               AND d.source_type='OTHER_OFFICIAL' AND d.source_id=$1
         """, source_id, embedding_literal)
+        # Reimport with unchanged text and with metadata only must preserve
+        # exact chunk identities and existing vectors. Changed content must
+        # receive a new identity and no stale embedding.
+        async def stored_chunks(version):
+            return await admin.fetch("""
+                SELECT c.id,c.ordinal,c.content,c.embedding_384::text AS vector
+                FROM legal_chunks c JOIN legal_document_versions v ON v.id=c.version_id
+                JOIN legal_documents d ON d.id=v.document_id
+                WHERE d.source_id=$1 AND d.source_type='OTHER_OFFICIAL' AND v.version_key=$2
+                ORDER BY c.ordinal
+            """, source_id, version)
+
+        before = await stored_chunks(version_key)
+        assert before and all(row["vector"] is not None for row in before)
+        async with admin.transaction():
+            await upsert_legal_document(admin, item)
+            await upsert_legal_document(admin, {**item, "full_text": ""})
+        assert await stored_chunks(version_key) == before
+
+        future_before = await stored_chunks(future_item["version_key"])
+        async with admin.transaction():
+            await upsert_legal_document(admin, {
+                **future_item, "full_text": "Nouvelle rédaction contrôlée. " * 20,
+            })
+        changed = await stored_chunks(future_item["version_key"])
+        assert changed and all(row["vector"] is None for row in changed)
+        assert not ({row["id"] for row in changed} & {row["id"] for row in future_before})
+        # Restore the original future fixture and its synthetic test vectors
+        # for the existing temporal retrieval assertions below.
+        async with admin.transaction():
+            await upsert_legal_document(admin, future_item)
+            await admin.execute("""
+                UPDATE legal_chunks c
+                SET embedding_384=$3::vector,
+                    embedding_384_model='sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2',
+                    embedding_384_dimensions=384
+                FROM legal_document_versions v JOIN legal_documents d ON d.id=v.document_id
+                WHERE c.version_id=v.id AND d.source_type='OTHER_OFFICIAL'
+                  AND d.source_id=$1 AND v.version_key=$2
+            """, source_id, future_item["version_key"], embedding_literal)
+
         persisted = await admin.fetchrow("""
             SELECT count(DISTINCT d.id) AS documents,
                    count(DISTINCT v.id) AS versions,
