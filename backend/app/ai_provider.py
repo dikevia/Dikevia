@@ -399,6 +399,10 @@ class AIAnalysisRefusedNoSources(RuntimeError):
     pass
 
 
+class AIAnalysisRefusedNoClaimEvidence(AIAnalysisRefusedNoSources):
+    """Documents are available for context but none can support a legal claim."""
+
+
 def _is_gemini_model_not_found_response(response: httpx.Response) -> bool:
     """Recognize a model-specific 404 without mistaking a broken API route for one."""
     if response.status_code != 404:
@@ -1104,7 +1108,7 @@ def _provider_api_base() -> str:
     return base
 
 
-async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False) -> AIAnalysisResult | None:
+async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False) -> AIAnalysisResult | None:
     if not (settings.ai_api_key and settings.ai_model):
         return None
     # Defense in depth: only non-empty retrieved excerpts may reach the provider.
@@ -1143,6 +1147,9 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             and candidate_ids[identifier] == 1
             and len(eligible_sources.get(identifier, [])) == 1
         )
+
+    if require_claim_evidence and not any(is_citable(source) for source in sources):
+        raise AIAnalysisRefusedNoClaimEvidence()
 
     def citable_axes(source: dict) -> list[str]:
         if not is_citable(source):

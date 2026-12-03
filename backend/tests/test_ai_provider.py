@@ -315,6 +315,7 @@ async def test_generation_replay_preserves_supported_claim_and_labels_wire_eligi
     result = await analyze_question(
         question="Comment récupérer mes heures ?", employer="NATIONAL", facts_date="2026-12-02",
         sources=[normative, guide], legal_context={"axes_recherche_documentaire": [axis]},
+        require_claim_evidence=True,
     )
     assert json.loads(result.content)["claims"] == claims
     assert result.reported_model == provider_model
@@ -323,6 +324,29 @@ async def test_generation_replay_preserves_supported_claim_and_labels_wire_eligi
     assert [claim["source_id"] for claim in checked["claims"]] == [normative["source_id"]]
     assert checked["invalid_claims"] == ["claim_1:source_missing_ineligible_or_ambiguous"]
     assert checked["source_binding_rejections"] == {"ineligible_source": 1}
+
+
+@pytest.mark.asyncio
+async def test_chat_generation_skips_provider_when_only_context_is_available(monkeypatch):
+    from app import ai_provider
+
+    guide = _claim_source(
+        source_id="guide-public", source_type="SERVICE_PUBLIC_PART",
+        requested_effective_date="2026-12-03", claim_eligible=False,
+        reference_role="NON_NORMATIVE_CONTEXT_ONLY",
+    )
+    async def must_not_call(*args, **kwargs):
+        pytest.fail("A context-only bundle cannot establish a legal proposition")
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-key")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://gateway.example/v1")
+    monkeypatch.setattr(ai_provider, "_post_chat_completion", must_not_call)
+    with pytest.raises(ai_provider.AIAnalysisRefusedNoClaimEvidence):
+        await analyze_question(
+            question="Quel délai s'applique ?", employer="NATIONAL", facts_date="2026-12-03",
+            sources=[guide], require_claim_evidence=True,
+        )
 
 
 def test_later_administrative_case_law_is_interpretative_but_not_claim_evidence():

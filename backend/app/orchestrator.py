@@ -22,6 +22,7 @@ from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, clas
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .evidence_text import normalize_evidence_text
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
+from .ai_provider import AIAnalysisRefusedNoClaimEvidence
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id
@@ -4098,6 +4099,7 @@ class LegalOrchestrator:
                                 conversation_history=provider_history,
                                 legal_context=legal_context,
                                 allow_local_documents=allow_local_documents,
+                                require_claim_evidence=True,
                             ),
                             # A single slow provider cannot consume the full
                             # request; a conservative documentary response remains.
@@ -4389,6 +4391,17 @@ class LegalOrchestrator:
                             0,
                             "Analyse IA suspendue : aucune source juridique exploitable, y compris dans le corpus CGFP local, n'est disponible.",
                         )
+                except AIAnalysisRefusedNoClaimEvidence:
+                    diagnostic_reason = "NO_ADMISSIBLE_SOURCE"
+                    ai_answer = None
+                    logger.warning(
+                        "JURIS_GENERATION_SKIPPED request_id=%s reason=NO_CITABLE_EVIDENCE",
+                        request_id,
+                    )
+                    missing.insert(
+                        0,
+                        "Les documents retrouvés sont des pistes de recherche. Aucun ne peut étayer une affirmation juridique dans ce dossier.",
+                    )
                 except AIAnalysisRefusedNoSources:
                     diagnostic_reason = "NO_GENERATION_EXCERPTS"
                     ai_answer = None

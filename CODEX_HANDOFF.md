@@ -1,6 +1,12 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Benchmark 9.json et limitation PISTE
+
+- Les onze tours de `9.json` ont été rapprochés des traces Render sur `f1be162f`. Sur les mêmes onze questions que `8.json`, les abstentions passent de 6 à 11 et les réponses partielles de 5 à 0. La latence moyenne passe de 25,895 à 15,748 s, le P95 de 34,703 à 20,020 s, sans dépassement serveur ou client. MiniLM encode les onze questions et dix recherches hybrides sont exécutées dans les deux exports. La baisse de latence coïncide avec l'absence de recherche officielle aboutie et la réduction des appels de synthèse.
+- PISTE répond HTTP 429 à quatre requêtes concurrentes lors du premier tour et annonce `Retry-After=9980` secondes, jusqu'à environ minuit UTC. Ensuite, le refroidissement empêche les nouveaux appels de recherche. Les onze tours ont zéro résultat Code, LODA et CETAT. FPT-008 et FPT-010 finissent `NO_ADMISSIBLE_SOURCE`, sans synthèse. Cette campagne ne permet pas de mesurer la récupération effective des deux textes après les derniers correctifs.
+- Sept tours finissent `NO_ADMISSIBLE_SOURCE`. Quatre tours (FPT-003, 005, 009 et 011) transmettent uniquement du contexte et reviennent avec zéro affirmation. Aucun contrôle contradictoire n'est lancé. Le correctif décide de lancer la synthèse à partir du même ensemble de citations admissibles que le fournisseur. En l'absence de preuve citable, la génération est évitée et les pistes restent consultables. Un test contrôlé confirme zéro appel dans ce cas, et un test avec une source citable conserve la génération et le contrôle de preuve.
+
 ## Recherche réglementaire de secours par numéro
 
 - Dans le tour FPT-008 de `8.json`, le plan de recherche déterministe comprend le décret 2020-592 sur les heures complémentaires. Les traces de la fenêtre enregistrent sept recherches LODA, dont une sans résultat, et le tour ne rapporte que quatre textes réglementaires distincts. Le décret n'apparaît ni dans les références publiques retrouvées ni dans les preuves transmises. Les journaux n’associent pas le numéro saisi à la recherche vide. Le texte publié est identifiable sur Légifrance. [Décret n° 2020-592](https://www.legifrance.gouv.fr/eli/decret/2020/5/15/2020-592/jo/texte)
