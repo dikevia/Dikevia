@@ -4,6 +4,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val requireStableBetaSignature = providers.environmentVariable("DIKEVIA_ANDROID_STABLE_BETA").orNull == "1"
+val betaStorePath = providers.environmentVariable("DIKEVIA_ANDROID_KEYSTORE").orNull
+val betaStorePassword = providers.environmentVariable("DIKEVIA_ANDROID_STORE_PASSWORD").orNull
+val betaKeyAlias = providers.environmentVariable("DIKEVIA_ANDROID_KEY_ALIAS").orNull
+val betaKeyPassword = providers.environmentVariable("DIKEVIA_ANDROID_KEY_PASSWORD").orNull
+
 android {
     namespace = "fr.dikevia.commercial"
     compileSdk = 35
@@ -47,8 +53,26 @@ android {
         compose = true
     }
 
+    signingConfigs {
+        if (requireStableBetaSignature) {
+            require(
+                !betaStorePath.isNullOrBlank() && !betaStorePassword.isNullOrBlank()
+                    && !betaKeyAlias.isNullOrBlank() && !betaKeyPassword.isNullOrBlank(),
+            ) { "Stable Android beta signing requires a keystore, alias and both passwords." }
+            create("stableBeta") {
+                storeFile = file(requireNotNull(betaStorePath)).also {
+                    require(it.isFile) { "Stable Android beta keystore is unavailable." }
+                }
+                storePassword = betaStorePassword
+                keyAlias = betaKeyAlias
+                keyPassword = betaKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
+            if (requireStableBetaSignature) signingConfig = signingConfigs.getByName("stableBeta")
             applicationIdSuffix = ".beta"
             versionNameSuffix = "-beta"
             // Beta APKs launch the actual Jetpack Compose implementation for native testing.

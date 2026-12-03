@@ -2,12 +2,19 @@ name: Dikévia — APK standard et administration
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_signed_beta:
+        description: Publier avec la clé bêta persistante
+        type: boolean
+        default: false
   push:
     branches:
       - main
     paths:
       - "android/**"
       - "frontend/**"
+      - ".github/workflows/android-beta-apk.yml"
+      - "scripts/verify_android_beta_apk.sh"
 
 permissions:
   contents: read
@@ -37,27 +44,73 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+          cache-disabled: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed_beta }}
 
-      - name: Build les deux APK beta
-        working-directory: android
-        run: gradle --no-daemon --stacktrace :app:testStandardDebugUnitTest :app:assembleStandardDebug :app:assembleAdminDebug
-
-      - name: Vérifier les deux APK
+      - name: Tester le circuit de signature avec une clé jetable
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.publish_signed_beta }}
         shell: bash
         run: |
           set -euo pipefail
-          standard="android/app/build/outputs/apk/standard/debug/app-standard-debug.apk"
-          admin="android/app/build/outputs/apk/admin/debug/app-admin-debug.apk"
-          for apk in "$standard" "$admin"; do
-            test -s "$apk"
-            test "$(stat -c%s "$apk")" -gt 100000
-            unzip -t "$apk" >/dev/null
-            apksigner=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -1)
-            "$apksigner" verify --print-certs "$apk"
-          done
-          echo "Les deux APK existent et leurs archives sont valides."
+          signing_dir="$(mktemp -d "${RUNNER_TEMP}/dikevia-signing-test.XXXXXX")"
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          export DIKEVIA_ANDROID_STABLE_BETA=1
+          export DIKEVIA_ANDROID_KEYSTORE="$signing_dir/test.p12"
+          export DIKEVIA_ANDROID_KEY_ALIAS=test
+          export DIKEVIA_ANDROID_STORE_PASSWORD=ci-only-test-key
+          export DIKEVIA_ANDROID_KEY_PASSWORD="$DIKEVIA_ANDROID_STORE_PASSWORD"
+          keytool -genkeypair -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 2 \
+            -dname CN=Dikevia-CI-Test -alias "$DIKEVIA_ANDROID_KEY_ALIAS" \
+            -keystore "$DIKEVIA_ANDROID_KEYSTORE" -storepass:env DIKEVIA_ANDROID_STORE_PASSWORD
+          expected="$(keytool -exportcert -alias "$DIKEVIA_ANDROID_KEY_ALIAS" \
+            -keystore "$DIKEVIA_ANDROID_KEYSTORE" -storepass:env DIKEVIA_ANDROID_STORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          gradle --no-daemon --no-configuration-cache -p android :app:testStandardDebugUnitTest :app:assembleStandardDebug :app:assembleAdminDebug
+          apksigner=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -1)
+          aapt2=$(find "${ANDROID_HOME:?}/build-tools" -type f -name aapt2 | sort -V | tail -1)
+          bash scripts/verify_android_beta_apk.sh android/app/build/outputs/apk/standard/debug/app-standard-debug.apk \
+            fr.dikevia.commercial.beta "$expected" "$apksigner" "$aapt2"
+          bash scripts/verify_android_beta_apk.sh android/app/build/outputs/apk/admin/debug/app-admin-debug.apk \
+            fr.dikevia.admin.beta "$expected" "$apksigner" "$aapt2"
+
+      - name: Assembler et vérifier les éditions signées
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed_beta }}
+        env:
+          DIKEVIA_ANDROID_STABLE_BETA: "1"
+          DIKEVIA_ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_BETA_KEYSTORE_B64 }}
+          DIKEVIA_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_BETA_STORE_PASSWORD }}
+          DIKEVIA_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_BETA_KEY_ALIAS }}
+          DIKEVIA_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_BETA_KEY_PASSWORD }}
+          ANDROID_BETA_CERT_SHA256: ${{ vars.ANDROID_BETA_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "La publication bêta est réservée à main." >&2
+            exit 1
+          fi
+          expected="${ANDROID_BETA_CERT_SHA256//:/}"
+          if [[ ! "$expected" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "L'empreinte approuvée ANDROID_BETA_CERT_SHA256 est absente ou invalide." >&2
+            exit 1
+          fi
+          umask 077
+          DIKEVIA_ANDROID_KEYSTORE="$(mktemp "${RUNNER_TEMP}/dikevia-signing.XXXXXX")"
+          export DIKEVIA_ANDROID_KEYSTORE
+          trap 'rm -f -- "$DIKEVIA_ANDROID_KEYSTORE"' EXIT
+          if ! printf '%s' "$DIKEVIA_ANDROID_KEYSTORE_B64" | base64 --decode > "$DIKEVIA_ANDROID_KEYSTORE" || [[ ! -s "$DIKEVIA_ANDROID_KEYSTORE" ]]; then
+            echo "Le secret de la clé de signature est absent ou invalide." >&2
+            exit 1
+          fi
+          unset DIKEVIA_ANDROID_KEYSTORE_B64
+          gradle --no-daemon --no-configuration-cache -p android :app:testStandardDebugUnitTest :app:assembleStandardDebug :app:assembleAdminDebug
+          apksigner=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -1)
+          aapt2=$(find "${ANDROID_HOME:?}/build-tools" -type f -name aapt2 | sort -V | tail -1)
+          bash scripts/verify_android_beta_apk.sh android/app/build/outputs/apk/standard/debug/app-standard-debug.apk \
+            fr.dikevia.commercial.beta "$expected" "$apksigner" "$aapt2"
+          bash scripts/verify_android_beta_apk.sh android/app/build/outputs/apk/admin/debug/app-admin-debug.apk \
+            fr.dikevia.admin.beta "$expected" "$apksigner" "$aapt2"
 
       - name: Publier Dikévia standard
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed_beta }}
         uses: actions/upload-artifact@v7
         with:
           name: dikevia-standard-beta-apk
@@ -66,6 +119,7 @@ jobs:
           retention-days: 14
 
       - name: Publier Dikévia Administration
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed_beta }}
         uses: actions/upload-artifact@v7
         with:
           name: dikevia-administration-beta-apk

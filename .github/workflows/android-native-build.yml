@@ -48,13 +48,3 @@ jobs:
           :app:assembleAdminDebug
           :app:assembleStandardRelease
           :app:assembleAdminRelease
-
-      - name: Upload debug APKs
-        uses: actions/upload-artifact@v4
-        with:
-          name: dikevia-android-debug-apks
-          path: |
-            android/app/build/outputs/apk/standard/debug/*.apk
-            android/app/build/outputs/apk/admin/debug/*.apk
-          if-no-files-found: error
-          retention-days: 7

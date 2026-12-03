@@ -1,6 +1,26 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Signature des mises à jour Android bêta
+
+Les APK standard GitHub Actions `0.3.1-beta` (code 4) et `0.3.2-beta` (code 5) ont le même identifiant `fr.dikevia.commercial.beta`. La comparaison des certificats montre que l’écart de signature bloque la mise à jour Android.
+
+| APK vérifiée | Artefact GitHub | Certificat SHA-256 |
+| --- | --- | --- |
+| 0.3.1-beta, campagne initiale | 15635377461 | `67a9d8b9ae17be2dced813ad526ded2ec36dc5598427c9675c184b1fea8ac962` |
+| 0.3.1-beta, autre compilation de même version | 15679414700 | `3e4a85e366877831a2b16a2bbdcb4fd9fff9fe37413cf91b8393eeba0e9d4c91` |
+| 0.3.2-beta | 15704739484 | `928d843b0595c2fcb3d93a777cf26930b3d8d32ab7e660c4f713a3e11ff87aae` |
+
+La configuration historique utilisait la signature de débogage générée sur chaque runner. Le certificat se lit dans l’APK. La clé privée correspondant à l’installation doit être retrouvée dans la machine de compilation ou dans une sauvegarde pour permettre une mise à jour qui conserve le stockage de l’application. La différence de certificat n’est pas résolue par un nouveau `versionCode`. Conserver l’installation actuelle et exporter chaque campagne depuis son écran Benchmark pour sauvegarder les campagnes à archiver localement.
+
+Le workflow **Dikévia — APK standard et administration** assemble et teste la signature avec une clé jetable en CI, sans publication. La publication sur `main` est manuelle, via `publish_signed_beta`. Le dépositaire de la clé configure ces secrets GitHub Actions depuis son environnement sécurisé.
+
+- `ANDROID_BETA_KEYSTORE_B64` contient le keystore encodé en base64, sans retour à la ligne.
+- `ANDROID_BETA_STORE_PASSWORD`, `ANDROID_BETA_KEY_ALIAS` et `ANDROID_BETA_KEY_PASSWORD` identifient la clé de signature.
+- La variable de dépôt `ANDROID_BETA_CERT_SHA256` contient l’empreinte publique approuvée séparément. Pour une mise à jour, la relever sur l’APK de l’installation visée.
+
+Le workflow vérifie les identifiants standard et administration et l’empreinte du signataire avant chaque publication. Une clé de test, une clé absente ou une empreinte différente ne permet pas de publier via ce circuit. Les deux éditions partagent le keystore dans le circuit existant. Une installation historique signée avec un autre certificat nécessite sa propre clé. Conserver une sauvegarde chiffrée hors du dépôt et incrémenter `versionCode` pour chaque version suivante.
+
 ## MiniLM sur Android et décret territorial 91-875
 
 - Campagne Android `10.json` sur `de7cca31`, dix étiquettes client `LEXICAL_FALLBACK` et dix modes serveur `LEXICAL`. Le vecteur n’a pas été fourni à l’API. Une erreur réseau ou HTTP lors du chargement principal du pont WebView pouvait désactiver son instance pour toute la session. Cette branche est reproductible. L’export historique ne permet pas de confirmer que les dix replis ont tous suivi cette branche.
