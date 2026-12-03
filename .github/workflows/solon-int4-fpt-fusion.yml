@@ -1,0 +1,430 @@
+name: Solon - INT4 memory and fused FPT retrieval pilot
+# Public CPU CI only. No hosted inference or published model artifacts.
+# Only the final aggregate comparison reads the existing staging public pilot.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/solon-int4-fpt-fusion.yml']
+permissions:
+  contents: read
+concurrency:
+  group: solon-int4-fpt-fusion
+  cancel-in-progress: true
+jobs:
+  parity:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install isolated conversion dependencies
+        run: |
+          python3 -m venv /tmp/solon-onnx
+          /tmp/solon-onnx/bin/pip install --disable-pip-version-check --no-cache-dir 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          /tmp/solon-onnx/bin/pip install --disable-pip-version-check --no-cache-dir 'sentence-transformers==4.1.0' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'numpy==1.26.4' 'sentencepiece==0.2.0' 'onnx==1.17.0' 'onnxruntime==1.21.0' 'asyncpg==0.30.0'
+      - name: Export pinned model with original pooling and normalize
+        run: |
+          /tmp/solon-onnx/bin/python - <<'PY'
+          import json
+          import os
+          import numpy as np
+          import torch
+          from huggingface_hub import snapshot_download
+          from sentence_transformers import SentenceTransformer
+
+          root = "/tmp/solon-onnx"
+          revision = "d9cfe58bd70941b8642f2b97c5949041dc829d08"
+          local = snapshot_download(
+              repo_id="OrdalieTech/Solon-embeddings-base-0.1",
+              revision=revision, token=False,
+              allow_patterns=["*.json", "model.safetensors", "sentencepiece.bpe.model",
+                              "1_Pooling/config.json"],
+              ignore_patterns=["onnx/*", "openvino/*"],
+          )
+          torch.set_num_threads(2)
+          encoder = SentenceTransformer(
+              local, device="cpu", trust_remote_code=False, local_files_only=True,
+              model_kwargs={"use_safetensors": True, "attn_implementation": "eager"},
+          ).eval()
+          # Synthetic topic descriptions, not legal authorities or private text.
+          passages = [
+              "Protection fonctionnelle, agressions, menaces et insultes subies dans le cadre des fonctions.",
+              "Congé pour invalidité temporaire imputable au service, accident de service et traitement.",
+              "Congé de maladie ordinaire et rémunération pendant un arrêt maladie.",
+              "Procédure disciplinaire, sanction et communication du dossier individuel.",
+              "Nouvelle bonification indiciaire et points supplémentaires liés aux fonctions.",
+              "Indemnités horaires pour travaux supplémentaires et repos compensateur.",
+              "Entretien professionnel annuel et demande de révision du compte rendu.",
+              "Télétravail, autorisation et modalités du travail à distance.",
+          ]
+          queries = [
+              "Un usager m'a menacé au guichet, mon employeur doit-il m'aider ?",
+              "Je me suis blessé au boulot, mon arrêt est lié au service.",
+              "Je suis malade depuis plusieurs semaines, vais-je perdre du salaire ?",
+              "Je risque un blâme, puis-je consulter les pièces contre moi ?",
+              "Mon poste donne-t-il des points supplémentaires sur ma paie ?",
+              "Je reste après mes horaires sans être payé.",
+              "Je ne suis pas d'accord avec ma notation cette année.",
+              "Je voudrais travailler depuis chez moi deux jours par semaine.",
+          ]
+          texts = passages + ["query : " + query for query in queries]
+          # Keep the original SentenceTransformer modules including the pooling.
+          # No guessed mean/CLS pooling and no change of tokenizer.
+          class ExportEncoder(torch.nn.Module):
+              def __init__(self, base):
+                  super().__init__()
+                  self.base = base
+
+              def forward(self, input_ids, attention_mask):
+                  result = self.base({
+                      "input_ids": input_ids,
+                      "attention_mask": attention_mask,
+                  })["sentence_embedding"]
+                  return torch.nn.functional.normalize(result, p=2, dim=1)
+
+          wrapped = ExportEncoder(encoder).eval()
+          reference = encoder.encode(texts, batch_size=4, normalize_embeddings=True,
+                                     convert_to_numpy=True, show_progress_bar=False)
+          inputs = {}
+          for i, t in enumerate(texts):
+              tokens = encoder.tokenize([t])
+              for key in ("input_ids", "attention_mask"):
+                  inputs[f"{key}_{i}"] = tokens[key].cpu().numpy()
+              with torch.no_grad():
+                  direct = wrapped(tokens["input_ids"], tokens["attention_mask"]).numpy()[0]
+              if not np.allclose(direct, reference[i], atol=2e-5, rtol=2e-4):
+                  raise RuntimeError("Wrapper differs from original SentenceTransformer encoding")
+          if reference.shape != (16, 768):
+              raise RuntimeError(f"Unexpected reference shape: {reference.shape}")
+          np.savez(root + "/inputs.npz", reference=reference, **inputs)
+          with open(root + "/tokenizer_config.json", "w", encoding="utf-8") as f:
+              json.dump({"directory": local, "max_length": encoder.max_seq_length, "texts": texts}, f)
+          sample = encoder.tokenize(texts[:2])
+          with torch.no_grad():
+              torch.onnx.export(
+                  wrapped, (sample["input_ids"], sample["attention_mask"]),
+                  root + "/model.fp32.onnx",
+                  input_names=["input_ids", "attention_mask"],
+                  output_names=["sentence_embedding"],
+                  dynamic_axes={
+                      "input_ids": {0: "batch", 1: "sequence"},
+                      "attention_mask": {0: "batch", 1: "sequence"},
+                      "sentence_embedding": {0: "batch"},
+                  },
+                  opset_version=17, dynamo=False,
+              )
+          print(json.dumps({"revision": revision, "dimension": 768,
+                            "fp32_onnx_bytes": os.path.getsize(root + "/model.fp32.onnx"),
+                            "max_sequence_length": encoder.max_seq_length,
+                            "pooling": str(encoder[1])}))
+          PY
+      - name: Quantize 32- and 128-element blocks in separate processes
+        run: |
+          for block in 32 128; do
+          /tmp/solon-onnx/bin/python - "$block" <<'PY'
+          from onnxruntime.quantization import matmul_4bits_quantizer as q, quant_utils
+          import onnx
+          import os
+          import sys
+          block = int(sys.argv[1])
+          root = "/tmp/solon-onnx"
+          model = onnx.load(root + "/model.fp32.onnx")
+          # Torch 2.6 legacy exporter supports opset <=20; convert the standard graph
+          # before introducing INT4 (opset 21) and ORT contrib operators.
+          model = onnx.version_converter.convert_version(model, 21)
+          onnx.checker.check_model(model)
+          config = q.DefaultWeightOnlyQuantConfig(
+              block_size=block, is_symmetric=True, accuracy_level=0,
+              quant_format=quant_utils.QuantFormat.QOperator,
+              op_types_to_quantize=("MatMul", "Gather"),
+              quant_axes=(("MatMul", 0), ("Gather", 1)),
+          )
+          # Retain tiny positional tables and shape operations; only quantize
+          # constant float32 weights with compatible tensor shapes.
+          initializers = {v.name: v for v in model.graph.initializer}
+          exclude = []
+          for node in model.graph.node:
+              if node.op_type == "Gather":
+                  value = initializers.get(node.input[0])
+                  if value is None or value.data_type != onnx.TensorProto.FLOAT or len(value.dims) != 2 or value.dims[0] < 10000:
+                      exclude.append(node.name)
+          quant = q.MatMul4BitsQuantizer(model, nodes_to_exclude=exclude, algo_config=config)
+          quant.process()
+          quant.model.save_model_to_file(root + f"/model.int4-{block}.onnx", False)
+          converted = onnx.load(root + f"/model.int4-{block}.onnx", load_external_data=False)
+          counts = {op: sum(n.op_type == op for n in converted.graph.node) for op in ("MatMulNBits", "GatherBlockQuantized")}
+          print(counts)
+          if not all(counts.values()):
+              raise RuntimeError("Both matrix weights and vocabulary table must be compressed")
+          print("INT4 block", block, "bytes", os.path.getsize(root + f"/model.int4-{block}.onnx"))
+          PY
+          done
+      - name: Measure complete query encoding in separate low-memory processes
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          cat > /tmp/solon-onnx/memory.py <<'PY'
+          import json, os, resource, statistics, sys, time
+          from pathlib import Path
+          import numpy as np
+          import onnxruntime as ort
+          from tokenizers import Tokenizer
+          root = Path("/tmp/solon-onnx")
+          block, mode = sys.argv[1:]
+          conf = json.loads((root / "tokenizer_config.json").read_text())
+          tokenizer = Tokenizer.from_file(str(Path(conf["directory"]) / "tokenizer.json"))
+          tokenizer.enable_truncation(max_length=conf["max_length"])
+          options = ort.SessionOptions()
+          options.intra_op_num_threads = 1 if mode == "lowmem" else 2
+          options.inter_op_num_threads = 1
+          if mode == "lowmem":
+              options.enable_cpu_mem_arena = False
+              options.enable_mem_pattern = False
+              options.add_session_config_entry("session.disable_prepacking", "1")
+          path = root / f"model.int4-{block}.onnx"
+          start = time.perf_counter()
+          session = ort.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
+          load_ms = (time.perf_counter()-start)*1000
+          vectors, times = [], []
+          with np.load(root / "inputs.npz", allow_pickle=False) as data:
+              reference = data["reference"]
+              for i, t in enumerate(conf["texts"]):
+                  start = time.perf_counter()
+                  enc = tokenizer.encode(t.strip())
+                  inputs = {"input_ids": np.asarray([enc.ids], dtype=np.int64),
+                            "attention_mask": np.asarray([enc.attention_mask], dtype=np.int64)}
+                  if not all(np.array_equal(inputs[k], data[f"{k}_{i}"]) for k in inputs):
+                      raise RuntimeError("Standalone tokenizer differs from pinned reference")
+                  vectors.append(session.run(["sentence_embedding"],inputs)[0][0])
+                  times.append((time.perf_counter()-start)*1000)
+          vectors=np.asarray(vectors)
+          if vectors.shape != reference.shape or not np.isfinite(vectors).all() or not np.allclose(np.linalg.norm(vectors,axis=1),1,atol=1e-4):
+              raise RuntimeError("Invalid vectors")
+          n=len(vectors)//2
+          original=np.argsort(-(reference[n:]@reference[:n].T),axis=1)
+          quantized=np.argsort(-(vectors[n:]@reference[:n].T),axis=1)
+          report={"block":int(block),"mode":mode,"bytes":path.stat().st_size,
+                  "peak_rss_mib":round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1),
+                  "load_ms":round(load_ms,2),"median_tokenize_and_infer_ms":round(statistics.median(times[1:]),2),
+                  "top1_agreement":float(np.mean(original[:,0]==quantized[:,0])),
+                  "mean_top3_overlap":statistics.mean(len(set(a[:3])&set(b[:3]))/3 for a,b in zip(original,quantized)),
+                  "min_cosine":float(np.min(np.sum(vectors*reference,axis=1)))}
+          print(json.dumps(report,indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              f.write("\n```json\n"+json.dumps(report,indent=2)+"\n```\n")
+          PY
+          for block in 32 128; do
+            for mode in default lowmem; do
+              /tmp/solon-onnx/bin/python /tmp/solon-onnx/memory.py "$block" "$mode"
+            done
+          done
+      - name: Download pinned MiniLM and encode public canonical questions without database access
+        run: |
+          /tmp/solon-onnx/bin/python - <<'PY'
+          import json
+          from pathlib import Path
+          import numpy as np
+          import torch
+          import onnxruntime as ort
+          from huggingface_hub import snapshot_download
+          from sentence_transformers import SentenceTransformer
+          from tokenizers import Tokenizer
+          root=Path("/tmp/solon-onnx")
+          mini=snapshot_download(repo_id="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+              revision="e8f8c211226b894fcb81acc59f3b34ba3efd5f42", token=False,
+              allow_patterns=["*.json","model.safetensors","sentencepiece.bpe.model","1_Pooling/config.json"],
+              ignore_patterns=["onnx/*","openvino/*"])
+          conf=json.loads((root/"tokenizer_config.json").read_text())
+          fixture=json.loads(Path("docs/quality/fpt_chatbot_eval_v1.json").read_text())
+          questions=[case["question"] for case in fixture["cases"]]
+          if len(questions)!=100 or any(not isinstance(q,str) or not q.strip() for q in questions):
+              raise RuntimeError("Unexpected public fixture")
+          torch.set_num_threads(2)
+          torch.set_num_interop_threads(1)
+          vectors={}
+          encoder=SentenceTransformer(mini,device="cpu",trust_remote_code=False,local_files_only=True,model_kwargs={"use_safetensors":True}).eval()
+          vectors["mini"]=encoder.encode(questions,batch_size=8,normalize_embeddings=True,show_progress_bar=False)
+          del encoder
+          encoder=SentenceTransformer(conf["directory"],device="cpu",trust_remote_code=False,local_files_only=True,model_kwargs={"use_safetensors":True}).eval()
+          texts=["query : "+q for q in questions]
+          vectors["solon"]=encoder.encode(texts,batch_size=8,normalize_embeddings=True,show_progress_bar=False)
+          tokenizer=Tokenizer.from_file(str(Path(conf["directory"])/"tokenizer.json"))
+          tokenizer.enable_truncation(max_length=conf["max_length"])
+          inputs=[]
+          for text in texts:
+              original=encoder.tokenize([text])
+              enc=tokenizer.encode(text.strip())
+              item={"input_ids":np.asarray([enc.ids],dtype=np.int64),
+                    "attention_mask":np.asarray([enc.attention_mask],dtype=np.int64)}
+              if not all(np.array_equal(item[k],original[k].cpu().numpy()) for k in item):
+                  raise RuntimeError("Tokenizer mismatch on public fixture")
+              inputs.append(item)
+          del encoder
+          for block in (32,128):
+              options=ort.SessionOptions()
+              options.intra_op_num_threads=1
+              options.inter_op_num_threads=1
+              options.enable_cpu_mem_arena=False
+              options.enable_mem_pattern=False
+              options.add_session_config_entry("session.disable_prepacking","1")
+              session=ort.InferenceSession(str(root/f"model.int4-{block}.onnx"),sess_options=options,providers=["CPUExecutionProvider"])
+              vectors[f"q{block}"]=np.asarray([session.run(["sentence_embedding"],item)[0][0] for item in inputs])
+              del session
+          for key,value in vectors.items():
+              if value.shape!=(100,384 if key=="mini" else 768) or not np.isfinite(value).all() or not np.allclose(np.linalg.norm(value,axis=1),1,atol=1e-4):
+                  raise RuntimeError("Invalid fixture embedding")
+          np.savez(root/"public_query_vectors.npz",**vectors)
+          print("Encoded 100 public fixture questions; no model or query embeddings published")
+          PY
+      - name: Read-only candidate comparison of lexical + MiniLM with and without compressed Solon
+        env:
+          LEGAL_CORPUS_INGEST_DATABASE_URL: ${{ secrets.LEGAL_CORPUS_INGEST_DATABASE_URL }}
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          PYTHONPATH: backend
+        run: |
+          /tmp/solon-onnx/bin/python - <<'PY'
+          import asyncio
+          import json
+          import os
+          import re
+          import statistics
+          import time
+          from pathlib import Path
+          from datetime import date
+          from urllib.parse import urlparse
+          import asyncpg
+          import numpy as np
+          from app.solon_retrieval import SOLON_REVISION, fuse_document_ranks
+
+          AS_OF = date(2026, 12, 3)
+
+          def vector_literal(row):
+              return "[" + ",".join(format(float(v), ".8f") for v in row) + "]"
+
+          def distinct_ids(rows):
+              return list(dict.fromkeys(str(row["source_id"]) for row in rows))
+
+          async def main():
+              dsn = os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", "")
+              if not dsn or urlparse(dsn).username != "cfdt_juris_ingest":
+                  raise RuntimeError("Dedicated staging role required")
+              conn = await asyncpg.connect(dsn, command_timeout=30)
+              try:
+                  async with conn.transaction(readonly=True):
+                      if await conn.fetchval("SELECT current_user") != "cfdt_juris_ingest":
+                          raise RuntimeError("Unexpected database role")
+                      if await conn.fetchval("SELECT marker FROM public.dikevia_staging_guard") != "br-billowing-haze-bd5a1cns":
+                          raise RuntimeError("Unexpected staging branch")
+                      await conn.execute("SET LOCAL app.private_cig_corpus='off'")
+                      rows = await conn.fetch("""
+                          SELECT c.id, d.source_id,c.embedding_384::text AS mini,
+                                 c.embedding_solon_768::text AS solon
+                          FROM public.legal_chunks c
+                          JOIN public.legal_document_versions v ON v.id=c.version_id
+                          JOIN public.legal_documents d ON d.id=v.document_id
+                          JOIN public.legal_source_registry sr ON sr.source_key=d.source_key
+                          WHERE c.embedding_solon_768 IS NOT NULL AND c.embedding_solon_revision=$1
+                            AND c.embedding_solon_content_sha256=encode(digest(c.content,'sha256'),'hex')
+                            AND c.embedding_384 IS NOT NULL
+                            AND c.embedding_384_model='sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'
+                            AND c.embedding_384_dimensions=384 AND c.content_kind='FULL_TEXT'
+                            AND coalesce(d.raw_metadata->>'private_test_only','false')!='true'
+                            AND sr.full_text_ingestion_allowed IS TRUE
+                            AND sr.verification_status='VERIFIED' AND sr.reuse_basis='OPEN_LICENSE'
+                            AND ((d.source_key='SERVICE_PUBLIC_DATA' AND d.source_type='SERVICE_PUBLIC_PART'
+                                  AND sr.license_name='Licence Ouverte / Open Licence')
+                              OR (d.source_key='JUSTICE_ADMIN_OPEN_DATA' AND d.source_type='OTHER_OFFICIAL'
+                                  AND sr.license_name='Licence Ouverte 2.0'))
+                            AND (v.valid_from IS NULL OR v.valid_from<=$2)
+                            AND (v.valid_to IS NULL OR v.valid_to>=$2)
+                          ORDER BY c.id
+                      """, SOLON_REVISION, AS_OF)
+                      if not 1 <= len(rows) <= 512:
+                          raise RuntimeError("Unexpected pilot cohort size")
+                  refs = set(str(r["source_id"]) for r in rows)
+                  fixture=json.loads(Path("docs/quality/fpt_chatbot_eval_v1.json").read_text())
+                  cases=[]
+                  for case_index, case in enumerate(fixture["cases"]):
+                      expected=set()
+                      for candidate in case.get("candidate_sources", []):
+                          url=candidate.get("url","")
+                          if isinstance(url,str) and url.startswith(("https://www.service-public.fr/","https://www.service-public.gouv.fr/")):
+                              expected.update(re.findall(r"(?<![A-Za-z0-9])F[0-9]+(?![A-Za-z0-9])",url))
+                      expected &= refs
+                      question=case.get("question","")
+                      if expected and isinstance(question,str) and question.strip():
+                          cases.append((case_index,question,expected))
+                  if not cases:
+                      raise RuntimeError("No matching candidate references in the pilot")
+                  matrices={key:np.asarray([json.loads(r[key]) for r in rows],dtype=np.float32) for key in ("mini","solon")}
+                  for key,matrix in matrices.items():
+                      if not np.isfinite(matrix).all():
+                          raise RuntimeError("Invalid stored vectors")
+                      matrices[key]=matrix/np.linalg.norm(matrix,axis=1,keepdims=True)
+                  with np.load("/tmp/solon-onnx/public_query_vectors.npz",allow_pickle=False) as vectors:
+                      queries={key:vectors[key].copy() for key in ("mini","solon","q32","q128")}
+                  scores={k:[] for k in ("lexical","minilm","solon_fp32","solon_int4_32","solon_int4_128",
+                                        "baseline","fusion_fp32","fusion_int4_32","fusion_int4_128")}
+                  ids=[r["id"] for r in rows]
+                  async with conn.transaction(readonly=True):
+                      await conn.execute("SET LOCAL app.private_cig_corpus='off'")
+                      for case_index,question,expected in cases:
+                          ranked={}
+                          for key in ("mini","solon","q32","q128"):
+                              matrix=matrices["mini" if key=="mini" else "solon"]
+                              order=np.argsort(-(matrix@queries[key][case_index]),kind="stable")
+                              ranked[key]=distinct_ids([rows[int(j)] for j in order[:120]])
+                          lexical_rows=await conn.fetch("""
+                              WITH st AS (
+                                  SELECT websearch_to_tsquery('french',public.unaccent($2)) AS exact_query,
+                                  to_tsquery('french',array_to_string(tsvector_to_array(to_tsvector('french',public.unaccent($2))), ' | ')) AS loose_query
+                              )
+                              SELECT d.source_id,c.id,
+                                  2.0*ts_rank_cd(c.search_vector,st.exact_query)+0.65*ts_rank_cd(c.search_vector,st.loose_query) AS lexical_score
+                              FROM public.legal_chunks c
+                              JOIN public.legal_document_versions v ON v.id=c.version_id
+                              JOIN public.legal_documents d ON d.id=v.document_id
+                              CROSS JOIN st
+                              WHERE c.id=ANY($1::uuid[])
+                                  AND (c.search_vector @@ st.exact_query OR c.search_vector @@ st.loose_query)
+                              ORDER BY lexical_score DESC,c.id LIMIT 120
+                          """,ids,question)
+                          lexical=distinct_ids(lexical_rows)
+                          variants={"lexical":lexical,"minilm":ranked["mini"],
+                                    "solon_fp32":ranked["solon"],"solon_int4_32":ranked["q32"],"solon_int4_128":ranked["q128"],
+                                    "baseline":fuse_document_ranks([lexical,ranked["mini"]],[0.50,0.35],limit=120)}
+                          for suffix,key in (("fp32","solon"),("int4_32","q32"),("int4_128","q128")):
+                              variants["fusion_"+suffix]=fuse_document_ranks([lexical,ranked["mini"],ranked[key]],[0.50,0.35,0.15],limit=120)
+                          for key,ranking in variants.items():
+                              rank=next((idx for idx,identifier in enumerate(ranking,1) if identifier in expected),None)
+                              scores[key].append(rank)
+                  report={}
+                  for key,ranks in scores.items():
+                      report[key]={"hit_at_1":sum(r==1 for r in ranks)/len(ranks),"hit_at_5":sum(r is not None and r<=5 for r in ranks)/len(ranks),"hit_at_10":sum(r is not None and r<=10 for r in ranks)/len(ranks),"mrr":sum(1/r for r in ranks if r is not None)/len(ranks)}
+                  aggregate={"status":"PUBLIC_PILOT_COMPARISON","passages":len(rows),"candidate_cases":len(cases),
+                             "candidate_metrics":report,"legal_accuracy_validated":False,"production_pipeline":False,
+                             "lexical_scope":"same cohort, original/loose terms only, no expansion or reranker",
+                             "database_writes":0,"eligible_for_live_deploy":False}
+                  print(json.dumps(aggregate,indent=2))
+                  with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+                      f.write("\n```json\n"+json.dumps(aggregate,indent=2)+"\n```\n")
+              finally:
+                  await conn.close()
+
+          try:
+              asyncio.run(main())
+          except Exception as exc:
+              print("Stored vector pilot failed:",type(exc).__name__)
+              raise SystemExit(1) from None
+          PY
