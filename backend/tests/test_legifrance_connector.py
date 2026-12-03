@@ -844,16 +844,19 @@ async def test_loda_exact_lookup_supports_two_digit_year_decree_numbers(monkeypa
     monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
     monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
 
+    seen = []
+
     def handler(request):
         if request.url.path == "/api/oauth/token":
             return httpx.Response(200, json={"access_token": "unit-token", "expires_in": 3600})
         if request.url.path.endswith("/search"):
             body = json.loads(request.content)
             criterion = body["recherche"]["champs"][0]["criteres"][0]
-            assert body["recherche"]["champs"][0]["typeChamp"] == "NUM"
-            assert criterion == {
-                "typeRecherche": "EXACTE", "valeur": "91-875", "operateur": "ET"
-            }
+            seen.append(body["recherche"]["champs"][0]["typeChamp"])
+            assert criterion["valeur"] == "91-875"
+            assert criterion["typeRecherche"] == (
+                "EXACTE" if len(seen) == 1 else "TOUS_LES_MOTS_DANS_UN_CHAMP"
+            )
             return httpx.Response(200, json={"results": []})
         return httpx.Response(404)
 
@@ -861,6 +864,7 @@ async def test_loda_exact_lookup_supports_two_digit_year_decree_numbers(monkeypa
     assert await connector.search_regulatory_texts(
         "décret n° 91-875", date(2026, 11, 19)
     ) == []
+    assert seen == ["NUM", "ALL"]
 
 
 @pytest.mark.asyncio
@@ -1330,3 +1334,55 @@ def test_piste_search_retry_delay(header, expected):
     from app.legifrance import _search_retry_delay
     headers = {"Retry-After": header} if header is not None else {}
     assert _search_retry_delay(httpx.Response(429, headers=headers)) == expected
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consolidated_match", [True, False])
+async def test_loda_exact_number_has_one_dated_fallback_without_promoting_jorf_or_cross_references(
+    monkeypatch, consolidated_match,
+):
+    connector = LegifranceConnector()
+    searches = []
+    consultations = []
+    date_scoped = date(2026, 12, 3)
+    consolidated_id = "LEGITEXT000012345678"
+    unrelated_id = "LEGITEXT000023456789"
+
+    async def request(method, path, *, json_body):
+        if path == "/search":
+            query = json_body["recherche"]
+            searches.append(query)
+            if len(searches) == 1:
+                return {"results": []}
+            candidates = [
+                {
+                    "id": "JORFTEXT000041894324",
+                    "title": "Décret n° 2020-592 relatif aux heures complémentaires",
+                    "linked_text": {"id": unrelated_id, "title": "Texte cité dans le décret"},
+                },
+                {"id": unrelated_id, "title": "Décret n° 2026-101 modifiant le décret n° 2020-592"},
+            ]
+            if consolidated_match:
+                candidates.append({
+                    "titles": [{
+                        "id": consolidated_id,
+                        "title": "Décret n° 2020-592 relatif aux heures complémentaires",
+                    }],
+                    "nature": "DECRET",
+                    "etat": "VIGUEUR",
+                })
+            return {"results": candidates}
+        consultations.append(json_body)
+        return {
+            "id": json_body["textId"],
+            "texte": "Règles relatives aux heures complémentaires dans la fonction publique territoriale. " * 3,
+        }
+
+    monkeypatch.setattr(connector, "_request", request)
+    sources = await connector.search_regulatory_texts(
+        "décret n° 2020-592 relatif aux heures complémentaires", date_scoped,
+    )
+    assert [query["champs"][0]["typeChamp"] for query in searches] == ["NUM", "ALL"]
+    assert searches[0]["filtres"] == searches[1]["filtres"] == [{
+        "facette": "DATE_VERSION", "singleDate": connector._date_epoch_ms(date_scoped),
+    }]
+    assert [source["source_id"] for source in sources] == ([consolidated_id] if consolidated_match else [])
+    assert [item["textId"] for item in consultations] == ([consolidated_id] if consolidated_match else [])

@@ -26,6 +26,11 @@ TOKEN_TTL_SAFETY_SECONDS = 60
 PISTE_SEARCH_QUOTA_COOLDOWN_SECONDS = 60.0
 ARTICLE_ID_RE = re.compile(r"^LEGIARTI\d{12}$")
 _REGULATORY_ARTICLE_HEADING = re.compile(r"(?im)^[ \t]*Article[ \t]+\d+(?:-\d+)*[A-Z]*[ \t]*$")
+_REGULATORY_NUMBER_REFERENCE = re.compile(
+    r"\b(décret|decret|arrêté|arrete|loi|ordonnance)\s*(?:n[°ºo]?\s*)?(\d{2,4}-\d{1,4})\b",
+    re.IGNORECASE,
+)
+_REGULATORY_KIND_TRANSLATION = str.maketrans("éê", "ee")
 logger = logging.getLogger("dikevia.legifrance")
 
 PISTE_OAUTH_ERROR_CODES = {
@@ -697,13 +702,15 @@ class LegifranceConnector:
         if not 1 <= limit <= 20:
             raise ValueError("La limite réglementaire doit être comprise entre 1 et 20.")
         stamp = self._date_epoch_ms(effective_date)
-        number_match = re.search(r"\b(?:décret|decret|arrêté|arrete|loi|ordonnance)\s*(?:n[°ºo]?\s*)?(\d{2,4}-\d{1,4})\b", query, re.I)
+        number_match = _REGULATORY_NUMBER_REFERENCE.search(query)
+        requested_number = number_match.group(2) if number_match else None
+        requested_kind = number_match.group(1).casefold().translate(_REGULATORY_KIND_TRANSLATION) if number_match else None
         if number_match:
             search_field = {
                 "typeChamp": "NUM",
                 "criteres": [{
                     "typeRecherche": "EXACTE",
-                    "valeur": number_match.group(1),
+                    "valeur": requested_number,
                     "operateur": "ET",
                 }],
                 "operateur": "ET",
@@ -727,6 +734,19 @@ class LegifranceConnector:
             for node in self._walk_dicts(found)
             for key in ("id", "idTexte", "id_text", "textId")
         )
+        number_fallback = number_match is not None and not has_legal_text_id
+        if number_fallback:
+            # Some exact NUM responses carry no consolidated result. Try the
+            # same number in the text index, with the original DATE_VERSION.
+            number_field = {
+                "typeChamp": "ALL",
+                "criteres": [self._keyword_criterion(requested_number, precise=True)],
+                "operateur": "ET",
+            }
+            found = await self._request("POST", "/search", json_body={
+                **payload,
+                "recherche": {**payload["recherche"], "champs": [number_field]},
+            })
         if not has_legal_text_id and not number_match:
             # Precision-first retrieval protects relevance; broad OR is the
             # first recall fallback when the exact all-words pass finds nothing.
@@ -761,10 +781,36 @@ class LegifranceConnector:
             if isinstance(found, dict) and isinstance(found.get("results"), list)
             else []
         )
+
+        def nested_value(value: Any, keys: tuple[str, ...]):
+            for node in self._walk_dicts(value):
+                found_value = self._first_value(node, keys)
+                if found_value:
+                    return found_value
+            return None
+
         for search_result in search_results:
+            candidate_nodes = self._walk_dicts(search_result)
+            matched_titles = {}
+            if number_fallback:
+                # Bind the title and ID within the same result node. A record
+                # can also contain links to other instruments or JORF versions.
+                matched_nodes = []
+                for node in candidate_nodes:
+                    title = self._first_value(node, ("titre", "titreTexte", "title", "intitule")) or ""
+                    title_ref = _REGULATORY_NUMBER_REFERENCE.match(title)
+                    if (
+                        title_ref and title_ref.group(2) == requested_number
+                        and title_ref.group(1).casefold().translate(_REGULATORY_KIND_TRANSLATION) == requested_kind
+                    ):
+                        matched_nodes.append(node)
+                        identifier = self._first_value(node, ("id", "idTexte", "id_text", "textId"))
+                        if identifier:
+                            matched_titles[identifier.split("_", 1)[0]] = title
+                candidate_nodes = matched_nodes
             raw_ids = [
                 self._first_value(node, ("id", "idTexte", "id_text", "textId"))
-                for node in self._walk_dicts(search_result)
+                for node in candidate_nodes
             ]
             identifier = next(
                 (
@@ -775,17 +821,13 @@ class LegifranceConnector:
                 None,
             )
             if identifier and identifier not in seen:
-                records.append({**search_result, "_resolved_text_id": identifier})
+                record = {**search_result, "_resolved_text_id": identifier}
+                if number_fallback:
+                    record["_matched_instrument_title"] = matched_titles[identifier]
+                records.append(record)
                 seen.add(identifier)
             if len(records) >= limit:
                 break
-
-        def nested_value(value: Any, keys: tuple[str, ...]):
-            for node in self._walk_dicts(value):
-                found_value = self._first_value(node, keys)
-                if found_value:
-                    return found_value
-            return None
 
         top_keys = list(found.keys())[:20] if isinstance(found, dict) else []
         result_count = len(search_results)
@@ -807,8 +849,8 @@ class LegifranceConnector:
             if len(identifier_samples) >= 5:
                 break
         logger.warning(
-            "DIKEVIA_DIAGNOSTIC PISTE_LODA_SEARCH response_keys=%s result_count=%d sample_keys=%s identifier_samples=%s candidate_count=%d",
-            top_keys, result_count, sample_keys, identifier_samples, len(records),
+            "DIKEVIA_DIAGNOSTIC PISTE_LODA_SEARCH response_keys=%s result_count=%d sample_keys=%s identifier_samples=%s candidate_count=%d number_fallback=%s",
+            top_keys, result_count, sample_keys, identifier_samples, len(records), number_fallback,
         )
 
         async def consult_one_text(record: dict) -> dict | LegifranceUnavailable | None:
@@ -832,7 +874,11 @@ class LegifranceConnector:
             )
             if not id_matches or not text_valid:
                 return None
-            title = nested_value(record, ("titre", "titreTexte", "title", "intitule")) or identifier
+            title = (
+                record.get("_matched_instrument_title")
+                or nested_value(record, ("titre", "titreTexte", "title", "intitule"))
+                or identifier
+            )
             title_number = re.search(r"\b(?:n[°ºo]?\s*)?(\d{2,4}-\d{1,4})\b", title, re.I)
             number = (
                 title_number.group(1) if title_number

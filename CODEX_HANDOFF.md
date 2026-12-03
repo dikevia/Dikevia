@@ -1,6 +1,12 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Recherche réglementaire de secours par numéro
+
+- Dans le tour FPT-008 de `8.json`, le plan de recherche déterministe comprend le décret 2020-592 sur les heures complémentaires. Les traces de la fenêtre enregistrent sept recherches LODA, dont une sans résultat, et le tour ne rapporte que quatre textes réglementaires distincts. Le décret n'apparaît ni dans les références publiques retrouvées ni dans les preuves transmises. Les journaux n’associent pas le numéro saisi à la recherche vide. Le texte publié est identifiable sur Légifrance. [Décret n° 2020-592](https://www.legifrance.gouv.fr/eli/decret/2020/5/15/2020-592/jo/texte)
+- Une recherche `NUM` sans identifiant consolidé déclenche désormais une seule recherche `ALL` avec le même numéro et la même date. Le résultat doit porter le numéro et le type exacts dans son propre titre et avoir un identifiant `LEGITEXT` rattaché à ce titre. La consultation datée doit ensuite confirmer cet identifiant et fournir le texte. Les mentions d'un autre acte et les identifiants uniquement `JORFTEXT` sont exclus. Un résultat toujours vide reste vide. Ce lot ne modifie aucun contrôle de preuve ni la configuration MiniLM.
+- Le transport simulé montre un passage de zéro à une source consolidée lorsque le secours retourne la bonne version, et zéro consultation lorsque les seuls résultats sont une version JORF ou un texte qui cite le décret. La disponibilité réelle d'une version consolidée pour ce cas reste à vérifier.
+
 ## Recherche des règles de prescription d’une créance de rémunération
 
 - Dans le benchmark réel `8.json`, FPT-010 ne produit aucune affirmation. Render retrouve la loi relative à la prescription des créances publiques sous `LEGITEXT000006068317`. Elle disparaît entre la récupération et la sélection pour Gemini. Le classement du versant rejette la source comme périmètre indéterminé dans le test qui reprend le titre et l'article 1 vérifiés sur le site officiel. Le plan de recherche dépendait par ailleurs de formulations fixes. [Légifrance](https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068317)
