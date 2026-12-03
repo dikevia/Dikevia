@@ -4464,7 +4464,17 @@ class LegalOrchestrator:
             # A failed synthesis must not hide an independently verified literal
             # passage. This is documentary consultation, never a validated claim.
             excerpts = _verified_documentary_excerpts(sources, contextual_question, research_axes)
-            fallback_sources = excerpts or _documentary_source_cards(sources)
+            # Preserve the remaining documentary leads (including historical
+            # versions explicitly marked as such) alongside the verified extracts.
+            # Do not let a successful extract erase source provenance or status.
+            fallback_sources = list(excerpts)
+            fallback_ids = {source.get("source_id") for source in fallback_sources}
+            for card in _documentary_source_cards(sources, limit=3):
+                if len(fallback_sources) >= 3:
+                    break
+                if card.get("source_id") not in fallback_ids:
+                    fallback_sources.append(card)
+                    fallback_ids.add(card.get("source_id"))
             if technical_failure:
                 lines[0:2] = [
                     "La synthèse juridique est temporairement indisponible.",
@@ -4490,6 +4500,8 @@ class LegalOrchestrator:
                     if reference and str(reference) not in title:
                         title += f" — réf. {reference}"
                     lines.append(f"• {title}")
+                    if excerpts and source.get("source_id") not in {card.get("source_id") for card in excerpts}:
+                        lines.append("  Piste complémentaire — portée et version à vérifier.")
                     if source["excerpt"]:
                         lines.append("  Extrait documentaire (applicabilité à vérifier) : « "
                                      + source["excerpt"] + " »")
