@@ -517,7 +517,8 @@ def _gemini_retry_after_seconds(response) -> float:
 
 
 async def _post_chat_completion(client, url: str, *, headers: dict, payload: dict, budget_seconds: float = 6.0,
-                                reserve_fallback_for_answer: bool = False):
+                                reserve_fallback_for_answer: bool = False,
+                                preferred_model: str | None = None):
     """Retry transient failures and fail over on model-specific capacity/quota errors.
 
     Authentication and unrelated route/request errors are never retried or redirected.
@@ -535,6 +536,16 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
     )
 
     models = [(primary_model, 2)] + [(model, 1) for model in fallback_models]
+    # Only a model already configured for this provider may be prioritized.
+    # Never use an arbitrary model name supplied in an external response.
+    preferred_available = (
+        preferred_model is not None and _is_gemini_provider()
+        and not reserve_fallback_for_answer
+        and any(model == preferred_model for model, _ in models)
+        and not _gemini_model_cooling_down(preferred_model)
+    )
+    if preferred_available:
+        models.sort(key=lambda item: item[0] != preferred_model)
     budget = min(budget_seconds, float(settings.ai_timeout_seconds)) if _is_gemini_provider() else None
     deadline = time.monotonic() + budget if budget is not None else None
     response = None
@@ -551,7 +562,9 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
             for candidate, _ in models[model_index + 1:]
         ):
             now = time.monotonic()
-            model_deadline = now + max(0.0, deadline - now) * 0.6
+            model_deadline = now + max(0.0, deadline - now) * (
+                0.8 if preferred_available and model == preferred_model else 0.6
+            )
         request_payload = dict(payload)
         if model:
             request_payload["model"] = model
@@ -1647,7 +1660,7 @@ def validate_entailment_verdicts(payload, claims, sources):
     }
 
 
-async def verify_claim_entailment(*, question: str, claims: list[dict], sources: list[dict], public_service: str = "FPT", allow_local_documents: bool = False, facts_period: dict | None = None, usage_events: list[dict] | None = None) -> dict:
+async def verify_claim_entailment(*, question: str, claims: list[dict], sources: list[dict], public_service: str = "FPT", allow_local_documents: bool = False, facts_period: dict | None = None, usage_events: list[dict] | None = None, preferred_model: str | None = None) -> dict:
     """Ask the configured model for a conservative second-stage entailment check.
 
     This is an additional probabilistic safeguard, not a legal certification.
@@ -1748,7 +1761,8 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
             response = await _post_chat_completion(client, _provider_api_base() + "/chat/completions",
-                                         headers=headers, payload=payload, budget_seconds=10.0)
+                                         headers=headers, payload=payload, budget_seconds=10.0,
+                                         **({"preferred_model": preferred_model} if preferred_model else {}))
             response.raise_for_status()
             data = response.json()
         content = data["choices"][0]["message"]["content"]
