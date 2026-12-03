@@ -654,3 +654,63 @@ async def test_final_citation_rejects_bad_reference_without_losing_independent_c
         assert response.verification_status == "NON_VERIFIE"
         assert response.diagnostic_reason == "FINAL_CITATION_REJECTED"
         assert response.ai_usage["outcome"] == "REJECTED_UNGROUNDED"
+
+
+@pytest.mark.parametrize("article,quote_article,authority,expected", [
+    ("2", "2", "2002-60", True),
+    ("3", "2", "2002-60", False),
+    ("99", "2", "2002-60", False),
+    ("2", "2", "91-875", False),
+])
+def test_numbered_loda_reference_is_recovered_only_from_its_own_quoted_article(
+    article, quote_article, authority, expected,
+):
+    passage = "Les heures supplémentaires peuvent être compensées par un repos."
+    another = "Le montant de l'indemnité dépend des conditions réglementaires."
+    source = {
+        "source_id": "LEGITEXT000005632103_V20261203",
+        "source_type": "LEGIFRANCE_LODA",
+        "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+        "official_number": "2002-60",
+        "official_source_id": "LEGITEXT000005632103",
+        "title": "Décret n°2002-60",
+        "full_text": f"Article 2\n{passage}\nArticle 3\n{another}",
+        "citation_integrity": {
+            "valid": True,
+            "verification_scope": "PISTE_LODA_DATE_CONSULT_ID_AND_FULL_TEXT",
+        },
+    }
+    other = {**source, "source_id": "LEGITEXT000000000001_V20261203",
+             "official_source_id": "LEGITEXT000000000001",
+             "official_number": "91-875", "title": "Décret n°91-875"}
+    claim = {"source_id": source["source_id"], "text":
+             f"L'article {article} du décret n°{authority} prévoit un repos compensateur.",
+             "quote": passage if quote_article == "2" else another}
+    answer = orchestrator._render_integrated_claims([claim])[0]
+    assert orchestrator._answer_citations_grounded(
+        answer, [source, other], validated_claims=[claim],
+    ) is expected
+
+
+def test_loda_recovered_article_cannot_be_borrowed_by_another_claim():
+    quote = "Les heures supplémentaires peuvent être compensées par un repos."
+    source = {
+        "source_id": "LEGITEXT000005632103_V20261203",
+        "source_type": "LEGIFRANCE_LODA",
+        "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+        "official_number": "2002-60",
+        "official_source_id": "LEGITEXT000005632103",
+        "title": "Décret n°2002-60",
+        "full_text": f"Article 2\n{quote}",
+        "citation_integrity": {
+            "valid": True,
+            "verification_scope": "PISTE_LODA_DATE_CONSULT_ID_AND_FULL_TEXT",
+        },
+    }
+    valid = {"source_id": source["source_id"], "text": "L'article 2 prévoit un repos.",
+             "quote": quote}
+    invalid = {**valid, "quote": "Une citation absente du texte officiel."}
+    answer = orchestrator._render_integrated_claims([valid, invalid])[0]
+    assert not orchestrator._answer_citations_grounded(
+        answer, [source], validated_claims=[valid, invalid],
+    )
