@@ -3848,6 +3848,18 @@ class LegalOrchestrator:
                     # A dated CGFP snapshot may support a bounded fallback explanation
                     # when PISTE cannot return a relevant article. It is never promoted
                     # to proof of current or historical applicability.
+                    context_guidance_sources = [
+                        s for s in sources
+                        if s.get("source_type") in {"SERVICE_PUBLIC_PART", "INSTITUTIONAL_GUIDANCE"}
+                        and s.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY"
+                        and (s.get("legal_assurance") if isinstance(s.get("legal_assurance"), dict) else {}).get("usable_for_interpretation") is True
+                        and s.get("content_kind") == "FULL_TEXT"
+                        and _citation_is_valid(s)
+                        and s.get("research_axis_relevant", True) is not False
+                    ]
+                    # The verified and contextual paths can select the same
+                    # guide. Keep its explicit context-only record once.
+                    guidance_records = {id(source) for source in context_guidance_sources}
                     verified_sources = [
                         (
                             {
@@ -3866,7 +3878,8 @@ class LegalOrchestrator:
                             else s
                         )
                         for s in sources
-                        if s.get("source_type") not in {"LEGIFRANCE_CETAT_SEARCH", "CGFP_SNAPSHOT"}
+                        if id(s) not in guidance_records
+                        and s.get("source_type") not in {"LEGIFRANCE_CETAT_SEARCH", "CGFP_SNAPSHOT"}
                         and s.get("research_axis_relevant", True) is not False
                         and s.get("content_kind") != "METADATA"
                         and _citation_is_valid(s)
@@ -3893,15 +3906,6 @@ class LegalOrchestrator:
                         and s.get("general_info_eligible") is True
                         and s.get("research_axis_relevant") is True
                         and _citation_is_valid(s)
-                    ]
-                    context_guidance_sources = [
-                        s for s in sources
-                        if s.get("source_type") in {"SERVICE_PUBLIC_PART", "INSTITUTIONAL_GUIDANCE"}
-                        and s.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY"
-                        and (s.get("legal_assurance") if isinstance(s.get("legal_assurance"), dict) else {}).get("usable_for_interpretation") is True
-                        and s.get("content_kind") == "FULL_TEXT"
-                        and _citation_is_valid(s)
-                        and s.get("research_axis_relevant", True) is not False
                     ]
                     base_ai_sources = (
                         cgfp_fallback_sources + verified_sources + context_guidance_sources
@@ -3976,6 +3980,12 @@ class LegalOrchestrator:
                                 transmitted = set(ai_result.transmitted_source_ids)
                                 ai_sources = [source for source in ai_sources if source.get("source_id") in transmitted]
                                 _log_documentary_stage(request_id, "transmitted", ai_sources)
+                            if ai_result.citable_source_count is not None:
+                                logger.warning(
+                                    "JURIS_GENERATION_EVIDENCE request_id=%s citable=%d ambiguous=%d",
+                                    request_id, ai_result.citable_source_count,
+                                    ai_result.ambiguous_source_count or 0,
+                                )
                             ai_usage = {
                                 "provider": "gemini" if settings.ai_api_base_url and "generativelanguage.googleapis.com" in settings.ai_api_base_url else "openai_compatible",
                                 "model": ai_result.model,

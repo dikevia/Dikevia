@@ -2614,3 +2614,46 @@ def test_initial_legal_plan_accepts_clarification_only_when_it_is_a_question():
     assert plan.queries == []
     assert plan.clarification_needed == clarification
     assert _parse_research_plan('{"queries": [], "clarification_needed": "Recherche non lancée."}') is None
+
+
+@pytest.mark.asyncio
+async def test_generation_treats_a_shared_source_identifier_as_ambiguous(monkeypatch):
+    import httpx
+    from app import ai_provider
+    from app.legal_assurance import validate_claim_evidence
+
+    source = _claim_source(requested_effective_date="2026-12-03")
+    contextual_copy = {
+        **source, "claim_eligible": False, "reference_role": "INTERPRETIVE_CONTEXT_ONLY",
+    }
+    independent = _claim_source(source_id="LEGIARTI000087654321", requested_effective_date="2026-12-03")
+    candidates = [source, contextual_copy, independent]
+    claims = [
+        {"text": item["excerpt"], "quote": item["excerpt"], "source_id": item["source_id"]}
+        for item in (source, independent)
+    ]
+    flags = []
+
+    async def simulated_provider(client, url, *, payload, **kwargs):
+        wire = json.loads(payload["messages"][1]["content"])
+        flags.extend(item["admissible_pour_citation"] for item in wire["extraits_documentaires_valides"])
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "choices": [{"message": {"content": json.dumps({"claims": claims})}}],
+        })
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-key")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(ai_provider, "_post_chat_completion", simulated_provider)
+    result = await analyze_question(
+        question="Comment récupérer mes heures ?", employer="NATIONAL", facts_date="2026-12-03",
+        sources=candidates,
+    )
+    checked = validate_claim_evidence(
+        json.loads(result.content), candidates, transmitted_excerpts=result.transmitted_excerpts,
+    )
+    assert flags == [False, False, True]
+    assert result.citable_source_count == 1
+    assert result.ambiguous_source_count == 1
+    assert set(result.transmitted_excerpts) == {independent["source_id"]}
+    assert [claim["source_id"] for claim in checked["claims"]] == [independent["source_id"]]

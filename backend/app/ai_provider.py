@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections import Counter
 from datetime import date
 import re
 import threading
@@ -342,6 +343,8 @@ class AIAnalysisResult:
     transmitted_excerpts: dict[str, str] | None = None
     research_axis_labels: dict[str, str] | None = None
     reported_model: str | None = None
+    citable_source_count: int | None = None
+    ambiguous_source_count: int | None = None
 
 
 def _nonnegative_token_count(value):
@@ -1078,9 +1081,20 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
     if axis_labels:
         wire_context = {**context, "axes_recherche_documentaire": list(axis_labels), "libelles_axes_recherche": axis_labels}
     eligible_sources, _ = prepare_claim_sources(sources, context.get("versant_fonction_publique", "FPT"))
+    candidate_ids = Counter(
+        source["source_id"] for source in sources if isinstance(source.get("source_id"), str)
+    )
+
+    def is_citable(source: dict) -> bool:
+        identifier = source.get("source_id")
+        return (
+            isinstance(identifier, str)
+            and candidate_ids[identifier] == 1
+            and len(eligible_sources.get(identifier, [])) == 1
+        )
 
     def citable_axes(source: dict) -> list[str]:
-        if len(eligible_sources.get(source.get("source_id"), [])) != 1:
+        if not is_citable(source):
             return []
         matches = source.get("research_axis_matches")
         return [
@@ -1119,7 +1133,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 ][-1:],
                 "extraits_documentaires_valides": [{
                     "type_source": s.get("source_type"), "identifiant_source": s.get("source_id"),
-                    "admissible_pour_citation": len(eligible_sources.get(s.get("source_id"), [])) == 1,
+                    "admissible_pour_citation": is_citable(s),
                     "axes_citables": citable_axes(s),
                     "titre": s.get("title"), "article": s.get("article"),
                     "famille_source": _as_mapping(s.get("legal_assurance")).get("source_family"),
@@ -1189,6 +1203,10 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             reported_model = None
         model = reported_model or settings.ai_model
         wire_sources = json.loads(payload["messages"][1]["content"])["extraits_documentaires_valides"]
+        wire_ids = Counter(
+            source["identifiant_source"] for source in wire_sources
+            if isinstance(source.get("identifiant_source"), str)
+        )
         return AIAnalysisResult(
             content=content.strip()[:24000], model=model[:160],
             prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
@@ -1200,10 +1218,19 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             transmitted_excerpts={
                 source["identifiant_source"]: source["extrait"]
                 for source in wire_sources
-                if isinstance(source.get("identifiant_source"), str) and isinstance(source.get("extrait"), str)
+                if isinstance(source.get("identifiant_source"), str)
+                and wire_ids[source["identifiant_source"]] == 1
+                and isinstance(source.get("extrait"), str)
             },
             research_axis_labels=axis_labels,
             reported_model=reported_model,
+            citable_source_count=sum(
+                source.get("admissible_pour_citation") is True
+                and isinstance(source.get("identifiant_source"), str)
+                and wire_ids[source["identifiant_source"]] == 1
+                for source in wire_sources
+            ),
+            ambiguous_source_count=sum(count > 1 for count in wire_ids.values()),
         )
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         _log_provider_failure("answer_generation", exc)

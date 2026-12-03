@@ -1059,6 +1059,19 @@ async def test_permanent_corpus_version_status_survives_orchestration_for_genera
             "temporal_status": "TEMPORAL_SCOPE_INCOMPLETE",
             "citation_integrity": {"valid": True},
             "raw_metadata": {"private_test_only": True, "publisher_type": "INSTITUTIONAL"},
+        }, {
+            "source_type": "INSTITUTIONAL_GUIDANCE",
+            "source_id": "PUBLIC_GUIDE_001",
+            "title": "Guide institutionnel de la fonction publique territoriale",
+            "document_kind": "GUIDANCE",
+            "content_kind": "FULL_TEXT",
+            "excerpt": "Présentation des garanties applicables aux agents de la fonction publique territoriale.",
+            "full_text": "Présentation des garanties applicables aux agents de la fonction publique territoriale.",
+            "source_status": "OFFICIAL_XML_IMPORTED",
+            "version_status": "IN_FORCE",
+            "valid_from": "2020-01-01",
+            "citation_integrity": {"valid": True},
+            "raw_metadata": {"publisher_type": "INSTITUTIONAL"},
         }]
 
     captured = {}
@@ -1096,6 +1109,10 @@ async def test_permanent_corpus_version_status_survives_orchestration_for_genera
         source.get("source_id") != "PRIVATE_TEST_GUIDE_001"
         for source in [*response.sources, *captured["sources"]]
     )
+    public_guidance = [source for source in captured["sources"] if source["source_id"] == "PUBLIC_GUIDE_001"]
+    assert len(public_guidance) == 1
+    assert public_guidance[0]["claim_eligible"] is False
+    assert public_guidance[0]["reference_role"] == "NON_NORMATIVE_CONTEXT_ONLY"
     assert "Passage confidentiel" not in response.answer
 
 

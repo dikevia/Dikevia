@@ -1,6 +1,13 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Fiabilité des sources transmises au modèle après la campagne 4.json
+
+- Les 30 identifiants de `4.json` ont été rapprochés des traces Render sur `de1c43cf`. Résultats finaux, 6 réponses partielles, 14 générations sans affirmation, 3 rejets au premier contrôle, 3 rejets contradictoires, 2 délais du vérificateur, 1 rejet final de citation et 1 sortie au format invalide. Toutes les recherches sont lexicales. Ces statuts ne mesurent pas la justesse juridique.
+- Des identifiants répétés figurent dans 13 des 23 transmissions documentaires accessibles, pour 17 entrées supplémentaires. Le même guide institutionnel pouvait entrer dans le lot du modèle par les deux listes de sélection. Juris le conserve une fois comme contexte explicatif. Les guides privés et les sources incompatibles restent soumis à leurs contrôles existants.
+- Le test de génération reproduit un deuxième défaut. Une copie contextuelle partageant l’identifiant d’une pièce admissible pouvait être marquée citable et le dernier extrait pouvait remplacer le premier dans la table des preuves envoyées. La génération n’annonce désormais aucun des deux dossiers comme citable, la table de vérification ne retient pas l’identifiant ambigu et la pièce indépendante valide reste exploitable. Le nouveau décompte `JURIS_GENERATION_EVIDENCE` mesure les sources citables et identifiants ambigus par requête sans enregistrer le contenu.
+- Les limites temporelles, l’isolation des organisations et le contrôle contradictoire restent appliqués. La correction traite les collisions documentaires. Les traces historiques ne démontrent pas qu’elles causent toutes les abstentions. Une comparaison en recette sur des cas appariés reste nécessaire avant d’annoncer un gain de justesse.
+
 ## Initialisation MiniLM après la campagne Android 4.json
 
 - La campagne sur APK `0.3.2-beta (5)` et backend `de1c43cf` compte 30 tours lexicaux, 24 abstentions, 6 réponses partielles et 2 dépassements serveur. Vingt-neuf encodages ont retourné `MODEL_FAILED` en 0 ms et un en 1 ms. Les 30 tours signalent un chargement de page, sans mesure de disponibilité. Le pont avait désactivé l’encodeur avant les questions. Ce code historique regroupe les erreurs du worker et du modèle. Il ne contient pas l’erreur d’origine du téléphone.
