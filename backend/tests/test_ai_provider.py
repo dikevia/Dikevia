@@ -2788,7 +2788,8 @@ async def test_generation_wire_alias_preserves_transmitted_source_and_evidence(m
         question="Les heures supplémentaires sont-elles compensées ? test@example.org",
         employer="NATIONAL", facts_date="2026-12-03",
         sources=[{"source_id": source_id, "source_type": "LEGIFRANCE_API",
-                  "title": "Disposition réglementaire", "excerpt": passage}],
+                  "title": "Disposition réglementaire", "excerpt": passage,
+                  "requested_effective_date": "2026-12-03"}],
     )
     assert result.transmitted_source_ids == (source_id,)
     assert result.transmitted_excerpts == {source_id: passage}
