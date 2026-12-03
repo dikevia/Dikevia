@@ -714,3 +714,40 @@ def test_loda_recovered_article_cannot_be_borrowed_by_another_claim():
     assert not orchestrator._answer_citations_grounded(
         answer, [source], validated_claims=[valid, invalid],
     )
+
+
+@pytest.mark.parametrize("overrides,expected", [
+    ({}, True),
+    ({"version_status": "REPEALED"}, False),
+    ({"requested_effective_date": None}, False),
+    ({"citation_integrity": {"valid": True}}, False),
+    ({"claim_eligible": False}, False),
+    ({"analysis_eligible": False}, False),
+    ({"semantic_relevance": "IRRELEVANT"}, False),
+])
+def test_documentary_fallback_accepts_dated_in_force_loda_without_redundant_flag(overrides, expected):
+    passage = "Le texte officiel distingue les deux procédures visées."
+    source = {
+        "source_id": "LEGITEXT000005632103_V20261203",
+        "source_type": "LEGIFRANCE_LODA",
+        "content_kind": "FULL_TEXT",
+        "citation_integrity": {
+            "valid": True,
+            "verification_scope": "PISTE_LODA_DATE_CONSULT_ID_AND_FULL_TEXT",
+        },
+        "analysis_eligible": True,
+        "claim_eligible": True,
+        "research_axis_relevant": True,
+        "requested_effective_date": "2026-12-03",
+        "version_status": "IN_FORCE",
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "full_text": passage,
+        "excerpt": passage,
+    }
+    source.update(overrides)
+    cards = orchestrator._verified_documentary_excerpts([source], "Quelles procédures ?", [])
+    assert bool(cards) is expected
+    if cards:
+        assert cards[0]["excerpt"] == passage
+        assert cards[0]["claim_eligible"] is False
+        assert cards[0]["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
