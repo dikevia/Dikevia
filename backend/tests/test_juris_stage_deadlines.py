@@ -574,7 +574,7 @@ async def test_generation_without_claims_keeps_official_excerpt_without_a_verifi
 @pytest.mark.asyncio
 @pytest.mark.parametrize("include_independent_claim", [True, False])
 async def test_final_citation_rejects_bad_reference_without_losing_independent_claim(
-    monkeypatch, include_independent_claim,
+    monkeypatch, caplog, include_independent_claim,
 ):
     from app.ai_provider import AIAnalysisResult
     from app.schemas import AskRequest
@@ -635,8 +635,15 @@ async def test_final_citation_rejects_bad_reference_without_losing_independent_c
         "00000000-0000-0000-0000-000000000001",
     )
 
-    assert verified == texts
+    assert verified == ([passage] if include_independent_claim else [])
     assert "L998-3" not in response.answer
+    diagnostic, = [
+        record.message for record in caplog.records
+        if record.message.startswith("JURIS_CLAIM_CITATION_PRECHECK ")
+    ]
+    assert "rejected=1" in diagnostic
+    assert "reference_missing_from_structured_metadata" in diagnostic
+    assert "L998-3" not in diagnostic
     if include_independent_claim:
         assert response.verification_status == "PARTIELLEMENT_VERIFIE"
         assert response.ai_usage["outcome"] == "ANSWERED_WITH_PARTIAL_VERIFIED_CLAIMS"

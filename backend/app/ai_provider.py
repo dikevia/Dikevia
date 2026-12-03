@@ -1109,6 +1109,8 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         "messages": [
             {"role": "system", "content": _system_prompt_for_versant(context.get("versant_fonction_publique", "FPT")) + (
                 "\nVALIDATION GRADUÉE : commence par la règle documentée qui répond le plus directement à la demande. "
+                "Repère dans le passage la règle, ses conditions, ses exceptions et la conséquence qui découle du texte. "
+                "Lorsque les pièces manquent pour trancher le cas individuel, explique quand même la règle générale étayée. "
                 "Si l'application individuelle dépend d'un fait manquant, utilise le champ condition pour ce fait et "
                 "garde la conséquence dans text. Sépare les régimes possibles en propositions autonomes. "
                 "Chaque proposition conditionnelle doit conserver "
@@ -1174,6 +1176,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                         # surroundings; avoid 12k chars per source in huge
                         # LODA instruments before a second verifier call.
                         max_chars=8500,
+                        prioritize_excerpt=s.get("source_type") == "LEGIFRANCE_LODA",
                     ),
                     "statut_source": s.get("source_status"), "type_contenu": s.get("content_kind"),
                     "type_document_local": s.get("local_document_type"), "statut_validation_locale": s.get("validation_status"),

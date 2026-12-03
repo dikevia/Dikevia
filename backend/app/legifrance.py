@@ -8,7 +8,9 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -23,6 +25,7 @@ from .config import settings
 TOKEN_TTL_SAFETY_SECONDS = 60
 PISTE_SEARCH_QUOTA_COOLDOWN_SECONDS = 60.0
 ARTICLE_ID_RE = re.compile(r"^LEGIARTI\d{12}$")
+_REGULATORY_ARTICLE_HEADING = re.compile(r"(?im)^[ \t]*Article[ \t]+\d+(?:-\d+)*[A-Z]*[ \t]*$")
 logger = logging.getLogger("dikevia.legifrance")
 
 PISTE_OAUTH_ERROR_CODES = {
@@ -118,6 +121,13 @@ class LegifranceUnavailable(RuntimeError):
     """PISTE non configuré, inaccessible ou réponse inexploitable."""
 
 
+@dataclass
+class _PublicConsultations:
+    locks: dict[tuple, asyncio.Lock] = field(default_factory=dict)
+    responses: dict[tuple, dict] = field(default_factory=dict)
+    reused: int = 0
+
+
 class LegifranceConnector:
     def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None):
         self.transport = transport
@@ -130,6 +140,39 @@ class LegifranceConnector:
         self._request_semaphore = asyncio.Semaphore(4)
         # Search quotas may be exhausted while direct article consultations still work.
         self._search_quota_until = 0.0
+        self._consultations: ContextVar[_PublicConsultations | None] = ContextVar(
+            "piste_public_consultations", default=None,
+        )
+
+    @contextmanager
+    def public_consultation_scope(self, request_id: str):
+        state = _PublicConsultations()
+        token = self._consultations.set(state)
+        try:
+            yield
+        finally:
+            self._consultations.reset(token)
+            logger.info(
+                "JURIS_PISTE_CONSULTATIONS request_id=%s unique=%d reused=%d",
+                request_id, len(state.locks), state.reused,
+            )
+
+    async def _consult_public_document(self, path: str, **body) -> dict:
+        state = self._consultations.get()
+        if state is None:
+            return await self._request("POST", path, json_body=body)
+        # A document, its route and the requested version date define the call.
+        # Different searches still validate and select their own excerpts.
+        key = (self.environment, path, tuple(sorted(body.items())))
+        if key not in state.locks:
+            state.locks[key] = asyncio.Lock()
+        async with state.locks[key]:
+            if key in state.responses:
+                state.reused += 1
+                return state.responses[key]
+            result = await self._request("POST", path, json_body=body)
+            state.responses[key] = result
+            return result
 
     @asynccontextmanager
     async def connection_pool(self):
@@ -420,8 +463,6 @@ class LegifranceConnector:
     @staticmethod
     def _relevant_excerpt(text: str, query: str, max_chars: int = 1800) -> str:
         """Select query-relevant sentences from a long official text, preserving order."""
-        if len(text) <= max_chars:
-            return text
         stopwords = {
             "dans", "avec", "pour", "sans", "sous", "entre", "chez", "être", "avoir",
             "quel", "quelle", "quels", "quelles", "comment", "quand", "est", "sont",
@@ -433,7 +474,22 @@ class LegifranceConnector:
             token.casefold() for token in re.findall(r"[A-Za-zÀ-ÿ0-9]{3,}", query)
             if token.casefold() not in stopwords
         }
-        if not terms:
+        headings = list(_REGULATORY_ARTICLE_HEADING.finditer(text))
+        if terms and len(headings) > 1:
+            passages = [
+                text[heading.start():end].strip()
+                for heading, end in zip(headings, [*(match.start() for match in headings[1:]), len(text)])
+            ]
+            # Use word matches to rank whole articles; keep their conditions
+            # and alinéas together when the best article fits the excerpt.
+            score, best = max(
+                ((len(terms.intersection(re.findall(r"[A-Za-zÀ-ÿ0-9]+", passage.casefold()))), passage)
+                 for passage in passages),
+                key=lambda item: item[0],
+            )
+            if score and len(best) <= max_chars:
+                return best
+        if len(text) <= max_chars or not terms:
             return text[:max_chars]
         # Retain separators to keep adjacent provisions quotable verbatim.
         parts = re.split(r"((?<=[.!?;])\s+|\n+)", text)
@@ -758,7 +814,7 @@ class LegifranceConnector:
         async def consult_one_text(record: dict) -> dict | LegifranceUnavailable | None:
             identifier = record["_resolved_text_id"]
             try:
-                detail = await self._request("POST", "/consult/legiPart", json_body={"date": stamp, "textId": identifier})
+                detail = await self._consult_public_document("/consult/legiPart", date=stamp, textId=identifier)
             except LegifranceUnavailable as exc:
                 logger.warning("PISTE_LODA_CONSULT_FAILED id=%s error_type=%s", identifier, type(exc).__name__)
                 return exc
@@ -872,9 +928,7 @@ class LegifranceConnector:
             # four requests; consultation can safely fan out without bypassing
             # any identifier, date or legal-reference checks.
             try:
-                detail = await self._request(
-                    "POST", "/consult/getArticle", json_body={"id": article_id},
-                )
+                detail = await self._consult_public_document("/consult/getArticle", id=article_id)
             except LegifranceUnavailable as exc:
                 logger.warning(
                     "PISTE_GET_ARTICLE_FAILED id=%s error_type=%s",

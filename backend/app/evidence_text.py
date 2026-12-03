@@ -64,6 +64,8 @@ def build_legal_evidence_text(
     full_text: object,
     selected_excerpt: object = None,
     max_chars: int = 12000,
+    *,
+    prioritize_excerpt: bool = False,
 ) -> str:
     """Keep retrieved relevant passages and the beginning/end of verified full text."""
     full = str(full_text or "").strip()
@@ -72,7 +74,15 @@ def build_legal_evidence_text(
         return bound_evidence_text(excerpt, max_chars=max_chars)
     if not excerpt:
         return bound_evidence_text(full, max_chars=max_chars)
-    if excerpt in full and len(full) <= max_chars:
+    if prioritize_excerpt and excerpt in full and len(full) <= max_chars:
+        before, _, _ = full.partition(excerpt)
+        if not before.strip():
+            return full
+        # Keep the precise passage up front while preserving the original
+        # continuous text for a quotation crossing the passage boundary.
+        prioritized = excerpt + "\n\n[Texte officiel continu]\n\n" + full
+        return prioritized if len(prioritized) <= max_chars else full
+    elif excerpt in full and len(full) <= max_chars:
         return full
 
     marker = "\n\n[Autres passages du texte officiel]\n\n"

@@ -1,4 +1,5 @@
 import json
+import asyncio
 from datetime import date, datetime, timezone
 import httpx
 import pytest
@@ -6,6 +7,38 @@ from app.config import settings
 from app.legifrance import LegifranceConnector, LegifranceUnavailable
 
 ARTICLE_ID = "LEGIARTI000012345678"
+
+
+@pytest.mark.asyncio
+async def test_parallel_research_axes_share_only_identical_dated_public_consultations(monkeypatch):
+    connector = LegifranceConnector()
+    consultations = []
+    text_id = "LEGITEXT000005632103"
+
+    async def request(method, path, *, json_body):
+        if path == "/search":
+            return {"results": [{"id": text_id, "titre": "Décret n° 2002-60", "etat": "VIGUEUR"}]}
+        consultations.append(json_body)
+        await asyncio.sleep(0.01)
+        return {"id": text_id, "texte": "Règles relatives aux indemnités des agents territoriaux. " * 3}
+
+    monkeypatch.setattr(connector, "_request", request)
+    monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
+    monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
+    first_date = date(2026, 12, 3)
+    with connector.public_consultation_scope("first"):
+        expected, sibling, other_day = await asyncio.gather(
+            connector.search_regulatory_texts("indemnités agents", first_date),
+            connector.search_regulatory_texts("indemnités horaires", first_date),
+            connector.search_regulatory_texts("indemnités agents", date(2026, 12, 2)),
+        )
+    assert expected and sibling and other_day
+    assert len(consultations) == 2
+    assert consultations[0]["date"] != consultations[1]["date"]
+
+    with connector.public_consultation_scope("second"):
+        assert await connector.search_regulatory_texts("indemnités agents", first_date)
+    assert len(consultations) == 3
 
 
 @pytest.mark.asyncio
@@ -440,6 +473,19 @@ def test_legal_excerpt_keeps_rule_and_adjacent_exception_in_one_continuous_passa
 
     assert rule + "\n" + exception in excerpt
     assert len(excerpt) <= 1800
+
+
+@pytest.mark.parametrize("unrelated_paragraphs", [1, 60])
+def test_regulatory_excerpt_prefers_complete_article_to_unrelated_decree_sections(unrelated_paragraphs):
+    relevant = (
+        "Article 4\n"
+        "Le report du congé annuel est autorisé lorsque l'agent a été empêché de le prendre.\n"
+        "La période s'ouvre au retour de l'agent.\n"
+        "Une décision individuelle en précise le terme."
+    )
+    text = "Article 3\n" + ("La nomination est prononcée par l'autorité compétente. " * unrelated_paragraphs) + "\n" + relevant
+
+    assert LegifranceConnector._relevant_excerpt(text, "report congé annuel") == relevant
 
 
 def test_dated_versions_keep_official_id_and_have_distinct_citation_ids():

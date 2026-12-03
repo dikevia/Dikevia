@@ -112,17 +112,24 @@ def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
     return "\n\n".join(paragraphs).strip(), unique_sources
 
 
-def _answer_citations_grounded(answer: str, claim_sources: list[dict]) -> bool:
+def _answer_citation_issues(answer: str, claim_sources: list[dict]) -> set[str]:
     allowed_refs = {source.get("article") for source in claim_sources if source.get("article")}
     allowed_authorities = {
         value for source in claim_sources
         for value in (source.get("official_number"), source.get("source_id"), source.get("case_number"))
         if value
     }
-    return (
-        answer_references_are_grounded(answer, allowed_refs, allowed_authorities)
-        and validate_answer_citations(answer, claim_sources)["valid"]
-    )
+    issues = {
+        issue.partition(":")[0]
+        for issue in validate_answer_citations(answer, claim_sources)["invalid_references"]
+    }
+    if not answer_references_are_grounded(answer, allowed_refs, allowed_authorities):
+        issues.add("reference_missing_from_structured_metadata")
+    return issues
+
+
+def _answer_citations_grounded(answer: str, claim_sources: list[dict]) -> bool:
+    return not _answer_citation_issues(answer, claim_sources)
 
 
 def _sources_cited_in_answer(answer: str, sources: list[dict]) -> list[dict]:
@@ -2495,6 +2502,7 @@ class LegalOrchestrator:
             if not legifrance.configured:
                 issue = "Identifiants PISTE non configurés : les recherches officielles Légifrance n'ont pas été exécutées."
                 return [], [], [], issue, issue, issue, issue, []
+            token_started_at = time.perf_counter()
             try:
                 # Refresh OAuth once before the date-scoped searches to avoid token races.
                 await search_within_budget(legifrance._get_token)
@@ -2502,6 +2510,8 @@ class LegalOrchestrator:
                 logger.warning("PISTE_AUTH_UNAVAILABLE request_id=%s", request_id)
                 issue = "Authentification PISTE impossible : les recherches officielles n'ont pas pu être exécutées."
                 return [], [], [], issue, issue, issue, issue, []
+            finally:
+                log_retrieval_time("piste_oauth", token_started_at)
 
             date_roles: dict[date, str] = {}
             if period_start:
@@ -2725,7 +2735,8 @@ class LegalOrchestrator:
                 logger.warning("PISTE_SEARCH_BUDGET_EXHAUSTED request_id=%s", request_id)
                 return [], [], [], issue, issue, issue, None, [issue]
             try:
-                return await search_official_pillars(cgfp_article_queries, piste_search_deadline, snapshot_task=snapshot_task)
+                with legifrance.public_consultation_scope(request_id):
+                    return await search_official_pillars(cgfp_article_queries, piste_search_deadline, snapshot_task=snapshot_task)
             except asyncio.TimeoutError:
                 issue = (
                     f"Recherche PISTE interrompue après {PISTE_SEARCH_TIMEOUT_SECONDS:.0f} secondes ; "
@@ -2762,6 +2773,7 @@ class LegalOrchestrator:
         stored_by_query: list[list[dict]] = []
 
         async def bounded_initial_index_search():
+            neon_started_at = time.perf_counter()
             try:
                 return await asyncio.wait_for(
                     search_indexed_documents(
@@ -2776,6 +2788,8 @@ class LegalOrchestrator:
                     request_id, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS,
                 )
                 return True
+            finally:
+                log_retrieval_time("neon_index", neon_started_at)
 
         async def discover_and_verify_official_sources():
             async with asyncio.TaskGroup() as group:
@@ -4061,6 +4075,34 @@ class LegalOrchestrator:
                             missing.append(
                                 "Certaines propositions générées ont été écartées car leur source, leur citation ou leur correspondance documentaire n'a pas satisfait les contrôles."
                             )
+                        claim_sources = [source for source in ai_sources if _can_ground_claim(source)]
+                        claims_to_verify = claim_validation["claims"]
+                        citation_issues = (
+                            _answer_citation_issues(_render_integrated_claims(claims_to_verify)[0], claim_sources)
+                            if claims_to_verify else set()
+                        )
+                        if citation_issues:
+                            claims_to_verify = [
+                                claim for claim in claims_to_verify
+                                if _answer_citations_grounded(_render_integrated_claims([claim])[0], claim_sources)
+                            ]
+                        precheck_rejected = len(claim_validation["claims"]) - len(claims_to_verify)
+                        if precheck_rejected:
+                            logger.warning(
+                                "JURIS_CLAIM_CITATION_PRECHECK request_id=%s checked=%d rejected=%d reasons=%s",
+                                request_id, len(claim_validation["claims"]), precheck_rejected, ",".join(sorted(citation_issues)),
+                            )
+                            missing.append(
+                                "Le contrôle des références a écarté les propositions dont les références n'ont pas pu être confirmées."
+                            )
+                            surviving_axes = {claim.get("axis") for claim in claims_to_verify}
+                            for axis in required_claim_axes:
+                                if axis not in surviving_axes and any(
+                                    claim.get("axis") == axis for claim in claim_validation["claims"]
+                                ):
+                                    missing.append(
+                                        f"Le contrôle des références n'a pas confirmé de conclusion pour « {axis} »."
+                                    )
                         if not claim_validation["valid"]:
                             diagnostic_reason = (
                                 "GENERATION_INVALID_FORMAT" if structured_answer is None
@@ -4083,6 +4125,11 @@ class LegalOrchestrator:
                                 0,
                                 "Le moteur IA n'a produit aucune affirmation pouvant être reliée à un extrait documentaire exact. Aucune conclusion n'est formulée.",
                             )
+                        elif not claims_to_verify:
+                            diagnostic_reason = "FINAL_CITATION_REJECTED"
+                            ai_answer = None
+                            if ai_usage is not None:
+                                ai_usage["outcome"] = "REJECTED_UNGROUNDED"
                         else:
                             ai_stage = "claim_entailment"
                             entailment_budget = remaining_stage_budget(
@@ -4098,7 +4145,7 @@ class LegalOrchestrator:
                             entailment_validation = await asyncio.wait_for(
                                 verify_claim_entailment(
                                     question=contextual_question,
-                                    claims=claim_validation["claims"], sources=ai_sources,
+                                    claims=claims_to_verify, sources=ai_sources,
                                     public_service=request.public_service,
                                     allow_local_documents=allow_local_documents,
                                     facts_period=temporal_context,
@@ -4111,7 +4158,7 @@ class LegalOrchestrator:
                             supported_indices = entailment_validation.get("supported_claim_indices", [])
                             logger.warning(
                                 "JURIS_CLAIM_ENTAILMENT request_id=%s checked=%d supported=%d",
-                                request_id, len(claim_validation["claims"]), len(supported_indices),
+                                request_id, len(claims_to_verify), len(supported_indices),
                             )
                             if not entailment_validation.get("valid") and not supported_indices:
                                 diagnostic_reason = "ENTAILMENT_REJECTED"
@@ -4124,26 +4171,25 @@ class LegalOrchestrator:
                                 )
                             else:
                                 claims = (
-                                    claim_validation["claims"]
+                                    claims_to_verify
                                     if entailment_validation.get("valid")
                                     else [
-                                        claim for index, claim in enumerate(claim_validation["claims"])
+                                        claim for index, claim in enumerate(claims_to_verify)
                                         if index in supported_indices
                                     ]
                                 )
-                                if len(claims) < len(claim_validation["claims"]):
+                                if len(claims) < len(claims_to_verify):
                                     missing.append(
                                         "Certaines propositions ont été écartées après le contrôle contradictoire ; seules les propositions confirmées sont conservées."
                                     )
                                     confirmed_axes = {claim.get("axis") for claim in claims}
                                     for axis in required_claim_axes:
                                         if axis not in confirmed_axes and any(
-                                            claim.get("axis") == axis for claim in claim_validation["claims"]
+                                            claim.get("axis") == axis for claim in claims_to_verify
                                         ):
                                             missing.append(
                                                 f"Le contrôle contradictoire n'a pas confirmé de conclusion pour « {axis} »."
                                             )
-                                claim_sources = [source for source in ai_sources if _can_ground_claim(source)]
                                 integrated_answer, unique_sources = _render_integrated_claims(claims)
                                 grounded_claims = claims
                                 if not _answer_citations_grounded(integrated_answer, claim_sources):
@@ -4203,7 +4249,7 @@ class LegalOrchestrator:
                                     if ai_usage is not None:
                                         ai_usage["outcome"] = (
                                             "ANSWERED_WITH_PARTIAL_VERIFIED_CLAIMS"
-                                            if claim_validation.get("partial") or rejected_citations
+                                            if claim_validation.get("partial") or precheck_rejected or rejected_citations
                                             or len(claims) < claim_validation.get("claim_count", len(claims))
                                             else "ANSWERED_WITH_VERIFIED_QUOTES_AND_ENTAILMENT_CHECK"
                                         )

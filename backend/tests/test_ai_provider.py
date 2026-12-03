@@ -2179,7 +2179,8 @@ async def test_research_planner_records_provider_failure_with_unknown_usage(monk
     assert event["outcome"] == "PROVIDER_ERROR"
 
 @pytest.mark.asyncio
-async def test_ai_analysis_payload_prefers_expanded_analysis_excerpt(monkeypatch):
+@pytest.mark.parametrize("source_type", ["LEGIFRANCE_API", "LEGIFRANCE_LODA"])
+async def test_ai_analysis_payload_prefers_expanded_analysis_excerpt(monkeypatch, source_type):
     import json
     import httpx
     from app.ai_provider import analyze_question
@@ -2206,23 +2207,29 @@ async def test_ai_analysis_payload_prefers_expanded_analysis_excerpt(monkeypatch
         display_excerpt + " " +
         "Clause complémentaire, condition et exception juridique conservées dans le dossier d'analyse."
     )
+    official_text = "Article premier sans rapport.\n\n" + analysis_excerpt
+    source_id = "LEGITEXT000012345678" if source_type == "LEGIFRANCE_LODA" else "LEGIARTI000012345678"
 
-    await analyze_question(
+    result = await analyze_question(
         question="Question de test sur une disposition",
         employer="NATIONAL",
         facts_date="2026-11-24",
         sources=[{
-            "source_type": "LEGIFRANCE_API",
-            "source_id": "LEGIARTI000012345678",
+            "source_type": source_type,
+            "source_id": source_id,
             "requested_effective_date": "2026-11-24",
             "excerpt": display_excerpt,
             "analysis_excerpt": analysis_excerpt,
+            **({"full_text": official_text} if source_type == "LEGIFRANCE_LODA" else {}),
         }],
     )
 
     payload = json.loads(captured["payload"]["messages"][1]["content"])
     source = payload["extraits_documentaires_valides"][0]
-    assert source["extrait"] == analysis_excerpt
+    assert result.transmitted_excerpts[source_id] == source["extrait"]
+    assert source["extrait"].startswith(analysis_excerpt)
+    if source_type == "LEGIFRANCE_LODA":
+        assert source["extrait"].endswith(official_text)
 
 @pytest.mark.asyncio
 async def test_ai_answer_payload_keeps_prior_assistant_context_separate_from_legal_evidence(monkeypatch):
