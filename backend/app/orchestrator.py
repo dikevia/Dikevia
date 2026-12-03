@@ -373,7 +373,17 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
             or source.get("claim_eligible") is not True
             or source.get("research_axis_relevant") is not True
             or source.get("semantic_relevance") in {"IRRELEVANT", "BLOCKED_BY_TOPIC_GUARD"}
-            or source.get("applicability_verified_for_date") is not True
+            or not (
+                source.get("applicability_verified_for_date") is True
+                or (
+                    source.get("temporal_status") == "VERSION_RETRIEVED_AT_REQUESTED_DATE"
+                    and source.get("version_status") == "IN_FORCE"
+                    and (source.get("citation_integrity") or {}).get("verification_scope")
+                        in {"PISTE_LODA_DATE_CONSULT_ID_AND_FULL_TEXT", "PISTE_ARTICLE_DATE_CONSULT_ID_AND_FULL_TEXT"}
+                    and bool(source.get("requested_effective_date"))
+                )
+            )
+            or source.get("temporal_status") == "TEMPORAL_SCOPE_INCOMPLETE"
             or not _ai_source_temporally_eligible(source)
             or not _can_ground_claim(source)
         ):
@@ -4451,10 +4461,9 @@ class LegalOrchestrator:
             technical_failure = diagnostic_reason == "PROVIDER_PRECHECK_REFUSAL" or diagnostic_reason.endswith(
                 ("_UNAVAILABLE", "_QUOTA", "_TIMEOUT"),
             )
-            excerpts = (
-                _verified_documentary_excerpts(sources, contextual_question, research_axes)
-                if technical_failure or diagnostic_reason == "NO_SUPPORTED_CLAIMS" else []
-            )
+            # A failed synthesis must not hide an independently verified literal
+            # passage. This is documentary consultation, never a validated claim.
+            excerpts = _verified_documentary_excerpts(sources, contextual_question, research_axes)
             fallback_sources = excerpts or _documentary_source_cards(sources)
             if technical_failure:
                 lines[0:2] = [
