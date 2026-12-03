@@ -2700,3 +2700,96 @@ async def test_generation_treats_a_shared_source_identifier_as_ambiguous(monkeyp
     assert result.ambiguous_source_count == 1
     assert set(result.transmitted_excerpts) == {independent["source_id"]}
     assert [claim["source_id"] for claim in checked["claims"]] == [independent["source_id"]]
+
+
+def test_document_aliases_preserve_machine_identity_without_weakening_privacy():
+    from app.ai_provider import _document_wire_aliases, _restore_document_ids
+    from app.ai_privacy import redact_direct_identifiers
+
+    source_id = "CORPUS_VERSION_12345678-ab12-3456-7890-abcdef123456"
+    assert redact_direct_identifiers(source_id) != source_id
+    occupied = "DOCUMENT_REF_1"
+    encode, decode = _document_wire_aliases([source_id, occupied, source_id])
+    alias = encode[source_id]
+    assert alias != occupied
+    assert redact_direct_identifiers(alias) == alias
+    assert decode == {alias: source_id}
+    payload = {"claims": [{"source_id": alias}, {"source_id": source_id},
+                          {"source_id": "UNKNOWN"}, {"source_id": occupied}]}
+    restored = _restore_document_ids(payload, "claims", decode)
+    assert [item["source_id"] for item in restored["claims"]] == [
+        source_id, None, "UNKNOWN", occupied,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_entailment_wire_alias_round_trip_preserves_exact_source_binding(monkeypatch):
+    import json
+    import httpx
+    from app.ai_provider import verify_claim_entailment
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-token")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://gateway.example/v1")
+    source_id = "CORPUS_VERSION_12345678-ab12-3456-7890-abcdef123456"
+    passage = "Les heures supplémentaires peuvent ouvrir droit à compensation selon les règles applicables."
+
+    def handler(request):
+        wire = json.loads(json.loads(request.content)["messages"][1]["content"])
+        evidence, = wire["sources_a_consulter"]
+        item, = wire["items_to_verify"]
+        assert evidence["source_id"] == item["source_id"]
+        assert item["source_id"] != source_id
+        assert item["source_id"].startswith("DOCUMENT_REF_")
+        assert "test@example.org" not in wire["question_actuelle"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+            "verdicts": [{"claim_index": 0, "source_id": item["source_id"],
+                          "verdict": "SUPPORTED", "support_quote": passage}]
+        })}}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    result = await verify_claim_entailment(
+        question="Les heures supplémentaires sont-elles compensées ? test@example.org",
+        claims=[{"source_id": source_id, "text": passage, "quote": passage}],
+        sources=[{"source_id": source_id, "text": passage}],
+    )
+    assert result["valid"] is True
+    assert result["supported_claim_indices"] == [0]
+
+
+@pytest.mark.asyncio
+async def test_generation_wire_alias_preserves_transmitted_source_and_evidence(monkeypatch):
+    import json
+    import httpx
+    from app.ai_provider import analyze_question
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-token")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://gateway.example/v1")
+    source_id = "CORPUS_VERSION_12345678-ab12-3456-7890-abcdef123456"
+    passage = "Les heures supplémentaires peuvent ouvrir droit à compensation selon les règles applicables."
+
+    def handler(request):
+        wire = json.loads(json.loads(request.content)["messages"][1]["content"])
+        evidence, = wire["extraits_documentaires_valides"]
+        alias = evidence["identifiant_source"]
+        assert alias.startswith("DOCUMENT_REF_")
+        assert "test@example.org" not in wire["question_actuelle"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+            "claims": [{"source_id": alias, "text": passage, "quote": passage}]
+        })}}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    result = await analyze_question(
+        question="Les heures supplémentaires sont-elles compensées ? test@example.org",
+        employer="NATIONAL", facts_date="2026-12-03",
+        sources=[{"source_id": source_id, "source_type": "LEGIFRANCE_API",
+                  "title": "Disposition réglementaire", "excerpt": passage}],
+    )
+    assert result.transmitted_source_ids == (source_id,)
+    assert result.transmitted_excerpts == {source_id: passage}
+    assert json.loads(result.content)["claims"][0]["source_id"] == source_id
