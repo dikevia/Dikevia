@@ -276,25 +276,56 @@ async def upsert_legal_document(conn, item: dict[str, Any], *, private_test_only
         valid_to=COALESCE(EXCLUDED.valid_to,legal_document_versions.valid_to),
         version_status=CASE WHEN EXCLUDED.version_status='UNKNOWN' THEN legal_document_versions.version_status ELSE EXCLUDED.version_status END,
         raw_payload=legal_document_versions.raw_payload || EXCLUDED.raw_payload,retrieved_at=now()
-      RETURNING id
+      RETURNING id,(full_text<>'') AS has_full_text
     """, doc["id"], version_key, item.get("source_version_id"), item.get("valid_from"), item.get("valid_to"),
         item.get("version_status", "UNKNOWN"), text, text_hash,
         __import__("json").dumps(item.get("raw_version_payload") or {}, ensure_ascii=False))
-    await conn.execute("DELETE FROM legal_chunks WHERE version_id=$1", version["id"])
-    # The private archive importer inserts page-anchored chunks separately;
-    # do not insert temporary generic chunks that would immediately be deleted.
-    if text and not private_test_only:
-        chunks = split_text(text)
-        for ordinal, chunk in enumerate(chunks):
-            await conn.execute("INSERT INTO legal_chunks(version_id,ordinal,anchor,content_kind,content) VALUES($1,$2,$3,'FULL_TEXT',$4)",
-                version["id"], ordinal, item.get("anchor"), chunk)
-    elif not text:
-        metadata_text = " — ".join(str(x) for x in (item.get("title"), item.get("official_number"), item.get("publisher")) if x)
-        if metadata_text:
-            await conn.execute("INSERT INTO legal_chunks(version_id,ordinal,anchor,content_kind,content) VALUES($1,0,$2,'METADATA',$3)",
-                version["id"], item.get("anchor"), metadata_text[:4000])
-    return {"document_id": str(doc["id"]), "version_id": str(version["id"]), "chunks": len(split_text(text)) if text else (1 if item.get("title") else 0),
-            "text_imported": bool(text)}
+    # A metadata refresh must not replace an already stored full-text index.
+    # This also preserves page anchors maintained by a dedicated importer.
+    if not text and version.get("has_full_text"):
+        chunk_count = await conn.fetchval(
+            "SELECT count(*) FROM legal_chunks WHERE version_id=$1", version["id"],
+        )
+    else:
+        expected = []
+        if text and not private_test_only:
+            expected = [
+                {"ordinal": ordinal, "anchor": item.get("anchor"), "content_kind": "FULL_TEXT", "content": chunk}
+                for ordinal, chunk in enumerate(split_text(text))
+            ]
+        elif not text:
+            metadata_text = " — ".join(str(x) for x in (
+                item.get("title"), item.get("official_number"), item.get("publisher")
+            ) if x)
+            if metadata_text:
+                expected = [{"ordinal": 0, "anchor": item.get("anchor"),
+                             "content_kind": "METADATA", "content": metadata_text[:4000]}]
+        # Called inside the ingestion transaction. The version upsert holds its
+        # row lock until commit. Retain byte-identical chunks (and all embedding
+        # columns, including optional future models); remove changed or obsolete
+        # chunks rather than letting a stale vector describe new text.
+        # The private archive importer still replaces its own page-anchored rows.
+        await conn.execute("""
+            DELETE FROM legal_chunks c WHERE c.version_id=$1
+            AND NOT EXISTS (
+                SELECT 1 FROM jsonb_to_recordset($2::jsonb)
+                    AS expected(ordinal integer,anchor text,content_kind text,content text)
+                WHERE expected.ordinal=c.ordinal
+                  AND expected.anchor IS NOT DISTINCT FROM c.anchor
+                  AND expected.content_kind=c.content_kind
+                  AND expected.content=c.content
+            )
+        """, version["id"], json.dumps(expected, ensure_ascii=False))
+        await conn.execute("""
+            INSERT INTO legal_chunks(version_id,ordinal,anchor,content_kind,content)
+            SELECT $1,expected.ordinal,expected.anchor,expected.content_kind,expected.content
+            FROM jsonb_to_recordset($2::jsonb)
+                AS expected(ordinal integer,anchor text,content_kind text,content text)
+            ON CONFLICT(version_id,ordinal) DO NOTHING
+        """, version["id"], json.dumps(expected, ensure_ascii=False))
+        chunk_count = len(expected)
+    return {"document_id": str(doc["id"]), "version_id": str(version["id"]),
+            "chunks": chunk_count, "text_imported": bool(text)}
 
 
 # Développements lexicaux prudents : uniquement des équivalences documentées
