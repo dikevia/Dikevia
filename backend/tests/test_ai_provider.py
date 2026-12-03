@@ -1047,7 +1047,7 @@ async def test_entailment_verifier_receives_current_question_for_relevance_check
     verifier_payload = json.loads(captured["payload"]["messages"][1]["content"])
     verifier_question = verifier_payload["question_actuelle"]
     assert verifier_question == "Mon employeur peut-il refuser de compenser mes heures supplémentaires ?"
-    evidence = verifier_payload["items_to_verify"][0]
+    evidence = verifier_payload["sources_a_consulter"][0]
     assert evidence["public_service_scope"] == "FPT"
     assert evidence["analysis_eligible"] is True
     assert evidence["claim_eligible"] is True
@@ -2346,7 +2346,7 @@ async def test_ai_analysis_payload_uses_full_text_beyond_display_excerpt(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_entailment_verifier_receives_full_text_beyond_display_excerpt(monkeypatch):
+async def test_entailment_verifier_shares_full_text_with_independent_verdicts(monkeypatch):
     import json
     import httpx
     from app.ai_provider import verify_claim_entailment
@@ -2371,6 +2371,11 @@ async def test_entailment_verifier_receives_full_text_beyond_display_excerpt(mon
                 "source_id": "SRC-LATE-EXCEPTION",
                 "verdict": "SUPPORTED",
                 "support_quote": late_exception,
+            }, {
+                "claim_index": 1,
+                "source_id": "SRC-LATE-EXCEPTION",
+                "verdict": "INSUFFICIENT",
+                "support_quote": "",
             }]})}
         }], "usage": {}})
 
@@ -2384,6 +2389,11 @@ async def test_entailment_verifier_receives_full_text_beyond_display_excerpt(mon
         claims=[{
             "source_id": "SRC-LATE-EXCEPTION",
             "text": late_exception,
+            "quote": late_exception,
+            "axis": "Dérogation",
+        }, {
+            "source_id": "SRC-LATE-EXCEPTION",
+            "text": "La mesure est accordée de plein droit.",
         }],
         sources=[{
             "source_id": "SRC-LATE-EXCEPTION",
@@ -2392,11 +2402,21 @@ async def test_entailment_verifier_receives_full_text_beyond_display_excerpt(mon
             "full_text": full_text,
         }],
     )
-    evidence = json.loads(captured["payload"]["messages"][1]["content"])["items_to_verify"][0]
+    user_content = captured["payload"]["messages"][1]["content"]
+    assert user_content.count("Passage intermédiaire non transmis") == 1
+    payload = json.loads(user_content)
+    evidence, = payload["sources_a_consulter"]
+    assert evidence["source_id"] == "SRC-LATE-EXCEPTION"
+    assert [item["source_id"] for item in payload["items_to_verify"]] == [evidence["source_id"]] * 2
+    assert [item["claim_index"] for item in payload["items_to_verify"]] == [0, 1]
+    assert payload["items_to_verify"][0]["candidate_exact_quote"] == late_exception
+    assert payload["items_to_verify"][0]["research_axis"] == "Dérogation"
     assert len(evidence["official_text"]) <= 12000
     assert "Passage intermédiaire non transmis" in evidence["official_text"]
     assert late_exception in evidence["official_text"]
-    assert result["valid"] is True
+    assert result["valid"] is False
+    assert result["invalid"] == ["verdict_1:not_supported"]
+    assert result["supported_claim_indices"] == [0]
 
 
 def test_claim_validation_uses_full_text_beyond_display_excerpt():

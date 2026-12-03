@@ -1431,6 +1431,7 @@ Tu dois vérifier deux éléments distincts : (1) le noyau juridique de la propo
 Le champ versant_selectionne du message utilisateur fixe le contexte de portée. Vérifie aussi les métadonnées public_service_scope : elles doivent correspondre au versant sélectionné ou indiquer COMMON_PUBLIC_SERVICE ; FPT_REFERENCE n'est admissible que pour FPT. Si ce champ est absent, contradictoire ou incompatible, réponds INSUFFICIENT. Une source propre à un autre versant ne peut pas soutenir une affirmation, même si son texte semble l'étayer ; une disposition commune exige une preuve explicite de cette portée dans le texte.
 Contrôle notamment : correspondance entre la question actuelle et le sujet précis de la proposition, même sujet/personne, même champ d'application, même action ou droit, modalité obligatoire/facultative, négations, conditions cumulatives, exceptions, réserves, dates d'effet et niveau de certitude.
 Pour une période de faits couvrant plusieurs dates, une version récupérée uniquement au début (version_endpoint=START) ou à la fin (version_endpoint=END) ne prouve que son état à cette date précise. La proposition doit nommer explicitement la date ISO correspondante et ne peut pas généraliser à toute la période. Une date de début ou de fin ne doit jamais être présentée comme une vérification continue entre les deux bornes.
+Pour chaque entrée de items_to_verify, utilise uniquement la source portant le même source_id exact dans sources_a_consulter, ainsi que la période commune facts_period. Une source peut servir à plusieurs propositions, chacune exige son propre verdict. Si la source est absente ou ambiguë, réponds INSUFFICIENT.
 Une simple proximité de vocabulaire, un thème commun ou une citation exacte ne suffisent jamais.
 Pour un changement de palier exprimé sous la forme d'un rang de jour, vérifie que l'extrait cite ce rang ou établit le seuil au-delà d'un nombre explicite de jours. Vérifie également que le décompte et la période de référence concordent et que le passage au nouveau palier découle bien du texte. N'accepte pas une conversion implicite de mois en jours.
 Si la proposition comporte une hypothèse factuelle explicite, vérifie que la règle et ses exceptions sont entièrement établies et que la conséquence découle de cette règle dans l'hypothèse énoncée. L'hypothèse peut rester à vérifier dans la situation réelle. Si le droit, son champ ou ses conditions demeurent incertains, ou si l'hypothèse ne suffit pas à justifier la conséquence, réponds INSUFFICIENT.
@@ -1618,67 +1619,78 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
         source_id = source.get("source_id")
         if isinstance(source_id, str):
             source_by_id.setdefault(source_id, []).append(source)
-    evidence = []
+    source_evidence = {}
+    items_to_verify = []
     for index, claim in enumerate(claims):
         claim_source_id = claim.get("source_id")
         if not isinstance(claim_source_id, str) or not claim_source_id:
             return {"valid": False, "invalid": [f"claim_{index}:invalid_source_id"]}
-        matches = source_by_id.get(claim_source_id, [])
-        if len(matches) != 1:
-            return {"valid": False, "invalid": [f"claim_{index}:source_missing_or_ambiguous"]}
-        source = matches[0]
-        if source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"} and not allow_local_documents:
-            return {"valid": False, "invalid": [f"claim_{index}:local_document_ai_transfer_disabled"]}
-        evidence_value = next(
-            (
-                source.get(field) for field in ("full_text", "text", "analysis_excerpt", "excerpt")
-                if isinstance(source.get(field), str) and source[field].strip()
-            ),
-            "",
-        )
-        evidence_text = build_legal_evidence_text(
-            evidence_value,
-            source.get("analysis_excerpt") or source.get("excerpt"),
-        ) if evidence_value else ""
-        if not evidence_text:
-            return {"valid": False, "invalid": [f"claim_{index}:source_has_no_text"]}
-        if source.get("version_endpoint") == "START":
-            requested_effective_date = period.get("period_start") or period.get("facts_reference_date")
-        elif source.get("version_endpoint") == "END":
-            requested_effective_date = period.get("period_end") or period.get("reference_date_for_retrieval") or period.get("facts_reference_date")
-        else:
-            requested_effective_date = period.get("facts_reference_date")
-        evidence.append({
+        if claim_source_id not in source_evidence:
+            matches = source_by_id.get(claim_source_id, [])
+            if len(matches) != 1:
+                return {"valid": False, "invalid": [f"claim_{index}:source_missing_or_ambiguous"]}
+            source = matches[0]
+            if source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"} and not allow_local_documents:
+                return {"valid": False, "invalid": [f"claim_{index}:local_document_ai_transfer_disabled"]}
+            evidence_value = next(
+                (
+                    source.get(field) for field in ("full_text", "text", "analysis_excerpt", "excerpt")
+                    if isinstance(source.get(field), str) and source[field].strip()
+                ),
+                "",
+            )
+            evidence_text = build_legal_evidence_text(
+                evidence_value,
+                source.get("analysis_excerpt") or source.get("excerpt"),
+            ) if evidence_value else ""
+            if not evidence_text:
+                return {"valid": False, "invalid": [f"claim_{index}:source_has_no_text"]}
+            if source.get("version_endpoint") == "START":
+                requested_effective_date = period.get("period_start") or period.get("facts_reference_date")
+            elif source.get("version_endpoint") == "END":
+                requested_effective_date = period.get("period_end") or period.get("reference_date_for_retrieval") or period.get("facts_reference_date")
+            else:
+                requested_effective_date = period.get("facts_reference_date")
+            source_evidence[claim_source_id] = {
+                "source_id": claim_source_id,
+                "source_title": source.get("title"),
+                "source_type": source.get("source_type"),
+                "reference_role": source.get("reference_role"),
+                "source_status": source.get("source_status"),
+                "public_service_scope": source.get("public_service_scope"),
+                "scope_evidence": source.get("scope_evidence"),
+                "analysis_eligible": source.get("analysis_eligible"),
+                "claim_eligible": source.get("claim_eligible"),
+                "version_status": source.get("version_status"),
+                "snapshot_modified_at": source.get("snapshot_modified_at"),
+                "temporal_status": source.get("temporal_status"),
+                "requested_effective_date": requested_effective_date,
+                "version_endpoint": source.get("version_endpoint"),
+                "valid_from": source.get("valid_from"),
+                "valid_to": source.get("valid_to"),
+                "official_text": evidence_text,
+            }
+        items_to_verify.append({
             "claim_index": index,
-            "source_id": claim.get("source_id"),
+            "source_id": claim_source_id,
             "claim": claim.get("text"),
             "candidate_exact_quote": claim.get("quote"),
             **({"condition": claim["condition"]} if claim.get("condition") else {}),
-            "source_title": source.get("title"),
-            "source_type": source.get("source_type"),
-            "reference_role": source.get("reference_role"),
-            "source_status": source.get("source_status"),
-            "public_service_scope": source.get("public_service_scope"),
-            "scope_evidence": source.get("scope_evidence"),
-            "analysis_eligible": source.get("analysis_eligible"),
-            "claim_eligible": source.get("claim_eligible"),
-            "version_status": source.get("version_status"),
-            "snapshot_modified_at": source.get("snapshot_modified_at"),
-            "temporal_status": source.get("temporal_status"),
-            "facts_period": period,
-            "requested_effective_date": requested_effective_date,
-            "version_endpoint": source.get("version_endpoint"),
-            "valid_from": source.get("valid_from"),
-            "valid_to": source.get("valid_to"),
-            **({"research_axis": claim.get("axis")} if claim.get("axis") else {}),
-            "official_text": evidence_text,
+            **({"research_axis": claim["axis"]} if claim.get("axis") else {}),
         })
+    verifier_input = {
+        "question_actuelle": redact_direct_identifiers(question),
+        "versant_selectionne": public_service,
+        "facts_period": period,
+        "sources_a_consulter": list(source_evidence.values()),
+        "items_to_verify": items_to_verify,
+    }
     payload = {
         "model": settings.ai_model,
         "temperature": 0,
         "messages": [
             {"role": "system", "content": ENTAILMENT_SYSTEM_PROMPT},
-            {"role": "user", "content": json.dumps(redact_provider_payload({"question_actuelle": redact_direct_identifiers(question), "versant_selectionne": public_service, "items_to_verify": evidence}), ensure_ascii=False)},
+            {"role": "user", "content": json.dumps(redact_provider_payload(verifier_input), ensure_ascii=False)},
         ],
     }
     headers = {"Authorization": f"Bearer {settings.ai_api_key}", "Content-Type": "application/json"}
