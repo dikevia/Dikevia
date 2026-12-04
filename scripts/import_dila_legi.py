@@ -39,6 +39,15 @@ MANIFEST = {
     "Dialogue social": ("2021-571",),
 }
 NUMBERS = {number for numbers in MANIFEST.values() for number in numbers}
+# Exact consolidated instrument IDs, cross-checked on Légifrance. A missing
+# context num attribute must not exclude the corresponding official XML.
+INSTRUMENT_IDS = {
+    "LEGITEXT000006064760": "85-1250",
+    "LEGITEXT000006065048": "85-603",
+    "LEGITEXT000005817645": "2004-777",
+}
+CONTEXT_CID_PATTERN = re.compile(rb'\bcid="(LEGITEXT\d{12})"')
+CONTEXT_NUMBER_PATTERN = re.compile(rb'\bnum="([^"]*)"')
 NUMBER_PATTERN = re.compile(rb'\bnum="(?:' + b"|".join(n.encode() for n in sorted(NUMBERS)) + rb')"')
 CONTEXT_TEXT_PATTERN = re.compile(rb"<CONTEXTE>\s*<TEXTE\b([^>]*)>")
 CGFP = b'cid="LEGITEXT000044416551"'
@@ -87,6 +96,17 @@ def member_key(name: str) -> str:
     return marker + tail if marker else str(PurePosixPath(name))
 
 
+def context_instrument_number(attributes: bytes) -> str | None:
+    """Identify an instrument from its own context, never a cross-reference."""
+    cid = CONTEXT_CID_PATTERN.search(attributes)
+    expected = INSTRUMENT_IDS.get(cid[1].decode("ascii")) if cid else None
+    number = CONTEXT_NUMBER_PATTERN.search(attributes)
+    raw_number = number[1].strip() if number else b""
+    if expected and (not raw_number or raw_number == expected.encode("ascii")):
+        return expected
+    return None
+
+
 def is_prioritized_xml(xml: bytes) -> bool:
     context = CONTEXT_TEXT_PATTERN.search(xml)
     if context is None:
@@ -94,6 +114,7 @@ def is_prioritized_xml(xml: bytes) -> bool:
     attributes = context[1]
     return bool(
         NUMBER_PATTERN.search(attributes)
+        or context_instrument_number(attributes) is not None
         or (CGFP in attributes and CGFP_ARTICLE_PATTERN.search(xml))
         or (b'date_signature="1986-03-14"' in attributes and b'nature="ARRETE"' in attributes
             and LEAVE_ORDER.encode() in xml)
@@ -156,6 +177,11 @@ def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | Non
         article = article_record(xml, member, archive, checked_on)
         if article is None or not is_prioritized_xml(xml):
             continue
+        context = CONTEXT_TEXT_PATTERN.search(xml)
+        if context is not None:
+            instrument_number = context_instrument_number(context[1])
+            if instrument_number is not None:
+                article["official_number"] = instrument_number
         identifier = article["source_version_id"]
         if identifier in rejected:
             continue
@@ -184,7 +210,8 @@ def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | Non
 def checkpoint_policy() -> str:
     """Bind the resume state to the exact selection policy and importer format."""
     return hashlib.sha256(json.dumps({
-        "format": 2, "numbers": sorted(NUMBERS), "cgfp": CGFP.decode(),
+        "format": 3, "numbers": sorted(NUMBERS), "instrument_ids": INSTRUMENT_IDS,
+        "cgfp": CGFP.decode(),
         "cgfp_pattern": CGFP_ARTICLE_PATTERN.pattern.decode(),
         "leave_order": LEAVE_ORDER,
     }, sort_keys=True).encode()).hexdigest()
