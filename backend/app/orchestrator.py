@@ -957,7 +957,7 @@ def _build_targeted_regulatory_queries(
             "zone urbaine sensible", "zones urbaines sensibles",
             "zone sensible", "zones sensibles",
             "quartier prioritaire", "quartiers prioritaires",
-        ))
+        )) or bool(re.search(r"\bqpv\b", folded))
         if nbi_sensitive_area:
             queries.append(
                 "décret n° 2006-780 du 3 juillet 2006 nouvelle bonification indiciaire fonctions territoriales zones urbaines sensibles"
@@ -1043,6 +1043,21 @@ def _build_targeted_regulatory_queries(
         "ihts", "repos compensateur", "récupérer", "recuperer",
         "récupération", "recuperation",
     ))
+    working_time = _fold(question)
+    ordinary_part_time = bool(re.search(r"\btemps partiel\b", working_time)) and not therapeutic_part_time
+    non_full_time = bool(re.search(r"\btemps non complet\b", working_time)) and not therapeutic_part_time
+    excess_hours = overtime or bool(re.search(
+        r"\b(?:heures? complementaires?|au dela de (?:mon|son|l) horaire|au dela de (?:ma|sa) duree)\b", working_time,
+    ))
+    if excess_hours and non_full_time:
+        queries.extend([
+            "décret n° 2020-592 du 15 mai 2020 articles 1 2 3 4 5 6 heures complémentaires temps non complet",
+        ])
+    if excess_hours and ordinary_part_time:
+        queries.extend([
+            "décret n° 2004-777 du 29 juillet 2004 articles 7 15 temps partiel indemnités horaires travaux supplémentaires",
+            "décret n° 82-624 du 20 juillet 1982 article 3 temps partiel heures supplémentaires montant contingent",
+        ])
     if overtime:
         queries.extend([
             "décret n° 2000-815 du 25 août 2000 articles 3 et 4 durée du travail cycles de travail heures supplémentaires fonction publique",

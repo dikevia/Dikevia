@@ -51,3 +51,30 @@ def test_special_working_time_regimes_and_other_versants_not_conflated():
     assert not documentary_rule_leads("Heures supplémentaires à temps partiel : récupération ?", "FPT")
     assert not documentary_rule_leads(QUESTION, "FPH")
     assert not documentary_rule_leads("Congés annuels", "FPT")
+
+
+def test_literal_rule_accepts_only_unique_bounded_dated_loda_article():
+    lead = documentary_rule_leads(QUESTION, "FPT")[0]
+    full = "Article 2\nOther provision.\nArticle 3\n" + PASSAGE + "\nArticle 4\nOther provision."
+    live = {**source(), "source_type": "LEGIFRANCE_LODA", "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
+            "source_version_id": "LEGITEXT000005632103", "article": None,
+            "requested_effective_date": "2026-12-04",
+            "citation_integrity": {"valid": True, "verification_scope": "PISTE_LODA_DATE_CONSULT_ID_AND_FULL_TEXT"},
+            "full_text": full}
+    assert exact_documentary_rule_passage(live, lead) == PASSAGE
+    assert exact_documentary_rule_passage({**live, "full_text": full + "\nArticle 3\n" + PASSAGE}, lead) is None
+    assert exact_documentary_rule_passage({**live, "full_text": "Article 3\n" + PASSAGE}, lead) is None
+    assert exact_documentary_rule_passage({**live, "source_version_id": "LEGITEXT000000000001"}, lead) is None
+    assert exact_documentary_rule_passage({**live, "version_status": "REPEALED"}, lead) is None
+
+
+def test_specific_working_time_piste_routes_and_qpv_acronym():
+    from app.orchestrator import _build_targeted_regulatory_queries
+    part = _build_targeted_regulatory_queries("Je suis à temps partiel : comment sont décomptées les heures effectuées au-delà de mon horaire ?", "FPT")
+    assert any("2004-777" in q for q in part)
+    assert any("82-624" in q for q in part)
+    non_full = _build_targeted_regulatory_queries("Temps non complet : comment rémunérer les heures complémentaires ?", "FPT")
+    assert any("2020-592" in q for q in non_full)
+    assert not any("2004-777" in q for q in non_full)
+    assert any("2006-780" in q for q in _build_targeted_regulatory_queries("C'est quoi la NBI QPV ?", "FPT"))
+    assert not any("2020-592" in q for q in _build_targeted_regulatory_queries("Temps non complet heures complémentaires", "FPH"))
