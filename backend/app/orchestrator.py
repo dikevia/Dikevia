@@ -341,6 +341,25 @@ def _private_bip_cards(rows, axes, target, *, authorized=False):
     return cards
 
 
+def _bip_reference_leads(cards: list[dict]) -> tuple[list[str], list[str]]:
+    """Extract public legal identifiers locally, never transmit private prose."""
+    articles, instruments = [], []
+    for card in cards:
+        passage = str(card.get("excerpt") or "")
+        # Bare L/R/D article references are ambiguous across codes. Require
+        # an explicit CGFP marker in the same bounded passage.
+        if re.search(r"\bCGFP\b|code général de la fonction publique", passage, re.I):
+            for match in re.finditer(r"\b([LRD])\.?\s*(\d{3,4}-\d+(?:-\d+)*)\b", passage, re.I):
+                articles.append(f"article {match[1].upper()}{match[2]}")
+        for match in re.finditer(
+            r"\b(décret|decret|loi|ordonnance|arrêté|arrete)\s+(?:n\s*[°ºo]\s*)?(\d{2,4}-\d{1,5})\b",
+            passage, re.I,
+        ):
+            kind = match[1].lower().replace("decret", "décret").replace("arrete", "arrêté")
+            instruments.append(f"{kind} {match[2]}")
+    return list(dict.fromkeys(articles))[:3], list(dict.fromkeys(instruments))[:3]
+
+
 def _is_public_documentary_source(source: dict) -> bool:
     if _is_private_test_source(source) or source.get("content_kind") == "METADATA":
         return False
@@ -2674,6 +2693,8 @@ class LegalOrchestrator:
             )
             return any_failed
 
+        bip_article_leads: list[str] = []
+        bip_regulatory_leads: list[str] = []
         completed_official_searches: dict[tuple, list] = {}
 
         async def search_official_pillars(
@@ -2727,6 +2748,7 @@ class LegalOrchestrator:
             targeted_cgfp_articles = _build_targeted_cgfp_article_queries(
                 contextual_question, request.public_service,
             )
+            targeted_cgfp_articles = list(dict.fromkeys([*targeted_cgfp_articles, *bip_article_leads]))
             # Reserve exact CGFP provisions instead of allowing broad
             # snapshot discovery to consume the bounded CGFP query budget.
             code_query_inputs = research_queries
@@ -2741,6 +2763,7 @@ class LegalOrchestrator:
             regulatory_queries = list(dict.fromkeys([
                 *research_queries,
                 *_build_targeted_regulatory_queries(contextual_question, request.public_service),
+                *bip_regulatory_leads,
             ]))
             async def search_code_pillar():
                 nonlocal code_research_queries
@@ -3004,10 +3027,14 @@ class LegalOrchestrator:
                 stored_by_query, research_axes or research_queries, request.public_service,
                 authorized=getattr(conn, '_include_private_cig', False) is True,
             ))
+        if private_bip_cards:
+            bip_article_leads, bip_regulatory_leads = _bip_reference_leads(private_bip_cards)
+            logger.info("JURIS_BIP_REFERENCE_LEADS request_id=%s articles=%d instruments=%d", request_id, len(bip_article_leads), len(bip_regulatory_leads))
         # Private PDF content must never enter planning, synthesis or claim validation.
         stored_by_query[:] = [[item for item in batch if not _is_private_test_source(item)] for batch in stored_by_query]
         skip_live = (
-            not stored_search_failed
+            not bip_article_leads and not bip_regulatory_leads
+            and not stored_search_failed
             and parsed_date is None
             and not period_start and not period_end
             and question_intent != "PERSONAL_CASE"
