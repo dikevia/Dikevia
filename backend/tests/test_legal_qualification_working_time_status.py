@@ -39,3 +39,40 @@ def test_explicit_working_time_is_preserved_across_a_follow_up():
     assert context.is_followup is True
     assert result["agent_status"] == "FONCTIONNAIRE_STATUS_UNSPECIFIED"
     assert result["agent_working_time_status"] == "NON_COMPLETE_EXPLICIT"
+
+
+def test_working_time_mentioned_for_another_agent_is_not_a_personal_fact():
+    result = qualify_legal_question("Mon collègue travaille à temps complet, et moi ?")
+    assert result["agent_working_time_status"] == "NOT_SPECIFIED"
+
+
+def test_requested_working_time_is_not_a_current_post_duration():
+    result = qualify_legal_question("Je souhaite passer à temps non complet.")
+    assert result["agent_working_time_status"] == "NOT_SPECIFIED"
+
+
+def test_current_negative_declaration_overrides_prior_working_time():
+    from app.legal_qualification import build_contextual_research_context
+
+    context = build_contextual_research_context(
+        "Je ne suis plus à temps complet.",
+        prior_user_questions=["Je suis fonctionnaire territorial à temps complet."],
+        prior_assistant_messages=["Travaillez-vous toujours à temps complet ?"],
+    )
+    result = qualify_legal_question(context.question)
+    assert result["agent_working_time_status"] == "NOT_SPECIFIED"
+
+
+def test_part_time_does_not_establish_underlying_post_duration():
+    result = qualify_legal_question("Je travaille à temps partiel.")
+    assert result["agent_working_time_status"] == "NOT_SPECIFIED"
+
+
+def test_current_first_person_post_duration_is_detected():
+    assert qualify_legal_question("Mon poste est à temps non complet.")["agent_working_time_status"] == "NON_COMPLETE_EXPLICIT"
+    assert qualify_legal_question("Je travaille à temps plein.")["agent_working_time_status"] == "FULL_TIME_EXPLICIT"
+
+
+def test_contradictory_current_declarations_remain_unresolved():
+    result = qualify_legal_question("Je travaille à temps complet et je suis à temps non complet.")
+    assert result["agent_working_time_status"] == "NOT_SPECIFIED"
