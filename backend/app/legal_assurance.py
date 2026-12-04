@@ -13,6 +13,7 @@ from datetime import date
 from typing import Any
 
 from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
+from .legal_corpus import is_verified_stored_normative_version
 
 # This is a review order, not a universal rule for resolving every conflict.
 _SOURCE_CLASS = {
@@ -790,6 +791,8 @@ def prepare_claim_sources(source_records, public_service: str):
                 )
             )
         )
+        if source_type == "LEGIFRANCE_LEGI" and not is_verified_stored_normative_version(source):
+            continue
         if source_type == "LEGIFRANCE_CETAT_SEARCH":
             continue
         if source_type == "CGFP_SNAPSHOT" and not snapshot_fallback_evidence:

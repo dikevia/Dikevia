@@ -84,3 +84,15 @@ async def test_dotted_acronym_reuses_lexical_expansion_and_topic_anchor():
     await search_legal_corpus(conn, "R.Q.T.H. et adaptation du poste", date(2026, 12, 4))
     assert conn.args[0] == "RQTH et adaptation du poste"
     assert "handicap" in conn.args[1]
+
+
+@pytest.mark.asyncio
+async def test_exact_cgfp_title_does_not_spend_lexical_budget_on_unrelated_articles():
+    conn = CaptureConn()
+    await search_legal_corpus(
+        conn, "Code général de la fonction publique — article L822-3", date(2026, 12, 4), limit=4,
+    )
+    assert conn.args[8] is True
+    assert "AND (NOT $9::boolean OR exact.id IS NOT NULL)" in conn.query
+    await search_legal_corpus(conn, "congé maladie rémunération", date(2026, 12, 4))
+    assert conn.args[8] is False

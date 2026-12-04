@@ -448,6 +448,10 @@ def _documentary_source_cards(sources: list[dict], *, limit: int = 3) -> list[di
         }
         card.update(
             excerpt=_documentary_excerpt(source),
+            # Preserve the earlier scope/claim gate for diagnosis only. A
+            # documentary card never proves that an assertion was validated.
+            pre_fallback_claim_eligible=source.get("claim_eligible"),
+            pre_fallback_analysis_eligible=source.get("analysis_eligible"),
             reference_role="DOCUMENTARY_LEAD_ONLY",
             analysis_eligible=False,
             claim_eligible=False,
@@ -2737,15 +2741,16 @@ class LegalOrchestrator:
                             ))
                             if exact_cgfp_title:
                                 result = await bounded_search(
-                                    conn, query, effective_date, limit=1, stage_cap=2.0,
+                                    conn, query, effective_date, limit=4, stage_cap=2.0,
                                 )
                                 # An absent exact article must not import a broad
                                 # lexical match merely because its rank is first.
                                 if isinstance(result, list):
-                                    result = [
-                                        item for item in result
-                                        if str(item.get("title") or "").casefold() == query.casefold()
-                                    ]
+                                    result = sorted(
+                                        (item for item in result
+                                         if str(item.get("title") or "").casefold() == query.casefold()),
+                                        key=lambda item: not is_verified_stored_normative_version(item),
+                                    )
                             else:
                                 result = await bounded_search(
                                     conn, query, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
@@ -3587,6 +3592,7 @@ class LegalOrchestrator:
                         "signature_date": source_decision_date, "decision_date": source_decision_date,
                         "publication_date": item.get("publication_date"),
                         "valid_from": item.get("valid_from"), "valid_to": item.get("valid_to"),
+                        "requested_effective_date": item.get("requested_date"),
                         "temporal_status": source_temporal_status,
                         "temporal_explanation": source_temporal_explanation,
                         "source_status": item.get("source_status"),

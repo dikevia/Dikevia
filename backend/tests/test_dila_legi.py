@@ -99,6 +99,9 @@ def test_local_legi_can_support_a_claim_during_official_search_outage():
     row.update(public_service_scope=scope["scope"], analysis_eligible=scope["analysis_eligible"], claim_eligible=scope["claim_eligible"])
     generated = {"claims": [{"text": passage, "quote": passage, "source_id": row["source_id"]}]}
     assert validate_claim_evidence(generated, [row])["valid"]
+    assert not validate_claim_evidence(generated, [{
+        **row, "citation_integrity": {**row["citation_integrity"], "dila_legi_provenance_verified": False}
+    }])["valid"]
     row["temporal_status"] = "TEMPORAL_SCOPE_INCOMPLETE"
     assert not validate_claim_evidence(generated, [row])["valid"]
 

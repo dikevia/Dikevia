@@ -706,6 +706,10 @@ async def search_legal_corpus(
                     if equivalent in {"temps de travail", "duree du travail"} and equivalent not in title_phrases:
                         title_phrases.append(equivalent)
     title_expression = " OR ".join(f'"{phrase}"' for phrase in title_phrases[:6])
+    exact_cgfp_title_only = vector_literal is None and bool(re.fullmatch(
+        r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*[A-Z]?",
+        query.strip(), re.I,
+    ))
     rows = await conn.fetch("""
       WITH search_terms AS (
         SELECT
@@ -753,6 +757,7 @@ async def search_legal_corpus(
         LEFT JOIN exact_documents exact ON exact.id=d.id
         CROSS JOIN search_terms st
         WHERE c.content_kind='FULL_TEXT'
+          AND (NOT $9::boolean OR exact.id IS NOT NULL)
           AND (exact.id IS NOT NULL OR st.topic_anchor_query IS NULL
                OR c.search_vector @@ st.topic_anchor_query)
           AND (coalesce(d.raw_metadata ->> 'private_test_only','false') != 'true'
@@ -879,7 +884,7 @@ async def search_legal_corpus(
       FROM document_metadata metadata JOIN selected_chunks USING(version_id)
       ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
     """, normalize_administrative_acronyms(query.strip()), expansion_expression, limit, vector_literal,
-        requested_date, spelling_term, title_expression, normative_date)
+        requested_date, spelling_term, title_expression, normative_date, exact_cgfp_title_only)
     results = []
     for row in rows:
         item = dict(row)
