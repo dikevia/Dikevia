@@ -1916,6 +1916,31 @@ def _local_normative_coverage(rows: list[list[dict]], axes: list[str], target: s
     )
 
 
+def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: str,
+                               official_hits: list[dict]) -> bool:
+    """Distinguish a nonempty result set from coverage of independent issues.
+
+    Official hits are discovery hints here, not evidence of applicability.
+    The existing downstream validation remains responsible for every claim.
+    """
+    if not official_hits and not any(rows):
+        return True
+    distinct_axes = list(dict.fromkeys(axis for axis in axes if isinstance(axis, str) and axis.strip()))
+    if len(distinct_axes) < 2:
+        return False
+    public_hits = [
+        item for item in official_hits
+        if isinstance(item, dict) and not _is_private_test_source(item)
+    ]
+    for axis in distinct_axes:
+        if _local_normative_coverage(rows, [axis], target):
+            continue
+        if any(_source_relevant_for_target([axis], item, target) for item in public_hits):
+            continue
+        return True
+    return False
+
+
 def _uncovered_regulatory_leads(rows: list[list[dict]], leads: list[str], target: str) -> list[str]:
     """Only suppress redundant discovery, never certify a whole instrument."""
     covered = set()
@@ -3307,8 +3332,11 @@ class LegalOrchestrator:
             # Compound cases retain refinement; all evidence checks remain downstream.
             and (question_intent == "PERSONAL_CASE" or len(fallback_axes) > 1)
             and not gemini_primary_in_cooldown()
-            and not (live_sources or regulatory_sources or case_law_sources or any(stored_by_query))
             and remaining_stage_budget(30.0) >= 30.0
+            and _needs_research_refinement(
+                stored_by_query, fallback_axes, request.public_service,
+                [*live_sources, *regulatory_sources, *case_law_sources],
+            )
         ):
             first_pass_evidence = [
                 *(
