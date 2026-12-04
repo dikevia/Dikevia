@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import tempfile
 import hashlib
 import json
 import math
@@ -174,6 +176,63 @@ def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | Non
     return list(records.values())
 
 
+def checkpoint_policy() -> str:
+    """Bind the resume state to the exact selection policy and importer format."""
+    return hashlib.sha256(json.dumps({
+        "format": 1, "numbers": sorted(NUMBERS), "cgfp": CGFP.decode(),
+        "cgfp_pattern": CGFP_ARTICLE_PATTERN.pattern.decode(),
+        "leave_order": LEAVE_ORDER,
+    }, sort_keys=True).encode()).hexdigest()
+
+
+def load_checkpoint(path: Path, chain: list[str]):
+    """Resume only a complete prefix of the current official archive chain."""
+    if not path.exists():
+        return {}, {}, 0
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("policy") != checkpoint_policy():
+        return {}, {}, 0
+    archives = data["archives"]
+    names = list(archives)
+    if not names or names != chain[:len(names)]:
+        return {}, {}, 0
+    if any(not re.fullmatch(r"[a-f0-9]{64}", digest) for digest in archives.values()):
+        raise ValueError("Empreinte d'archive du point de reprise invalide.")
+    selection = {}
+    if len(data["selection"]) > MAX_RECORDS * 2:
+        raise ValueError("Point de reprise hors limite.")
+    for key, entry in data["selection"].items():
+        member, archive, encoded, digest = entry
+        xml = base64.b64decode(encoded, validate=True)
+        if (archive not in archives or key != member_key(member)
+                or len(xml) > 4_000_000 or hashlib.sha256(xml).hexdigest() != digest
+                or not is_prioritized_xml(xml)):
+            raise ValueError("Point de reprise LEGI incohérent.")
+        selection[key] = (member, archive, xml)
+    return selection, archives, len(names)
+
+
+def save_checkpoint(path: Path, selection: dict, archives: dict) -> None:
+    """Write atomically; an interrupted run must not advance the archive prefix."""
+    data = {"policy": checkpoint_policy(), "archives": archives, "selection": {
+        key: [member, archive, base64.b64encode(xml).decode("ascii"),
+              hashlib.sha256(xml).hexdigest()]
+        for key, (member, archive, xml) in selection.items()
+    }}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+            temporary = Path(handle.name)
+            json.dump(data, handle, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None and temporary.exists():
+            temporary.unlink()
+
+
 def build_vectors(records: list[dict], embed) -> dict[str, list[str]]:
     """Reuse the existing segmented document pooling and model space."""
     vectors = {}
@@ -233,6 +292,7 @@ async def apply_records(records: list[dict], dsn: str, vectors: dict[str, list[s
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="Local JSON of verified public XML records.")
+    parser.add_argument("--checkpoint", type=Path, help="Trusted local XML resume file; omit for full rebuild.")
     parser.add_argument("--apply", action="store_true", help="Write via the dedicated ingest role.")
     parser.add_argument("--embed", action="store_true", help="Build MiniLM vectors locally before applying.")
     args = parser.parse_args()
@@ -242,14 +302,15 @@ def main() -> None:
         if stream.geturl() != ARCHIVE_BASE:
             raise ValueError("Index LEGI redirigé vers un autre emplacement.")
     chain = archive_chain(index, today)
-    selection = {}
-    provenance = {}
-    for name in chain:
+    selection, provenance, resume_at = load_checkpoint(args.checkpoint, chain) if args.checkpoint else ({}, {}, 0)
+    for name in chain[resume_at:]:
         url = ARCHIVE_BASE + name
         with urlopen(url, timeout=90) as stream:
             if stream.geturl() != url:
                 raise ValueError("Archive LEGI redirigée vers un autre emplacement.")
             provenance[name] = update_selection(stream, name, selection)
+        if args.checkpoint:
+            save_checkpoint(args.checkpoint, selection, provenance)
     conflicts: set[str] = set()
     records = make_records(selection, today, conflicts=conflicts)
     for record in records:

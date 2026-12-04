@@ -198,3 +198,33 @@ def test_xml_state_difference_remains_quarantined(monkeypatch):
     rejected = set()
     assert [r["source_version_id"] for r in make_records(selection, CHECKED_ON, conflicts=rejected)] == [second_id]
     assert rejected == {IDENTITY}
+
+
+def test_legi_checkpoint_resumes_exact_prefix_and_rebuilds_on_baseline_change(monkeypatch, tmp_path):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import load_checkpoint, save_checkpoint, member_key
+
+    baseline = "Freemium_legi_global_20261201-140000.tar.gz"
+    chain = [baseline, ARCHIVE]
+    selection = {member_key(MEMBER): (MEMBER, baseline, xml())}
+    path = tmp_path / "checkpoint.json"
+    save_checkpoint(path, selection, {baseline: "a" * 64})
+    assert load_checkpoint(path, chain) == (selection, {baseline: "a" * 64}, 1)
+    assert load_checkpoint(path, ["Freemium_legi_global_20261204-140000.tar.gz"]) == ({}, {}, 0)
+
+
+def test_legi_checkpoint_rejects_damaged_xml(monkeypatch, tmp_path):
+    import json
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import load_checkpoint, save_checkpoint, member_key
+
+    path = tmp_path / "checkpoint.json"
+    key = member_key(MEMBER)
+    save_checkpoint(path, {key: (MEMBER, ARCHIVE, xml())}, {ARCHIVE: "a" * 64})
+    data = json.loads(path.read_text())
+    data["selection"][key][3] = "b" * 64
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="incohérent"):
+        load_checkpoint(path, [ARCHIVE])
