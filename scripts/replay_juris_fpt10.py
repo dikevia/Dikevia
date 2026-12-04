@@ -56,13 +56,33 @@ def stage_records(logs: list, request_id: str | None) -> dict:
             result["documentary_fallback_reason"] = fields.get("original_reason")
         elif "JURIS_DOCUMENTARY_STAGE " in message:
             phase = fields.get("phase")
-            if phase in {"retrieved", "generation_selected", "transmitted", "cited", "documentary_fallback"}:
+            if phase in {
+                "neon_retrieved", "neon_interleaved", "piste_retrieved", "retrieved",
+                "exact_admitted", "documentary_pool", "generation_eligible", "generation_reranked",
+                "generation_selected", "transmitted", "cited", "documentary_cited", "documentary_fallback",
+                "documentary_deadline",
+            }:
                 refs = [
                     value for value in fields.get("public_refs", "").split(",")
                     if value.partition(":")[0] in PUBLIC_TYPES
                 ]
                 stage = {"total": int(fields["total"]), "public_refs": refs}
+                official_ids = fields.get("public_official_ids")
+                if official_ids:
+                    stage["official_ids"] = {
+                        ref: identifier for value in official_ids.split(",")
+                        for ref, _, identifier in [value.rpartition(":")]
+                        if ref in refs and re.fullmatch(r"(?:LEGIARTI|LEGITEXT)\d{12}", identifier)
+                    }
                 result.setdefault("documentary", {}).setdefault(phase, []).append(stage)
+        elif "JURIS_EXACT_ARTICLE_LOOKUP " in message:
+            result.setdefault("exact_article_lookups", []).append({
+                key: fields[key] for key in ("article", "outcome") if key in fields
+            })
+        elif "DIKEVIA_SOURCE_EXCLUSION " in message and fields.get("source_type") in PUBLIC_TYPES:
+            result.setdefault("source_exclusions", []).append({
+                key: fields[key] for key in ("phase", "source_type", "source_ref", "reason") if key in fields
+            })
         elif "JURIS_CLAIM_VALIDATION " in message:
             counts = {name: fields[name] for name in ("proposed", "accepted") if name in fields}
             for counter in COUNTERS.finditer(message):

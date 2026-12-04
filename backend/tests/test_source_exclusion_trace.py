@@ -100,3 +100,18 @@ def test_eligible_official_source_does_not_generate_an_exclusion_log(caplog):
         _log_source_exclusions([source], "eligible_test")
 
     assert "DIKEVIA_SOURCE_EXCLUSION" not in caplog.text
+
+
+def test_documentary_trace_keeps_public_articles_beyond_twenty_without_private_ids(caplog):
+    from app.orchestrator import _log_documentary_stage
+
+    sources = [{"source_type": "LEGIFRANCE_LEGI", "source_id": f"LEGIARTI{i:012d}"} for i in range(25)]
+    sources[24].update(version_id="prioritized-version", source_version_id="LEGIARTI000000000024")
+    sources.append({
+        "source_type": "LEGIFRANCE_LEGI", "source_id": "private-corpus-id",
+        "raw_metadata": {"private_test_only": True},
+    })
+    _log_documentary_stage("turn-id", "neon_retrieved", sources)
+    assert "batch=2" in caplog.text and "LEGIARTI000000000024" in caplog.text
+    assert "public_official_ids=LEGIFRANCE_LEGI:CORPUS_VERSION_prioritized-version:LEGIARTI000000000024" in caplog.text
+    assert "private-corpus-id" not in caplog.text

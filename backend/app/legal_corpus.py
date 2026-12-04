@@ -738,6 +738,36 @@ async def search_legal_corpus(
             raise ValueError("Le vecteur de requête ne peut pas être nul.")
         vector_literal = "[" + ",".join(f"{float(value) / norm:.8f}" for value in query_embedding) + "]"
 
+    exact_article = vector_literal is None and re.fullmatch(r"LEGIARTI\d{12}", query.strip(), re.I)
+    if exact_article:
+        # Official identifiers already determine the document. Use the existing
+        # document/version indices and leave verification to the common decoder.
+        rows = await conn.fetch("""
+          SELECT d.id document_id,v.id version_id,d.source_type,d.source_id,d.source_key,
+            sr.authority_level source_authority_level,sr.verification_status source_registry_status,
+            sr.license_name source_license_name,sr.full_text_ingestion_allowed source_full_text_ingestion_allowed,
+            d.title,d.document_kind,d.official_number,d.jurisdiction,d.official_url,d.signature_date,
+            d.publication_date,d.status document_status,d.source_status,d.raw_metadata,d.first_seen_at,
+            v.source_version_id,v.version_key,v.valid_from,v.valid_to,v.version_status,v.raw_payload,
+            v.full_text,v.text_sha256,d.raw_metadata->>'article' anchor,
+            left(v.full_text,8500) content,'FULL_TEXT' content_kind,1.0 rank,
+            NULL::integer page_start,NULL::integer page_end,NULL::integer[] page_numbers
+          FROM legal_documents d
+          JOIN legal_document_versions v ON v.document_id=d.id
+          LEFT JOIN legal_source_registry sr ON sr.source_key=d.source_key
+          WHERE d.source_type='LEGIFRANCE_LEGI' AND d.source_id=$1
+            AND coalesce(d.raw_metadata->>'private_test_only','false')!='true'
+            AND (v.valid_from IS NULL OR v.valid_from <=
+                 CASE WHEN d.source_key='DILA_LEGI_OPEN_DATA' THEN coalesce($4::date,$2::date) ELSE $2::date END)
+            AND (v.valid_to IS NULL OR v.valid_to >=
+                 CASE WHEN d.source_key='DILA_LEGI_OPEN_DATA' THEN coalesce($4::date,$2::date) ELSE $2::date END)
+            AND EXISTS (SELECT 1 FROM legal_chunks c WHERE c.version_id=v.id AND c.content_kind='FULL_TEXT')
+          ORDER BY (v.source_version_id=$1) DESC NULLS LAST,
+            (v.version_status='IN_FORCE') DESC, v.valid_from DESC NULLS LAST, v.id
+          LIMIT $3
+        """, query.strip().upper(), requested_date, limit, normative_date)
+        return _decode_legal_search_rows(rows, requested_date, normative_date, exact_article=True)
+
     variants, spelling_term = _expand_legal_query(query.strip(), max_variants=6)
     # The original wording keeps twice the lexical weight; curated variants widen recall.
     expansion_expression = " OR ".join(variants[1:])
@@ -758,10 +788,9 @@ async def search_legal_corpus(
                     if equivalent in {"temps de travail", "duree du travail"} and equivalent not in title_phrases:
                         title_phrases.append(equivalent)
     title_expression = " OR ".join(f'"{phrase}"' for phrase in title_phrases[:6])
-    # Explicit LEGIARTI identifiers use the existing exact-document branch:
-    # an absent article must return no hit, not unrelated lexical neighbours.
+    # Exact CGFP titles must return no hit when absent.
     exact_cgfp_title_only = vector_literal is None and bool(re.fullmatch(
-        r"(?:Code général de la fonction publique — article [LDR]\d+(?:-\d+)*[A-Z]?|LEGIARTI\d{12})",
+        r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*[A-Z]?",
         query.strip(), re.I,
     ))
     rows = await conn.fetch("""
@@ -939,6 +968,13 @@ async def search_legal_corpus(
       ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
     """, normalize_administrative_acronyms(query.strip()), expansion_expression, limit, vector_literal,
         requested_date, spelling_term, title_expression, normative_date, exact_cgfp_title_only)
+    return _decode_legal_search_rows(rows, requested_date, normative_date, vector_literal=vector_literal)
+
+
+def _decode_legal_search_rows(
+    rows, requested_date: date, normative_date: date | None, *,
+    vector_literal: str | None = None, exact_article: bool = False,
+) -> list[dict]:
     results = []
     for row in rows:
         item = dict(row)
@@ -982,6 +1018,10 @@ async def search_legal_corpus(
             except ValueError:
                 payload = None
         item["full_text"] = full_text if hash_verified else ""
+        if exact_article:
+            item["excerpt"] = full_text[:8500] if hash_verified else ""
+            item["retrieval_scope"] = "EXACT_OFFICIAL_ARTICLE"
+
         item["official_source"] = item.get("source_status") in {
             "OFFICIAL_TEXT_RETRIEVED", "OFFICIAL_TEXT_ID_VERIFIED", "OFFICIAL_XML_IMPORTED", "MANUALLY_VERIFIED"}
         item["citation_integrity"] = {"valid": bool(item["source_id"] and item["source_status"] and hash_verified and item.get("content_kind") == "FULL_TEXT"),

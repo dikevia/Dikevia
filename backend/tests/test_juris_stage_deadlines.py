@@ -363,6 +363,14 @@ def test_generation_budget_reserves_claim_evidence_ahead_of_context():
     ]
 
 
+def test_generation_budget_retains_verified_exact_article_even_when_ranked_last():
+    sources = [{"source_id": f"decoy-{index}", "research_axis_matches": ["a"]} for index in range(13)]
+    sources.append({"source_id": "official-exact", "research_axis_matches": ["a"]})
+    chosen = orchestrator._bound_generation_sources(sources, ["a"], exact_ids=frozenset({"official-exact"}))
+    assert len(chosen) == 12
+    assert chosen[-1]["source_id"] == "official-exact"
+
+
 @pytest.mark.asyncio
 async def test_scoped_neon_retrieval_overlaps_two_reads_and_preserves_axis_order(monkeypatch):
     from app.ai_provider import LegalResearchPlan

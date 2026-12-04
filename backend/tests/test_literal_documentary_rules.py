@@ -143,3 +143,86 @@ def test_exact_normative_article_leads_precede_broad_index_search():
     assert _indexed_research_queries("C'est quoi la NBI QPV ?", "FPT", axes)[-3:] == [
         "LEGIARTI000050864932", *axes,
     ]
+import pytest
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "expected", "failure"), [
+    ("Je suis à temps partiel : comment décompter les heures au-delà de mon horaire ?", "2004-777", "unavailable"),
+    ("Mon chef me demande de rester après mon horaire : quels justificatifs garder ?", "2002-60", "quota"),
+    ("La mairie peut-elle instaurer des heures supplémentaires sans délibération ?", "2001-623", "timeout"),
+    ("À la clôture du planning, mon solde d'heures disparaît : est-ce légal ?", "2001-623", "unavailable"),
+])
+async def test_verified_neon_article_survives_candidate_and_provider_selection(
+    monkeypatch, caplog, question, expected, failure,
+):
+    from app import orchestrator as o
+    from app.ai_provider import AIProviderQuotaUnavailable, AIProviderUnavailable
+
+    texts = {
+        "2004-777": "Les fonctionnaires territoriaux à temps partiel peuvent bénéficier des indemnités horaires pour travaux supplémentaires.",
+        "2002-60": "Le règlement prévoit un contrôle automatisé du temps ou un décompte déclaratif contrôlable.",
+        "2001-623": "L'organe délibérant de la collectivité détermine les conditions de mise en place des cycles de travail.",
+    }
+    lead = next(item for item in documentary_rule_leads(question, "FPT") if item[1] == expected)
+    _, number, article, identifier, _ = lead
+    targets = []
+    provider_calls = []
+
+    async def search(conn, query, requested_date, **kwargs):
+        baseline = {**source(), "source_id": "LEGIARTI000000000001",
+            "source_version_id": "LEGIARTI000000000001", "version_id": "decoy",
+            "title": f"Décret n° {number} relatif à la fonction publique territoriale",
+            "official_number": number, "full_text": texts[number], "excerpt": texts[number],
+            "requested_date": requested_date.isoformat(), "raw_metadata": {"article": "3"}}
+        if failure == "timeout":
+            baseline.update(
+                title="Décret n° 2002-60 relatif aux indemnités horaires pour travaux supplémentaires",
+                official_number="2002-60", full_text=PASSAGE, excerpt=PASSAGE,
+            )
+        if query != identifier:
+            return [baseline]
+        targets.append(query)
+        return [{**baseline, "source_id": identifier, "source_version_id": identifier, "version_id": "target",
+            "title": f"Décret n° {number} relatif à la fonction publique territoriale — article {article}",
+            "official_number": number, "raw_metadata": {"article": article},
+            "full_text": texts[number], "excerpt": "Passage mal assemblé par la recherche par fragments."}]
+
+    async def available():
+        return {"status": "AVAILABLE"}
+
+    async def failed_generation(**kwargs):
+        # Simulate the evidence being unavailable to the generative branch.
+        assert all(row["source_id"] != "CORPUS_VERSION_target" for row in kwargs["sources"])
+        provider_calls.append(failure)
+        if failure == "quota":
+            raise AIProviderQuotaUnavailable("test")
+        if failure == "timeout":
+            raise TimeoutError
+        raise AIProviderUnavailable("test")
+
+    monkeypatch.setattr(o, "search_legal_corpus", search)
+    monkeypatch.setattr(o.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(type(o.legifrance), "configured", property(lambda _: False))
+    monkeypatch.setattr(o, "gemini_primary_in_cooldown", lambda: True)
+    monkeypatch.setattr(o, "check_provider_availability", available)
+    monkeypatch.setattr(o, "analyze_question", failed_generation)
+    # Drop the target first at corpus interleaving, then at AI reranking.
+    monkeypatch.setattr(o, "select_multi_source_chunks", lambda batches, **kw: [
+        row for batch in batches for row in batch if row["version_id"] == "decoy"
+    ][:1])
+    real_rerank = o.rerank_legal_evidence_sources
+    monkeypatch.setattr(o, "rerank_legal_evidence_sources", lambda sources, **kw: real_rerank(
+        [row for row in sources if row["source_id"] != "CORPUS_VERSION_target"], **kw,
+    ))
+
+    response = await o.LegalOrchestrator().ask(
+        o.AskRequest(question=question), "00000000-0000-0000-0000-000000000001", conn=object(),
+    )
+    assert targets == [identifier]
+    assert provider_calls == [failure]
+    assert response.diagnostic_reason == "VERIFIED_LITERAL_DOCUMENTARY"
+    assert any(row["official_number"] == number and row["article"] == article for row in response.sources)
+    assert texts[number] in response.answer
+    assert "phase=documentary_pool" in caplog.text and "phase=documentary_cited" in caplog.text

@@ -1,6 +1,14 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Juris — conservation des preuves documentaires, 4 décembre
+
+- Les 12 mêmes questions des exports Android 15 et 16 donnent respectivement 9 et 7 réponses partielles, 3 et 5 abstentions, 12 et 11 recherches hybrides. La moyenne passe de 35,19 à 33,75 s et le P95 de 43,37 à 43,10 s. Deux délais internes apparaissent dans le 16, avec zéro timeout côté client dans les deux exports.
+- Sur la révision `40aa254f`, FPT-002 perd une citation au premier contrôle puis atteint le délai du contradictoire. FPT-005 a une citation inéligible et une citation absente du passage transmis. FPT-007 retrouve l’article 4 du décret 2001-623 avant la sélection Gemini, sans le transmettre, puis atteint le délai du contradictoire. FPT-008 échoue au contradictoire. FPT-009 ne produit aucune affirmation. Les traces historiques limitées aux 20 premiers identifiants ne permettent pas de situer la disparition de son article exact.
+- Neon préserve désormais les versions officielles exactes dans la fusion lorsque leur intégrité est vérifiée. Le passage exact daté reste soumis aux contrôles de périmètre, de pertinence, d’intégrité, de temporalité et de preuve. Les articles admissibles sont prioritaires dans les places déjà disponibles pour Gemini. Un réservoir indépendant de cette sélection alimente le secours documentaire, y compris au délai global. Les traces corrèlent les résultats publics Neon et PISTE, l’éligibilité, le reranking, les sources sélectionnées, les extraits transmis et les citations finales. Elles relient les identifiants de citation aux identifiants officiels lorsque disponibles. Les sources privées et les extraits restent hors des traces.
+- Le rejeu contrôlé de preuves officielles Neon restitue l’article 7 du décret 2004-777 pour FPT-002, les articles 2 et 4 du décret 2002-60 pour FPT-005, l’article 4 du décret 2001-623 et l’article 2 du décret 91-875 pour FPT-007, et l’article 4 du décret 2001-623 pour FPT-009. FPT-008 reste ouvert. Le JORF établit la publication du décret 2020-592. Une version applicable à la date interrogée reste à établir. [Texte publié](https://www.legifrance.gouv.fr/eli/decret/2020/5/15/2020-592/jo/texte)
+- Une lecture Neon mesurée sur `LEGIARTI000043498472` utilise l’index d’identifiant et passe de 90,95 à 4,60 ms de temps d’exécution SQL. Aucune mesure de latence de bout en bout n’est déduite de ce résultat. Les changements ne nécessitent aucune écriture Neon, aucune migration, aucun nouvel appel fournisseur et aucun changement Android. La prochaine recette Android authentifiée doit mesurer sur les 12 mêmes questions la couverture, les abstentions et les latences, avec revue juridique des réponses.
+
 
 ## Juris — diagnostic de l’export FPT 15
 

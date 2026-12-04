@@ -468,14 +468,14 @@ def _documentary_source_cards(sources: list[dict], *, limit: int = 3) -> list[di
     return cards
 
 
-def _verified_documentary_candidates(sources: list[dict]) -> list[dict]:
+def _verified_documentary_candidates(sources: list[dict], *, request_id: str | None = None) -> list[dict]:
     """Keep the original normative eligibility gates for literal public evidence."""
     candidates = []
     for source in sources:
+        if source.get("source_type") not in {"LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_LEGI"} or not _is_public_documentary_source(source):
+            continue
         if (
-            (source.get("source_type") not in {"LEGIFRANCE_API", "LEGIFRANCE_LODA"}
-             and not is_verified_stored_normative_version(source))
-            or not _is_public_documentary_source(source)
+            (source.get("source_type") == "LEGIFRANCE_LEGI" and not is_verified_stored_normative_version(source))
             or not _citation_is_valid(source)
             or source.get("analysis_eligible") is not True
             or source.get("claim_eligible") is not True
@@ -496,11 +496,16 @@ def _verified_documentary_candidates(sources: list[dict]) -> list[dict]:
             or not _ai_source_temporally_eligible(source)
             or not _can_ground_claim(source)
         ):
+            if request_id:
+                _log_source_exclusion(request_id, "documentary_pool", source,
+                                      _verified_source_exclusion_reason(source) or "documentary_applicability_unproven")
             continue
         passage = " ".join(str(source.get("excerpt") or "").split())
         full_text = " ".join(str(source.get("full_text") or source.get("text") or "").split())
         if len(passage) >= 30 and passage in full_text:
             candidates.append({**source, "excerpt": passage, "semantic_relevance": "DIRECT"})
+        elif request_id:
+            _log_source_exclusion(request_id, "documentary_pool", source, "documentary_excerpt_not_contiguous")
     return candidates
 
 
@@ -509,6 +514,30 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
         _verified_documentary_candidates(sources), question=question, research_axes=axes,
     )
     return _documentary_source_cards(selected)
+
+
+def _exact_documentary_sources(
+    sources: list[dict], leads: list[tuple], question: str, public_service: str, requested_date: date,
+) -> dict[str, dict]:
+    """Keep exact, independently screened articles across relevance and ranking."""
+    exact_sources = {}
+    for source in sources:
+        if source.get("requested_effective_date") != requested_date.isoformat():
+            continue
+        if not any(source.get("official_number") == lead[1] for lead in leads):
+            continue
+        if not source.get("source_id") or _semantic_hard_topic_exclusion(question, source, public_service):
+            continue
+        for lead in leads:
+            passage = exact_documentary_rule_passage(source, lead)
+            if not passage:
+                continue
+            article = {**source, "excerpt": passage, "research_axis_relevant": True}
+            candidates = _verified_documentary_candidates([article])
+            if candidates:
+                exact_sources[source["source_id"]] = candidates[0]
+            break
+    return exact_sources
 
 
 def _literal_documentary_answer(sources: list[dict], question: str, public_service: str, *, requested_date: date | None = None) -> tuple[str, list[dict]] | None:
@@ -714,25 +743,37 @@ _SOURCE_EXCLUSION_LOG_LIMIT = 40
 
 def _log_documentary_stage(request_id: str, phase: str, sources: list[dict]) -> None:
     public_refs = []
+    articles = {}
     collections: Counter[str] = Counter()
     private_or_context = 0
     for source in sources:
         if source.get("source_type") not in _TRACEABLE_SOURCE_TYPES or _is_private_test_source(source):
             private_or_context += 1
             continue
-        reference = re.sub(r"[^A-Za-z0-9._:-]", "", str(source.get("source_id") or ""))[:128]
+        reference = str(source.get("source_id") or "")
+        if source.get("version_id") and not reference.startswith("CORPUS_VERSION_"):
+            reference = corpus_version_citation_id(reference, source["version_id"])
+        reference = re.sub(r"[^A-Za-z0-9._:-]", "", reference)[:128]
         if reference:
-            public_refs.append(f"{source['source_type']}:{reference}")
+            key = f"{source['source_type']}:{reference}"
+            public_refs.append(key)
+            article = source.get("source_version_id") or source.get("article_id") or source.get("official_source_id")
+            if isinstance(article, str) and re.fullmatch(r"(?:LEGIARTI|LEGITEXT)\d{12}", article):
+                articles[key] = article
         source_key = str(source.get("source_key") or "")
         if re.fullmatch(r"[A-Z0-9_]{2,64}", source_key):
             collections[source_key] += 1
-    logger.warning(
-        "JURIS_DOCUMENTARY_STAGE request_id=%s phase=%s total=%d non_public_or_unlisted=%d "
-        "public_collections=%s public_refs=%s",
-        request_id, phase, len(sources), private_or_context,
-        ",".join(f"{key}:{count}" for key, count in collections.most_common(20)),
-        ",".join(public_refs[:20]),
-    )
+    refs = list(dict.fromkeys(public_refs))
+    for offset in range(0, max(1, len(refs)), 20):
+        batch = refs[offset:offset + 20]
+        logger.warning(
+            "JURIS_DOCUMENTARY_STAGE request_id=%s phase=%s total=%d non_public_or_unlisted=%d "
+            "batch=%d public_collections=%s public_refs=%s public_official_ids=%s",
+            request_id, phase, len(sources), private_or_context, offset // 20 + 1,
+            ",".join(f"{key}:{count}" for key, count in collections.most_common(20)) if offset == 0 else "",
+            ",".join(batch),
+            ",".join(f"{key}:{articles[key]}" for key in batch if key in articles),
+        )
 
 
 
@@ -747,6 +788,8 @@ def _verified_source_exclusion_reason(source: dict) -> str | None:
         reasons.append("public_service_scope_ineligible")
     if source.get("claim_eligible") is False:
         reasons.append("claim_evidence_ineligible")
+    if source.get("semantic_relevance") in {"IRRELEVANT", "BLOCKED_BY_TOPIC_GUARD"}:
+        reasons.append("semantic_irrelevant" if source["semantic_relevance"] == "IRRELEVANT" else "topic_guard")
     integrity = source.get("citation_integrity")
     if isinstance(integrity, dict) and integrity.get("valid") is False:
         reasons.append("citation_integrity_invalid")
@@ -758,7 +801,16 @@ def _verified_source_exclusion_reason(source: dict) -> str | None:
     return ",".join(dict.fromkeys(reasons)) or None
 
 
-def _log_source_exclusions(sources: list[dict], phase: str) -> None:
+def _log_source_exclusion(request_id: str | None, phase: str, source: dict, reason: str) -> None:
+    source_ref = str(source.get("source_id") or source.get("official_source_id") or "")
+    source_ref = re.sub(r"[^A-Za-z0-9._:-]", "", source_ref)[:128]
+    logger.info(
+        "DIKEVIA_SOURCE_EXCLUSION request_id=%s phase=%s source_type=%s source_ref=%s reason=%s",
+        request_id or "unavailable", phase[:40], source["source_type"], source_ref or "unavailable", reason[:240],
+    )
+
+
+def _log_source_exclusions(sources: list[dict], phase: str, request_id: str | None = None) -> None:
     """Trace bounded exclusions for official sources without logging legal content or user data."""
     logged = 0
     for source in sources if isinstance(sources, list) else []:
@@ -770,14 +822,9 @@ def _log_source_exclusions(sources: list[dict], phase: str) -> None:
         reason = _verified_source_exclusion_reason(source)
         if not reason:
             continue
-        source_ref = str(source.get("source_id") or source.get("official_source_id") or "")
-        source_ref = re.sub(r"[^A-Za-z0-9._:-]", "", source_ref)[:128]
-        logger.info(
-            "DIKEVIA_SOURCE_EXCLUSION phase=%s source_type=%s source_ref=%s reason=%s",
-            str(phase)[:40], source_type, source_ref or "unavailable", reason[:240],
-        )
+        _log_source_exclusion(request_id, phase, source, reason)
         logged += 1
-        if logged >= _SOURCE_EXCLUSION_LOG_LIMIT:
+        if request_id is None and logged >= _SOURCE_EXCLUSION_LOG_LIMIT:
             break
 
 
@@ -1732,7 +1779,8 @@ def _can_ground_claim(source: dict) -> bool:
 
 
 def _bound_generation_sources(
-    sources: list[dict], research_axes: list[str], limit: int = 12,
+    sources: list[dict], research_axes: list[str], limit: int = 12, *,
+    exact_ids: frozenset[str] = frozenset(),
 ) -> list[dict]:
     """Bound Gemini input while retaining evidence from independent axes.
 
@@ -1744,19 +1792,21 @@ def _bound_generation_sources(
         return list(sources)
     if limit <= 0:
         return []
-    chosen: set[int] = set()
     axes = list(dict.fromkeys(
         axis for axis in research_axes
         if isinstance(axis, str) and axis.strip()
     ))
     eligible = [index for index, source in enumerate(sources) if _can_ground_claim(source)]
+    chosen = set([index for index in eligible if sources[index].get("source_id") in exact_ids][:limit])
     # Maximize distinct evidence coverage within the fixed input budget.
     # Preserve the upstream rank as the tie-breaker, and never broaden
     # claim eligibility just because a source matches more axes.
     uncovered = set(axes)
+    for index in chosen:
+        uncovered.difference_update(sources[index].get("research_axis_matches") or ())
     matches = {
         index: set(sources[index].get("research_axis_matches") or []) & uncovered
-        for index in eligible
+        for index in eligible if index not in chosen
     }
     while uncovered and len(chosen) < limit and matches:
         match = max(matches, key=lambda index: (len(matches[index] & uncovered), -index))
@@ -1811,6 +1861,7 @@ async def apply_semantic_source_relevance(
     target_versant: str = "FPT", allow_local_documents: bool = False,
     usage_events: list[dict] | None = None,
     remaining_budget: float | None = None,
+    exact_ids: frozenset[str] = frozenset(),
 ) -> None:
     """Apply Gemini relevance verdicts while preserving lexical fallback on provider failure."""
     for source in sources:
@@ -1832,6 +1883,7 @@ async def apply_semantic_source_relevance(
         semantic_sources = [
             source for source in sources
             if not _is_private_test_source(source)
+            and source.get("source_id") not in exact_ids
             and (
                 allow_local_documents or source.get("source_type") not in {
                     "LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT",
@@ -1853,6 +1905,8 @@ async def apply_semantic_source_relevance(
             timeout=timeout,
         )
         for source in sources:
+            if source.get("source_id") in exact_ids:
+                continue
             verdict = semantic_verdicts.get(source.get("source_id"))
             if verdict in {"DIRECT", "CONTEXTUAL"}:
                 if _semantic_hard_topic_exclusion(
@@ -2390,6 +2444,7 @@ class LegalOrchestrator:
                 "CHAT_REQUEST_DEADLINE_EXCEEDED request_id=%s deadline_seconds=%s",
                 request_id, CHAT_REQUEST_DEADLINE_SECONDS,
             )
+            _log_documentary_stage(request_id, "documentary_deadline", partial_sources)
             return AskResponse(
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
@@ -2907,8 +2962,12 @@ class LegalOrchestrator:
 
             async def run_indexed_job(index, query, use_vector):
                 nonlocal any_failed
+                exact_legi_id = not use_vector and bool(re.fullmatch(r"LEGIARTI\d{12}", query, re.I))
                 async with gate:
                     if asyncio.get_running_loop().time() >= retrieval_deadline:
+                        if exact_legi_id:
+                            logger.warning("JURIS_EXACT_ARTICLE_LOOKUP request_id=%s article=%s outcome=INDEX_BUDGET_EXPIRED",
+                                           request_id, query)
                         any_failed = True
                         return
                     try:
@@ -2925,7 +2984,6 @@ class LegalOrchestrator:
                                 r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*",
                                 query,
                             ))
-                            exact_legi_id = bool(re.fullmatch(r"LEGIARTI\d{12}", query, re.I))
                             if exact_cgfp_title or exact_legi_id:
                                 result = await bounded_search(
                                     conn, query, effective_date, limit=4, stage_cap=2.0,
@@ -2943,7 +3001,16 @@ class LegalOrchestrator:
                                 result = await bounded_search(
                                     conn, query, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
                                 )
+                    except asyncio.CancelledError:
+                        if exact_legi_id:
+                            logger.warning("JURIS_EXACT_ARTICLE_LOOKUP request_id=%s article=%s outcome=INDEX_CANCELLED",
+                                           request_id, query)
+                        raise
                     except Exception as exc:
+                        if exact_legi_id:
+                            logger.warning("JURIS_EXACT_ARTICLE_LOOKUP request_id=%s article=%s outcome=%s",
+                                           request_id, query,
+                                           "INDEX_TIMEOUT" if isinstance(exc, TimeoutError) else "INDEX_ERROR")
                         logger.warning(
                             "Recherche Neon indisponible (request_id=%s vector=%s error_type=%s)",
                             request_id, use_vector, type(exc).__name__,
@@ -2954,6 +3021,9 @@ class LegalOrchestrator:
                         any_failed = True
                         return
                     results_by_query[offset + index] = result
+                    if exact_legi_id:
+                        logger.warning("JURIS_EXACT_ARTICLE_LOOKUP request_id=%s article=%s outcome=%s",
+                                       request_id, query, "HIT" if result else "NOT_FOUND")
                     completed[index] = True
                     if completed_index_modes is not None:
                         completed_index_modes.add("HYBRID" if use_vector else "LEXICAL")
@@ -3763,6 +3833,7 @@ class LegalOrchestrator:
                 )
 
         mark_stage("personal_documents")
+        documentary_leads = documentary_rule_leads(contextual_question, request.public_service)
         permanent_sources: list[dict] = []
         permanent_issue = None
         if conn is not None:
@@ -3770,6 +3841,20 @@ class LegalOrchestrator:
                 stored = select_multi_source_chunks(
                     stored_by_query, limit=LEGAL_CORPUS_INTERLEAVED_LIMIT,
                 )
+                indexed_hits = [item for batch in stored_by_query for item in batch]
+                _log_documentary_stage(request_id, "neon_retrieved", indexed_hits)
+                exact_identifiers = {lead[3] for lead in documentary_leads}
+                selected_versions = {item.get("version_id") for item in stored}
+                for item in indexed_hits:
+                    if (
+                        item.get("source_version_id") in exact_identifiers
+                        and item.get("version_id") not in selected_versions
+                        and is_verified_stored_normative_version(item)
+                        and not _is_private_test_source(item)
+                    ):
+                        stored.append(item)
+                        selected_versions.add(item.get("version_id"))
+                _log_documentary_stage(request_id, "neon_interleaved", stored)
                 if stored_search_failed:
                     permanent_issue = (
                         "La recherche dans le corpus juridique permanent a échoué "
@@ -3855,6 +3940,7 @@ class LegalOrchestrator:
         )
 
         sources: list[dict] = []
+        _log_documentary_stage(request_id, "piste_retrieved", [*live_sources, *regulatory_sources])
         # Official API articles have priority, and are included only after a successful
         # search -> getArticle round-trip with matching LEGIARTI identifier and text.
         for item in live_sources:
@@ -4115,6 +4201,13 @@ class LegalOrchestrator:
             _save_public_documentary_sources(partial_sources, sources, request.question)
 
         mark_stage("deterministic_relevance")
+        exact_documentary = _exact_documentary_sources(
+            sources, documentary_leads, contextual_question, request.public_service, parsed_date or effective_date,
+        )
+        exact_ids = frozenset(exact_documentary)
+        if exact_documentary:
+            sources = [exact_documentary.get(source.get("source_id"), source) for source in sources]
+            _log_documentary_stage(request_id, "exact_admitted", list(exact_documentary.values()))
         # Activate semantic relevance triage after deterministic topic/versant
         # checks. It can restore a semantically relevant source or reject a
         # lexically misleading hit; downstream legal, temporal, citation and
@@ -4149,6 +4242,7 @@ class LegalOrchestrator:
             allow_local_documents=False,
             usage_events=ai_usage_events,
             remaining_budget=semantic_budget,
+            exact_ids=exact_ids,
         )
 
         mark_stage("semantic_relevance")
@@ -4191,11 +4285,13 @@ class LegalOrchestrator:
         # Record why official candidates are excluded before the display filter
         # removes them. Logs contain IDs and reason codes only, never source text.
         _log_documentary_stage(request_id, "retrieved", sources)
-        _log_source_exclusions(sources, "pre_display_filter")
+        _log_source_exclusions(sources, "pre_display_filter", request_id)
+        documentary_pool = _verified_documentary_candidates(sources, request_id=request_id)
+        _log_documentary_stage(request_id, "documentary_pool", documentary_pool)
         # Hide topic-mismatched hits before early returns and user-facing rendering.
         sources = filter_irrelevant_sources_for_display(sources)
         if partial_sources is not None:
-            _save_public_documentary_sources(partial_sources, sources, request.question)
+            _save_public_documentary_sources(partial_sources, [*documentary_pool, *sources], request.question)
         permanent_source_ids = {s.get("source_id") for s in permanent_sources if s.get("source_id")}
         usable_permanent = [
             s for s in sources if _is_usable_permanent_source(s, permanent_source_ids)
@@ -4497,6 +4593,7 @@ class LegalOrchestrator:
                         cgfp_fallback_sources + verified_sources + context_guidance_sources
                         if verified_sources or cgfp_fallback_sources or context_guidance_sources else []
                     )
+                    _log_documentary_stage(request_id, "generation_eligible", base_ai_sources)
                     # Deterministic reranking happens only after all admissibility,
                     # temporal, citation-integrity and FPT-scope filters. It changes
                     # evidence order, never source eligibility or legal authority.
@@ -4518,6 +4615,7 @@ class LegalOrchestrator:
                                 question=contextual_question,
                                 budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
                             )
+                    _log_documentary_stage(request_id, "generation_reranked", base_ai_sources)
                     personal_context_sources = [
                         source for source in personal_sources
                         if allow_local_documents
@@ -4529,6 +4627,7 @@ class LegalOrchestrator:
                         base_ai_sources + personal_context_sources if base_ai_sources else [],
                         research_axes,
                         limit=12,
+                        exact_ids=exact_ids,
                     )
                     if ai_sources:
                         _log_documentary_stage(request_id, "generation_selected", ai_sources)
@@ -4908,12 +5007,13 @@ class LegalOrchestrator:
         literal_answer = None
         if not ai_answer and not period_start and not period_end:
             literal_answer = _literal_documentary_answer(
-                sources, contextual_question, request.public_service, requested_date=parsed_date or effective_date,
+                documentary_pool, contextual_question, request.public_service, requested_date=parsed_date or effective_date,
             )
         if literal_answer:
             answer, literal_sources = literal_answer
             logger.warning("JURIS_LITERAL_DOCUMENTARY_ANSWER request_id=%s original_reason=%s articles=%d",
                            request_id, diagnostic_reason, len(literal_sources))
+            _log_documentary_stage(request_id, "documentary_cited", literal_sources)
             local_cards = _approved_local_documentary_cards(sources)
             return AskResponse(
                 request_id=request_id,
@@ -4967,7 +5067,7 @@ class LegalOrchestrator:
             )
             # A failed synthesis must not hide an independently verified literal
             # passage. This is documentary consultation, never a validated claim.
-            excerpts = _verified_documentary_excerpts(sources, contextual_question, research_axes)
+            excerpts = _verified_documentary_excerpts(documentary_pool, contextual_question, research_axes)
             # Preserve the remaining documentary leads (including historical
             # versions explicitly marked as such) alongside the verified extracts.
             # Do not let a successful extract erase source provenance or status.

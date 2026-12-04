@@ -42,6 +42,8 @@ _PRESCRIPTION_INTERRUPTION = ("interruption de la prescription", "68-1250", "2",
                               ("demande de paiement", "recours", "nouveau delai de quatre ans"))
 _PART_TIME = ("IHTS des fonctionnaires à temps partiel", "2004-777", "7", "LEGIARTI000006401560",
               ("temps partiel", "indemnites horaires pour travaux supplementaires"))
+_OVERTIME_RECORDS = ("décompte des heures supplémentaires accomplies", "2002-60", "2", "LEGIARTI000006207435",
+                     ("controle automatise", "decompte declaratif controlable"))
 _TERRITORIAL_CYCLE = ("mise en place des cycles de travail", "2001-623", "4", "LEGIARTI000043498472",
                       ("organe deliberant", "cycles de travail"))
 _CYCLE_ACCOUNTING = ("décompte des heures dans un cycle de travail", "2000-815", "4", "LEGIARTI000042560147",
@@ -51,6 +53,7 @@ _TERRITORIAL_IHTS_JOBS = ("emplois ouvrant droit aux IHTS", "91-875", "2", "LEGI
 
 _LODA_IDS = {
     "2002-60": "LEGITEXT000005632103",
+    "2004-777": "LEGITEXT000005817645",
     "85-1250": "LEGITEXT000006064760",
     "2006-780": "LEGITEXT000006053957",
 }
@@ -78,7 +81,10 @@ def documentary_rule_leads(question: str, public_service: str) -> list[tuple]:
     if public_service != "FPT":
         return []
     q = _fold(question)
-    overtime = bool(re.search(r"\b(?:heures? supplementaires?|heures? sup|ihts|travaux supplementaires)\b", q))
+    overtime = bool(re.search(
+        r"\b(?:heures? supplementaires?|heures? sup|ihts|travaux supplementaires"
+        r"|rester apres (?:mon|son|l) horaire)\b", q,
+    ))
     selected = []
     if is_working_time_balance_question(question):
         selected.extend((_TERRITORIAL_CYCLE, _CYCLE_ACCOUNTING))
@@ -101,6 +107,8 @@ def documentary_rule_leads(question: str, public_service: str) -> list[tuple]:
     # Do not mistake special regimes for the common overtime regime.
     if not overtime or re.search(r"\b(?:temps partiel|temps non complet|astreinte|enseignant|enseignement|categorie a)\b", q):
         return selected
+    if re.search(r"\b(?:preuves?|prouv\w*|pointage|justificatifs?|validation ecrite)\b", q):
+        selected.append(_OVERTIME_RECORDS)
     if re.search(r"\b(?:recuper\w*|repos|compens\w*)\b", q) and not re.search(r"\b(?:dimanche|ferie|nuit)\b", q):
         selected.append(_RULES[0])
     if re.search(r"\b(?:dimanche|ferie|feries)\b", q):
@@ -139,9 +147,8 @@ def exact_documentary_rule_passage(source: dict, lead: tuple) -> str | None:
         return None
     full = " ".join(raw.split())
     # Never use a fragment ending in the middle of a word or silently shorten
-    # a provision. Keep the four-paragraph carryover rule in full, only when
-    # its exact official article version has been identified.
-    limit = 2400 if lead == _LEAVE_CARRYOVER and identifier in ids else 1800
+    # a provision. The two longer articles must match their exact version.
+    limit = 2400 if lead in (_LEAVE_CARRYOVER, _OVERTIME_RECORDS) and identifier in ids else 1800
     if not 30 <= len(full) <= limit or full[-1] not in ".;":
         return None
     normalized = _fold(full)

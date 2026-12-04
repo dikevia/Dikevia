@@ -523,6 +523,44 @@ async def _run_service_public_guidance_corpus_scenario():
 def test_postgresql_indexes_service_public_guidance_without_promoting_it_to_law():
     asyncio.run(_run_service_public_guidance_corpus_scenario())
 
+
+def test_postgresql_exact_legi_lookup_preserves_full_passage_and_excludes_private_or_future_rows():
+    async def verify():
+        import asyncpg
+        from app.legal_corpus import search_legal_corpus, upsert_legal_document
+
+        admin = await asyncpg.connect(ADMIN_URL)
+        runtime = await asyncpg.connect(RUNTIME_URL)
+        source_id = f"LEGIARTI{uuid.uuid4().int % 10**12:012d}"
+        passage = "Le cycle de travail est fixé par l’autorité compétente selon les dispositions réglementaires. " * 15
+        fixture = {
+            "source_type": "LEGIFRANCE_LEGI", "source_id": source_id, "source_version_id": source_id,
+            "title": "Article officiel de test", "document_kind": "DECREE", "version_key": "test-version",
+            "source_status": "OFFICIAL_XML_IMPORTED", "full_text": passage,
+            "valid_from": date(2026, 12, 4), "version_status": "IN_FORCE",
+        }
+        try:
+            await upsert_legal_document(admin, fixture)
+            day = date(2026, 12, 4)
+            row, = await search_legal_corpus(runtime, source_id.lower(), day)
+            assert row["source_version_id"] == source_id
+            assert row["excerpt"] == row["full_text"]
+            assert row["citation_integrity"]["text_hash_verified"]
+            assert await search_legal_corpus(runtime, source_id, date(2026, 12, 3)) == []
+            await admin.execute(
+                """UPDATE legal_documents SET raw_metadata='{"private_test_only":true}'::jsonb
+                   WHERE source_type='LEGIFRANCE_LEGI' AND source_id=$1""", source_id,
+            )
+            assert await search_legal_corpus(runtime, source_id, day) == []
+        finally:
+            await admin.execute(
+                "DELETE FROM legal_documents WHERE source_type='LEGIFRANCE_LEGI' AND source_id=$1", source_id,
+            )
+            await runtime.close()
+            await admin.close()
+
+    asyncio.run(verify())
+
 async def _run_transaction_local_context_reset_scenario():
     """Tenant GUCs must not survive release/reacquire of a pooled connection."""
     import asyncpg
