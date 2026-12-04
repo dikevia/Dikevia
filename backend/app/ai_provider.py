@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 from collections import Counter
+from collections.abc import Callable
 from datetime import date
 import re
 import threading
@@ -1119,7 +1120,7 @@ def _provider_api_base() -> str:
     return base
 
 
-async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False) -> AIAnalysisResult | None:
+async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None) -> AIAnalysisResult | None:
     if not (settings.ai_api_key and settings.ai_model):
         return None
     # Defense in depth: only non-empty retrieved excerpts may reach the provider.
@@ -1274,6 +1275,8 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         ]
     }
     headers = {"Authorization": f"Bearer {settings.ai_api_key}", "Content-Type": "application/json"}
+    if on_evidence_prepared is not None:
+        on_evidence_prepared(sources)
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
             response = await _post_chat_completion(client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=16.0)

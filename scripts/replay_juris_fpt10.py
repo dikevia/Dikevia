@@ -59,7 +59,7 @@ def stage_records(logs: list, request_id: str | None) -> dict:
             if phase in {
                 "neon_retrieved", "neon_interleaved", "piste_retrieved", "retrieved",
                 "exact_admitted", "documentary_pool", "generation_eligible", "generation_reranked",
-                "generation_selected", "transmitted", "cited", "documentary_cited", "documentary_fallback",
+                "generation_selected", "provider_payload", "transmitted", "cited", "documentary_cited", "documentary_fallback",
                 "documentary_deadline",
             }:
                 refs = [

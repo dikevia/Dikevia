@@ -327,6 +327,31 @@ async def test_generation_replay_preserves_supported_claim_and_labels_wire_eligi
 
 
 @pytest.mark.asyncio
+async def test_chat_generation_reports_prepared_evidence_when_transport_times_out(monkeypatch):
+    import httpx
+    from app import ai_provider
+
+    proof = _claim_source(source_id="LEGIARTI000006207436", requested_effective_date="2026-12-03")
+    observed = []
+
+    async def stalled_provider(client, url, *, payload, **kwargs):
+        sent = json.loads(payload["messages"][1]["content"])["extraits_documentaires_valides"]
+        assert len(sent) == 1
+        assert [source["source_id"] for source in observed] == [proof["source_id"]]
+        raise httpx.ReadTimeout("test timeout")
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-key")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://gateway.example/v1")
+    monkeypatch.setattr(ai_provider, "_post_chat_completion", stalled_provider)
+    with pytest.raises(ai_provider.AIProviderUnavailable):
+        await analyze_question(
+            question="Comment récupérer mes heures ?", employer="NATIONAL", facts_date="2026-12-03",
+            sources=[proof], require_claim_evidence=True, on_evidence_prepared=observed.extend,
+        )
+
+
+@pytest.mark.asyncio
 async def test_chat_generation_skips_provider_when_only_context_is_available(monkeypatch):
     from app import ai_provider
 

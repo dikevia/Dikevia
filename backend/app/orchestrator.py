@@ -4655,6 +4655,9 @@ class LegalOrchestrator:
                                     legal_context=legal_context,
                                     allow_local_documents=allow_local_documents,
                                     require_claim_evidence=True,
+                                    on_evidence_prepared=lambda prepared: _log_documentary_stage(
+                                        request_id, "provider_payload", prepared,
+                                    ),
                                 ),
                                 # A single slow provider cannot consume the full
                                 # request; a conservative documentary response remains.
