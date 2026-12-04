@@ -3339,9 +3339,14 @@ class LegalOrchestrator:
             )
         ):
             first_pass_evidence = [
+                # Only official public connector results and the public CGFP
+                # snapshot are sent to the planner, never tenant documents.
+                *[item for item in [*live_sources, *regulatory_sources]
+                  if _is_public_documentary_source(item)
+                  and not _is_private_test_source(item)][:6],
                 *(
                     [{"source_type": "CGFP_SNAPSHOT", **item}
-                     for item in (found or {}).get("results", [])[:8]]
+                     for item in (found or {}).get("results", [])[:4]]
                     if isinstance(found, dict) else []
                 ),
             ]
