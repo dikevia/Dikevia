@@ -10,7 +10,17 @@ val betaStorePassword = providers.environmentVariable("DIKEVIA_ANDROID_STORE_PAS
 val betaKeyAlias = providers.environmentVariable("DIKEVIA_ANDROID_KEY_ALIAS").orNull
 val betaKeyPassword = providers.environmentVariable("DIKEVIA_ANDROID_KEY_PASSWORD").orNull
 
+// Package only the two shared embedding resources, never the entire web UI
+// or corpus. Keep Android and browser preprocessing on the same source files.
+val syncEmbeddingAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("../frontend")) {
+        include("native-embedding.html", "legal-embedding-worker.js")
+    }
+    into(layout.buildDirectory.dir("generated/embeddingAssets"))
+}
+
 android {
+    sourceSets.getByName("main").assets.srcDir(syncEmbeddingAssets)
     namespace = "fr.dikevia.commercial"
     compileSdk = 35
 
@@ -18,8 +28,8 @@ android {
         applicationId = "fr.dikevia.commercial"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.3.3"
+        versionCode = 7
+        versionName = "0.3.4"
 
         // Public Auth0 Native Client ID; no client secret belongs in the APK.
         val nativeClientId = providers.gradleProperty("auth0AndroidClientId")
@@ -100,6 +110,7 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("com.auth0.android:auth0:3.21.3")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

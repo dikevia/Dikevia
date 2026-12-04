@@ -7,6 +7,9 @@ import android.os.Build
 import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import androidx.webkit.WebViewAssetLoader
+import java.io.ByteArrayInputStream
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.view.Gravity
@@ -64,8 +67,14 @@ class NativeQueryEmbeddingRuntime(
         require(uri.scheme == "https" && !uri.host.isNullOrBlank()) {
             "L'URL du moteur sémantique doit utiliser HTTPS."
         }
-        "${uri.scheme}://${uri.host}"
+        "https://${WebViewAssetLoader.DEFAULT_DOMAIN}"
     }
+    // Serve only the APK's shared page and worker from a synthetic HTTPS
+    // origin. Render cold starts cannot disable the phone's local encoder.
+    private val assetLoader = WebViewAssetLoader.Builder()
+        .addPathHandler("/static/", WebViewAssetLoader.AssetsPathHandler(activity))
+        .build()
+    private val localPaths = setOf("/static/native-embedding.html", "/static/legal-embedding-worker.js")
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val sequence = AtomicLong(1L)
     private val pending = ConcurrentHashMap<Long, CompletableFuture<List<Float>?>>()
@@ -106,7 +115,21 @@ class NativeQueryEmbeddingRuntime(
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val requested = request?.url ?: return true
-                return requested.scheme != "https" || requested.host != URI(origin).host
+                return requested.scheme != "https" || requested.host != WebViewAssetLoader.DEFAULT_DOMAIN ||
+                    requested.path != "/static/native-embedding.html"
+            }
+
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val url = request?.url ?: return null
+                if (url.host != WebViewAssetLoader.DEFAULT_DOMAIN) return null
+                // Never fall through to a network request on the synthetic host.
+                if (url.scheme == "https" && url.path in localPaths) {
+                    assetLoader.shouldInterceptRequest(url)?.let { return it }
+                }
+                return WebResourceResponse(
+                    "text/plain", "UTF-8", 404, "Not Found", emptyMap(),
+                    ByteArrayInputStream(ByteArray(0)),
+                )
             }
 
             override fun onReceivedError(
