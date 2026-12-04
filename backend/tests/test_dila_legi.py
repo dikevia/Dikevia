@@ -278,7 +278,8 @@ def test_manifest_recovers_exact_instrument_with_missing_number(monkeypatch, cid
     assert rows[0]["raw_metadata"]["instrument_id"] == cid
     contradictory = candidate.replace(b'num=""', b'num="9999-999"')
     assert not is_prioritized_xml(contradictory)
-    wrong_manifest_number = candidate.replace(b'num=""', b'num="88-145"')
+    other_number = "85-1250" if number == "88-145" else "88-145"
+    wrong_manifest_number = candidate.replace(b'num=""', f'num="{other_number}"'.encode())
     assert not is_prioritized_xml(wrong_manifest_number)
     unrelated = candidate.replace(cid.encode(), b"LEGITEXT000000000001").replace(
         b"<LIEN_ART ", b'<LIEN_ART cid="' + cid.encode() + b'" ', 1)
