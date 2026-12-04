@@ -10,17 +10,45 @@ val betaStorePassword = providers.environmentVariable("DIKEVIA_ANDROID_STORE_PAS
 val betaKeyAlias = providers.environmentVariable("DIKEVIA_ANDROID_KEY_ALIAS").orNull
 val betaKeyPassword = providers.environmentVariable("DIKEVIA_ANDROID_KEY_PASSWORD").orNull
 
-// Package only the two shared embedding resources, never the entire web UI
-// or corpus. Keep Android and browser preprocessing on the same source files.
-val syncEmbeddingAssets by tasks.registering(Sync::class) {
-    from(rootProject.file("../frontend")) {
-        include("native-embedding.html", "legal-embedding-worker.js")
+abstract class SyncEmbeddingAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val embeddingFiles: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:javax.inject.Inject
+    abstract val fileSystemOperations: FileSystemOperations
+
+    @TaskAction
+    fun copyEmbeddingAssets() {
+        fileSystemOperations.sync {
+            from(embeddingFiles)
+            into(outputDirectory)
+        }
     }
-    into(layout.buildDirectory.dir("generated/embeddingAssets"))
+}
+
+// Use the shared browser assets without including the rest of the web UI.
+val syncEmbeddingAssets by tasks.registering(SyncEmbeddingAssets::class) {
+    embeddingFiles.from(
+        rootProject.file("../frontend/native-embedding.html"),
+        rootProject.file("../frontend/legal-embedding-worker.js"),
+    )
+    outputDirectory.set(layout.buildDirectory.dir("generated/embeddingAssets"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            syncEmbeddingAssets,
+            SyncEmbeddingAssets::outputDirectory,
+        )
+    }
 }
 
 android {
-    sourceSets.getByName("main").assets.srcDir(syncEmbeddingAssets)
     namespace = "fr.dikevia.commercial"
     compileSdk = 35
 

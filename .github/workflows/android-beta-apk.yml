@@ -113,6 +113,17 @@ jobs:
           bash scripts/verify_android_beta_apk.sh android/app/build/outputs/apk/admin/debug/app-admin-debug.apk \
             fr.dikevia.admin.beta "$expected" "$apksigner" "$aapt2"
 
+      - name: Vérifier les fichiers MiniLM dans les deux APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          for edition in standard admin; do
+            apk="android/app/build/outputs/apk/${edition}/debug/app-${edition}-debug.apk"
+            for asset in native-embedding.html legal-embedding-worker.js; do
+              unzip -p "$apk" "assets/$asset" | cmp - "frontend/$asset"
+            done
+          done
+
       - name: Publier Dikévia standard
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_signed_beta }}
         uses: actions/upload-artifact@v7
