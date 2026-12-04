@@ -801,7 +801,7 @@ _TOPIC_RESEARCH_AXES = (
          "formation specialisee", "formation spécialisée"),
         (
             "CGFP livre II titre V articles R251 R252 R253 R254 comité social territorial compétences consultation collectivités territoriales",
-            "CGFP R253-24 R253-74 R254-56 CST formation spécialisée ordre du jour avis règlement intérieur",
+            "CGFP R253-7 R253-24 R253-74 R254-56 CST formation spécialisée consultation réorganisation ordre du jour avis règlement intérieur",
         ),
     ),
     (
