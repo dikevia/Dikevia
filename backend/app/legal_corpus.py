@@ -523,6 +523,41 @@ def _single_spelling_variant(query: str) -> tuple[str, str] | None:
     return query[:start] + term + query[end:], term
 
 
+def _contextual_spelling_variant(query: str) -> tuple[str, str] | None:
+    """Recover one typo in a registered phrase, only with exact neighboring words.
+
+    Do not guess short acronyms, dates, numbers or isolated ordinary words.
+    Multiple possible corrections cause abstention; the original query stays
+    the primary lexical input. No external dictionary or inference is needed.
+    """
+    words = list(re.finditer(r"\b[a-z]+\b", query))
+    if len(words) > 100:
+        return None
+    candidates = set()
+    for triggers, _ in _LEXICAL_EXPANSIONS:
+        for trigger in triggers:
+            expected = trigger.split()
+            if not 2 <= len(expected) <= 6 or not all(word.isalpha() for word in expected):
+                continue
+            for index in range(len(words) - len(expected) + 1):
+                window = words[index:index + len(expected)]
+                # Require contiguous words; do not jump across masked tokens.
+                if query[window[0].start():window[-1].end()] != " ".join(w[0] for w in window):
+                    continue
+                differences = [(word, target) for word, target in zip(window, expected) if word[0] != target]
+                if len(differences) != 1:
+                    continue
+                word, target = differences[0]
+                if len(target) >= 8 and len(word[0]) >= 7 and _differs_by_one_typo(word[0], target):
+                    candidates.add((word.start(), word.end(), target))
+                    if len(candidates) > 1:
+                        return None
+    if len(candidates) != 1:
+        return None
+    start, end, target = candidates.pop()
+    return query[:start] + target + query[end:], target
+
+
 def expand_legal_query(query: str, max_variants: int = 6) -> list[str]:
     """Expand user wording with curated synonyms while keeping the original query first."""
     variants, _ = _expand_legal_query(query, max_variants)
@@ -538,9 +573,12 @@ def _expand_legal_query(query: str, max_variants: int) -> tuple[list[str], str |
         return variants, None
     seen = {_normalize_legal_phrase(original)}
     # Match the savings-account acronym CET and mask the demonstrative « cet ».
-    searchable = re.sub(r"\bcet\b", lambda match: match[0] if match[0] == "CET" else "#",
-                        normalize_administrative_acronyms(original), flags=re.I)
-    normalized = _normalize_lexical_trigger(searchable)
+    # Mask ambiguous everyday words before acronym normalization can uppercase
+    # them. Dotted C.E.T. remains an explicit acronym.
+    searchable = re.sub(r"\b(?:cet|ca|ça)\b",
+                        lambda match: match[0] if match[0] in {"CET", "CA"} else "#",
+                        original, flags=re.I)
+    normalized = _normalize_lexical_trigger(normalize_administrative_acronyms(searchable))
 
     def append_terms(terms: tuple[str, ...]) -> bool:
         for term in terms:
@@ -557,7 +595,7 @@ def _expand_legal_query(query: str, max_variants: int) -> tuple[list[str], str |
     for pattern, terms in _LEXICAL_TRIGGER_RULES:
         if pattern.search(normalized) and append_terms(terms):
             return variants, None
-    correction = _single_spelling_variant(normalized)
+    correction = _single_spelling_variant(normalized) or _contextual_spelling_variant(normalized)
     if correction is not None:
         corrected, term = correction
         before_correction = len(variants)
