@@ -634,7 +634,7 @@ async def test_orchestrator_uses_only_verified_local_documents_for_local_employe
     async def fake_ai(**kwargs):
         captured["sources"] = kwargs["sources"]
         source = next(s for s in kwargs["sources"] if s["source_type"] == source_type)
-        return _structured_claim(source, "L'article L. 123-4 doit être examiné avec la délibération locale.")
+        return _structured_claim(source, "La délibération locale doit être examinée.")
 
     async def code_articles(*args, **kwargs):
         return [{
