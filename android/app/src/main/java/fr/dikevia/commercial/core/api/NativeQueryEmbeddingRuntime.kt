@@ -195,6 +195,8 @@ class NativeQueryEmbeddingRuntime(
         }
     }
 
+    internal val needsRestart: Boolean get() = runtimeDisabled || disposed
+
     fun embedBlocking(text: String): List<Float>? = embedWithDiagnostics(text).vector
 
     internal fun embedWithDiagnostics(text: String): NativeEmbeddingAttempt {

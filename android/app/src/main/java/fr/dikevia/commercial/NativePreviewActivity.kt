@@ -775,6 +775,13 @@ class NativePreviewActivity : FragmentActivity() {
         val session = credentials ?: return
         val organizationId = selectedOrganizationId ?: return
         val userId = benchmarkUserId ?: return
+        val currentRuntime = queryEmbeddingRuntime
+        val benchmarkRuntime = if (currentRuntime == null || currentRuntime.needsRestart) {
+            currentRuntime?.dispose()
+            NativeQueryEmbeddingRuntime(this, BuildConfig.APP_URL).also { queryEmbeddingRuntime = it }
+        } else {
+            currentRuntime
+        }
         benchmarkStopFlag.set(true)
         val stopRequested = AtomicBoolean(false)
         benchmarkStopFlag = stopRequested
@@ -813,12 +820,18 @@ class NativePreviewActivity : FragmentActivity() {
                     )
                 }
                 if (completed < allCases.size) {
-                    val probe = queryEmbeddingRuntime?.benchmarkPreflight()
+                    val probe = benchmarkRuntime.benchmarkPreflight()
                     if (stopRequested.get() || !sameSession()) return@execute
-                    if (probe?.vector == null) {
-                        val code = probe?.failureCode ?: probe?.status ?: "NOT_INITIALIZED"
-                        val browser = probe?.webViewMajor?.let { ", WebView $it" }.orEmpty()
-                        outcome = "Autotest MiniLM échoué ($code$browser). Aucune question juridique envoyée."
+                    if (probe.vector == null) {
+                        val code = probe.failureCode ?: probe.status
+                        val browser = probe.webViewMajor?.let { ", WebView $it" }.orEmpty()
+                        val message = "Autotest MiniLM échoué ($code$browser). Aucune question juridique envoyée."
+                        outcome = message
+                        runOnUiThread {
+                            if (sameSession()) {
+                                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                            }
+                        }
                         return@execute
                     }
                 }
@@ -839,14 +852,14 @@ class NativePreviewActivity : FragmentActivity() {
                     val started = SystemClock.elapsedRealtime()
                     // Use the identical local semantic encoder as normal chat.
                     // Do not mix a client-side lexical fallback into a hybrid campaign.
-                    val embeddingAttempt = queryEmbeddingRuntime?.embedWithDiagnostics(case.question)
+                    val embeddingAttempt = benchmarkRuntime.embedWithDiagnostics(case.question)
                     val benchmarkEmbedding = embeddingAttempt?.vector
                     if (stopRequested.get() || !sameSession()) {
                         outcome = "Arrêt demandé avant l'appel à Juris."
                         break
                     }
-                    if (embeddingAttempt == null || benchmarkEmbedding == null) {
-                        val code = embeddingAttempt?.failureCode ?: embeddingAttempt?.status ?: "NOT_INITIALIZED"
+                    if (benchmarkEmbedding == null) {
+                        val code = embeddingAttempt.failureCode ?: embeddingAttempt.status
                         outcome = "MiniLM indisponible ($code). Campagne interrompue, reprise possible."
                         break
                     }

@@ -188,3 +188,16 @@ def test_android_embedding_page_and_worker_are_packaged_without_render():
     assert 'requested.path != "/static/native-embedding.html"' in runtime
     assert 'settings.allowFileAccess = false' in runtime
     assert 'settings.allowUniversalAccessFromFileURLs = false' in runtime
+
+
+def test_a_failed_native_embedding_runtime_can_be_restarted_before_the_next_benchmark():
+    root = FRONTEND.parent
+    sources = root / "android/app/src/main/java/fr/dikevia/commercial"
+    runtime = (sources / "core/api/NativeQueryEmbeddingRuntime.kt").read_text(encoding="utf-8")
+    activity = (sources / "NativePreviewActivity.kt").read_text(encoding="utf-8")
+    benchmark = activity.split("private fun startBenchmark(", 1)[1].split("private fun stopBenchmark(", 1)[0]
+    assert "needsRestart: Boolean get() = runtimeDisabled || disposed" in runtime
+    assert "currentRuntime == null || currentRuntime.needsRestart" in benchmark
+    assert benchmark.index("currentRuntime?.dispose()") < benchmark.index("benchmarkRuntime.benchmarkPreflight()")
+    assert benchmark.index("if (probe.vector == null)") < benchmark.index("benchmarkStore.createCampaign")
+    assert "Toast.makeText(this, message, Toast.LENGTH_LONG).show()" in benchmark
