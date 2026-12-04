@@ -1,6 +1,11 @@
 name: Dikévia — import officiel LEGI (staging)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/import_dila_legi.py'
+      - '.github/workflows/dila-legi-import-staging.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -39,10 +44,10 @@ jobs:
           python -m pip install -r backend/requirements.txt
           python -m pip install -r backend/requirements-embeddings.txt
       - name: Inspect official archive chain without database writes
-        if: inputs.mode == 'dry-run'
+        if: github.event_name == 'push' || inputs.mode == 'dry-run'
         run: python scripts/import_dila_legi.py --out "${RUNNER_TEMP}/legi-records.json"
       - name: Import and vectorize via dedicated staging ingest role
-        if: inputs.mode == 'apply-staging'
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'apply-staging'
         env:
           LEGAL_CORPUS_INGEST_DATABASE_URL: ${{ secrets.LEGAL_CORPUS_INGEST_DATABASE_URL }}
         run: |
