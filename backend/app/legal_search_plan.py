@@ -1354,10 +1354,24 @@ def merge_ai_and_fallback_research_queries(
     if not fallback:
         return primary[:limit]
 
-    # Semantic planning leads retrieval. Deterministic axes are recall hints,
-    # not gates: reserve at most one focused fallback when capacity permits.
-    reserve_count = 1 if limit > 1 else 0
-    reserved = (fallback[1:2] or fallback[:1]) if reserve_count else []
-    primary_budget = limit - reserve_count
+    # Keep one semantic lead, but never let several model reformulations
+    # consume the entire budget when independent legal axes were identified.
+    # Only actual fallback queries that equal a recognized axis qualify for
+    # extra reservation; do not turn unsearched labels into search queries.
+    if limit == 1:
+        return primary[:1]
+    axis_keys = {_fold(axis) for axis in fallback_axes or [] if isinstance(axis, str)}
+    primary_keys = {_fold(query) for query in primary}
+    distinct_focused = [
+        query for query in fallback[1:] if _fold(query) not in primary_keys
+    ]
+    recognized = [
+        query for query in distinct_focused if _fold(query) in axis_keys
+    ]
+    if len(recognized) >= 2:
+        reserved = recognized[:min(len(recognized), max(1, limit - 2))]
+    else:
+        reserved = (distinct_focused or unique_research_queries(fallback, excluding=primary))[:1]
+    primary_budget = limit - len(reserved)
     ordered = [*primary[:primary_budget], *reserved, *primary[primary_budget:], *fallback[1:], *fallback[:1]]
     return unique_research_queries(ordered)[:limit]
