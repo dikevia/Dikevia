@@ -66,6 +66,15 @@ def test_current_negative_declaration_overrides_prior_working_time():
 def test_part_time_does_not_establish_underlying_post_duration():
     result = qualify_legal_question("Je travaille à temps partiel.")
     assert result["agent_working_time_status"] == "NOT_SPECIFIED"
+    assert result["temps_partiel_declare"] is True
+
+
+def test_qualification_distinguishes_the_user_requests_and_hypotheses():
+    result = qualify_legal_question("C'est quoi une retenue sur paie, comment la contester et quels justificatifs garder ?")
+    assert set(result["aspects_demandes"]) == {"DEFINITION", "RECOURS", "PREUVE"}
+    assert qualify_legal_question("Et si je suis à temps partiel ?")["temps_partiel_declare"] is False
+    result = qualify_legal_question("Que veut dire reclassement et comment l'obtenir ?")
+    assert result["aspects_demandes"] == ["DEFINITION", "DEMARCHE"]
 
 
 def test_current_first_person_post_duration_is_detected():

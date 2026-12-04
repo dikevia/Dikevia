@@ -1,6 +1,14 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+
+## Juris — diagnostic de l’export FPT 15
+
+- Base `7f5e3759`. Sur les onze questions communes avec 14.json, les réponses partielles passent de 1 à 8 et la moyenne Android de 32,82 à 34,53 s. Les douze demandes de 15.json ont exécuté la recherche hybride. Les trois abstentions correspondent à deux indisponibilités de génération et un quota, avec des lacunes documentaires distinctes.
+- Recherche des cycles et soldes horaires recentrée sur les articles exacts. La qualification distingue le temps partiel déclaré de la durée du poste et fournit les aspects explicites de la demande à la génération. Une demande de preuves reçoit une liste de pièces à rassembler quand une source est citée. Le moteur documentaire fournit une restitution exacte sur les cycles et la liste des emplois à partir de textes datés.
+- L’index CGFP est interrogé pendant la recherche Neon. Le choix de consulter PISTE suit toujours le contrôle de couverture du corpus. Les temps de reranking, génération et contradictoire sont chronométrés et le rejeu accepte jusqu’à 100 questions.
+- Neon confirmé à 1 649 versions LEGI. Le rejeu des archives précédemment sélectionnées confirme 105 conflits portant sur l’état ou les dates et sur la filiation ou les références. Aucune preuve n’est promue sur cette base. Le décret 2020-592 reste sans version consolidée vérifiable dans le corpus. [Recette, causes par question et protocole](docs/quality/FPT15_JURIS_2026-12-04.md)
+
 ## Corpus normatif DILA LEGI
 
 - Suivi du 4 décembre depuis `183369e1`. Le sélecteur d'import vérifie le numéro dans le `CONTEXTE/TEXTE` de l'article. Un numéro cité dans un lien vers un autre texte n'identifie plus l'article comme appartenant à l'acte recherché. Les anciens points de reprise sont automatiquement reconstruits. Le rapport d'import liste les numéros attendus sans version retenue.

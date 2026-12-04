@@ -468,6 +468,14 @@ def _focused_procedure_axes(question: str) -> list[tuple[str, ...]]:
     return result
 
 
+def is_working_time_balance_question(question: str) -> bool:
+    """Recognize recorded hour balances without inferring an employment regime."""
+    return bool(re.search(
+        r"\b(?:compteur|solde|credit|debit) (?:d|des) heures?\b(?! (?:syndical\w*|de delegation|de decharge))",
+        _fold(str(question or "")),
+    ))
+
+
 def build_official_search_query(question: str, max_length: int = 500) -> str:
     """Keep the user's wording first, then append one narrowly matched FPT expansion."""
     original = str(question or "").strip()
@@ -484,6 +492,11 @@ def build_official_search_query(question: str, max_length: int = 500) -> str:
     focused = _focused_procedure_axes(original)
     if focused:
         expansion = focused[0][0]
+    elif is_working_time_balance_question(original):
+        expansion = (
+            "cycles de travail décompte solde crédit débit d'heures période de référence report "
+            "délibération règlement du temps de travail décret 2001-623 article 4 décret 2000-815 article 4"
+        )
     elif _is_contractual_evaluation_question(original):
         expansion = (
             "agent contractuel territorial entretien professionnel annuel décret 88-145 "

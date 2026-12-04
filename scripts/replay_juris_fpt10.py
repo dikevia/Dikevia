@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the first ten native FPT cases offline using exports and optional traces.
+"""Replay a native FPT benchmark prefix offline using exports and optional traces.
 
 Raw provider fixtures must contain only public or synthetic evidence. The report
 prints identifiers, stage codes and counts, never claim text or quotations.
@@ -47,6 +47,13 @@ def stage_records(logs: list, request_id: str | None) -> dict:
             result["turn"] = {
                 name: fields[name] for name in ("reason", "retrieval_mode", "elapsed_ms") if name in fields
             }
+        elif "JURIS_STAGE_TIMING " in message or "JURIS_RETRIEVAL_TIMING " in message:
+            phase = fields.get("phase") or fields.get("branch")
+            elapsed = fields.get("elapsed_ms", "")
+            if phase and elapsed.isdecimal():
+                result.setdefault("timing_ms", {}).setdefault(phase, []).append(int(elapsed))
+        elif "JURIS_LITERAL_DOCUMENTARY_ANSWER " in message:
+            result["documentary_fallback_reason"] = fields.get("original_reason")
         elif "JURIS_DOCUMENTARY_STAGE " in message:
             phase = fields.get("phase")
             if phase in {"retrieved", "generation_selected", "transmitted", "cited", "documentary_fallback"}:
@@ -121,12 +128,14 @@ def controlled_replay(fixture: dict) -> dict:
     return checked
 
 
-def report(export, logs=(), fixtures=None) -> dict:
+def report(export, logs=(), fixtures=None, *, limit: int = len(CASE_IDS)) -> dict:
     canonical = records_by_id(questions_from(load_json(str(DATASET))), "questions")
     responses = records_by_id(export, "réponses")
     fixtures = fixtures or {}
     cases = []
-    for case_id in CASE_IDS:
+    if not 1 <= limit <= len(canonical):
+        raise ValueError(f"Le nombre de questions doit être entre 1 et {len(canonical)}.")
+    for case_id in sorted(canonical)[:limit]:
         record = responses.get(case_id)
         if record is None or record.get("question") != canonical[case_id]["question"]:
             raise ValueError(f"{case_id} absent ou différent du référentiel Android.")
@@ -174,12 +183,13 @@ def main() -> None:
     parser.add_argument("export", help="Export JSON Android")
     parser.add_argument("--logs", action="append", default=[], help="JSON Render avec liste logs, ou liste JSON")
     parser.add_argument("--fixtures", help="Objet JSON indexé par ID FPT contenant les captures contrôlées")
+    parser.add_argument("--limit", type=int, default=len(CASE_IDS), help="Nombre de questions à rejouer depuis FPT-001")
     args = parser.parse_args()
     logs = []
     for path in args.logs:
         data = load_json(path)
         logs.extend(data["logs"] if isinstance(data, dict) else data)
-    print(json.dumps(report(load_json(args.export), logs, load_json(args.fixtures) if args.fixtures else None),
+    print(json.dumps(report(load_json(args.export), logs, load_json(args.fixtures) if args.fixtures else None, limit=args.limit),
                      indent=2, ensure_ascii=False))
 
 

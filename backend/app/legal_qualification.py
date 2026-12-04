@@ -165,9 +165,26 @@ def _explicit_working_time_declaration(question: str) -> str | None:
     canonical = {"temps complet" if value == "temps plein" else value for value in matches}
     if not canonical:
         return None
-    if len(canonical) != 1 or "temps partiel" in canonical:
+    if len(canonical) != 1:
         return "duree du poste non confirmee"
     return canonical.pop()
+
+
+def _requested_answer_facets(question: str) -> list[str]:
+    """Identify independent user requests without inferring missing facts."""
+    text = _fold(question)
+    return [
+        facet for facet, pattern in (
+            ("DEFINITION", r"\b(?:c est quoi|qu est ce que|que signifie|definition|que veut dire|ca veut dire quoi)\b"),
+            ("DROIT_OU_OBLIGATION", r"\b(?:ai je le droit|est ce legal|dois je|peut (?:il|elle|on)|puis je|oblig(?:e|ee|ation))\b"),
+            ("MONTANT_OU_CALCUL", r"\b(?:combien (?:d euros|de points)|montant|calcul\w*|decompt\w*)\b"),
+            ("DELAI", r"\b(?:delais?|jusqu a quand|combien de temps|prescri\w*|sous combien de jours)\b"),
+            ("PREUVE", r"\b(?:preuves?|prouv\w*|justificatifs?|comment justifier|quoi garder|que dois je conserver)\b"),
+            ("DEMARCHE", r"\b(?:comment (?:l |la |le |les )?(?:obtenir|demander|faire|declarer|signal\w*)|demarches?|a qui (?:ecrire|m adresser))\b"),
+            ("RECOURS", r"\b(?:recours|contest\w*|saisir|faire appel)\b"),
+        )
+        if re.search(pattern, text)
+    ]
 
 
 _SUBJECTLESS_WORDS = {
@@ -703,6 +720,8 @@ def qualify_legal_question(
         "agent_status": "NOT_SPECIFIED" if hypothetical else status,
         **({"hypothetical_agent_status": status} if hypothetical and status != "NOT_SPECIFIED" else {}),
         "agent_working_time_status": "NOT_SPECIFIED" if hypothetical else agent_working_time_status,
+        "temps_partiel_declare": not hypothetical and working_time == "temps partiel",
+        "aspects_demandes": _requested_answer_facets(current_lines[0] if current_lines else ""),
         "entites_agent_declarees": _declared_agent_entities(current_lines[0] if current_lines else ""),
         "public_service": public_service,
         "employer_document_scope": (

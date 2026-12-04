@@ -258,6 +258,48 @@ async def test_neon_timeout_preserves_batches_from_completed_queries(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_local_snapshot_overlaps_neon_before_optional_piste(monkeypatch):
+    import asyncio
+
+    snapshot_started = asyncio.Event()
+    neon_finished = False
+    loop = asyncio.get_running_loop()
+    calls = []
+
+    def snapshot(*args, **kwargs):
+        loop.call_soon_threadsafe(snapshot_started.set)
+        return {"results": []}
+
+    async def indexed(*args, **kwargs):
+        nonlocal neon_finished
+        await asyncio.wait_for(snapshot_started.wait(), timeout=1)
+        neon_finished = True
+        return []
+
+    async def token(self):
+        calls.append(neon_finished)
+        return "mock"
+
+    async def empty(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(orchestrator, "search_cgfp", snapshot)
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", indexed)
+    monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", True)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
+    monkeypatch.setattr(type(orchestrator.legifrance), "_get_token", token)
+    monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", empty)
+    monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", empty)
+    monkeypatch.setattr(orchestrator.case_law_connector, "search", empty)
+    await orchestrator.LegalOrchestrator().ask(
+        orchestrator.AskRequest(question="Quel cadre pour les cycles de travail communaux ?"),
+        "00000000-0000-0000-0000-000000000001", conn=object(),
+    )
+    assert calls == [True]
+
+
+@pytest.mark.asyncio
 async def test_refinement_queries_add_legal_coverage_without_repeating_completed_lookups(monkeypatch):
     from app.ai_provider import LegalResearchPlan
     from app.schemas import AskRequest

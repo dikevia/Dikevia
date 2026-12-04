@@ -33,6 +33,35 @@ def test_literal_answer_retrieves_complete_verified_article_without_gemini():
     assert "aucune validation humaine" in answer
 
 
+def test_recorded_hour_balance_routes_to_cycle_rules_and_excludes_pension_only():
+    from app.legal_search_plan import build_official_search_query
+    from app.orchestrator import _indexed_research_queries, _semantic_hard_topic_exclusion
+
+    question = "Ma mairie peut-elle effacer le solde d’heures au changement de planning ?"
+    expanded = build_official_search_query(question)
+    assert "2001-623 article 4" in expanded
+    assert "temps non complet" not in expanded
+    assert _indexed_research_queries(question, "FPT", [expanded])[:2] == [
+        "LEGIARTI000043498472", "LEGIARTI000042560147",
+    ]
+    pension = {"source_type": "LEGIFRANCE_API", "article": "L613-5",
+               "text": "Le fonctionnaire nommé à temps non complet est affilié au régime des retraites selon ses heures."}
+    assert _semantic_hard_topic_exclusion(question, pension)
+    assert not _semantic_hard_topic_exclusion(question + " Quel effet sur ma retraite à temps non complet ?", pension)
+    assert not _semantic_hard_topic_exclusion(
+        question, {**pension, "text": "Le règlement fixe les cycles de travail et la clôture du compteur."},
+    )
+
+
+def test_proof_questions_receive_a_distinct_document_checklist_with_cited_evidence():
+    from app.orchestrator import _practical_evidence_note
+
+    assert not _practical_evidence_note(["PREUVE"], [])
+    assert not _practical_evidence_note(["DELAI"], [source()])
+    assert "pointages" in _practical_evidence_note(["PREUVE"], [source()])
+    note = _practical_evidence_note(["PREUVE"], [{"official_number": "85-1250"}])
+    assert "originaux" in note and "pointages" not in note
+
 def test_literal_answer_rejects_bad_scope_private_wrong_article_and_temporal_version():
     for changes in ({"claim_eligible": False}, {"analysis_eligible": False},
                     {"private_test_only": True}, {"article": "9"},

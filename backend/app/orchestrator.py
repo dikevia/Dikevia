@@ -2,6 +2,7 @@ import asyncio
 import json
 import inspect
 from collections import Counter
+from contextlib import contextmanager
 from datetime import date, datetime
 from threading import Lock
 from zoneinfo import ZoneInfo
@@ -41,6 +42,7 @@ from .legal_search_plan import (
     is_public_pay_claim_deadline,
     is_annual_leave_report_question,
     is_medical_council_appeal_question,
+    is_working_time_balance_question,
     select_required_research_axes,
     merge_ai_and_fallback_research_queries,
     unique_research_queries,
@@ -627,6 +629,21 @@ def _save_public_documentary_sources(
         }
         for card in _documentary_source_cards(candidates)
     ]
+
+
+def _practical_evidence_note(aspects: list[str], cited_sources: list[dict]) -> str:
+    if "PREUVE" not in aspects or not cited_sources:
+        return ""
+    notes = [
+        "Notez les dates, les faits et les échanges utiles. Gardez les originaux des documents que vous détenez.",
+    ]
+    if any(source.get("official_number") in {"2002-60", "2001-623", "91-875"} for source in cited_sources):
+        notes.append(
+            "Rassemblez vos plannings, pointages ou relevés d'heures et les messages du responsable, "
+            "s'il en existe. Pour une demande orale, notez qui l'a faite, quand et quelles heures ont été effectuées. "
+            "Vous pouvez demander aux RH la copie du décompte retenu."
+        )
+    return "\n\nPièces à rassembler pour faire vérifier la situation\n" + "\n".join(f"• {note}" for note in notes)
 
 
 def _temporal_reservation_messages(sources: list[dict]) -> list[str]:
@@ -1563,6 +1580,18 @@ def _semantic_hard_topic_exclusion(
         for key in ("title", "article", "article_id", "article_number", "text", "full_text", "excerpt")
     )
     source_topics = _matched_topic_families(source_text[:500_000])
+    # A recorded balance is a question about the counting period and its
+    # rules. An article about pension affiliation or integration into a cadre
+    # does not answer that question merely because it mentions hours worked.
+    # Keep these sources when a compound question actually raises their topic.
+    if (
+        is_working_time_balance_question(question)
+        and not (question_topics - {"WORKING_TIME"})
+        and "NON_COMPLETE_TIME" in source_topics
+        and not re.search(r"\b(?:cycles? de travail|compteur|solde d heures|annualisation)\b", _fold(source_text))
+        and re.search(r"\b(?:retraites?|affilie|cadres? d emplois)\b", _fold(source_text))
+    ):
+        return True
     # NBI is a distinct pay mechanism: generic remuneration provisions and
     # documents for national police/gendarmerie cannot ground an FPT NBI answer.
     if "NBI" in question_topics:
@@ -2422,6 +2451,19 @@ class LegalOrchestrator:
             )
             stage_started_at = now
 
+        @contextmanager
+        def measure_stage(phase: str):
+            started = time.perf_counter()
+            try:
+                yield
+            finally:
+                now = time.perf_counter()
+                logger.warning(
+                    "JURIS_STAGE_TIMING request_id=%s phase=%s elapsed_ms=%d cumulative_ms=%d",
+                    request_id, phase, round((now - started) * 1000),
+                    round((now - pipeline_started_at) * 1000),
+                )
+
         def log_retrieval_time(branch: str, started_at: float) -> None:
             logger.warning(
                 "JURIS_RETRIEVAL_TIMING request_id=%s branch=%s elapsed_ms=%d",
@@ -3273,54 +3315,44 @@ class LegalOrchestrator:
             finally:
                 log_retrieval_time("neon_index", neon_started_at)
 
-        async def discover_and_verify_official_sources():
-            async with asyncio.TaskGroup() as group:
-                snapshot_task = group.create_task(search_cgfp_index())
-                official = await search_official_pillars_with_deadline(snapshot_task=snapshot_task)
-            found, cgfp_issue = snapshot_task.result()
-            cgfp_partial_issue = found.get("partial_issue") if isinstance(found, dict) else None
-            return found, cgfp_issue, cgfp_partial_issue, official
-
-        # Corpus-first: finish bounded local retrieval before deciding whether
-        # live official lookup is necessary. A failed/partial local search never
-        # suppresses PISTE. Historical and individual cases retain live checks.
-        stored_search_failed = await bounded_initial_index_search()
-        if private_bip_cards is not None:
-            private_bip_cards.extend(_private_bip_cards(
+        # CGFP snapshot discovery is a local read independent of the Neon
+        # connection. Run them together; PISTE still waits for the corpus
+        # coverage decision and still sees any additional snapshot leads.
+        async with asyncio.TaskGroup() as group:
+            snapshot_task = group.create_task(search_cgfp_index())
+            stored_search_failed = await bounded_initial_index_search()
+            if private_bip_cards is not None:
+                private_bip_cards.extend(_private_bip_cards(
+                    stored_by_query, research_axes or research_queries, request.public_service,
+                    authorized=getattr(conn, '_include_private_cig', False) is True,
+                ))
+            bip_article_leads, bip_regulatory_leads = _corpus_reference_leads(
                 stored_by_query, research_axes or research_queries, request.public_service,
-                authorized=getattr(conn, '_include_private_cig', False) is True,
-            ))
-        bip_article_leads, bip_regulatory_leads = _corpus_reference_leads(
-            stored_by_query, research_axes or research_queries, request.public_service,
-            private_cards=private_bip_cards or (),
-        )
-        logger.info("JURIS_CORPUS_REFERENCE_LEADS request_id=%s articles=%d instruments=%d", request_id, len(bip_article_leads), len(bip_regulatory_leads))
-        # Private PDF content must never enter planning, synthesis or claim validation.
-        stored_by_query[:] = [[item for item in batch if not _is_private_test_source(item)] for batch in stored_by_query]
-        skip_live = (
-            not stored_search_failed
-            and not _uncovered_regulatory_leads(stored_by_query, bip_regulatory_leads, request.public_service)
-            and parsed_date is None
-            and not period_start and not period_end
-            and question_intent != "PERSONAL_CASE"
-            and _is_simple_definition_question(current_question)
-            and not re.search(r"jurisprudence|arrêt|décision|article\s+[LDR]\s*\d", current_question, re.I)
-            and _local_normative_coverage(
-                stored_by_query, research_axes or research_queries, request.public_service,
+                private_cards=private_bip_cards or (),
             )
-        )
-        if skip_live:
-            found_local, issue_local = await search_cgfp_index()
-            partial_local = found_local.get("partial_issue") if isinstance(found_local, dict) else None
-            official_discovery = (
-                found_local, issue_local, partial_local,
-                ([], [], [], None, None, None, None, []),
+            logger.info("JURIS_CORPUS_REFERENCE_LEADS request_id=%s articles=%d instruments=%d", request_id, len(bip_article_leads), len(bip_regulatory_leads))
+            # Private PDF content must never enter planning, synthesis or claim validation.
+            stored_by_query[:] = [[item for item in batch if not _is_private_test_source(item)] for batch in stored_by_query]
+            skip_live = (
+                not stored_search_failed
+                and not _uncovered_regulatory_leads(stored_by_query, bip_regulatory_leads, request.public_service)
+                and parsed_date is None
+                and not period_start and not period_end
+                and question_intent != "PERSONAL_CASE"
+                and _is_simple_definition_question(current_question)
+                and not re.search(r"jurisprudence|arrêt|décision|article\s+[LDR]\s*\d", current_question, re.I)
+                and _local_normative_coverage(
+                    stored_by_query, research_axes or research_queries, request.public_service,
+                )
             )
-            logger.info("JURIS_CORPUS_FIRST_PISTE_SKIPPED request_id=%s", request_id)
-        else:
-            logger.info("JURIS_CORPUS_FIRST_PISTE_COMPLEMENT request_id=%s", request_id)
-            official_discovery = await discover_and_verify_official_sources()
-        found, cgfp_issue, cgfp_partial_issue, official_result = official_discovery
+            if skip_live:
+                official_result = ([], [], [], None, None, None, None, [])
+                logger.info("JURIS_CORPUS_FIRST_PISTE_SKIPPED request_id=%s", request_id)
+            else:
+                logger.info("JURIS_CORPUS_FIRST_PISTE_COMPLEMENT request_id=%s", request_id)
+                official_result = await search_official_pillars_with_deadline(snapshot_task=snapshot_task)
+        found, cgfp_issue = snapshot_task.result()
+        cgfp_partial_issue = found.get("partial_issue") if isinstance(found, dict) else None
         (
             live_sources, regulatory_sources, case_law_sources,
             live_issue, regulatory_issue, case_law_issue, temporal_issue, search_warnings,
@@ -4468,23 +4500,24 @@ class LegalOrchestrator:
                     # Deterministic reranking happens only after all admissibility,
                     # temporal, citation-integrity and FPT-scope filters. It changes
                     # evidence order, never source eligibility or legal authority.
-                    base_ai_sources = rerank_legal_evidence_sources(
-                        base_ai_sources,
-                        question=contextual_question,
-                        research_axes=research_queries,
-                    )
-                    # Optional local cross-encoder: scores question/document pairs
-                    # on CPU. It only changes order; deterministic eligibility,
-                    # temporal and citation-integrity gates remain authoritative.
-                    if should_run_cross_encoder(
-                        globally_enabled=settings.legal_cross_encoder_enabled,
-                        founder_entitled=founder_cross_encoder_access,
-                    ):
-                        base_ai_sources = await _bounded_cross_encoder_rerank(
+                    with measure_stage("reranking"):
+                        base_ai_sources = rerank_legal_evidence_sources(
                             base_ai_sources,
                             question=contextual_question,
-                            budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
+                            research_axes=research_queries,
                         )
+                        # Optional local cross-encoder: scores question/document pairs
+                        # on CPU. It only changes order; deterministic eligibility,
+                        # temporal and citation-integrity gates remain authoritative.
+                        if should_run_cross_encoder(
+                            globally_enabled=settings.legal_cross_encoder_enabled,
+                            founder_entitled=founder_cross_encoder_access,
+                        ):
+                            base_ai_sources = await _bounded_cross_encoder_rerank(
+                                base_ai_sources,
+                                question=contextual_question,
+                                budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
+                            )
                     personal_context_sources = [
                         source for source in personal_sources
                         if allow_local_documents
@@ -4511,22 +4544,23 @@ class LegalOrchestrator:
                             "source_count=%d remaining_budget_ms=%d",
                             request_id, len(ai_sources), round(generation_budget * 1000),
                         )
-                        ai_result = await asyncio.wait_for(
-                            analyze_question(
-                                question=contextual_question,
-                                employer=_effective_employer_for_versant(request.public_service, conversation_employer),
-                                facts_date=effective_date.isoformat(),
-                                facts_period=temporal_context,
-                                sources=ai_sources,
-                                conversation_history=provider_history,
-                                legal_context=legal_context,
-                                allow_local_documents=allow_local_documents,
-                                require_claim_evidence=True,
-                            ),
-                            # A single slow provider cannot consume the full
-                            # request; a conservative documentary response remains.
-                            timeout=generation_budget,
-                        )
+                        with measure_stage("answer_generation"):
+                            ai_result = await asyncio.wait_for(
+                                analyze_question(
+                                    question=contextual_question,
+                                    employer=_effective_employer_for_versant(request.public_service, conversation_employer),
+                                    facts_date=effective_date.isoformat(),
+                                    facts_period=temporal_context,
+                                    sources=ai_sources,
+                                    conversation_history=provider_history,
+                                    legal_context=legal_context,
+                                    allow_local_documents=allow_local_documents,
+                                    require_claim_evidence=True,
+                                ),
+                                # A single slow provider cannot consume the full
+                                # request; a conservative documentary response remains.
+                                timeout=generation_budget,
+                            )
                         if isinstance(ai_result, AIAnalysisResult):
                             raw_ai_content = ai_result.content
                             if ai_result.reported_model and observed_answer_models is not None:
@@ -4688,20 +4722,21 @@ class LegalOrchestrator:
                                 "remaining_budget_ms=%d",
                                 request_id, round(entailment_budget * 1000),
                             )
-                            entailment_validation = await asyncio.wait_for(
-                                verify_claim_entailment(
-                                    question=contextual_question,
-                                    claims=claims_to_verify, sources=ai_sources,
-                                    public_service=request.public_service,
-                                    allow_local_documents=allow_local_documents,
-                                    facts_period=temporal_context,
-                                    **_provider_usage_kwargs(verify_claim_entailment, ai_usage_events),
-                                    **_entailment_model_kwargs(verify_claim_entailment, provider_result),
-                                ),
-                                # Keep sufficient time to validate, render and
-                                # persist the fallback when the checker is slow.
-                                timeout=entailment_budget,
-                            )
+                            with measure_stage("claim_entailment"):
+                                entailment_validation = await asyncio.wait_for(
+                                    verify_claim_entailment(
+                                        question=contextual_question,
+                                        claims=claims_to_verify, sources=ai_sources,
+                                        public_service=request.public_service,
+                                        allow_local_documents=allow_local_documents,
+                                        facts_period=temporal_context,
+                                        **_provider_usage_kwargs(verify_claim_entailment, ai_usage_events),
+                                        **_entailment_model_kwargs(verify_claim_entailment, provider_result),
+                                    ),
+                                    # Keep sufficient time to validate, render and
+                                    # persist the fallback when the checker is slow.
+                                    timeout=entailment_budget,
+                                )
                             supported_indices = entailment_validation.get("supported_claim_indices", [])
                             logger.warning(
                                 "JURIS_CLAIM_ENTAILMENT request_id=%s checked=%d supported=%d",
@@ -4885,7 +4920,8 @@ class LegalOrchestrator:
                 verification_status="PARTIELLEMENT_VERIFIE",
                 diagnostic_reason="VERIFIED_LITERAL_DOCUMENTARY",
                 deadline_exceeded=deadline_exceeded,
-                answer=answer + _approved_local_documentary_section(sources),
+                answer=answer + _practical_evidence_note(legal_context.get("aspects_demandes", []), literal_sources)
+                + _approved_local_documentary_section(sources),
                 sources=_merge_approved_local_cards(literal_sources, local_cards),
                 missing_information=missing,
                 ai_usage=ai_usage,
@@ -4896,16 +4932,8 @@ class LegalOrchestrator:
             missing.append("La délibération de la collectivité et le dispositif local de compensation restent à vérifier.")
 
         if ai_answer:
-            # Conseils pratiques ajoutés après validation des affirmations juridiques :
-            # ils ne sont pas présentés comme des règles de droit ni soumis au contrôle de citation.
-            if any(source.get("ihts_relevant") is True for source in ai_sources):
-                ai_answer += (
-                    "\n\nDémarches utiles :"
-                    "\n• Conservez le relevé des heures réellement effectuées et les éléments montrant qu'elles ont été demandées ou validées."
-                    "\n• Demandez à votre service RH quel dispositif de compensation s'applique (indemnisation ou repos) et quelle délibération locale le prévoit."
-                    "\n• Si la réponse ne correspond pas aux textes ou aux pièces de votre situation, faites examiner le dossier par un référent juridique ou un représentant syndical."
-                )
             cited_sources_for_status = _sources_cited_in_answer(ai_answer, claim_sources)
+            ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
             answer = ai_answer + "\n\n---\n" + _build_answer_status_note(cited_sources_for_status)
             answer = _append_temporal_reservations_to_answer(answer, missing)
         else:

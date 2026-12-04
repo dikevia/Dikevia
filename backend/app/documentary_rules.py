@@ -2,6 +2,8 @@
 import re
 import unicodedata
 
+from .legal_search_plan import is_working_time_balance_question
+
 
 def _fold(value: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", "".join(
@@ -32,6 +34,12 @@ _PRESCRIPTION = ("prescription des créances publiques", "68-1250", "1", "LEGIAR
                  ("quatre ans", "premier jour"))
 _PART_TIME = ("IHTS des fonctionnaires à temps partiel", "2004-777", "7", "LEGIARTI000006401560",
               ("temps partiel", "indemnites horaires pour travaux supplementaires"))
+_TERRITORIAL_CYCLE = ("mise en place des cycles de travail", "2001-623", "4", "LEGIARTI000043498472",
+                      ("organe deliberant", "cycles de travail"))
+_CYCLE_ACCOUNTING = ("décompte des heures dans un cycle de travail", "2000-815", "4", "LEGIARTI000042560147",
+                     ("cycle de travail", "decompte"))
+_TERRITORIAL_IHTS_JOBS = ("emplois ouvrant droit aux IHTS", "91-875", "2", "LEGIARTI000054242308",
+                         ("organe competent", "liste des emplois", "heures supplementaires"))
 
 _LODA_IDS = {
     "2002-60": "LEGITEXT000005632103",
@@ -45,6 +53,8 @@ def documentary_rule_context(leads: list[tuple]) -> list[str]:
     notes = []
     if numbers & {"2002-60", "2004-777"}:
         notes.append("Pour les heures supplémentaires, vérifier le statut, les fonctions, le cycle de travail, la délibération locale et les éventuelles règles particulières. Demandez aux RH le dispositif de compensation applicable et conservez les relevés horaires et les demandes du responsable.")
+    if "2001-623" in numbers:
+        notes.append("Demandez aux RH la délibération ou le règlement du cycle de travail, et comparez vos relevés avant et après la clôture du compteur. Ces dispositions nationales ne déterminent pas, à elles seules, le sort d'un solde individuel.")
     if "85-1250" in numbers:
         notes.append("Vérifiez votre statut, les dates demandées, la décision de l'autorité territoriale et les règles locales. Demandez les motifs du refus et conservez votre demande écrite.")
     if "2006-780" in numbers:
@@ -60,6 +70,10 @@ def documentary_rule_leads(question: str, public_service: str) -> list[tuple]:
     q = _fold(question)
     overtime = bool(re.search(r"\b(?:heures? supplementaires?|heures? sup|ihts|travaux supplementaires)\b", q))
     selected = []
+    if is_working_time_balance_question(question):
+        selected.extend((_TERRITORIAL_CYCLE, _CYCLE_ACCOUNTING))
+    elif overtime and re.search(r"\b(?:deliberation|organe deliberant|cycles? de travail)\b", q):
+        selected.extend((_TERRITORIAL_CYCLE, _TERRITORIAL_IHTS_JOBS))
     if re.search(r"\b(?:nbi|nouvelle bonification indiciaire)\b", q) and re.search(r"\b(?:qpv|quartiers? prioritaires?|zones? sensibles?)\b", q):
         selected.append(_QPV)
     if re.search(r"\bconges? annuels?\b", q) and re.search(r"\b(?:refus\w*|impos\w*|calendrier|dates|choix|periode)\b", q) and not re.search(r"\b(?:report|maternite|maladie|indemnisation|cet)\b", q):

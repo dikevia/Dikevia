@@ -102,3 +102,18 @@ def test_replay_preserves_bounded_embedding_diagnostics(replay):
         "status": "ENCODED", "encoding_ms": 180, "readiness_ms": 5120, "page_attempts": 2,
         "failure_code": "CSP_BLOCKED", "webview_major": 129,
     }
+
+
+def test_extended_replay_counts_fallback_reason_and_stage_timing(replay):
+    questions = json.loads(replay.DATASET.read_text(encoding="utf-8"))["cases"][:12]
+    request = "11111111-2222-4333-8444-555555555555"
+    questions[11]["request_id"] = request
+    logs = [
+        f"JURIS_RETRIEVAL_TIMING request_id={request} branch=neon_index elapsed_ms=120",
+        f"JURIS_STAGE_TIMING request_id={request} phase=answer_generation elapsed_ms=410 cumulative_ms=800",
+        f"JURIS_LITERAL_DOCUMENTARY_ANSWER request_id={request} original_reason=ANSWER_GENERATION_QUOTA articles=1",
+    ]
+    assert replay.report(questions, logs, limit=12)["cases"][-1]["trace"] == {
+        "timing_ms": {"neon_index": [120], "answer_generation": [410]},
+        "documentary_fallback_reason": "ANSWER_GENERATION_QUOTA",
+    }
