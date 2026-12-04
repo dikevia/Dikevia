@@ -165,7 +165,9 @@ def test_cst_questions_are_not_misrouted_as_union_rights_questions():
         "Le comité social territorial doit-il être consulté avant une réorganisation ?"
     )
     joined = " ".join(queries).casefold()
-    assert "décret 2021-571" in joined
+    assert "cgfp livre ii titre v" in joined
+    assert "r253-7" in joined
+    assert "décret 2021-571" not in joined
     assert "droit syndical" not in joined
     assert "autorisations speciales absence syndicale" not in joined
 
