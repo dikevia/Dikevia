@@ -38,3 +38,14 @@ def test_tight_budget_does_not_replace_mandatory_axis_evidence_with_guide():
     second = {"source_id": "b", "claim_eligible": True, "research_axis_matches": ["b"]}
     guide = {"source_id": "guide", "claim_eligible": False, "reference_role": "NON_NORMATIVE_CONTEXT_ONLY"}
     assert _bound_generation_sources([first, second, guide], ["a", "b"], limit=2) == [first, second]
+
+
+def test_generation_prefers_admissible_multi_axis_source_in_tight_budget():
+    sources = [
+        {"source_id": "first", "claim_eligible": True, "research_axis_matches": ["a"]},
+        {"source_id": "second", "claim_eligible": True, "research_axis_matches": ["b"]},
+        {"source_id": "context", "claim_eligible": False, "research_axis_matches": ["a", "b", "c"]},
+        {"source_id": "combined", "claim_eligible": True, "research_axis_matches": ["a", "c"]},
+    ]
+    chosen = _bound_generation_sources(sources, ["a", "b", "c"], limit=2)
+    assert [source["source_id"] for source in chosen] == ["second", "combined"]
