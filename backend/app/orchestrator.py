@@ -38,6 +38,8 @@ from .legal_search_plan import (
     build_official_search_queries,
     build_official_research_axes,
     is_public_pay_claim_deadline,
+    is_annual_leave_report_question,
+    is_medical_council_appeal_question,
     select_required_research_axes,
     merge_ai_and_fallback_research_queries,
     unique_research_queries,
@@ -968,6 +970,14 @@ def _build_targeted_regulatory_queries(
     if public_service != "FPT":
         return list(dict.fromkeys(queries))
 
+    if is_annual_leave_report_question(question):
+        queries.append("décret n° 85-1250 du 26 novembre 1985 articles 5-1 et 5-2 report indemnisation congés annuels santé maternité responsabilités parentales familiales")
+    if is_medical_council_appeal_question(question):
+        queries.extend([
+            "décret n° 87-602 du 30 juillet 1987 article 8 conseil médical supérieur contestation avis fonctionnaire territorial",
+            "décret n° 86-442 du 14 mars 1986 article 17 contestation avis conseil médical supérieur conditions délai exceptions",
+        ])
+
     if is_public_pay_claim_deadline(question.splitlines()[0] if question else ""):
         queries.append(PUBLIC_PAY_CLAIM_LAW_QUERY)
 
@@ -1463,6 +1473,15 @@ def _semantic_hard_topic_exclusion(
     question: str, source: dict, target_versant: str = "FPT",
 ) -> bool:
     """Prevent a model relevance verdict from crossing explicit legal-mechanism boundaries."""
+    # A CET entitlement is not a right to carry over annual leave after a
+    # statutory absence. Reject the exclusive CET instrument for this narrowly
+    # identified request, not documents that compare both mechanisms.
+    if str(target_versant).upper() == "FPT" and is_annual_leave_report_question(question):
+        title = _fold(str(source.get("title") or ""))
+        if str(source.get("official_number") or "") == "2004-878" or (
+            title.startswith("decret") and "2004 878" in title
+        ):
+            return True
     question_topics = _matched_topic_families(str(question or ""))
     source_text = " ".join(
         str(source.get(key) or "")
@@ -1675,6 +1694,9 @@ async def apply_semantic_source_relevance(
             source["research_axis_relevant"] = _source_relevant_for_target(
                 research_axes, source, target_versant,
             )
+        if _semantic_hard_topic_exclusion(question, source, target_versant=target_versant):
+            source["research_axis_relevant"] = False
+            source["semantic_relevance"] = "BLOCKED_BY_TOPIC_GUARD"
     timeout = JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS
     if remaining_budget is not None:
         timeout = min(timeout, remaining_budget)

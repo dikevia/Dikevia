@@ -437,6 +437,37 @@ def _is_therapeutic_part_time_question(question: str) -> bool:
     )
 
 
+def is_annual_leave_report_question(question: str) -> bool:
+    folded = _fold(str(question or ""))
+    explicit_cet = "compte epargne temps" in folded or bool(re.search(r"\bCET\b", question or ""))
+    return (
+        not explicit_cet
+        and bool(re.search(r"\b(?:report\w*|non pris\w*|non consomm\w*|reliquat)\b", folded))
+        and bool(re.search(r"\bconges?\b", folded))
+        and bool(re.search(r"\b(?:annuels?|maternite|paternite|parental\w*|familial\w*|maladie|sante)\b", folded))
+    )
+
+
+def is_medical_council_appeal_question(question: str) -> bool:
+    folded = _fold(str(question or ""))
+    return "conseil medical" in folded and bool(re.search(r"\b(?:contest\w*|recours|reexamen|appel)\b", folded))
+
+
+def _focused_procedure_axes(question: str) -> list[tuple[str, ...]]:
+    result = []
+    if is_annual_leave_report_question(question):
+        result.append((
+            "décret 85-1250 articles 5-1 et 5-2 congés annuels report congé santé maternité responsabilités parentales familiales fonction publique territoriale",
+            "fonction publique territoriale refus report congés annuels décision autorité territoriale recours administratif délai",
+        ))
+    if is_medical_council_appeal_question(question):
+        result.append((
+            "décret 87-602 article 8 conseil médical fonctionnaire territorial contestation avis formation restreinte conseil médical supérieur",
+            "décret 86-442 article 17 conseil médical supérieur contestation avis délai exceptions renvoi décret 87-602",
+        ))
+    return result
+
+
 def build_official_search_query(question: str, max_length: int = 500) -> str:
     """Keep the user's wording first, then append one narrowly matched FPT expansion."""
     original = str(question or "").strip()
@@ -450,7 +481,10 @@ def build_official_search_query(question: str, max_length: int = 500) -> str:
     if _ARTICLE_REFERENCE.search(current_turn) and _DIRECT_ARTICLE_LOOKUP.search(current_turn_folded):
         return original[:max_length]
 
-    if _is_contractual_evaluation_question(original):
+    focused = _focused_procedure_axes(original)
+    if focused:
+        expansion = focused[0][0]
+    elif _is_contractual_evaluation_question(original):
         expansion = (
             "agent contractuel territorial entretien professionnel annuel décret 88-145 "
             "article 1-3 emploi permanent CDI CDD supérieur à un an contrat de projet "
@@ -904,7 +938,8 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
     if _ARTICLE_REFERENCE.search(current_turn) and _DIRECT_ARTICLE_LOOKUP.search(_fold(current_turn)):
         return queries
     folded = _fold(original)
-    matched_axes = []
+    focused = _focused_procedure_axes(original)
+    matched_axes = list(focused)
     contract_triggers, contract_axes = next(
         (triggers, axes)
         for triggers, axes in _TOPIC_RESEARCH_AXES
@@ -940,6 +975,10 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
     )
     union_assistance_convocation = _is_union_assistance_convocation_question(original)
     for triggers, axes in _TOPIC_RESEARCH_AXES:
+        if is_annual_leave_report_question(original) and "conges annuels" in triggers:
+            continue
+        if is_medical_council_appeal_question(original) and "conseil medical" in triggers and not therapeutic_part_time_present:
+            continue
         if union_assistance_convocation and "CGFP livre II droit syndical" in axes[0]:
             continue
         # A personal-convenience availability request has its own implementing
@@ -1198,10 +1237,15 @@ def build_official_research_axes(question: str) -> list[str]:
         _contains_trigger(folded, marker)
         for marker in medico_social_ihts_markers
     )
-    axes_found = []
+    focused = _focused_procedure_axes(original)
+    axes_found = [axes[0] for axes in focused]
     therapeutic_part_time_present = _is_therapeutic_part_time_question(original)
     union_assistance_convocation = _is_union_assistance_convocation_question(original)
     for triggers, axes in _TOPIC_RESEARCH_AXES:
+        if is_annual_leave_report_question(original) and "conges annuels" in triggers:
+            continue
+        if is_medical_council_appeal_question(original) and "conseil medical" in triggers and not therapeutic_part_time_present:
+            continue
         if union_assistance_convocation and "CGFP livre II droit syndical" in axes[0]:
             continue
         if therapeutic_part_time_present and "temps partiel heures supplémentaires IHTS" in axes[0]:
@@ -1248,7 +1292,7 @@ def build_official_research_axes(question: str) -> list[str]:
             "IHTS FPT : vérifier l'équivalence exacte du cadre médico-social ou médico-technique "
             "et l'éventuel contingent mensuel spécifique avant d'appliquer le plafond général"
         )
-    return list(dict.fromkeys(axes_found)) if len(axes_found) > 1 else []
+    return list(dict.fromkeys(axes_found)) if focused or len(axes_found) > 1 else []
 
 
 def select_required_research_axes(deterministic_axes: list[str] | None) -> list[str]:
