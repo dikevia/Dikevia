@@ -861,3 +861,23 @@ def test_public_debt_prescription_requires_official_identity_and_territorial_tex
         {**source, "full_text": "Sont prescrites les seules créances détenues contre l'État."},
     ):
         assert not classify_public_service_scope(changed, target_versant="FPT").get("claim_eligible", False)
+
+
+def test_public_debt_interruption_requires_exact_verified_stored_article():
+    source = {
+        "source_type": "LEGIFRANCE_LEGI", "source_version_id": "LEGIARTI000006528554",
+        "source_key": "DILA_LEGI_OPEN_DATA", "source_registry_status": "VERIFIED",
+        "source_full_text_ingestion_allowed": True, "document_kind": "LAW", "official_source": True,
+        "content_kind": "FULL_TEXT", "version_status": "IN_FORCE",
+        "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
+        "citation_integrity": {"valid": True, "text_hash_verified": True,
+                               "dila_legi_provenance_verified": True,
+                               "verification_scope": "SOURCE_ID_AND_STORED_VERSION"},
+        "official_number": "68-1250", "article": "2",
+        "title": "Loi n° 68-1250 du 31 décembre 1968 — article 2",
+        "full_text": "La prescription est interrompue par une demande de paiement.",
+    }
+    assert classify_public_service_scope(source, target_versant="FPT")["claim_eligible"]
+    for modified in ({"source_version_id": "LEGIARTI000000000001"}, {"temporal_status": "TEMPORAL_SCOPE_INCOMPLETE"},
+                     {"citation_integrity": {"valid": True}}, {"article": "3"}):
+        assert not classify_public_service_scope({**source, **modified}, target_versant="FPT").get("claim_eligible", False)

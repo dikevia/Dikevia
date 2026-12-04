@@ -72,7 +72,7 @@ def test_literal_answer_rejects_bad_scope_private_wrong_article_and_temporal_ver
 
 def test_sunday_routes_to_article_eight_not_nine():
     leads = documentary_rule_leads("Les heures supplémentaires effectuées un dimanche sont-elles compensées différemment ?", "FPT")
-    assert len(leads) == 1 and leads[0][2] == "8"
+    assert [lead[2] for lead in leads] == ["8", "3"]
     assert exact_documentary_rule_passage(source(), leads[0]) is None
 
 
@@ -121,7 +121,9 @@ def test_other_statutory_topics_use_distinct_exact_rules():
     ]
     for question, number in cases:
         assert number in {lead[1] for lead in documentary_rule_leads(question, "FPT")}
-    assert not documentary_rule_leads("Report de congés annuels après maladie", "FPT")
+    assert [lead[2] for lead in documentary_rule_leads("Report de congés annuels après maladie", "FPT")] == ["5-1"]
+    assert not documentary_rule_leads("Indemnisation des congés non pris après maladie", "FPT")
+    assert [lead[2] for lead in documentary_rule_leads("Puis-je réclamer une prime impayée depuis trois ans ?", "FPT")] == ["1", "2"]
 
 
 def test_literal_answer_never_uses_another_requested_date():

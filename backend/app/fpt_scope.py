@@ -448,8 +448,18 @@ def classify_public_service_scope(
         and source.get("document_kind") == "LAW"
         and _fold(str(source.get("official_number") or "")) == "68 1250"
         and re.match(r"^loi (?:n )?68 1250\b", title_folded)
-        and "sont prescrites au profit de l etat des departements et des communes"
-        in _fold(str(source.get("full_text") or text)[:12000])
+        and (
+            "sont prescrites au profit de l etat des departements et des communes"
+            in _fold(str(source.get("full_text") or text)[:12000])
+            or (
+                # The exact official article 2 governs interruption of the
+                # same prescription whose territorial ambit is set by article 1.
+                stored_normative_version
+                and source.get("source_version_id") == "LEGIARTI000006528554"
+                and article_ref == "2"
+                and _fold(str(source.get("full_text") or text)).startswith("la prescription est interrompue")
+            )
+        )
     ):
         return {
             "scope": "FPT",

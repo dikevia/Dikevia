@@ -2,7 +2,11 @@
 import re
 import unicodedata
 
-from .legal_search_plan import is_working_time_balance_question
+from .legal_search_plan import (
+    is_annual_leave_report_question,
+    is_public_pay_claim_deadline,
+    is_working_time_balance_question,
+)
 
 
 def _fold(value: str) -> str:
@@ -28,10 +32,14 @@ _RULES = (
 # anchors are relevance checks, never substitute text or eligibility rules.
 _LEAVE = ("calendrier des congés annuels", "85-1250", "3", "LEGIARTI000006369520",
           ("calendrier des conges", "interet du service"))
+_LEAVE_CARRYOVER = ("report des congés annuels", "85-1250", "5-1", "LEGIARTI000054670012",
+                    ("quinze mois", "quatre premieres semaines", "date de reprise", "date certaine"))
 _QPV = ("conditions de la NBI en QPV", "2006-780", "1", "LEGIARTI000050864932",
         ("quartiers prioritaires", "fonctions mentionnees en annexe"))
 _PRESCRIPTION = ("prescription des créances publiques", "68-1250", "1", "LEGIARTI000006528553",
                  ("quatre ans", "premier jour"))
+_PRESCRIPTION_INTERRUPTION = ("interruption de la prescription", "68-1250", "2", "LEGIARTI000006528554",
+                              ("demande de paiement", "recours", "nouveau delai de quatre ans"))
 _PART_TIME = ("IHTS des fonctionnaires à temps partiel", "2004-777", "7", "LEGIARTI000006401560",
               ("temps partiel", "indemnites horaires pour travaux supplementaires"))
 _TERRITORIAL_CYCLE = ("mise en place des cycles de travail", "2001-623", "4", "LEGIARTI000043498472",
@@ -55,8 +63,10 @@ def documentary_rule_context(leads: list[tuple]) -> list[str]:
         notes.append("Pour les heures supplémentaires, vérifier le statut, les fonctions, le cycle de travail, la délibération locale et les éventuelles règles particulières. Demandez aux RH le dispositif de compensation applicable et conservez les relevés horaires et les demandes du responsable.")
     if "2001-623" in numbers:
         notes.append("Demandez aux RH la délibération ou le règlement du cycle de travail, et comparez vos relevés avant et après la clôture du compteur. Ces dispositions nationales ne déterminent pas, à elles seules, le sort d'un solde individuel.")
-    if "85-1250" in numbers:
+    if _LEAVE in leads:
         notes.append("Vérifiez votre statut, les dates demandées, la décision de l'autorité territoriale et les règles locales. Demandez les motifs du refus et conservez votre demande écrite.")
+    if _LEAVE_CARRYOVER in leads:
+        notes.append("Pour faire vérifier le report, rassemblez votre solde de congés par année, la date de reprise et l'information des RH sur le nombre de jours et la date limite.")
     if "2006-780" in numbers:
         notes.append("Vérifiez les fonctions réellement exercées dans l'annexe du décret, le statut, la localisation du service et les conditions propres aux établissements scolaires. Demandez aux RH l'examen de votre situation et, le cas échéant, l'attribution et la régularisation de la NBI. Le nombre de points n'est pas établi par le seul article 1.")
     if "68-1250" in numbers:
@@ -76,10 +86,16 @@ def documentary_rule_leads(question: str, public_service: str) -> list[tuple]:
         selected.extend((_TERRITORIAL_CYCLE, _TERRITORIAL_IHTS_JOBS))
     if re.search(r"\b(?:nbi|nouvelle bonification indiciaire)\b", q) and re.search(r"\b(?:qpv|quartiers? prioritaires?|zones? sensibles?)\b", q):
         selected.append(_QPV)
-    if re.search(r"\bconges? annuels?\b", q) and re.search(r"\b(?:refus\w*|impos\w*|calendrier|dates|choix|periode)\b", q) and not re.search(r"\b(?:report|maternite|maladie|indemnisation|cet)\b", q):
+    if is_annual_leave_report_question(question) and "indemnisation" not in q:
+        selected.append(_LEAVE_CARRYOVER)
+    elif re.search(r"\bconges? annuels?\b", q) and re.search(r"\b(?:refus\w*|impos\w*|calendrier|dates|choix|periode)\b", q) and not re.search(r"\b(?:report|maternite|maladie|indemnisation|cet)\b", q):
         selected.append(_LEAVE)
-    if re.search(r"\b(?:prescription|prescrit\w*|quadriennale|combien de temps|delai)\b", q) and re.search(r"\b(?:heures? supplementaires?|creances?|rappels? de (?:salaire|traitement)|ihts)\b", q):
-        selected.append(_PRESCRIPTION)
+    explicit_pay_prescription = (
+        re.search(r"\b(?:prescription|prescrit\w*|quadriennale|combien de temps|delai)\b", q)
+        and re.search(r"\b(?:heures? supplementaires?|creances?|rappels? de (?:salaire|traitement)|ihts)\b", q)
+    )
+    if is_public_pay_claim_deadline(question) or explicit_pay_prescription:
+        selected.extend((_PRESCRIPTION, _PRESCRIPTION_INTERRUPTION))
     if re.search(r"\btemps partiel\b", q) and not re.search(r"\b(?:therapeutique|temps non complet)\b", q) and (overtime or re.search(r"\bau dela de (?:mon|son|l) horaire\b", q)):
         selected.append(_PART_TIME)
     # Do not mistake special regimes for the common overtime regime.
@@ -89,6 +105,8 @@ def documentary_rule_leads(question: str, public_service: str) -> list[tuple]:
         selected.append(_RULES[0])
     if re.search(r"\b(?:dimanche|ferie|feries)\b", q):
         selected.append(_RULES[1])
+        if re.search(r"\b(?:recuper\w*|repos|compens\w*)\b", q):
+            selected.append(_RULES[0])
     if re.search(r"\b(?:demand\w*|chef|responsable|preuve|decompt\w*)\b", q):
         selected.append(_RULES[2])
     return selected
@@ -121,8 +139,10 @@ def exact_documentary_rule_passage(source: dict, lead: tuple) -> str | None:
         return None
     full = " ".join(raw.split())
     # Never use a fragment ending in the middle of a word or silently shorten
-    # a provision. The small bounded rules above have short complete articles.
-    if not 30 <= len(full) <= 1800 or full[-1] not in ".;":
+    # a provision. Keep the four-paragraph carryover rule in full, only when
+    # its exact official article version has been identified.
+    limit = 2400 if lead == _LEAVE_CARRYOVER and identifier in ids else 1800
+    if not 30 <= len(full) <= limit or full[-1] not in ".;":
         return None
     normalized = _fold(full)
     return full if all(anchor in normalized for anchor in anchors) else None
