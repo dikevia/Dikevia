@@ -141,14 +141,33 @@ class ContextualResearchContext:
 
 
 def _explicit_working_time_declaration(question: str) -> str | None:
+    """Distinguish declared working time from a population or a requested change.
+
+    A negative or part-time declaration prevents carrying forward an obsolete
+    full/non-complete-time status. Part-time alone does not establish the
+    statutory duration of the underlying post.
+    """
     if _hypothetical_turn(question):
         return None
     folded = _fold(str(question or ""))
-    if re.search(r"\b(?:emploi\s+)?(?:a\s+)?temps\s+non\s+complet\b", folded):
-        return "temps non complet"
-    if re.search(r"\b(?:emploi\s+)?(?:a\s+)?temps\s+complet\b|\btemps\s+plein\b", folded):
-        return "temps complet"
-    return None
+    duration = r"temps (?:non complet|complet|plein|partiel)"
+    subject = (
+        r"(?:je (?:suis|travaille|occupe)|mon (?:emploi|poste) est)"
+        r"(?: (?:un|une|agent|agente|fonctionnaire|territoriale?|titulaire|"
+        r"stagiaire|contractuelle?|emploi|poste|desormais|actuellement)){0,6}"
+    )
+    if re.search(r"\bje (?:ne )?(?:suis|travaille) (?:plus|pas|jamais) (?:a )?" + duration + r"\b", folded):
+        return "duree du poste non confirmee"
+    matches = re.findall(r"\b" + subject + r" (?:a )?(" + duration + r")\b", folded)
+    short_reply = re.fullmatch(r"(?:a )?(" + duration + r")", folded)
+    if short_reply:
+        matches.append(short_reply.group(1))
+    canonical = {"temps complet" if value == "temps plein" else value for value in matches}
+    if not canonical:
+        return None
+    if len(canonical) != 1 or "temps partiel" in canonical:
+        return "duree du poste non confirmee"
+    return canonical.pop()
 
 
 _SUBJECTLESS_WORDS = {
@@ -645,13 +664,17 @@ def qualify_legal_question(
             scope_evidence = matched[:3]
             break
 
-    working_time_folded = _fold(str(question or ""))
-    if re.search(r"\b(?:emploi\s+)?a\s+temps\s+non\s+complet\b", working_time_folded):
-        agent_working_time_status = "NON_COMPLETE_EXPLICIT"
-    elif re.search(r"\b(?:emploi\s+)?a\s+temps\s+complet\b|\btemps\s+plein\b", working_time_folded):
-        agent_working_time_status = "FULL_TIME_EXPLICIT"
-    else:
-        agent_working_time_status = "NOT_SPECIFIED"
+    working_time = _explicit_working_time_declaration(current_lines[0] if current_lines else "")
+    if working_time is None and not _hypothetical_turn(current_lines[0] if current_lines else ""):
+        working_time = next((
+            line.split(":", 1)[1].strip()
+            for line in current_lines[1:]
+            if line.startswith("Contexte de temps de travail déclaré précédemment :")
+        ), None)
+    agent_working_time_status = {
+        "temps non complet": "NON_COMPLETE_EXPLICIT",
+        "temps complet": "FULL_TIME_EXPLICIT",
+    }.get(working_time, "NOT_SPECIFIED")
 
     hypothetical = _hypothetical_turn(current_line)
     explicit_self_versant = None if hypothetical else _explicit_self_versant(question)
