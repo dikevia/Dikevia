@@ -21,6 +21,7 @@ from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .evidence_text import normalize_evidence_text
+from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
 from .ai_provider import AIAnalysisRefusedNoClaimEvidence
 from .legifrance import connector as legifrance, LegifranceUnavailable
@@ -460,8 +461,8 @@ def _documentary_source_cards(sources: list[dict], *, limit: int = 3) -> list[di
     return cards
 
 
-def _verified_documentary_excerpts(sources: list[dict], question: str, axes: list[str]) -> list[dict]:
-    """Select literal extracts for a documentary response, separate from validated claims."""
+def _verified_documentary_candidates(sources: list[dict]) -> list[dict]:
+    """Keep the original normative eligibility gates for literal public evidence."""
     candidates = []
     for source in sources:
         if (
@@ -493,8 +494,47 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
         full_text = " ".join(str(source.get("full_text") or source.get("text") or "").split())
         if len(passage) >= 30 and passage in full_text:
             candidates.append({**source, "excerpt": passage, "semantic_relevance": "DIRECT"})
-    selected = rerank_legal_evidence_sources(candidates, question=question, research_axes=axes)
+    return candidates
+
+
+def _verified_documentary_excerpts(sources: list[dict], question: str, axes: list[str]) -> list[dict]:
+    selected = rerank_legal_evidence_sources(
+        _verified_documentary_candidates(sources), question=question, research_axes=axes,
+    )
     return _documentary_source_cards(selected)
+
+
+def _literal_documentary_answer(sources: list[dict], question: str, public_service: str) -> tuple[str, list[dict]] | None:
+    """Answer only the identified legal aspect using the actual verified article.
+    
+    No model interpretation, no promotion of unverified hits and no assertion
+    about the user's individual entitlement.
+    """
+    leads = documentary_rule_leads(question, public_service)
+    if not leads:
+        return None
+    candidates = _verified_documentary_candidates(sources)
+    cards = []
+    lines = ["Règles officielles directement pertinentes (restitution documentaire sans synthèse IA) :"]
+    for lead in leads:
+        for source in candidates:
+            passage = exact_documentary_rule_passage(source, lead)
+            if not passage or not source.get("source_id"):
+                continue
+            card = _documentary_source_cards([source], limit=1)[0]
+            card.update(excerpt=passage, reference_role="VERIFIED_LITERAL_RULE",
+                        claim_eligible=True, analysis_eligible=True)
+            cards.append(card)
+            lines.append(f"\n• {lead[0].capitalize()} — décret n° {lead[1]}, article {lead[2]} : « {passage} » [source:{source['source_id']}]")
+            break
+    if not cards:
+        return None
+    if len(cards) < len(leads):
+        lines.append("\nCertaines dispositions ciblées n'ont pas été retrouvées dans une version admissible.")
+    lines.append("\nCes dispositions décrivent le régime de référence des IHTS. Pour déterminer leur application dans la fonction publique territoriale, vérifier le statut, les fonctions, le cycle de travail, la délibération locale et les éventuelles règles particulières.")
+    lines.append("Demandez au service RH le dispositif de compensation applicable et conservez les relevés horaires ainsi que les demandes ou validations du responsable.")
+    lines.append("La version et le passage officiel sont contrôlés ; aucune validation humaine de l'interprétation ni conclusion individuelle n'est revendiquée.")
+    return "\n".join(lines), cards
 
 
 def _approved_local_documentary_cards(sources: list[dict]) -> list[dict]:
@@ -2880,9 +2920,9 @@ class LegalOrchestrator:
             # regulatory-text endpoint. They do not consume the CGFP or CETAT
             # query budgets and preserve the applicable FPT implementing texts.
             regulatory_queries = list(dict.fromkeys([
-                *research_queries,
                 *_build_targeted_regulatory_queries(contextual_question, request.public_service),
                 *bip_regulatory_leads,
+                *research_queries,
             ]))
             async def search_code_pillar():
                 nonlocal code_research_queries
@@ -4710,6 +4750,26 @@ class LegalOrchestrator:
             missing.insert(
                 0,
                 "La réponse IA a été bloquée : au moins une référence juridique n'est pas retrouvée à l'identique dans les sources injectées, ou une citation explicite manque.",
+            )
+
+        literal_answer = None
+        if not ai_answer and not period_start and not period_end:
+            literal_answer = _literal_documentary_answer(sources, contextual_question, request.public_service)
+        if literal_answer:
+            answer, literal_sources = literal_answer
+            logger.warning("JURIS_LITERAL_DOCUMENTARY_ANSWER request_id=%s original_reason=%s articles=%d",
+                           request_id, diagnostic_reason, len(literal_sources))
+            local_cards = _approved_local_documentary_cards(sources)
+            return AskResponse(
+                request_id=request_id,
+                verification_status="PARTIELLEMENT_VERIFIE",
+                diagnostic_reason="VERIFIED_LITERAL_DOCUMENTARY",
+                deadline_exceeded=deadline_exceeded,
+                answer=answer + _approved_local_documentary_section(sources),
+                sources=_merge_approved_local_cards(literal_sources, local_cards),
+                missing_information=missing,
+                ai_usage=ai_usage,
+                ai_usage_events=ai_usage_events + ([dict(ai_usage)] if ai_usage is not None else []),
             )
 
         if ai_answer and parsed_date is None and is_ihts_question(request.question):
