@@ -914,3 +914,29 @@ def test_hypothetical_status_in_a_followup_is_not_an_asserted_personal_fact():
 ])
 def test_agent_entities_require_an_explicit_declaration(question, expected):
     assert qualify_legal_question(question)["entites_agent_declarees"] == expected
+
+
+@pytest.mark.parametrize(("question", "unrelated_topic"), [
+    ("Mon employeur peut-il supprimer mon poste ?", "REMUNERATION"),
+    ("Quelle est la procédure de suspension de fonctions ?", "RETIREMENT"),
+    ("Quelles sont les règles de réimposition ?", "REMUNERATION"),
+])
+def test_nlu_does_not_confuse_substrings_with_legal_topics(question, unrelated_topic):
+    from app.legal_qualification import _matched_question_topics
+
+    assert unrelated_topic not in qualify_legal_question(question)["topics"]
+    assert unrelated_topic not in _matched_question_topics(question)
+
+
+@pytest.mark.parametrize(("question", "topic"), [
+    ("Mes primes sont-elles maintenues ?", "REMUNERATION"),
+    ("Quelles sont les conditions de liquidation des pensions ?", "RETIREMENT"),
+    ("Mon employeur peut-il supprimer ma N.B.I. ?", "REMUNERATION"),
+    ("Mes heures sup. ne sont pas payées.", "WORKING_TIME"),
+    ("Quels sont mes droits syndicaux ?", "UNION_RIGHTS"),
+])
+def test_nlu_preserves_complete_terms_and_common_variations(question, topic):
+    from app.legal_qualification import _matched_question_topics
+
+    assert topic in qualify_legal_question(question)["topics"]
+    assert topic in _matched_question_topics(question)
