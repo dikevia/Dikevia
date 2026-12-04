@@ -270,10 +270,46 @@ class LegifranceConnector:
             except (httpx.HTTPError, ValueError, TypeError) as exc:
                 raise LegifranceUnavailable("Échec réseau ou réponse OAuth PISTE invalide.") from exc
 
+    async def _restore_search_quota(self) -> None:
+        """Read shared cooldown before outbound searches; retain memory fallback."""
+        from .db import get_pool
+
+        try:
+            async with get_pool().acquire() as conn:
+                remaining = await conn.fetchval(
+                    "SELECT GREATEST(0, EXTRACT(EPOCH FROM (retry_at-clock_timestamp()))) "
+                    "FROM piste_search_cooldowns WHERE environment=$1",
+                    self.environment,
+                )
+            if remaining is not None and float(remaining) > 0:
+                self._search_quota_until = max(
+                    self._search_quota_until, time.monotonic() + float(remaining),
+                )
+        except Exception as exc:
+            logger.debug("PISTE_COOLDOWN_READ_UNAVAILABLE type=%s", type(exc).__name__)
+
+    async def _persist_search_quota(self, delay: float) -> None:
+        """Persist only provider cooldown metadata, never credentials or queries."""
+        from .db import get_pool
+
+        try:
+            async with get_pool().acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO piste_search_cooldowns (environment, retry_at) "
+                    "VALUES ($1, clock_timestamp() + $2::double precision * interval '1 second') "
+                    "ON CONFLICT (environment) DO UPDATE SET retry_at="
+                    "GREATEST(piste_search_cooldowns.retry_at, EXCLUDED.retry_at)",
+                    self.environment, delay,
+                )
+        except Exception as exc:
+            logger.warning("PISTE_COOLDOWN_WRITE_UNAVAILABLE type=%s", type(exc).__name__)
+
     async def _request(self, method: str, path: str, *, json_body: dict | None = None) -> dict:
         # Bound concurrent PISTE traffic across all parallel research axes.
         is_search = path.lstrip("/") == "search"
         async with self._request_semaphore:
+            if is_search and time.monotonic() >= self._search_quota_until:
+                await self._restore_search_quota()
             # Recheck inside the semaphore so queued calls do not hit an exhausted quota.
             if is_search and time.monotonic() < self._search_quota_until:
                 logger.info("PISTE_SEARCH_QUOTA_COOLDOWN")
@@ -308,6 +344,7 @@ class LegifranceConnector:
                 if is_search and exc.response.status_code == 429:
                     delay = _search_retry_delay(exc.response)
                     self._search_quota_until = max(self._search_quota_until, time.monotonic() + delay)
+                    await self._persist_search_quota(delay)
                     logger.warning("PISTE_SEARCH_QUOTA_OPEN retry_after_seconds=%.0f", delay)
                 raise LegifranceUnavailable(
                     f"Refus API Légifrance (HTTP {exc.response.status_code}) sur {path}."
