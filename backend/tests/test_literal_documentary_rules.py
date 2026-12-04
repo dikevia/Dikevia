@@ -106,7 +106,8 @@ def test_exact_normative_article_leads_precede_broad_index_search():
     from app.orchestrator import _indexed_research_queries
     axes = ["IHTS", "temps de travail"]
     queries = _indexed_research_queries(QUESTION, "FPT", axes)
-    assert queries == ["LEGIARTI000006207436", *axes]
+    # Compensation and the conditions defining overtime are complementary.
+    assert queries == ["LEGIARTI000006207436", "LEGIARTI000006207437", *axes]
     assert _indexed_research_queries(QUESTION, "FPH", axes) == axes
     assert _indexed_research_queries("C'est quoi la NBI QPV ?", "FPT", axes)[-3:] == [
         "LEGIARTI000050864932", *axes,
