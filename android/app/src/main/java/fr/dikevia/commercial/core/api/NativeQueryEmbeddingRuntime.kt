@@ -146,7 +146,7 @@ class NativeQueryEmbeddingRuntime(
     internal fun benchmarkPreflight(): NativeEmbeddingAttempt {
         val waitStarted = SystemClock.elapsedRealtime()
         try {
-            // The page can retry a full 40 s model load once before reporting failure.
+            // Bound preflight; background bridge recovery may still finish later.
             readiness.get(90, TimeUnit.SECONDS)
         } catch (_: TimeoutException) {
             return NativeEmbeddingAttempt(
@@ -220,7 +220,7 @@ class NativeQueryEmbeddingRuntime(
                     retryScheduled = false
                     webView.loadUrl(bridgeUrl)
                 }
-            }, 1_000)
+            }, pageRetry.delayMs)
         } else {
             terminalStatus = status
             runtimeDisabled = true
@@ -246,6 +246,8 @@ class NativeQueryEmbeddingRuntime(
             main.post {
                 if (runtimeDisabled || disposed || retryScheduled) return@post
                 readinessMs = SystemClock.elapsedRealtime() - startedAtMs
+                pageHttpStatus = null
+                terminalStatus = null
                 pageReady = true
                 readiness.complete(true)
                 texts.keys.toList().forEach(::dispatch)

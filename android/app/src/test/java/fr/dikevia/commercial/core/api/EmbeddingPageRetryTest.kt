@@ -7,15 +7,18 @@ import org.junit.Test
 
 class EmbeddingPageRetryTest {
     @Test
-    fun retriesOneTransientPageFailure() {
+    fun retriesTransientPageFailuresWithBoundedBackoff() {
         for (failure in listOf(
                 EmbeddingPageRetry.Failure.NETWORK,
                 EmbeddingPageRetry.Failure.forHttp(503),
                 EmbeddingPageRetry.Failure.forHttp(408),
             )) {
             val retry = EmbeddingPageRetry()
-            assertTrue(retry.reserveRetry(failure))
-            assertEquals(2, retry.attempts)
+            for ((index, delay) in listOf(1_000L, 5_000L, 15_000L, 30_000L).withIndex()) {
+                assertTrue(retry.reserveRetry(failure))
+                assertEquals(index + 2, retry.attempts)
+                assertEquals(delay, retry.delayMs)
+            }
             assertFalse(retry.reserveRetry(failure))
         }
     }
