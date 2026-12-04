@@ -114,10 +114,16 @@ def update_selection(stream, archive_name: str, selection: dict) -> str:
             if member.size > 4_000_000:
                 raise ValueError("Article LEGI hors limite.")
             xml = archive.extractfile(member).read()
+            key = member_key(member.name)
             if is_prioritized_xml(xml):
-                added[member_key(member.name)] = (member.name, archive_name, xml)
+                added[key] = (member.name, archive_name, xml)
                 if len(added) + len(selection) > MAX_RECORDS * 2:
                     raise ValueError("Sélection d'articles LEGI hors limite.")
+            elif key in selection or key in added:
+                # A replacement may change the instrument metadata so that it
+                # no longer matches the manifest. Never keep its stale copy.
+                removed.add(key)
+                added.pop(key, None)
     while reader.read(128 * 1024):
         pass
     for key in removed - added.keys():

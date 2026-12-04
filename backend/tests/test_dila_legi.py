@@ -144,3 +144,22 @@ def test_conflicting_xml_copies_do_not_become_evidence(monkeypatch):
     rows = make_records(selection, CHECKED_ON, conflicts=rejected)
     assert [row["source_version_id"] for row in rows] == [second_id]
     assert rejected == {IDENTITY}
+
+
+def test_archive_replacement_outside_manifest_withdraws_stale_selection(monkeypatch):
+    import io
+    import tarfile
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import member_key, update_selection
+
+    selection = {member_key(MEMBER): (MEMBER, ARCHIVE, xml())}
+    replacement = xml().replace(b'num="88-145"', b'num="9999-999"')
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        info = tarfile.TarInfo(MEMBER)
+        info.size = len(replacement)
+        archive.addfile(info, io.BytesIO(replacement))
+    stream.seek(0)
+    update_selection(stream, ARCHIVE, selection)
+    assert selection == {}
