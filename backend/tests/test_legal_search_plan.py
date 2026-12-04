@@ -915,3 +915,14 @@ def test_compound_plan_does_not_reserve_an_already_present_axis():
     model = [axes[0], "reformulation 1", "reformulation 2", "reformulation 3", "reformulation 4"]
     merged = merge_ai_and_fallback_research_queries(model, ["question enrichie", *axes], axes, max_queries=5)
     assert merged == model[:3] + axes[1:]
+
+
+def test_therapeutic_part_time_alone_does_not_create_ordinary_sick_leave_axis():
+    question = "Je souhaite reprendre à temps partiel thérapeutique."
+    assert not any("CGFP congé maladie ordinaire" in query for query in build_official_search_queries(question))
+    assert not any("CGFP congé maladie ordinaire" in axis for axis in build_official_research_axes(question))
+
+
+def test_therapeutic_part_time_with_explicit_sick_leave_preserves_distinct_axis():
+    question = "Après un congé maladie ordinaire, puis-je reprendre à temps partiel thérapeutique ?"
+    assert any("CGFP congé maladie ordinaire" in axis for axis in build_official_research_axes(question))
