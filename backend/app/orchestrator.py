@@ -360,6 +360,28 @@ def _bip_reference_leads(cards: list[dict]) -> tuple[list[str], list[str]]:
     return list(dict.fromkeys(articles))[:3], list(dict.fromkeys(instruments))[:3]
 
 
+def _corpus_reference_leads(rows, axes, target, private_cards=()):
+    """Use relevant, hash-bound passages from all accessible national collections."""
+    passages = list(private_cards)
+    seen = set()
+    for batch in rows:
+        for item in batch:
+            identifier = item.get("source_id")
+            if (
+                not identifier or identifier in seen or _is_private_test_source(item)
+                or item.get("content_kind") != "FULL_TEXT"
+                or not _citation_is_valid(item)
+                or (item.get("citation_integrity") or {}).get("text_hash_verified") is not True
+                or not _source_relevant_for_target(axes, item, target)
+            ):
+                continue
+            excerpt = item.get("excerpt")
+            if isinstance(excerpt, str) and excerpt.strip():
+                seen.add(identifier)
+                passages.append({"excerpt": excerpt[:2500]})
+    return _bip_reference_leads(passages)
+
+
 def _is_public_documentary_source(source: dict) -> bool:
     if _is_private_test_source(source) or source.get("content_kind") == "METADATA":
         return False
@@ -3027,14 +3049,16 @@ class LegalOrchestrator:
                 stored_by_query, research_axes or research_queries, request.public_service,
                 authorized=getattr(conn, '_include_private_cig', False) is True,
             ))
-        if private_bip_cards:
-            bip_article_leads, bip_regulatory_leads = _bip_reference_leads(private_bip_cards)
-            logger.info("JURIS_BIP_REFERENCE_LEADS request_id=%s articles=%d instruments=%d", request_id, len(bip_article_leads), len(bip_regulatory_leads))
+        bip_article_leads, bip_regulatory_leads = _corpus_reference_leads(
+            stored_by_query, research_axes or research_queries, request.public_service,
+            private_cards=private_bip_cards or (),
+        )
+        logger.info("JURIS_CORPUS_REFERENCE_LEADS request_id=%s articles=%d instruments=%d", request_id, len(bip_article_leads), len(bip_regulatory_leads))
         # Private PDF content must never enter planning, synthesis or claim validation.
         stored_by_query[:] = [[item for item in batch if not _is_private_test_source(item)] for batch in stored_by_query]
         skip_live = (
-            not bip_article_leads and not bip_regulatory_leads
-            and not stored_search_failed
+            not stored_search_failed
+            and not bip_regulatory_leads
             and parsed_date is None
             and not period_start and not period_end
             and question_intent != "PERSONAL_CASE"

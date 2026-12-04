@@ -1165,6 +1165,11 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         "temperature": 0.1,
         "messages": [
             {"role": "system", "content": _system_prompt_for_versant(context.get("versant_fonction_publique", "FPT")) + (
+                "\nPÉDAGOGIE AGENT PUBLIC : lorsque le Guide de l'agent public ou une fiche Service-Public figure parmi les sources de contexte admises, utilise-les pour comprendre les termes courants et reformuler les règles en français accessible. "
+                "Commence par la réponse utile, explique les termes techniques et les sigles à leur première occurrence, puis les conditions, exceptions et démarches pertinentes. "
+                "Ne reprends pas de règle du guide qui ne soit pas démontrée par les preuves citables ; ne transforme jamais le guide en fondement normatif. "
+                "Adapte la profondeur à la demande explicite : explication simple pour un agent, argumentation structurée si une défense ou une instance est demandée. "
+                "N'invente ni démarche, ni délai, ni droit pour rendre la réponse plus pédagogique. "
                 "\nVALIDATION GRADUÉE : commence par la règle documentée qui répond le plus directement à la demande. "
                 "Repère dans le passage la règle, ses conditions, ses exceptions et la conséquence qui découle du texte. "
                 "Lorsque les pièces manquent pour trancher le cas individuel, explique quand même la règle générale étayée. "
