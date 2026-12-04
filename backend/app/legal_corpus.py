@@ -590,21 +590,35 @@ def _expand_legal_query(query: str, max_variants: int) -> tuple[list[str], str |
                     return True
         return False
 
-    # Exact triggers retain precedence. A unique spelling correction can add
-    # search leads, without changing user facts or the original query weight.
+    # A specific phrase with a uniquely recoverable typo must not be crowded
+    # out by its generic exact substring (e.g. ordinary "temps partiel").
+    # Only newly matched registered phrases contribute corrected search terms.
+    correction = _contextual_spelling_variant(normalized)
+    spelling = None
+    if correction is not None:
+        corrected, term = correction
+        for pattern, terms in _LEXICAL_TRIGGER_RULES:
+            if pattern.search(corrected) and not pattern.search(normalized):
+                before = len(variants)
+                full = append_terms(terms)
+                if len(variants) > before:
+                    spelling = term
+                if full:
+                    return variants, spelling
+    # Keep exact triggers and the existing conservative standalone typo path.
     for pattern, terms in _LEXICAL_TRIGGER_RULES:
         if pattern.search(normalized) and append_terms(terms):
-            return variants, None
-    correction = _single_spelling_variant(normalized) or _contextual_spelling_variant(normalized)
+            return variants, spelling
+    correction = _single_spelling_variant(normalized) if spelling is None else None
     if correction is not None:
         corrected, term = correction
         before_correction = len(variants)
         for pattern, terms in _LEXICAL_TRIGGER_RULES:
-            if pattern.search(corrected) and append_terms(terms):
+            if pattern.search(corrected) and not pattern.search(normalized) and append_terms(terms):
                 break
         if len(variants) > before_correction:
             return variants, term
-    return variants, None
+    return variants, spelling
 
 
 def corpus_version_citation_id(source_id: object, version_id: object = None) -> str | None:

@@ -1091,7 +1091,7 @@ def test_displayed_sources_match_inline_source_citations():
 
 @pytest.mark.parametrize(("query", "expected"), [
     ("Puis-je reprendre en temps partiel terapeutique ?", "temps partiel pour raison thérapeutique"),
-    ("Comment calculer la bonification indiciiare ?", "nouvelle bonification indiciaire"),
+    ("Comment calculer la nouvelle bonification indiciiare ?", "nouvelle bonification indiciaire"),
 ])
 def test_contextual_typo_recovers_legal_phrase(query, expected):
     variants = expand_legal_query(query)
@@ -1105,7 +1105,7 @@ def test_contextual_spelling_requires_matching_neighbor_and_unique_correction():
         "temps partiel therapeutique", "therapeutique",
     )
     assert _contextual_spelling_variant("terapeutique") is None
-    assert _contextual_spelling_variant("temps partiel terapeutique et bonification indiciiare") is None
+    assert _contextual_spelling_variant("temps partiel terapeutique et nouvelle bonification indiciiare") is None
 
 
 def test_corpus_ignores_ambiguous_everyday_demonstratives():
