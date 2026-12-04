@@ -1,6 +1,8 @@
 {
   "date": "2026-12-04",
   "baseline": "808ae3b1bfcde063ce0a6216d8035bed608cf9e7",
+  "candidate": "15ef602119a5ef1604e28c17dc7085b917b18962",
+  "database": "neondb — branche Neon effectivement servie par Render",
   "dataset": "benchmark/corpus_first_20.json",
   "evaluation": "Requêtes PostgreSQL de recherche unitaire publique. Chaque entrée top est [rang, collection, identifiant]. Top 5 et rang CDG59 dans les 20 premiers. Aucun fournisseur IA ou PISTE appelé. Aucun jugement juridique.",
   "comparisons": {
@@ -1730,23 +1732,23 @@
           ],
           [
             2,
-            "SERVICE_PUBLIC_DATA",
-            "F568"
-          ],
-          [
-            3,
             "JUSTICE_ADMIN_OPEN_DATA",
             "OPEN_DATA_JA_a7a57669db3184c36efa414d4539e1ff"
           ],
           [
-            4,
+            3,
             "JUSTICE_ADMIN_OPEN_DATA",
             "OPEN_DATA_JA_9edcc35e821ceebbb3158195cc9a4f2b"
           ],
           [
-            5,
+            4,
             "SERVICE_PUBLIC_DATA",
             "F13970"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F32574"
           ]
         ],
         "collections": [
@@ -1819,7 +1821,7 @@
           [
             5,
             "SERVICE_PUBLIC_DATA",
-            "F1895"
+            "F1599"
           ]
         ],
         "collections": [
@@ -2472,22 +2474,22 @@
           [
             2,
             "SERVICE_PUBLIC_DATA",
-            "F568"
+            "F461"
           ],
           [
             3,
             "SERVICE_PUBLIC_DATA",
-            "F461"
-          ],
-          [
-            4,
-            "SERVICE_PUBLIC_DATA",
             "F465"
           ],
           [
-            5,
+            4,
             "JUSTICE_ADMIN_OPEN_DATA",
             "OPEN_DATA_JA_7f21cde83ab8fc943c5a4906b0955e6e"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F32515"
           ]
         ],
         "collections": [
@@ -2687,27 +2689,27 @@
           [
             1,
             "JUSTICE_ADMIN_OPEN_DATA",
-            "OPEN_DATA_JA_b8aefd73a0e050b1a2c68c53fc3d5983"
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
           ],
           [
             2,
             "JUSTICE_ADMIN_OPEN_DATA",
-            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
           ],
           [
             3,
             "JUSTICE_ADMIN_OPEN_DATA",
-            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
           ],
           [
             4,
             "JUSTICE_ADMIN_OPEN_DATA",
-            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+            "OPEN_DATA_JA_08b163f56da298334551237473999b64"
           ],
           [
             5,
             "JUSTICE_ADMIN_OPEN_DATA",
-            "OPEN_DATA_JA_08b163f56da298334551237473999b64"
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
           ]
         ],
         "collections": [

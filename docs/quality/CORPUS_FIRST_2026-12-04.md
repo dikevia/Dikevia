@@ -29,3 +29,14 @@ Les deux questions TPT retrouvent désormais CDG59 dans la limite de douze candi
 ## État de référence
 
 Le backend `808ae3b1` est le point de comparaison documentaire et le déploiement Render observé avant modification était `dep-dc91r6ff3r2c73aiumj0`. La CI GitHub 47239331015 est verte. L’ancienne campagne Android `9.json` concernait une autre version et seulement onze questions. Ses onze abstentions et son P95 à 20,020 s ne constituent pas une mesure avant/après des vingt questions de cette recette.
+
+## Révision servie et vérification de la base
+
+La comparaison a été rejouée sur `neondb` de la branche `dikevia-corpus-ingestion-test`, identifiée par correspondance de l'empreinte journalisée par Render. Le fichier JSON reprend cette seconde campagne. Les quatre classements CDG59 sont identiques à ceux mesurés sur la branche Neon par défaut.
+
+Le registre de la branche servie était à 036. Le trigger de la migration 037 était déjà en place, et les 8 802 vecteurs lexicaux correspondaient au calcul prévu par le fichier de migration. La migration 037 a été réconciliée dans le registre sans réécriture des passages. La table et les droits runtime de 038 ont été appliqués dans la même transaction, sans importer ni réindexer les documents. Après l'opération, la base compte toujours 8 802 vecteurs MiniLM, 8 802 passages lexicalement indexés et 100 fiches BIP privées.
+
+- [Correctif applicatif 15ef6021](https://github.com/dikevia/Dikevia/commit/15ef602119a5ef1604e28c17dc7085b917b18962)
+- [CI complète du correctif avec 1 962 tests](https://github.com/dikevia/Dikevia/actions/runs/47286554545)
+- [Render dep-dc96ejvlk1mc73duvjj0](https://dashboard.render.com/web/srv-dc1uv4l6e07s73eflsd0/deploys/dep-dc96ejvlk1mc73duvjj0), en ligne et SHA exact confirmé par [l'indicateur de santé](https://dikevia-vector-beta-staging.onrender.com/ready).
+- [Sonde PISTE bornée](https://github.com/dikevia/Dikevia/actions/runs/47286609300), arrêtée avec `BLOCKED_CONFIGURATION` faute d'identifiants PISTE sur ce workflow. Elle ne permet pas de déduire le statut de PISTE depuis Render.
