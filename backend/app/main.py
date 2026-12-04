@@ -586,7 +586,9 @@ def _ai_safe_conversation_history(rows):
                 continue
             if any(
                 isinstance(source, dict)
-                and source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}
+                and (source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}
+                     or source.get("private_test_only") is True
+                     or source.get("reference_role") == "FOUNDER_PRIVATE_DOCUMENTARY_ONLY")
                 for source in sources
             ):
                 continue
@@ -1853,6 +1855,7 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                     SELECT 1 FROM platform_founder_entitlements
                     WHERE user_id=$1::uuid AND oidc_issuer=$2
                       AND oidc_subject=$3 AND revoked_at IS NULL
+                      AND (expires_at IS NULL OR expires_at>now())
                 )""",
                 ctx.user_id, ctx.principal.issuer, ctx.principal.subject,
             )
@@ -1955,7 +1958,9 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                 json.dumps({"verification_status": legacy_status,
                     "legal_verification_status": result.verification_status,
                     "contains_local_documents": any(
-                        source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}
+                        (source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}
+                     or source.get("private_test_only") is True
+                     or source.get("reference_role") == "FOUNDER_PRIVATE_DOCUMENTARY_ONLY")
                         for source in result.sources
                     ),
                     "sources": [{k: (str(v)[:2500] if isinstance(v, str) else v) for k, v in source.items()
