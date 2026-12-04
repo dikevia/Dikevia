@@ -17,6 +17,7 @@ pytestmark = pytest.mark.skipif(
 
 async def _run_wallet_founder_scenario():
     import asyncpg
+    from app.main import _has_private_cig_founder_access
 
     org_id = uuid.uuid4()
     user_id = uuid.uuid4()
@@ -100,6 +101,10 @@ async def _run_wallet_founder_scenario():
                 user_id,
             ) is True
 
+            assert await _has_private_cig_founder_access(runtime, user_id, issuer, subject)
+            assert not await _has_private_cig_founder_access(runtime, user_id, issuer, other_subject)
+            assert not await _has_private_cig_founder_access(runtime, user_id, issuer + "/other", subject)
+
             debit = await runtime.fetchrow(
                 "SELECT * FROM wallet_apply_entry($1,-30,'USAGE_DEBIT',$2,'CI usage')",
                 org_id, debit_key,
@@ -143,6 +148,8 @@ async def _run_wallet_founder_scenario():
             assert await runtime.fetchval(
                 "SELECT count(*) FROM platform_founder_entitlements"
             ) == 0
+            assert not await _has_private_cig_founder_access(runtime, user_id, issuer, subject)
+            assert not await _has_private_cig_founder_access(runtime, other_user_id, issuer, other_subject)
             with pytest.raises(asyncpg.InsufficientPrivilegeError):
                 await runtime.fetchval(
                     "SELECT platform_admin_grant_founder_entitlement($1,$2,$3)",
@@ -168,6 +175,7 @@ async def _run_wallet_founder_scenario():
                 )""",
                 user_id,
             ) is False
+            assert not await _has_private_cig_founder_access(runtime, user_id, issuer, subject)
     finally:
         await runtime.close()
         await platform.close()

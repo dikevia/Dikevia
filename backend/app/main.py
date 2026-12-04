@@ -1779,6 +1779,19 @@ async def load_explicit_session_document_sources(conn, organization_id: str, doc
     return sources
 
 
+async def _has_private_cig_founder_access(conn, user_id, issuer, subject) -> bool:
+    # Migration 026 grants permanent, revocable entitlements bound to OIDC.
+    # Only the separate free-email table has an expires_at column.
+    return bool(await conn.fetchval(
+        """SELECT EXISTS(
+            SELECT 1 FROM platform_founder_entitlements
+            WHERE user_id=$1::uuid AND oidc_issuer=$2
+              AND oidc_subject=$3 AND revoked_at IS NULL
+        )""",
+        user_id, issuer, subject,
+    ))
+
+
 @app.post("/api/v1/chat/ask",response_model=AskResponse)
 async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity)):
     pool = get_pool()
@@ -1850,14 +1863,8 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
             )
             # Private third-party PDF access is stricter than free-email entitlement:
             # match the exact authenticated Auth0 issuer + subject, not an email.
-            private_cig_founder_access = await conn.fetchval(
-                """SELECT EXISTS(
-                    SELECT 1 FROM platform_founder_entitlements
-                    WHERE user_id=$1::uuid AND oidc_issuer=$2
-                      AND oidc_subject=$3 AND revoked_at IS NULL
-                      AND (expires_at IS NULL OR expires_at>now())
-                )""",
-                ctx.user_id, ctx.principal.issuer, ctx.principal.subject,
+            private_cig_founder_access = await _has_private_cig_founder_access(
+                conn, ctx.user_id, ctx.principal.issuer, ctx.principal.subject,
             )
             entitlements = resolve_entitlements(
                 subscription["plan_code"] if subscription else None,
