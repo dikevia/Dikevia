@@ -631,11 +631,26 @@ def test_parse_administrative_open_data_zip_rejects_invalid_archive():
 
 
 
-def test_open_data_search_results_mark_only_relevance_selected_passages():
-    from app.legal_corpus import search_legal_corpus
-    import inspect
-    source = inspect.getsource(search_legal_corpus)
-    assert "RELEVANCE_SELECTED_PASSAGES_FROM_HASH_VERIFIED_FULL_TEXT" in source
+@pytest.mark.asyncio
+async def test_open_data_search_results_mark_only_relevance_selected_passages():
+    from app.legal_corpus import search_legal_corpus, sha256_text
+
+    passage = "La commune a recruté un agent territorial."
+    full_text = f"{passage} Le tribunal a également examiné la procédure."
+
+    class CaseLawSearch:
+        async def fetch(self, query, *params):
+            return [{
+                "source_id": "TA_CI_FIXTURE", "source_type": "OTHER_OFFICIAL",
+                "document_kind": "ADMIN_CASELAW", "source_status": "OFFICIAL_XML_IMPORTED",
+                "content_kind": "FULL_TEXT", "content": passage, "full_text": full_text,
+                "text_sha256": sha256_text(full_text),
+            }]
+
+    result, = await search_legal_corpus(CaseLawSearch(), "agent territorial", date(2026, 12, 4))
+    assert result["retrieval_scope"] == "RELEVANCE_SELECTED_PASSAGES_FROM_HASH_VERIFIED_FULL_TEXT"
+    assert result["excerpt"] == passage
+    assert result["citation_integrity"]["text_hash_verified"] is True
 
 
 
