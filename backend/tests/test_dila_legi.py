@@ -163,3 +163,38 @@ def test_archive_replacement_outside_manifest_withdraws_stale_selection(monkeypa
     stream.seek(0)
     update_selection(stream, ARCHIVE, selection)
     assert selection == {}
+
+
+def test_xml_attribute_order_is_not_a_legal_divergence(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import make_records
+
+    original = xml()
+    reordered = original.replace(b'nature="DECRET" num="88-145"', b'num="88-145" nature="DECRET"')
+    assert original != reordered
+    selection = {"a": (MEMBER, ARCHIVE, original), "b": (MEMBER, ARCHIVE, reordered)}
+    rejected = set()
+    rows = make_records(selection, CHECKED_ON, conflicts=rejected)
+    assert len(rows) == 1
+    assert rejected == set()
+    assert rows[0]["raw_version_payload"]["xml_sha256"] in {
+        __import__("hashlib").sha256(original).hexdigest(),
+        __import__("hashlib").sha256(reordered).hexdigest(),
+    }
+
+
+def test_xml_state_difference_remains_quarantined(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import make_records
+
+    second_id = "LEGIARTI000000000003"
+    selection = {
+        "a": (MEMBER, ARCHIVE, xml(state="ABROGE", end="2026-12-03")),
+        "b": (MEMBER, ARCHIVE, xml(state="ABROGE_DIFF", end="2026-12-03")),
+        "c": (f"legi/global/article/{second_id}.xml", ARCHIVE, xml().replace(IDENTITY.encode(), second_id.encode())),
+    }
+    rejected = set()
+    assert [r["source_version_id"] for r in make_records(selection, CHECKED_ON, conflicts=rejected)] == [second_id]
+    assert rejected == {IDENTITY}

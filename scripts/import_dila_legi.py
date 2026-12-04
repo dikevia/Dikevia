@@ -14,6 +14,8 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from urllib.request import urlopen
+from xml.etree.ElementTree import canonicalize, tostring
+from defusedxml.ElementTree import fromstring
 
 from import_cgfp_to_legal_corpus import validate_ingest_dsn
 from generate_legal_embeddings import (
@@ -132,8 +134,16 @@ def update_selection(stream, archive_name: str, selection: dict) -> str:
     return reader.digest.hexdigest()
 
 
+def canonical_xml_digest(xml: bytes) -> str:
+    """Ignore XML attribute order and serialization only, never article text or states."""
+    root = fromstring(xml, forbid_dtd=True)
+    canonical = canonicalize(tostring(root, encoding="unicode"), strip_text=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | None = None) -> list[dict]:
     records = {}
+    canonical_hashes = {}
     rejected = conflicts if conflicts is not None else set()
     for member, archive, xml in selection.values():
         article = article_record(xml, member, archive, checked_on)
@@ -143,11 +153,22 @@ def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | Non
         if identifier in rejected:
             continue
         other = records.get(identifier)
-        if other and article["raw_version_payload"]["xml_sha256"] != other["raw_version_payload"]["xml_sha256"]:
-            rejected.add(identifier)
-            del records[identifier]
-            continue
+        if other:
+            if article["raw_version_payload"]["xml_sha256"] != other["raw_version_payload"]["xml_sha256"]:
+                if canonical_xml_digest(xml) != canonical_hashes[identifier]:
+                    rejected.add(identifier)
+                    del records[identifier]
+                    del canonical_hashes[identifier]
+                    continue
+            # Keep one original, attributable XML copy deterministically.
+            old_payload = other["raw_version_payload"]
+            new_payload = article["raw_version_payload"]
+            if (new_payload["archive_url"], new_payload["member"], new_payload["xml_sha256"]) <= (
+                old_payload["archive_url"], old_payload["member"], old_payload["xml_sha256"]
+            ):
+                continue
         records[identifier] = article
+        canonical_hashes[identifier] = canonical_xml_digest(xml)
     if not records or len(records) > MAX_RECORDS:
         raise ValueError("Sélection LEGI vide ou hors limite.")
     return list(records.values())
