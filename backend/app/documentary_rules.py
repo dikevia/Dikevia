@@ -56,7 +56,7 @@ def exact_documentary_rule_passage(source: dict, lead: tuple) -> str | None:
                 or not source.get("requested_effective_date")
                 or source.get("source_version_id") != "LEGITEXT000005632103"):
             return None
-        headings = list(re.finditer(r"(?m)^[ \\t]*Article[ \\t]+(\\d+(?:-\\d+)*)[ \\t]*$", raw))
+        headings = list(re.finditer(r"(?m)^[ \t]*Article[ \t]+(\d+(?:-\d+)*)[ \t]*$", raw))
         matches = [i for i, heading in enumerate(headings) if heading.group(1) == article]
         if len(matches) != 1 or matches[0] + 1 >= len(headings):
             return None

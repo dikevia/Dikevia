@@ -1043,7 +1043,7 @@ def _build_targeted_regulatory_queries(
         "ihts", "repos compensateur", "récupérer", "recuperer",
         "récupération", "recuperation",
     ))
-    working_time = _fold(question)
+    working_time = re.sub(r"[^a-z0-9]+", " ", _fold(question)).strip()
     ordinary_part_time = bool(re.search(r"\btemps partiel\b", working_time)) and not therapeutic_part_time
     non_full_time = bool(re.search(r"\btemps non complet\b", working_time)) and not therapeutic_part_time
     excess_hours = overtime or bool(re.search(
