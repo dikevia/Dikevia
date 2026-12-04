@@ -248,6 +248,20 @@ def test_legi_checkpoint_rejects_damaged_xml(monkeypatch, tmp_path):
     ("LEGITEXT000006064760", "85-1250"),
     ("LEGITEXT000006065048", "85-603"),
     ("LEGITEXT000005817645", "2004-777"),
+    ("JORFTEXT000000690444", "85-1250"),
+    ("JORFTEXT000000700869", "85-603"),
+    ("JORFTEXT000000235453", "2004-777"),
+    ("JORFTEXT000000516400", "85-397"),
+    ("JORFTEXT000000884830", "86-442"),
+    ("JORFTEXT000000521836", "87-602"),
+    ("JORFTEXT000000871608", "88-145"),
+    ("JORFTEXT000000335719", "89-677"),
+    ("JORFTEXT000000718718", "91-298"),
+    ("JORFTEXT000000446192", "2004-878"),
+    ("JORFTEXT000028965911", "2014-513"),
+    ("JORFTEXT000041894324", "2020-592"),
+    ("JORFTEXT000043492190", "2021-571"),
+    ("JORFTEXT000054570030", "2026-705"),
 ])
 def test_manifest_recovers_exact_instrument_with_missing_number(monkeypatch, cid, number):
     from pathlib import Path
