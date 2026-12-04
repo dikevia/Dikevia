@@ -22,15 +22,55 @@ _RULES = (
 )
 
 
+# Extend the same exact-source mechanism to other statutory topics. The
+# anchors are relevance checks, never substitute text or eligibility rules.
+_LEAVE = ("calendrier des congés annuels", "85-1250", "3", "LEGIARTI000006369520",
+          ("calendrier des conges", "interet du service"))
+_QPV = ("conditions de la NBI en QPV", "2006-780", "1", "LEGIARTI000050864932",
+        ("quartiers prioritaires", "fonctions mentionnees en annexe"))
+_PRESCRIPTION = ("prescription des créances publiques", "68-1250", "1", "LEGIARTI000006528553",
+                 ("quatre ans", "premier jour"))
+_PART_TIME = ("IHTS des fonctionnaires à temps partiel", "2004-777", "7", "LEGIARTI000006401560",
+              ("temps partiel", "indemnites horaires pour travaux supplementaires"))
+
+_LODA_IDS = {
+    "2002-60": "LEGITEXT000005632103",
+    "85-1250": "LEGITEXT000006064760",
+    "2006-780": "LEGITEXT000006053957",
+}
+
+
+def documentary_rule_context(leads: list[tuple]) -> list[str]:
+    numbers = {lead[1] for lead in leads}
+    notes = []
+    if numbers & {"2002-60", "2004-777"}:
+        notes.append("Pour les heures supplémentaires, vérifier le statut, les fonctions, le cycle de travail, la délibération locale et les éventuelles règles particulières. Demandez aux RH le dispositif de compensation applicable et conservez les relevés horaires et les demandes du responsable.")
+    if "85-1250" in numbers:
+        notes.append("Vérifiez votre statut, les dates demandées, la décision de l'autorité territoriale et les règles locales. Demandez les motifs du refus et conservez votre demande écrite.")
+    if "2006-780" in numbers:
+        notes.append("Vérifiez les fonctions réellement exercées dans l'annexe du décret, le statut, la localisation du service et les conditions propres aux établissements scolaires. Demandez aux RH l'examen de votre situation et, le cas échéant, l'attribution et la régularisation de la NBI. Le nombre de points n'est pas établi par le seul article 1.")
+    if "68-1250" in numbers:
+        notes.append("Vérifiez la date de naissance de chaque créance et les causes éventuelles d'interruption ou de suspension de la prescription. Conservez les demandes écrites et leurs justificatifs ; aucun délai individuel n'est calculé ici.")
+    return notes
+
+
 def documentary_rule_leads(question: str, public_service: str) -> list[tuple]:
     if public_service != "FPT":
         return []
     q = _fold(question)
     overtime = bool(re.search(r"\b(?:heures? supplementaires?|heures? sup|ihts|travaux supplementaires)\b", q))
+    selected = []
+    if re.search(r"\b(?:nbi|nouvelle bonification indiciaire)\b", q) and re.search(r"\b(?:qpv|quartiers? prioritaires?|zones? sensibles?)\b", q):
+        selected.append(_QPV)
+    if re.search(r"\bconges? annuels?\b", q) and re.search(r"\b(?:refus\w*|impos\w*|calendrier|dates|choix|periode)\b", q) and not re.search(r"\b(?:report|maternite|maladie|indemnisation|cet)\b", q):
+        selected.append(_LEAVE)
+    if re.search(r"\b(?:prescription|prescrit\w*|quadriennale|combien de temps|delai)\b", q) and re.search(r"\b(?:heures? supplementaires?|creances?|rappels? de (?:salaire|traitement)|ihts)\b", q):
+        selected.append(_PRESCRIPTION)
+    if re.search(r"\btemps partiel\b", q) and not re.search(r"\b(?:therapeutique|temps non complet)\b", q) and (overtime or re.search(r"\bau dela de (?:mon|son|l) horaire\b", q)):
+        selected.append(_PART_TIME)
     # Do not mistake special regimes for the common overtime regime.
     if not overtime or re.search(r"\b(?:temps partiel|temps non complet|astreinte|enseignant|enseignement|categorie a)\b", q):
-        return []
-    selected = []
+        return selected
     if re.search(r"\b(?:recuper\w*|repos|compens\w*)\b", q) and not re.search(r"\b(?:dimanche|ferie|nuit)\b", q):
         selected.append(_RULES[0])
     if re.search(r"\b(?:dimanche|ferie|feries)\b", q):
@@ -54,7 +94,8 @@ def exact_documentary_rule_passage(source: dict, lead: tuple) -> str | None:
                 or integrity.get("valid") is not True
                 or source.get("version_status") != "IN_FORCE"
                 or not source.get("requested_effective_date")
-                or source.get("source_version_id") != "LEGITEXT000005632103"):
+                or not _LODA_IDS.get(number)
+                or source.get("source_version_id") != _LODA_IDS[number]):
             return None
         headings = list(re.finditer(r"(?m)^[ \t]*Article[ \t]+(\d+(?:-\d+)*)[ \t]*$", raw))
         matches = [i for i, heading in enumerate(headings) if heading.group(1) == article]

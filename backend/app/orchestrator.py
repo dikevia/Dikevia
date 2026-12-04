@@ -21,7 +21,7 @@ from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .evidence_text import normalize_evidence_text
-from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage
+from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
 from .ai_provider import AIAnalysisRefusedNoClaimEvidence
 from .legifrance import connector as legifrance, LegifranceUnavailable
@@ -504,7 +504,7 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
     return _documentary_source_cards(selected)
 
 
-def _literal_documentary_answer(sources: list[dict], question: str, public_service: str) -> tuple[str, list[dict]] | None:
+def _literal_documentary_answer(sources: list[dict], question: str, public_service: str, *, requested_date: date | None = None) -> tuple[str, list[dict]] | None:
     """Answer only the identified legal aspect using the actual verified article.
     
     No model interpretation, no promotion of unverified hits and no assertion
@@ -514,8 +514,11 @@ def _literal_documentary_answer(sources: list[dict], question: str, public_servi
     if not leads:
         return None
     candidates = _verified_documentary_candidates(sources)
+    if requested_date is not None:
+        candidates = [s for s in candidates if str(s.get("requested_effective_date") or "") == requested_date.isoformat()]
     cards = []
     lines = ["Règles officielles directement pertinentes (restitution documentaire sans synthèse IA) :"]
+    used_leads = []
     for lead in leads:
         for source in candidates:
             passage = exact_documentary_rule_passage(source, lead)
@@ -525,14 +528,15 @@ def _literal_documentary_answer(sources: list[dict], question: str, public_servi
             card.update(excerpt=passage, reference_role="VERIFIED_LITERAL_RULE",
                         claim_eligible=True, analysis_eligible=True)
             cards.append(card)
-            lines.append(f"\n• {lead[0].capitalize()} — décret n° {lead[1]}, article {lead[2]} : « {passage} » [source:{source['source_id']}]")
+            used_leads.append(lead)
+            kind = "loi" if lead[1] == "68-1250" else "décret"
+            lines.append(f"\n• {lead[0].capitalize()} — {kind} n° {lead[1]}, article {lead[2]} : « {passage} » [source:{source['source_id']}]")
             break
     if not cards:
         return None
     if len(cards) < len(leads):
         lines.append("\nCertaines dispositions ciblées n'ont pas été retrouvées dans une version admissible.")
-    lines.append("\nCes dispositions décrivent le régime de référence des IHTS. Pour déterminer leur application dans la fonction publique territoriale, vérifier le statut, les fonctions, le cycle de travail, la délibération locale et les éventuelles règles particulières.")
-    lines.append("Demandez au service RH le dispositif de compensation applicable et conservez les relevés horaires ainsi que les demandes ou validations du responsable.")
+    lines.extend(documentary_rule_context(used_leads))
     lines.append("La version et le passage officiel sont contrôlés ; aucune validation humaine de l'interprétation ni conclusion individuelle n'est revendiquée.")
     return "\n".join(lines), cards
 
@@ -4769,7 +4773,9 @@ class LegalOrchestrator:
 
         literal_answer = None
         if not ai_answer and not period_start and not period_end:
-            literal_answer = _literal_documentary_answer(sources, contextual_question, request.public_service)
+            literal_answer = _literal_documentary_answer(
+                sources, contextual_question, request.public_service, requested_date=parsed_date or effective_date,
+            )
         if literal_answer:
             answer, literal_sources = literal_answer
             logger.warning("JURIS_LITERAL_DOCUMENTARY_ANSWER request_id=%s original_reason=%s articles=%d",

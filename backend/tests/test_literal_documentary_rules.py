@@ -78,3 +78,22 @@ def test_specific_working_time_piste_routes_and_qpv_acronym():
     assert not any("2004-777" in q for q in non_full)
     assert any("2006-780" in q for q in _build_targeted_regulatory_queries("C'est quoi la NBI QPV ?", "FPT"))
     assert not any("2020-592" in q for q in _build_targeted_regulatory_queries("Temps non complet heures complémentaires", "FPH"))
+
+
+def test_other_statutory_topics_use_distinct_exact_rules():
+    cases = [
+        ("Mon employeur peut-il refuser mes congés annuels ?", "85-1250"),
+        ("C'est quoi la NBI QPV ?", "2006-780"),
+        ("Quel délai de prescription pour mes heures supplémentaires ?", "68-1250"),
+        ("Je suis à temps partiel : comment sont décomptées les heures effectuées au-delà de mon horaire ?", "2004-777"),
+    ]
+    for question, number in cases:
+        assert number in {lead[1] for lead in documentary_rule_leads(question, "FPT")}
+    assert not documentary_rule_leads("Report de congés annuels après maladie", "FPT")
+
+
+def test_literal_answer_never_uses_another_requested_date():
+    from datetime import date
+    s = {**source(), "requested_effective_date": "2026-12-04"}
+    assert _literal_documentary_answer([s], QUESTION, "FPT", requested_date=date(2026, 12, 4))
+    assert _literal_documentary_answer([s], QUESTION, "FPT", requested_date=date(2025, 12, 4)) is None
