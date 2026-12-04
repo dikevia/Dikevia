@@ -127,7 +127,8 @@ new Function("self", "env", "pipeline", "Float32Array", "Math", "String", "Numbe
             for i in range(384)
         ])
     expected = MODULE.normalized_mean(vectors)
-    warmup, result = payload["messages"]
+    progress, warmup, result = payload["messages"]
+    assert progress == {"type": "warmup_progress"}
     assert warmup == {"type": "ready"}
     assert payload["initializations"] == 1
     actual = result["embedding"]

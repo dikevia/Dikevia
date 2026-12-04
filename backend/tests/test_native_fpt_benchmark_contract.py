@@ -102,7 +102,7 @@ def test_native_benchmark_sends_same_embedding_as_normal_chat_and_exports_mode()
     # Both native paths use the same local encoder, without a remote AI call.
     assert "queryEmbeddingRuntime?.embedBlocking(question.trim())" in activity
     runtime = (JAVA / "core" / "api" / "NativeQueryEmbeddingRuntime.kt").read_text(encoding="utf-8")
-    assert "queryEmbeddingRuntime?.embedWithDiagnostics(case.question)" in activity
+    assert "benchmarkRuntime.embedWithDiagnostics(case.question)" in activity
     assert "embedWithDiagnostics(text).vector" in runtime
     assert '"embedding_diagnostics"' in activity and '"embedding_diagnostics"' in store
     assert "case.question, queryEmbedding = benchmarkEmbedding" in activity
@@ -116,8 +116,8 @@ def test_native_benchmark_sends_same_embedding_as_normal_chat_and_exports_mode()
     for statement in contract:
         assert statement in benchmark_method
         assert statement in normal_method
-    campaign = activity.split("val probe = queryEmbeddingRuntime?.benchmarkPreflight()", 1)[1]
-    assert campaign.index("probe?.vector == null") < campaign.index("benchmarkStore.createCampaign")
+    campaign = activity.split("val probe = benchmarkRuntime.benchmarkPreflight()", 1)[1]
+    assert campaign.index("probe.vector == null") < campaign.index("benchmarkStore.createCampaign")
     assert campaign.index("benchmarkEmbedding == null") < campaign.index("api.askBenchmark(")
     assert 'response.put("benchmark_retrieval_mode", "HYBRID_REQUESTED")' in campaign
     assert 'return embedWithDiagnostics("Autotest local de recherche documentaire Dikévia.")' in runtime
