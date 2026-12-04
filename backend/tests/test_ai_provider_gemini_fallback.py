@@ -168,3 +168,31 @@ def test_gemini_quota_metadata_ignores_invalid_and_untyped_values():
     }}])
     assert ai_provider._gemini_quota_details(response) == ("UNKNOWN", None)
     assert ai_provider._gemini_retry_after_seconds(response) == 60.0
+
+
+@pytest.mark.asyncio
+async def test_repeated_gemini_capacity_failure_is_not_retried_on_next_turn(monkeypatch):
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(settings, "ai_fallback_models", "gemini-fallback-model")
+    monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {})
+    calls = []
+
+    async def no_wait(_seconds):
+        return None
+
+    monkeypatch.setattr(ai_provider.asyncio, "sleep", no_wait)
+
+    def handler(request):
+        model = json.loads(request.content)["model"]
+        calls.append(model)
+        if model == "gemini-primary-model":
+            return httpx.Response(503, request=request)
+        return httpx.Response(200, request=request, json={"choices": []})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        for _ in range(2):
+            assert (await ai_provider._post_chat_completion(
+                client, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                headers={}, payload={"model": "gemini-primary-model"},
+            )).status_code == 200
+    assert calls == ["gemini-primary-model", "gemini-primary-model", "gemini-fallback-model", "gemini-fallback-model"]

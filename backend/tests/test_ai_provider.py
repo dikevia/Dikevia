@@ -1073,6 +1073,7 @@ def test_entailment_prompt_distinguishes_legal_evidence_from_user_stated_facts()
 @pytest.mark.asyncio
 async def test_entailment_verifier_receives_current_question_for_relevance_check(monkeypatch):
     import httpx
+    from datetime import date
     import json
     from app.ai_provider import verify_claim_entailment
 
@@ -1089,6 +1090,8 @@ async def test_entailment_verifier_receives_current_question_for_relevance_check
         "claim_eligible": True,
         "version_status": "IN_FORCE",
         "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
+        "valid_from": date(2026, 1, 1),
+        "valid_to": date(2026, 12, 31),
     }
     claim = {
         "source_id": "SRC-IHTS-1",
@@ -1131,6 +1134,8 @@ async def test_entailment_verifier_receives_current_question_for_relevance_check
     assert evidence["claim_eligible"] is True
     assert evidence["version_status"] == "IN_FORCE"
     assert evidence["temporal_status"] == "IN_FORCE_ON_REQUESTED_DATE"
+    assert evidence["valid_from"] == "2026-01-01"
+    assert evidence["valid_to"] == "2026-12-31"
     # A source that only says compensation may be possible does not answer
     # whether the employer may refuse in this agent's specific question.
     assert result["valid"] is False
@@ -1655,6 +1660,8 @@ async def test_gemini_timeout_uses_fallback_without_repeating_slow_primary(monke
 async def test_gemini_503_uses_flash_lite_fallback_after_primary_retry(monkeypatch):
     import httpx
     from app import ai_provider
+
+    monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {})
 
     monkeypatch.setattr(settings, "ai_api_key", "test-key")
     monkeypatch.setattr(settings, "ai_model", "gemini-2.5-flash")

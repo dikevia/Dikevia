@@ -621,6 +621,14 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 if attempt + 1 < max_attempts:
                     await asyncio.sleep(0.6)
                     continue
+                if _is_gemini_provider() and model:
+                    # Repeated capacity failures must not consume the next turn's
+                    # budget again. Keep the existing retry and configured fallback.
+                    with _gemini_quota_lock:
+                        _gemini_quota_cooldowns[model] = max(
+                            _gemini_quota_cooldowns.get(model, 0.0), time.monotonic() + 30.0,
+                        )
+                    logger.info("AI_PROVIDER_CAPACITY_COOLDOWN model=%s seconds=30", model)
                 break
             if response.status_code == 429:
                 if _is_gemini_provider() and model:
@@ -1761,8 +1769,8 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                 "temporal_status": source.get("temporal_status"),
                 "requested_effective_date": requested_effective_date,
                 "version_endpoint": source.get("version_endpoint"),
-                "valid_from": source.get("valid_from"),
-                "valid_to": source.get("valid_to"),
+                "valid_from": str(source["valid_from"]) if source.get("valid_from") is not None else None,
+                "valid_to": str(source["valid_to"]) if source.get("valid_to") is not None else None,
                 "official_text": evidence_text,
             }
         items_to_verify.append({
