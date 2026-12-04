@@ -776,3 +776,28 @@ def test_piste_recovery_keeps_completed_dated_consultations_after_failure():
     assert instruments[0]["excerpt"] == "Precise article."
     assert instruments[0]["requested_effective_date"] == "2026-12-04"
     assert not cases
+
+
+def test_refinement_detects_missing_independent_axis_even_with_initial_hits(monkeypatch):
+    monkeypatch.setattr(orchestrator, "_local_normative_coverage",
+                        lambda rows, axes, target: False)
+    monkeypatch.setattr(orchestrator, "_source_relevant_for_target",
+                        lambda axes, source, target: axes[0] in source.get("topics", []))
+    hits = [{"topics": ["congés"]}]
+    assert orchestrator._needs_research_refinement([], ["congés", "discipline"], "FPT", hits)
+    assert not orchestrator._needs_research_refinement([], ["congés"], "FPT", hits)
+    assert not orchestrator._needs_research_refinement(
+        [], ["congés", "discipline"], "FPT", [*hits, {"topics": ["discipline"]}]
+    )
+    assert orchestrator._needs_research_refinement([], [], "FPT", [])
+
+
+def test_refinement_does_not_count_private_hits_as_coverage(monkeypatch):
+    monkeypatch.setattr(orchestrator, "_local_normative_coverage",
+                        lambda rows, axes, target: False)
+    monkeypatch.setattr(orchestrator, "_source_relevant_for_target",
+                        lambda axes, source, target: axes[0] in source.get("topics", []))
+    assert orchestrator._needs_research_refinement(
+        [], ["congés", "discipline"], "FPT",
+        [{"topics": ["congés"]}, {"topics": ["discipline"], "private_test_only": True}],
+    )
