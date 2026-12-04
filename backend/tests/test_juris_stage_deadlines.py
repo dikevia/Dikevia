@@ -801,3 +801,21 @@ def test_refinement_does_not_count_private_hits_as_coverage(monkeypatch):
         [], ["congés", "discipline"], "FPT",
         [{"topics": ["congés"]}, {"topics": ["discipline"], "private_test_only": True}],
     )
+
+
+def test_final_citation_cannot_borrow_article_from_unbound_source():
+    source = {"source_id": "LEGIARTI000000000001", "article": "L822-1",
+              "source_type": "LEGIFRANCE_API"}
+    unrelated = {"source_id": "LEGIARTI000000000002", "article": "L822-3",
+                 "source_type": "LEGIFRANCE_API"}
+    claim = {"source_id": source["source_id"], "text": "L'article L822-3 prévoit une règle.",
+             "quote": "Extrait du texte officiel de la première source."}
+    answer = orchestrator._render_integrated_claims([claim])[0]
+    assert not orchestrator._answer_citations_grounded(
+        answer, [source, unrelated], validated_claims=[claim],
+    )
+    dependent = {**claim, "premise_source_ids": [unrelated["source_id"]]}
+    answer = orchestrator._render_integrated_claims([dependent])[0]
+    assert orchestrator._answer_citations_grounded(
+        answer, [source, unrelated], validated_claims=[dependent],
+    )
