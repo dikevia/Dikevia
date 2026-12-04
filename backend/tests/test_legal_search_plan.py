@@ -901,3 +901,17 @@ def test_everyday_first_person_aggression_activates_protection_search():
     question = "En accueillant du public, un usager m’a agressée."
     axes = build_official_research_axes(question)
     assert any("protection fonctionnelle" in axis for axis in axes)
+
+
+def test_compound_plan_preserves_multiple_real_independent_axes():
+    axes = ["CGFP congés annuels", "décret 2002-60 heures supplémentaires", "CGFP droit syndical"]
+    model = ["recherche principale", "reformulation 1", "reformulation 2", "reformulation 3", "reformulation 4"]
+    merged = merge_ai_and_fallback_research_queries(model, ["question enrichie", *axes], axes, max_queries=5)
+    assert merged == model[:2] + axes
+
+
+def test_compound_plan_does_not_reserve_an_already_present_axis():
+    axes = ["CGFP congés annuels", "décret 2002-60 heures supplémentaires", "CGFP droit syndical"]
+    model = [axes[0], "reformulation 1", "reformulation 2", "reformulation 3", "reformulation 4"]
+    merged = merge_ai_and_fallback_research_queries(model, ["question enrichie", *axes], axes, max_queries=5)
+    assert merged == model[:3] + axes[1:]
