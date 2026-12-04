@@ -255,7 +255,9 @@ def test_manifest_recovers_exact_instrument_with_missing_number(monkeypatch, cid
     from import_dila_legi import is_prioritized_xml, make_records
 
     candidate = xml().replace(b"LEGITEXT000000000001", cid.encode()).replace(
-        b'num="88-145"', b'num=""')
+        b'num="88-145"', b'num=""').replace(
+        "Décret n° 88-145 concernant les agents contractuels territoriaux".encode(),
+        f"Décret n° {number} relatif à la fonction publique territoriale".encode())
     assert is_prioritized_xml(candidate)
     rows = make_records({"article": (MEMBER, ARCHIVE, candidate)}, CHECKED_ON)
     assert rows[0]["official_number"] == number
