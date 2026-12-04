@@ -168,6 +168,17 @@ def test_archive_replacement_outside_manifest_withdraws_stale_selection(monkeypa
     assert selection == {}
 
 
+def test_manifest_ignores_numbers_from_links_to_other_instruments(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import is_prioritized_xml
+
+    unrelated = xml().replace(b'num="88-145"', b'num="9999-999"')
+    cross_reference = unrelated.replace(b"<LIEN_ART ", b'<LIEN_ART num="2020-592" ', 1)
+    assert not is_prioritized_xml(cross_reference)
+    assert is_prioritized_xml(xml().replace(b'num="88-145"', b'num="2020-592"'))
+
+
 def test_xml_attribute_order_is_not_a_legal_divergence(monkeypatch):
     from pathlib import Path
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))

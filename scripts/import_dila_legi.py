@@ -40,6 +40,7 @@ MANIFEST = {
 }
 NUMBERS = {number for numbers in MANIFEST.values() for number in numbers}
 NUMBER_PATTERN = re.compile(rb'\bnum="(?:' + b"|".join(n.encode() for n in sorted(NUMBERS)) + rb')"')
+CONTEXT_TEXT_PATTERN = re.compile(rb"<CONTEXTE>\s*<TEXTE\b([^>]*)>")
 CGFP = b'cid="LEGITEXT000044416551"'
 CGFP_ARTICLE_PATTERN = re.compile(rb"<NUM>\s*L(?:822-(?:[1-5]|1[89]|2[0-3])|823-[1-6])\s*</NUM>")
 LEAVE_ORDER = "Arrêté du 14 mars 1986 relatif à la liste des maladies"
@@ -87,10 +88,14 @@ def member_key(name: str) -> str:
 
 
 def is_prioritized_xml(xml: bytes) -> bool:
+    context = CONTEXT_TEXT_PATTERN.search(xml)
+    if context is None:
+        return False
+    attributes = context[1]
     return bool(
-        NUMBER_PATTERN.search(xml)
-        or (CGFP in xml and CGFP_ARTICLE_PATTERN.search(xml))
-        or (b'date_signature="1986-03-14"' in xml and b'nature="ARRETE"' in xml
+        NUMBER_PATTERN.search(attributes)
+        or (CGFP in attributes and CGFP_ARTICLE_PATTERN.search(xml))
+        or (b'date_signature="1986-03-14"' in attributes and b'nature="ARRETE"' in attributes
             and LEAVE_ORDER.encode() in xml)
     )
 
@@ -179,7 +184,7 @@ def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | Non
 def checkpoint_policy() -> str:
     """Bind the resume state to the exact selection policy and importer format."""
     return hashlib.sha256(json.dumps({
-        "format": 1, "numbers": sorted(NUMBERS), "cgfp": CGFP.decode(),
+        "format": 2, "numbers": sorted(NUMBERS), "cgfp": CGFP.decode(),
         "cgfp_pattern": CGFP_ARTICLE_PATTERN.pattern.decode(),
         "leave_order": LEAVE_ORDER,
     }, sort_keys=True).encode()).hexdigest()
@@ -324,8 +329,10 @@ def main() -> None:
         asyncio.run(apply_records(records, os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", ""), vectors))
     args.out.write_text(json.dumps({"archives": provenance, "articles": records,
                                    "conflicting_version_ids": sorted(conflicts)}, default=str, ensure_ascii=False))
+    numbered_instruments = {row["official_number"] for row in records if row["document_kind"] != "CODE"}
     print(json.dumps({"articles": len(records), "instruments": len({r["raw_metadata"]["instrument_id"] for r in records}),
                       "kinds": Counter(row["document_kind"] for row in records),
+                      "missing_manifest_numbers": sorted(NUMBERS - numbered_instruments),
                       "conflicting_versions": len(conflicts)}, ensure_ascii=False))
 
 
