@@ -48,7 +48,10 @@ def test_sunday_routes_to_article_eight_not_nine():
 
 
 def test_special_working_time_regimes_and_other_versants_not_conflated():
-    assert not documentary_rule_leads("Heures supplémentaires à temps partiel : récupération ?", "FPT")
+    leads = documentary_rule_leads("Heures supplémentaires à temps partiel : récupération ?", "FPT")
+    assert {lead[1] for lead in leads} == {"2004-777"}
+    assert not documentary_rule_leads("Heures supplémentaires à temps partiel thérapeutique", "FPT")
+    assert not documentary_rule_leads("Heures complémentaires à temps non complet", "FPT")
     assert not documentary_rule_leads(QUESTION, "FPH")
     assert not documentary_rule_leads("Congés annuels", "FPT")
 

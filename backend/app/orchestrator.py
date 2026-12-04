@@ -1954,6 +1954,32 @@ def _tag_official_versions(items: list[dict], requested_date: date, endpoint: st
     return tagged
 
 
+def _recover_completed_official_searches(
+    completed: dict, *, code_search, regulatory_search, case_search,
+    date_roles: dict[date, str],
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """Salvage completed public consultations after a sibling task fails.
+
+    Entries are request-local, and retain their original dated citation ID.
+    No unchecked or synthetic records are promoted to legal evidence here.
+    """
+    code = {}
+    regulatory = {}
+    cases = []
+    for (search, args, _kwargs), records in completed.items():
+        if len(args) < 2 or args[1] not in date_roles:
+            continue
+        if search == case_search:
+            cases.append(records)
+            continue
+        target = code if search == code_search else regulatory if search == regulatory_search else None
+        if target is None:
+            continue
+        for item in _tag_official_versions(records, args[1], date_roles[args[1]]):
+            target.setdefault(item["source_id"], item)
+    return list(code.values()), list(regulatory.values()), interleave_case_law_results(cases, limit=30)
+
+
 def _source_covers_period(source: dict, start_date: date, end_date: date) -> bool:
     """Require explicit validity metadata spanning the whole declared facts period."""
     try:
@@ -3039,7 +3065,7 @@ class LegalOrchestrator:
             # canonical source per dated source ID to avoid ambiguous citations.
             unique_regulatory = {}
             for source in regulatory_result:
-                unique_regulatory[source.get("source_id") or str(id(source))] = source
+                unique_regulatory.setdefault(source.get("source_id") or str(id(source)), source)
             regulatory_result = list(unique_regulatory.values())
 
             case_results_by_query = []
@@ -3115,6 +3141,27 @@ class LegalOrchestrator:
 
         piste_search_deadline: float | None = None
 
+        def recover_official_results(issue: str):
+            roles = {}
+            if period_start:
+                roles[period_start] = "START"
+            if period_end:
+                roles[period_end] = "END"
+            roles.setdefault(effective_date, "END" if period_start and not period_end else "CURRENT")
+            code, regulatory, cases = _recover_completed_official_searches(
+                completed_official_searches,
+                code_search=legifrance.search_code_articles,
+                regulatory_search=legifrance.search_regulatory_texts,
+                case_search=case_law_connector.search,
+                date_roles=roles,
+            )
+            logger.info("JURIS_PISTE_PARTIAL_RECOVERY request_id=%s code=%d regulatory=%d case=%d",
+                        request_id, len(code), len(regulatory), len(cases))
+            temporal_warning = issue if period_start or period_end else None
+            return code, regulatory, cases, (
+                None if code else issue
+            ), (None if regulatory else issue), (None if cases else issue), temporal_warning, [issue]
+
         async def search_official_pillars_with_deadline(
             cgfp_article_queries: list[str] | None = None, *, snapshot_task: asyncio.Task | None = None,
         ):
@@ -3130,7 +3177,7 @@ class LegalOrchestrator:
                     "Juris poursuit avec le corpus juridique permanent."
                 )
                 logger.warning("PISTE_SEARCH_BUDGET_EXHAUSTED request_id=%s", request_id)
-                return [], [], [], issue, issue, issue, None, [issue]
+                return recover_official_results(issue)
             try:
                 with legifrance.public_consultation_scope(request_id):
                     return await search_official_pillars(cgfp_article_queries, piste_search_deadline, snapshot_task=snapshot_task)
@@ -3143,7 +3190,7 @@ class LegalOrchestrator:
                     "PISTE_SEARCH_DEADLINE_EXCEEDED request_id=%s deadline_seconds=%s",
                     request_id, PISTE_SEARCH_TIMEOUT_SECONDS,
                 )
-                return [], [], [], issue, issue, issue, None, [issue]
+                return recover_official_results(issue)
             except Exception as exc:
                 issue = (
                     "La recherche PISTE a rencontré une erreur ; "
@@ -3153,7 +3200,7 @@ class LegalOrchestrator:
                     "PISTE_SEARCH_FAILED request_id=%s error_type=%s",
                     request_id, type(exc).__name__,
                 )
-                return [], [], [], issue, issue, issue, None, [issue]
+                return recover_official_results(issue)
 
         # Search Neon before deciding whether a live consultation is needed.
         # A local timeout preserves completed batches and leaves PISTE eligible.

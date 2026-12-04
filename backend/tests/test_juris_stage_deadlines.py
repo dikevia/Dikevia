@@ -751,3 +751,28 @@ def test_documentary_fallback_accepts_dated_in_force_loda_without_redundant_flag
         assert cards[0]["excerpt"] == passage
         assert cards[0]["claim_eligible"] is False
         assert cards[0]["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
+
+
+def test_piste_recovery_keeps_completed_dated_consultations_after_failure():
+    from datetime import date
+    from app.orchestrator import _recover_completed_official_searches
+    code, regulatory, case = object(), object(), object()
+    day = date(2026, 12, 4)
+    previous = date(2025, 12, 4)
+    first = {"source_id": "LEGITEXT000005632103", "excerpt": "Precise article."}
+    broad = {**first, "excerpt": "Broad result."}
+    completed = {
+        (regulatory, ("exact instrument", day), ()): [first],
+        (regulatory, ("broad question", day), ()): [broad],
+        (code, ("article L822-3", day), ()): [{"source_id": "LEGIARTI000000000001"}],
+        (regulatory, ("wrong date", previous), ()): [first],
+    }
+    articles, instruments, cases = _recover_completed_official_searches(
+        completed, code_search=code, regulatory_search=regulatory, case_search=case,
+        date_roles={day: "CURRENT"},
+    )
+    assert articles[0]["source_id"] == "LEGIARTI000000000001_V20261204"
+    assert len(instruments) == 1
+    assert instruments[0]["excerpt"] == "Precise article."
+    assert instruments[0]["requested_effective_date"] == "2026-12-04"
+    assert not cases
