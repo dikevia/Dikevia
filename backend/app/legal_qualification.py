@@ -479,11 +479,30 @@ _TOPIC_MARKERS = (
                       "disponibilite pour convenances personnelles", "disponibilite")),
 )
 
+def _matches_topic_marker(folded_question: str, marker: str) -> bool:
+    """Match complete terms, with a conservative French plural variant.
+
+    A topic is a routing hint. Substrings such as 'prime' in 'supprimer'
+    must not turn a question into an unrelated remuneration issue.
+    """
+    tokens = _fold(marker).split()
+    if not tokens:
+        return False
+    # Short acronyms and identifiers are exact tokens, not word stems.
+    last = tokens[-1]
+    endings = re.escape(last)
+    if len(last) >= 5 and last.isalpha() and not last.endswith(("s", "x", "z")):
+        endings += "s?"
+    prefix = " ".join(re.escape(token) for token in tokens[:-1])
+    pattern = (prefix + " " if prefix else "") + endings
+    return bool(re.search(r"(?<![a-z0-9])" + pattern + r"(?![a-z0-9])", folded_question))
+
+
 def _matched_question_topics(question: str) -> set[str]:
     folded = _fold(question)
     return {
         candidate for candidate, markers in _TOPIC_MARKERS
-        if any(_fold(marker) in folded for marker in markers)
+        if any(_matches_topic_marker(folded, marker) for marker in markers)
     }
 
 
@@ -494,7 +513,7 @@ def qualify_legal_question(
     folded = _fold(question)
     matched_topics = [
         candidate for candidate, markers in _TOPIC_MARKERS
-        if any(_fold(marker) in folded for marker in markers)
+        if any(_matches_topic_marker(folded, marker) for marker in markers)
     ]
     topic = matched_topics[0] if matched_topics else "UNCLASSIFIED"
 
