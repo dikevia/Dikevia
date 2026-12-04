@@ -908,7 +908,10 @@ def _indexed_research_queries(question: str, public_service: str, axes: list[str
         f"Code général de la fonction publique — {query}"
         for query in _build_targeted_cgfp_article_queries(question, public_service)[:3]
     ]
-    return list(dict.fromkeys([*exact_titles, *axes]))
+    exact_regulatory_ids = [
+        lead[3] for lead in documentary_rule_leads(question, public_service)
+    ][:2]
+    return list(dict.fromkeys([*exact_titles, *exact_regulatory_ids, *axes]))
 
 
 def _build_code_research_queries(
@@ -2846,16 +2849,18 @@ class LegalOrchestrator:
                                 r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*",
                                 query,
                             ))
-                            if exact_cgfp_title:
+                            exact_legi_id = bool(re.fullmatch(r"LEGIARTI\d{12}", query, re.I))
+                            if exact_cgfp_title or exact_legi_id:
                                 result = await bounded_search(
                                     conn, query, effective_date, limit=4, stage_cap=2.0,
                                 )
-                                # An absent exact article must not import a broad
-                                # lexical match merely because its rank is first.
+                                # No lexical substitute for an absent exact article.
                                 if isinstance(result, list):
                                     result = sorted(
                                         (item for item in result
-                                         if str(item.get("title") or "").casefold() == query.casefold()),
+                                         if (str(item.get("source_id") or "").casefold() == query.casefold()
+                                             if exact_legi_id else
+                                             str(item.get("title") or "").casefold() == query.casefold())),
                                         key=lambda item: not is_verified_stored_normative_version(item),
                                     )
                             else:
@@ -2964,7 +2969,12 @@ class LegalOrchestrator:
             # These targeted, exact-number queries are sent only to the LODA
             # regulatory-text endpoint. They do not consume the CGFP or CETAT
             # query budgets and preserve the applicable FPT implementing texts.
+            exact_rule_queries = [
+                f"{'loi' if lead[1] == '68-1250' else 'décret'} n° {lead[1]} article {lead[2]} {lead[0]}"
+                for lead in documentary_rule_leads(contextual_question, request.public_service)
+            ][:3]
             regulatory_queries = list(dict.fromkeys([
+                *exact_rule_queries,
                 *_build_targeted_regulatory_queries(contextual_question, request.public_service),
                 *bip_regulatory_leads,
                 *research_queries,

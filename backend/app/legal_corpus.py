@@ -758,8 +758,10 @@ async def search_legal_corpus(
                     if equivalent in {"temps de travail", "duree du travail"} and equivalent not in title_phrases:
                         title_phrases.append(equivalent)
     title_expression = " OR ".join(f'"{phrase}"' for phrase in title_phrases[:6])
+    # Explicit LEGIARTI identifiers use the existing exact-document branch:
+    # an absent article must return no hit, not unrelated lexical neighbours.
     exact_cgfp_title_only = vector_literal is None and bool(re.fullmatch(
-        r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*[A-Z]?",
+        r"(?:Code général de la fonction publique — article [LDR]\d+(?:-\d+)*[A-Z]?|LEGIARTI\d{12})",
         query.strip(), re.I,
     ))
     rows = await conn.fetch("""
