@@ -242,3 +242,26 @@ def test_legi_checkpoint_rejects_damaged_xml(monkeypatch, tmp_path):
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="incohérent"):
         load_checkpoint(path, [ARCHIVE])
+
+
+@pytest.mark.parametrize("cid,number", [
+    ("LEGITEXT000006064760", "85-1250"),
+    ("LEGITEXT000006065048", "85-603"),
+    ("LEGITEXT000005817645", "2004-777"),
+])
+def test_manifest_recovers_exact_instrument_with_missing_number(monkeypatch, cid, number):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import is_prioritized_xml, make_records
+
+    candidate = xml().replace(b"LEGITEXT000000000001", cid.encode()).replace(
+        b'num="88-145"', b'num=""')
+    assert is_prioritized_xml(candidate)
+    rows = make_records({"article": (MEMBER, ARCHIVE, candidate)}, CHECKED_ON)
+    assert rows[0]["official_number"] == number
+    assert rows[0]["raw_metadata"]["instrument_id"] == cid
+    contradictory = candidate.replace(b'num=""', b'num="9999-999"')
+    assert not is_prioritized_xml(contradictory)
+    unrelated = candidate.replace(cid.encode(), b"LEGITEXT000000000001").replace(
+        b"<LIEN_ART ", b'<LIEN_ART cid="' + cid.encode() + b'" ', 1)
+    assert not is_prioritized_xml(unrelated)
