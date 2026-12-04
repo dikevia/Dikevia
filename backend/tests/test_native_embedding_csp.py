@@ -177,8 +177,10 @@ def test_android_embedding_page_and_worker_are_packaged_without_render():
     root = FRONTEND.parent
     gradle = (root / "android/app/build.gradle.kts").read_text(encoding="utf-8")
     runtime = (root / "android/app/src/main/java/fr/dikevia/commercial/core/api/NativeQueryEmbeddingRuntime.kt").read_text(encoding="utf-8")
-    assert 'include("native-embedding.html", "legal-embedding-worker.js")' in gradle
-    assert 'assets.srcDir(syncEmbeddingAssets)' in gradle
+    assert 'rootProject.file("../frontend/native-embedding.html")' in gradle
+    assert 'rootProject.file("../frontend/legal-embedding-worker.js")' in gradle
+    assert 'variant.sources.assets?.addGeneratedSourceDirectory(' in gradle
+    assert 'SyncEmbeddingAssets::outputDirectory' in gradle
     assert 'androidx.webkit:webkit:' in gradle
     assert 'https://${WebViewAssetLoader.DEFAULT_DOMAIN}' in runtime
     assert 'assetLoader.shouldInterceptRequest(url)' in runtime
