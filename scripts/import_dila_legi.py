@@ -36,6 +36,9 @@ MANIFEST = {
 }
 NUMBERS = {number for numbers in MANIFEST.values() for number in numbers}
 NUMBER_PATTERN = re.compile(rb'\bnum="(?:' + b"|".join(n.encode() for n in sorted(NUMBERS)) + rb')"')
+CGFP = b'cid="LEGITEXT000044416551"'
+CGFP_ARTICLE_PATTERN = re.compile(rb"<NUM>\s*L(?:822-(?:[1-5]|1[89]|2[0-3])|823-[1-6])\s*</NUM>")
+LEAVE_ORDER = "Arrêté du 14 mars 1986 relatif à la liste des maladies"
 MAX_RECORDS = 6000
 
 
@@ -79,6 +82,15 @@ def member_key(name: str) -> str:
     return marker + tail if marker else str(PurePosixPath(name))
 
 
+def is_prioritized_xml(xml: bytes) -> bool:
+    return bool(
+        NUMBER_PATTERN.search(xml)
+        or (CGFP in xml and CGFP_ARTICLE_PATTERN.search(xml))
+        or (b'date_signature="1986-03-14"' in xml and b'nature="ARRETE"' in xml
+            and LEAVE_ORDER.encode() in xml)
+    )
+
+
 def update_selection(stream, archive_name: str, selection: dict) -> str:
     """Match article identifiers and apply official removals before replacements."""
     reader = DigestReader(stream)
@@ -102,7 +114,7 @@ def update_selection(stream, archive_name: str, selection: dict) -> str:
             if member.size > 4_000_000:
                 raise ValueError("Article LEGI hors limite.")
             xml = archive.extractfile(member).read()
-            if NUMBER_PATTERN.search(xml):
+            if is_prioritized_xml(xml):
                 added[member_key(member.name)] = (member.name, archive_name, xml)
                 if len(added) + len(selection) > MAX_RECORDS * 2:
                     raise ValueError("Sélection d'articles LEGI hors limite.")
@@ -118,7 +130,7 @@ def make_records(selection: dict, checked_on: date) -> list[dict]:
     records = {}
     for member, archive, xml in selection.values():
         article = article_record(xml, member, archive, checked_on)
-        if article is None or article["official_number"] not in NUMBERS:
+        if article is None or not is_prioritized_xml(xml):
             continue
         identifier = article["source_version_id"]
         other = records.get(identifier)

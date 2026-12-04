@@ -108,3 +108,20 @@ def test_tpt_exact_discovery_retrieves_the_statutory_framework():
 
     question = "Comment demander un temps partiel thérapeutique en mairie ?"
     assert _indexed_research_queries(question, "FPT", [question])[0].endswith("article L823-1")
+
+
+def test_archive_chain_does_not_certify_an_unprocessed_day(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import archive_chain
+
+    files = '<a href="Freemium_legi_global_20261201-140000.tar.gz">global</a>'
+    files += '<a href="LEGI_20261203-215001.tar.gz">update</a>'
+    with pytest.raises(ValueError, match="2026-12-02"):
+        archive_chain(files, CHECKED_ON)
+    files += '<a href="LEGI_20261202-212925.tar.gz">update</a>'
+    assert archive_chain(files, CHECKED_ON) == [
+        "Freemium_legi_global_20261201-140000.tar.gz",
+        "LEGI_20261202-212925.tar.gz",
+        "LEGI_20261203-215001.tar.gz",
+    ]
