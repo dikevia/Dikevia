@@ -1365,9 +1365,24 @@ def merge_ai_and_fallback_research_queries(
     distinct_focused = [
         query for query in fallback[1:] if _fold(query) not in primary_keys
     ]
-    recognized = [
-        query for query in distinct_focused if _fold(query) in axis_keys
-    ]
+    recognized = []
+    for query in distinct_focused:
+        if _fold(query) not in axis_keys:
+            continue
+        # Identical specific article sets and substantial shared vocabulary
+        # indicate two variants of the same legal mechanism, not two axes.
+        refs = {re.sub(r"\s+", "", ref).upper() for ref in _ARTICLE_REFERENCE.findall(query)}
+        tokens = set(_fold(query).split())
+        redundant = False
+        for previous in recognized:
+            previous_refs = {re.sub(r"\s+", "", ref).upper() for ref in _ARTICLE_REFERENCE.findall(previous)}
+            previous_tokens = set(_fold(previous).split())
+            similarity = len(tokens & previous_tokens) / max(1, len(tokens | previous_tokens))
+            if (refs and refs == previous_refs and similarity >= 0.5) or similarity >= 0.8:
+                redundant = True
+                break
+        if not redundant:
+            recognized.append(query)
     if len(recognized) >= 2:
         reserved = recognized[:min(len(recognized), max(1, limit - 2))]
     else:
