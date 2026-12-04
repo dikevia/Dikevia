@@ -143,7 +143,7 @@ ADDITIONAL_FPT_CASES = [
     ("Comment fonctionne le compte épargne-temps dans ma collectivité ?", "décret 2004-878"),
     ("Qui me rémunère pendant un congé de maladie ordinaire ?", "congé maladie ordinaire"),
     ("Mon avancement d'échelon peut-il être retardé ?", "CGFP livre V"),
-    ("Le CST doit-il être consulté avant une réorganisation ?", "décret 2021-571"),
+    ("Le CST doit-il être consulté avant une réorganisation ?", "CGFP livre II titre V"),
     ("Puis-je demander le télétravail pour raison médicale ?", "décret 2016-151"),
     ("Comment signaler un danger grave et imminent ?", "droit de retrait"),
     ("Puis-je demander une disponibilité pour suivre mon conjoint ?", "mobilité fonctionnaires territoriaux"),
