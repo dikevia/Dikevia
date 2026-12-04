@@ -118,8 +118,16 @@ def test_chat_ask_does_not_hold_a_transaction_during_orchestration():
     assert "async with conn.transaction()" in ask_source
     assert "scoped_reader = _TenantScopedReadConnection(" in ask_source
     assert "include_private_cig=bool(private_cig_founder_access)" in ask_source
-    assert "oidc_issuer=$2" in ask_source
-    assert "oidc_subject=$3" in ask_source
+    assert "_has_private_cig_founder_access(" in ask_source
+    assert "conn, ctx.user_id, ctx.principal.issuer, ctx.principal.subject" in ask_source
+    founder_node = next(
+        node for node in tree.body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "_has_private_cig_founder_access"
+    )
+    founder_source = ast.get_source_segment(source, founder_node)
+    assert "oidc_issuer=$2" in founder_source
+    assert "oidc_subject=$3" in founder_source
+    assert "revoked_at IS NULL" in founder_source
     assert "orchestrator.ask(" in ask_source
     assert "ctx.conn" not in ask_source
     # The route has two short DB transactions, with the external orchestration
