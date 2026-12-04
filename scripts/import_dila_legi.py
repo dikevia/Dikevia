@@ -39,14 +39,29 @@ MANIFEST = {
     "Dialogue social": ("2021-571",),
 }
 NUMBERS = {number for numbers in MANIFEST.values() for number in numbers}
-# Exact consolidated instrument IDs, cross-checked on Légifrance. A missing
-# context num attribute must not exclude the corresponding official XML.
+# Official instrument IDs cross-checked on Légifrance. LEGI article XML
+# often uses a JORFTEXT context CID. This identifies the instrument only;
+# article_record independently verifies the article lineage and dates.
 INSTRUMENT_IDS = {
     "LEGITEXT000006064760": "85-1250",
     "LEGITEXT000006065048": "85-603",
     "LEGITEXT000005817645": "2004-777",
+    "JORFTEXT000000690444": "85-1250",
+    "JORFTEXT000000700869": "85-603",
+    "JORFTEXT000000235453": "2004-777",
+    "JORFTEXT000000516400": "85-397",
+    "JORFTEXT000000884830": "86-442",
+    "JORFTEXT000000521836": "87-602",
+    "JORFTEXT000000871608": "88-145",
+    "JORFTEXT000000335719": "89-677",
+    "JORFTEXT000000718718": "91-298",
+    "JORFTEXT000000446192": "2004-878",
+    "JORFTEXT000028965911": "2014-513",
+    "JORFTEXT000041894324": "2020-592",
+    "JORFTEXT000043492190": "2021-571",
+    "JORFTEXT000054570030": "2026-705",
 }
-CONTEXT_CID_PATTERN = re.compile(rb'\bcid="(LEGITEXT\d{12})"')
+CONTEXT_CID_PATTERN = re.compile(rb'\bcid="((?:LEGI|JORF)TEXT\d{12})"')
 CONTEXT_NUMBER_PATTERN = re.compile(rb'\bnum="([^"]*)"')
 NUMBER_PATTERN = re.compile(rb'\bnum="(?:' + b"|".join(n.encode() for n in sorted(NUMBERS)) + rb')"')
 CONTEXT_TEXT_PATTERN = re.compile(rb"<CONTEXTE>\s*<TEXTE\b([^>]*)>")
@@ -214,7 +229,7 @@ def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | Non
 def checkpoint_policy() -> str:
     """Bind the resume state to the exact selection policy and importer format."""
     return hashlib.sha256(json.dumps({
-        "format": 4, "numbers": sorted(NUMBERS), "instrument_ids": INSTRUMENT_IDS,
+        "format": 5, "numbers": sorted(NUMBERS), "instrument_ids": INSTRUMENT_IDS,
         "cgfp": CGFP.decode(),
         "cgfp_pattern": CGFP_ARTICLE_PATTERN.pattern.decode(),
         "leave_order": LEAVE_ORDER,
