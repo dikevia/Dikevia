@@ -98,3 +98,27 @@ async def test_stored_normative_text_reaches_generation_with_piste_unavailable(m
     assert any(item["source_type"] == "LEGIFRANCE_LODA" and item["claim_eligible"] for item in received)
     assert result.verification_status == "NON_VERIFIE"
     assert any(item["excerpt"] == passage and item["claim_eligible"] is False for item in result.sources)
+
+
+def test_regulatory_leads_require_matching_admissible_local_instrument(monkeypatch):
+    monkeypatch.setattr(orchestrator, "_classify_permanent_source_scope",
+                        lambda *args: {"analysis_eligible": True, "claim_eligible": True})
+    source = {
+        "source_id": "official", "source_type": "LEGIFRANCE_LODA",
+        "source_version_id": "LEGITEXT000000000001",
+        "source_key": "LEGIFRANCE_PISTE", "source_registry_status": "VERIFIED",
+        "source_full_text_ingestion_allowed": True,
+        "document_kind": "DECREE", "official_number": "2002-60", "official_source": True,
+        "version_status": "IN_FORCE", "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
+        "content_kind": "FULL_TEXT", "excerpt": "An exact official passage.",
+        "full_text": "An exact official passage.",
+        "citation_integrity": {
+            "valid": True, "text_hash_verified": True,
+            "verification_scope": "SOURCE_ID_AND_STORED_VERSION",
+        },
+    }
+    leads = ["décret 2002-60", "loi 2002-60", "décret 2020-592"]
+    assert orchestrator._uncovered_regulatory_leads([[source]], leads, "FPT") == leads[1:]
+    for patch in ({"private_test_only": True}, {"temporal_status": "TEMPORAL_SCOPE_INCOMPLETE"},
+                  {"source_key": "DILA_LEGI_OPEN_DATA"}, {"excerpt": "Different legal content."}):
+        assert orchestrator._uncovered_regulatory_leads([[{**source, **patch}]], leads, "FPT") == leads

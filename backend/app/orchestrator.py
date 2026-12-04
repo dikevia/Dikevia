@@ -1806,6 +1806,29 @@ def _local_normative_coverage(rows: list[list[dict]], axes: list[str], target: s
     )
 
 
+def _uncovered_regulatory_leads(rows: list[list[dict]], leads: list[str], target: str) -> list[str]:
+    """Only suppress redundant discovery, never certify a whole instrument."""
+    covered = set()
+    for batch in rows:
+        for item in batch:
+            if _is_private_test_source(item) or not is_verified_stored_normative_version(item):
+                continue
+            scope = _classify_permanent_source_scope(item, target)
+            if scope.get("analysis_eligible") is not True or scope.get("claim_eligible") is not True:
+                continue
+            if not isinstance(item.get("excerpt"), str) or not isinstance(item.get("full_text"), str):
+                continue
+            excerpt = " ".join(item["excerpt"].split())
+            if len(excerpt) < 20 or excerpt not in " ".join(item["full_text"].split()):
+                continue
+            number = str(item.get("official_number") or "").strip()
+            kind = {"DECREE": "décret", "LAW": "loi", "ORDONNANCE": "ordonnance",
+                    "ORDER": "arrêté"}.get(item.get("document_kind"))
+            if kind and re.fullmatch(r"\d{2,4}-\d{1,5}", number):
+                covered.add(f"{kind} {number}")
+    return [lead for lead in leads if lead not in covered]
+
+
 def _tag_official_versions(items: list[dict], requested_date: date, endpoint: str) -> list[dict]:
     """Give each dated API result a unique citation key while retaining its official ID."""
     tagged = []
@@ -3077,7 +3100,7 @@ class LegalOrchestrator:
         stored_by_query[:] = [[item for item in batch if not _is_private_test_source(item)] for batch in stored_by_query]
         skip_live = (
             not stored_search_failed
-            and not bip_regulatory_leads
+            and not _uncovered_regulatory_leads(stored_by_query, bip_regulatory_leads, request.public_service)
             and parsed_date is None
             and not period_start and not period_end
             and question_intent != "PERSONAL_CASE"
