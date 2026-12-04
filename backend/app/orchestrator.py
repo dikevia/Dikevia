@@ -1669,6 +1669,36 @@ def _source_relevant_for_target(
     )
 
 
+def _local_normative_coverage(rows: list[list[dict]], axes: list[str], target: str) -> bool:
+    """Conservative routing gate, not a substitute for final claim validation."""
+    if not axes:
+        return False
+    candidates = []
+    for batch in rows:
+        for item in batch:
+            if (
+                _is_private_test_source(item)
+                or item.get("document_kind") not in {"CODE", "LAW", "ORDONNANCE", "DECREE", "ORDER"}
+                or item.get("source_type") not in {"LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "OTHER_OFFICIAL"}
+                or item.get("official_source") is not True
+                or item.get("version_status") != "IN_FORCE"
+                or item.get("temporal_status") != "IN_FORCE_ON_REQUESTED_DATE"
+                or item.get("content_kind") != "FULL_TEXT"
+                or not _citation_is_valid(item)
+                or (item.get("citation_integrity") or {}).get("text_hash_verified") is not True
+                or not item.get("excerpt")
+                or not item.get("full_text")
+            ):
+                continue
+            scope = _classify_permanent_source_scope(item, target)
+            if scope.get("analysis_eligible") is True and scope.get("claim_eligible") is True:
+                candidates.append(item)
+    return all(
+        any(_source_relevant_for_target([axis], item, target) for item in candidates)
+        for axis in axes
+    )
+
+
 def _tag_official_versions(items: list[dict], requested_date: date, endpoint: str) -> list[dict]:
     """Give each dated API result a unique citation key while retaining its official ID."""
     tagged = []
@@ -2916,10 +2946,32 @@ class LegalOrchestrator:
             cgfp_partial_issue = found.get("partial_issue") if isinstance(found, dict) else None
             return found, cgfp_issue, cgfp_partial_issue, official
 
-        official_discovery, stored_search_failed = await asyncio.gather(
-            discover_and_verify_official_sources(),
-            bounded_initial_index_search(),
+        # Corpus-first: finish bounded local retrieval before deciding whether
+        # live official lookup is necessary. A failed/partial local search never
+        # suppresses PISTE. Historical and individual cases retain live checks.
+        stored_search_failed = await bounded_initial_index_search()
+        skip_live = (
+            not stored_search_failed
+            and parsed_date is None
+            and not period_start and not period_end
+            and question_intent != "PERSONAL_CASE"
+            and _is_simple_definition_question(current_question)
+            and not re.search(r"jurisprudence|arrêt|décision|article\s+[LDR]\s*\d", current_question, re.I)
+            and _local_normative_coverage(
+                stored_by_query, research_axes or research_queries, request.public_service,
+            )
         )
+        if skip_live:
+            found_local, issue_local = await search_cgfp_index()
+            partial_local = found_local.get("partial_issue") if isinstance(found_local, dict) else None
+            official_discovery = (
+                found_local, issue_local, partial_local,
+                ([], [], [], None, None, None, None, []),
+            )
+            logger.info("JURIS_CORPUS_FIRST_PISTE_SKIPPED request_id=%s", request_id)
+        else:
+            logger.info("JURIS_CORPUS_FIRST_PISTE_COMPLEMENT request_id=%s", request_id)
+            official_discovery = await discover_and_verify_official_sources()
         found, cgfp_issue, cgfp_partial_issue, official_result = official_discovery
         (
             live_sources, regulatory_sources, case_law_sources,
@@ -3366,6 +3418,10 @@ class LegalOrchestrator:
                         "temporal_status": source_temporal_status,
                         "temporal_explanation": source_temporal_explanation,
                         "source_status": item.get("source_status"),
+                        "source_key": item.get("source_key"),
+                        "source_registry_status": item.get("source_registry_status"),
+                        "source_license_name": item.get("source_license_name"),
+                        "source_full_text_ingestion_allowed": item.get("source_full_text_ingestion_allowed"),
                         "version_status": item.get("version_status"),
                         "content_kind": item.get("content_kind"), "excerpt": item.get("excerpt"),
                         # Preserve selected PDF page citations in the API evidence.
