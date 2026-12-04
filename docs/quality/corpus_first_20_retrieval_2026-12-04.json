@@ -1,0 +1,2987 @@
+{
+  "date": "2026-12-04",
+  "baseline": "808ae3b1bfcde063ce0a6216d8035bed608cf9e7",
+  "dataset": "benchmark/corpus_first_20.json",
+  "evaluation": "Requêtes PostgreSQL de recherche unitaire publique. Chaque entrée top est [rang, collection, identifiant]. Top 5 et rang CDG59 dans les 20 premiers. Aucun fournisseur IA ou PISTE appelé. Aucun jugement juridique.",
+  "comparisons": {
+    "avant-lexical": [
+      {
+        "question": "CF20-01",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_90d8aac512439aa13992bf1498da0486"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F551"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-02",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            2,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            3,
+            "CDG35",
+            "cdg35-reglement-temps-travail-cst-2025"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ],
+          [
+            5,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-03",
+        "top": [
+          [
+            1,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F595"
+          ],
+          [
+            3,
+            "CDG35",
+            "cdg35-reglement-temps-travail-cst-2025"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F593"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F32390"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-04",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_e7197630a9f3d6d937cd35ab3e2a7db2"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-05",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_3fb011bccc65b85c89c47d221ad01372"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F32513"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7f21cde83ab8fc943c5a4906b0955e6e"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-06",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F13861"
+          ],
+          [
+            2,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_3002789c5498d4ca8af575d3ba3f1e5c"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F488"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F490"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-07",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F12344"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_9edcc35e821ceebbb3158195cc9a4f2b"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F13970"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F32574"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F568"
+          ]
+        ],
+        "collections": [
+          "CGT_FONCTION_PUBLIQUE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-08",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F32513"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F469"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F32515"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-09",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F488"
+          ],
+          [
+            2,
+            "CDG69",
+            "cdg69-faq-conges-annuels-reforme"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F39193"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F11016"
+          ],
+          [
+            5,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CDG69",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-10",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F34996"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F573"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F471"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F595"
+          ],
+          [
+            5,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-11",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_3002789c5498d4ca8af575d3ba3f1e5c"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F11016"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F488"
+          ],
+          [
+            4,
+            "CDG69",
+            "cdg69-faq-conges-annuels-reforme"
+          ],
+          [
+            5,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "CFDT_INTERCO",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-12",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F33252"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F37556"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F34996"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F571"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F471"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-13",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_08b163f56da298334551237473999b64"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-14",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F510"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7b45253206c0d89a658800e256092c97"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_87dbd3f1e36da7b4ef01d568fbb563ff"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_b068a282b8ee5b78039c1b94c764033c"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_273fc4eb00602c10b38f3bd3455c379a"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-15",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F12788"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F486"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_ac155e0e19e01f6f46ebf8c79e316487"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-16",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F12788"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F486"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_ac155e0e19e01f6f46ebf8c79e316487"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-17",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F36639"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F497"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F499"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_02802bbde3810f0a559a45b02a76f9aa"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ]
+        ],
+        "collections": [
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-18",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_08b163f56da298334551237473999b64"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-19",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_90d8aac512439aa13992bf1498da0486"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F497"
+          ]
+        ],
+        "collections": [
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-20",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_ed78f00f49aa2b716fe43c803c7b113e"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F497"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F499"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_02802bbde3810f0a559a45b02a76f9aa"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F459"
+          ]
+        ],
+        "collections": [
+          "CFDT_INTERCO",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      }
+    ],
+    "apres-lexical": [
+      {
+        "question": "CF20-01",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_90d8aac512439aa13992bf1498da0486"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_276c669f213571bcc099c38fbdfebc1b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_b636f6147dba6145a4af46824d88cc9a"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F551"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-02",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            2,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            3,
+            "CDG35",
+            "cdg35-reglement-temps-travail-cst-2025"
+          ],
+          [
+            4,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-03",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F595"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F593"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F32390"
+          ],
+          [
+            4,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            5,
+            "CDG35",
+            "cdg35-reglement-temps-travail-cst-2025"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-04",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7f21cde83ab8fc943c5a4906b0955e6e"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F32513"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-05",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_3fb011bccc65b85c89c47d221ad01372"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F32513"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7f21cde83ab8fc943c5a4906b0955e6e"
+          ]
+        ],
+        "collections": [
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-06",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_3002789c5498d4ca8af575d3ba3f1e5c"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F13861"
+          ],
+          [
+            3,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F488"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F490"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-07",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7f21cde83ab8fc943c5a4906b0955e6e"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F32515"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F13970"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-08",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F32515"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F32513"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F469"
+          ]
+        ],
+        "collections": [
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-09",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F11016"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F32944"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F35889"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F488"
+          ],
+          [
+            5,
+            "CDG69",
+            "cdg69-faq-conges-annuels-reforme"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CDG69",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-10",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F34996"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F573"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F471"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F595"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F593"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-11",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F11016"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F488"
+          ],
+          [
+            3,
+            "CDG69",
+            "cdg69-faq-conges-annuels-reforme"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F34858"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F37556"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-12",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F33252"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F37556"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F34996"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F571"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F471"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-13",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_08b163f56da298334551237473999b64"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-14",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7b45253206c0d89a658800e256092c97"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_273fc4eb00602c10b38f3bd3455c379a"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_87dbd3f1e36da7b4ef01d568fbb563ff"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_b068a282b8ee5b78039c1b94c764033c"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F510"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-15",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F12788"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F486"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            5,
+            "DGAFP",
+            "dgafp-faq-tpt-2026"
+          ],
+          [
+            6,
+            "CDG59",
+            "cdg59-actualite-tpt-citis-2026"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CDG59",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-16",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F12788"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_ac155e0e19e01f6f46ebf8c79e316487"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F486"
+          ],
+          [
+            8,
+            "CDG59",
+            "cdg59-actualite-tpt-citis-2026"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CDG59",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-17",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_de9ec39975933500a0f9a95ed98e3355"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F3019"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F18797"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F3033"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F571"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-18",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_08b163f56da298334551237473999b64"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-19",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_90d8aac512439aa13992bf1498da0486"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ]
+        ],
+        "collections": [
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-20",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_de9ec39975933500a0f9a95ed98e3355"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F3019"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F31472"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F31472"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F571"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      }
+    ],
+    "avant-hybride": [
+      {
+        "question": "CF20-01",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_90d8aac512439aa13992bf1498da0486"
+          ],
+          [
+            2,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ]
+        ],
+        "collections": [
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-02",
+        "top": [
+          [
+            1,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            2,
+            "CDG35",
+            "cdg35-reglement-temps-travail-cst-2025"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F32390"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            5,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-03",
+        "top": [
+          [
+            1,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F595"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F593"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F32390"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F486"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-04",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_e7197630a9f3d6d937cd35ab3e2a7db2"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-05",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_3fb011bccc65b85c89c47d221ad01372"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F32513"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7f21cde83ab8fc943c5a4906b0955e6e"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-06",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F490"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F1599"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F1599"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F13861"
+          ],
+          [
+            5,
+            "CDG35",
+            "cdg35-reglement-temps-travail-cst-2025"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-07",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F12344"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F568"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_a7a57669db3184c36efa414d4539e1ff"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_9edcc35e821ceebbb3158195cc9a4f2b"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F13970"
+          ]
+        ],
+        "collections": [
+          "CGT_FONCTION_PUBLIQUE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-08",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F32513"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F469"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F32515"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-09",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F488"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F34858"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F11016"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F1599"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F1895"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CDG69",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-10",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F573"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F595"
+          ],
+          [
+            3,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F593"
+          ],
+          [
+            5,
+            "CNFPT",
+            "cnfpt-temps-travail-agents-territoriaux"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-11",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F547"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F13825"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F37556"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_3002789c5498d4ca8af575d3ba3f1e5c"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F11016"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "CFDT_INTERCO",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-12",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F33252"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F490"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_19a5122e6f74cfaeebe0dcd70bce0e8b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_d637a690840e934d7b6dfa81b2072219"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F37556"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-13",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_08b163f56da298334551237473999b64"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-14",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F510"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7b45253206c0d89a658800e256092c97"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_87dbd3f1e36da7b4ef01d568fbb563ff"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_b068a282b8ee5b78039c1b94c764033c"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_273fc4eb00602c10b38f3bd3455c379a"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-15",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F12788"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F486"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_ac155e0e19e01f6f46ebf8c79e316487"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-16",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F12788"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_15011a6597a90c562b18a20ed295345d"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F486"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CGFP_SNAPSHOT",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-17",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_02802bbde3810f0a559a45b02a76f9aa"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_ed78f00f49aa2b716fe43c803c7b113e"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F36639"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F497"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F499"
+          ]
+        ],
+        "collections": [
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-18",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_08b163f56da298334551237473999b64"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-19",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F497"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_90d8aac512439aa13992bf1498da0486"
+          ]
+        ],
+        "collections": [
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-20",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_ed78f00f49aa2b716fe43c803c7b113e"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F497"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_02802bbde3810f0a559a45b02a76f9aa"
+          ],
+          [
+            4,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_001cb80c8fcb9c724c5561b12f9c06b2"
+          ]
+        ],
+        "collections": [
+          "CFDT_INTERCO",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      }
+    ],
+    "apres-hybride": [
+      {
+        "question": "CF20-01",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F32390"
+          ],
+          [
+            2,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F573"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F593"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_90d8aac512439aa13992bf1498da0486"
+          ]
+        ],
+        "collections": [
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-02",
+        "top": [
+          [
+            1,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            2,
+            "CDG35",
+            "cdg35-reglement-temps-travail-cst-2025"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F32390"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            5,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-03",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F593"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F595"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F32390"
+          ],
+          [
+            4,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            5,
+            "CDG35",
+            "cdg35-reglement-temps-travail-cst-2025"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CDG69",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-04",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            2,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7f21cde83ab8fc943c5a4906b0955e6e"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ]
+        ],
+        "collections": [
+          "CFDT_INTERCO",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-05",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_3fb011bccc65b85c89c47d221ad01372"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F32513"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7f21cde83ab8fc943c5a4906b0955e6e"
+          ]
+        ],
+        "collections": [
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-06",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F13861"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F490"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F1895"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F1599"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F1599"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-07",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_a7a57669db3184c36efa414d4539e1ff"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F568"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7f21cde83ab8fc943c5a4906b0955e6e"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-08",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F32515"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F461"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F465"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F32513"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F469"
+          ]
+        ],
+        "collections": [
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-09",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F488"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F11016"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F34858"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F13861"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F491"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "CFDT_INTERCO",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-10",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F573"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F595"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F593"
+          ],
+          [
+            4,
+            "CIG_PETITE_COURONNE",
+            "cig-pc-guide-temps-travail-2025"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F486"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "CNFPT",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-11",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F37556"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F13825"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F547"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_0ccf2d94a73d366f767852b2124736e6"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_19a5122e6f74cfaeebe0dcd70bce0e8b"
+          ]
+        ],
+        "collections": [
+          "CDG69",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-12",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F33252"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_19a5122e6f74cfaeebe0dcd70bce0e8b"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F490"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_d637a690840e934d7b6dfa81b2072219"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_629b5821fa1c00f2b01857fcc7a6ee77"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CNFPT",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-13",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_b8aefd73a0e050b1a2c68c53fc3d5983"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_08b163f56da298334551237473999b64"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-14",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_7b45253206c0d89a658800e256092c97"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_87dbd3f1e36da7b4ef01d568fbb563ff"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F510"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_273fc4eb00602c10b38f3bd3455c379a"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_b068a282b8ee5b78039c1b94c764033c"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-15",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F12788"
+          ],
+          [
+            2,
+            "SERVICE_PUBLIC_DATA",
+            "F35001"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F486"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            7,
+            "CDG59",
+            "cdg59-actualite-tpt-citis-2026"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CDG59",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-16",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_15011a6597a90c562b18a20ed295345d"
+          ],
+          [
+            2,
+            "CFDT_INTERCO",
+            "cfdt-interco-guide-agent-public-2026-pdf"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F12788"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F13975"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F18029"
+          ],
+          [
+            10,
+            "CDG59",
+            "cdg59-actualite-tpt-citis-2026"
+          ]
+        ],
+        "collections": [
+          "CDG35",
+          "CDG59",
+          "CFDT_INTERCO",
+          "CIG_PETITE_COURONNE",
+          "DGAFP",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-17",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_de9ec39975933500a0f9a95ed98e3355"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_3aea02ffd8d9f7a082234463f37a3b3f"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F3019"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F18797"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F3033"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-18",
+        "top": [
+          [
+            1,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_446b69f29e09cac94d2b9c86eeab7bff"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_08b163f56da298334551237473999b64"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-19",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F497"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_082edb7c738a177cebbc294eb6b7f613"
+          ],
+          [
+            3,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_790e34932912eaeae100de9c76e0e2d5"
+          ],
+          [
+            4,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_da76c0dcf60bc10d3320037849e9589b"
+          ],
+          [
+            5,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_90d8aac512439aa13992bf1498da0486"
+          ]
+        ],
+        "collections": [
+          "CIG_PETITE_COURONNE",
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      },
+      {
+        "question": "CF20-20",
+        "top": [
+          [
+            1,
+            "SERVICE_PUBLIC_DATA",
+            "F497"
+          ],
+          [
+            2,
+            "JUSTICE_ADMIN_OPEN_DATA",
+            "OPEN_DATA_JA_de9ec39975933500a0f9a95ed98e3355"
+          ],
+          [
+            3,
+            "SERVICE_PUBLIC_DATA",
+            "F3019"
+          ],
+          [
+            4,
+            "SERVICE_PUBLIC_DATA",
+            "F31472"
+          ],
+          [
+            5,
+            "SERVICE_PUBLIC_DATA",
+            "F31472"
+          ]
+        ],
+        "collections": [
+          "JUSTICE_ADMIN_OPEN_DATA",
+          "SERVICE_PUBLIC_DATA"
+        ],
+        "dated_candidates": "0"
+      }
+    ]
+  }
+}

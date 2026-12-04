@@ -25,7 +25,10 @@ from .ai_provider import analyze_question, plan_legal_research, evaluate_source_
 from .ai_provider import AIAnalysisRefusedNoClaimEvidence
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
-from .legal_corpus import search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id
+from .legal_corpus import (
+    search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id,
+    is_verified_stored_normative_version,
+)
 from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .personal_documents import search_personal_document_hits
@@ -386,7 +389,7 @@ def _is_public_documentary_source(source: dict) -> bool:
     if _is_private_test_source(source) or source.get("content_kind") == "METADATA":
         return False
     source_type = source.get("source_type")
-    if source_type in {
+    if is_verified_stored_normative_version(source) or source_type in {
         "LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT", "CGFP_SNAPSHOT",
     }:
         return True
@@ -456,7 +459,8 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
     candidates = []
     for source in sources:
         if (
-            source.get("source_type") not in {"LEGIFRANCE_API", "LEGIFRANCE_LODA"}
+            (source.get("source_type") not in {"LEGIFRANCE_API", "LEGIFRANCE_LODA"}
+             and not is_verified_stored_normative_version(source))
             or not _is_public_documentary_source(source)
             or not _citation_is_valid(source)
             or source.get("analysis_eligible") is not True
@@ -464,7 +468,8 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
             or source.get("research_axis_relevant") is not True
             or source.get("semantic_relevance") in {"IRRELEVANT", "BLOCKED_BY_TOPIC_GUARD"}
             or not (
-                source.get("applicability_verified_for_date") is True
+                is_verified_stored_normative_version(source)
+                or source.get("applicability_verified_for_date") is True
                 or (
                     source.get("temporal_status") == "VERSION_RETRIEVED_AT_REQUESTED_DATE"
                     and source.get("version_status") == "IN_FORCE"
@@ -637,6 +642,7 @@ _SOURCE_EXCLUSION_LOG_LIMIT = 40
 
 def _log_documentary_stage(request_id: str, phase: str, sources: list[dict]) -> None:
     public_refs = []
+    collections: Counter[str] = Counter()
     private_or_context = 0
     for source in sources:
         if source.get("source_type") not in _TRACEABLE_SOURCE_TYPES or _is_private_test_source(source):
@@ -645,9 +651,15 @@ def _log_documentary_stage(request_id: str, phase: str, sources: list[dict]) -> 
         reference = re.sub(r"[^A-Za-z0-9._:-]", "", str(source.get("source_id") or ""))[:128]
         if reference:
             public_refs.append(f"{source['source_type']}:{reference}")
+        source_key = str(source.get("source_key") or "")
+        if re.fullmatch(r"[A-Z0-9_]{2,64}", source_key):
+            collections[source_key] += 1
     logger.warning(
-        "JURIS_DOCUMENTARY_STAGE request_id=%s phase=%s total=%d non_public_or_unlisted=%d public_refs=%s",
-        request_id, phase, len(sources), private_or_context, ",".join(public_refs[:20]),
+        "JURIS_DOCUMENTARY_STAGE request_id=%s phase=%s total=%d non_public_or_unlisted=%d "
+        "public_collections=%s public_refs=%s",
+        request_id, phase, len(sources), private_or_context,
+        ",".join(f"{key}:{count}" for key, count in collections.most_common(20)),
+        ",".join(public_refs[:20]),
     )
 
 
@@ -1253,7 +1265,10 @@ def _permanent_source_temporal_metadata(
     return status, explanation
 
 
-def _classify_permanent_source_scope(source: dict, target_versant: str) -> dict:
+def _classify_permanent_source_scope(
+    source: dict, target_versant: str, *, agent_status=None,
+    agent_working_time_status=None, allow_general_framework_claims=False,
+) -> dict:
     """Reuse ingestion-time scope for verified Open Data decisions.
 
     Administrative decisions are classified against their complete XML text at
@@ -1280,7 +1295,15 @@ def _classify_permanent_source_scope(source: dict, target_versant: str) -> dict:
             "analysis_eligible": applicable,
             "claim_eligible": applicable,
         }
-    return classify_public_service_scope(source, target_versant=target_versant)
+    scope = classify_public_service_scope(
+        source, target_versant=target_versant,
+        agent_status=agent_status, agent_working_time_status=agent_working_time_status,
+        allow_general_framework_claims=allow_general_framework_claims,
+    )
+    if source.get("source_type") in {"LEGIFRANCE_LEGI", "LEGIFRANCE_LODA"}:
+        if not is_verified_stored_normative_version(source):
+            scope["claim_eligible"] = False
+    return scope
 
 
 def _is_usable_general_guidance_source(source: dict) -> bool:
@@ -1755,23 +1778,18 @@ def _source_relevant_for_target(
 
 def _local_normative_coverage(rows: list[list[dict]], axes: list[str], target: str) -> bool:
     """Conservative routing gate, not a substitute for final claim validation."""
-    if not axes:
+    if not axes or not target:
         return False
     candidates = []
     for batch in rows:
         for item in batch:
             if (
                 _is_private_test_source(item)
-                or item.get("document_kind") not in {"CODE", "LAW", "ORDONNANCE", "DECREE", "ORDER"}
-                or item.get("source_type") not in {"LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "OTHER_OFFICIAL"}
-                or item.get("official_source") is not True
-                or item.get("version_status") != "IN_FORCE"
-                or item.get("temporal_status") != "IN_FORCE_ON_REQUESTED_DATE"
-                or item.get("content_kind") != "FULL_TEXT"
-                or not _citation_is_valid(item)
-                or (item.get("citation_integrity") or {}).get("text_hash_verified") is not True
-                or not item.get("excerpt")
-                or not item.get("full_text")
+                or not is_verified_stored_normative_version(item)
+                or not isinstance(item.get("excerpt"), str)
+                or not isinstance(item.get("full_text"), str)
+                or len(item["excerpt"].strip()) < 20
+                or " ".join(item["excerpt"].split()) not in " ".join(item["full_text"].split())
             ):
                 continue
             scope = _classify_permanent_source_scope(item, target)
@@ -2999,14 +3017,8 @@ class LegalOrchestrator:
                 )
                 return [], [], [], issue, issue, issue, None, [issue]
 
-        # Search the complete bundled CGFP article index for discovery on
-        # every request, then verify its best article leads against the live
-        # date-scoped Légifrance API. Snapshot text remains unverified and is
-        # used as a fallback only when live CGFP retrieval is unavailable.
-        # Run the official network search and the tenant-scoped Neon index
-        # simultaneously. Neither source can occupy the entire request budget.
-        # A local PostgreSQL timeout retains the normal source-by-source
-        # fallback path rather than waiting until the 65s global deadline.
+        # Search Neon before deciding whether a live consultation is needed.
+        # A local timeout preserves completed batches and leaves PISTE eligible.
         initial_document_queries = list(research_queries)
         initial_document_queries = _indexed_research_queries(
             contextual_question, request.public_service, initial_document_queries,
@@ -3660,7 +3672,12 @@ class LegalOrchestrator:
                 continue
             response_source = {**item, "source_url": item.get("official_url")}
             # Apply the same French public-service perimeter as live sources.
-            scope_check = _classify_permanent_source_scope(response_source, request.public_service)
+            scope_check = _classify_permanent_source_scope(
+                response_source, request.public_service,
+                agent_status=legal_context.get("agent_status"),
+                agent_working_time_status=legal_context.get("agent_working_time_status"),
+                allow_general_framework_claims=general_tpt_framework_question,
+            )
             response_source["public_service_scope"] = scope_check["scope"]
             response_source["scope_evidence"] = scope_check["evidence"]
             response_source["analysis_eligible"] = scope_check["analysis_eligible"]
@@ -3835,12 +3852,15 @@ class LegalOrchestrator:
         # Run semantic recovery only when deterministic sources leave a gap.
         statutory_sources = [
             source for source in sources
-            if source.get("source_type") in {"LEGIFRANCE_API", "LEGIFRANCE_LODA"}
+            if source.get("source_type") in {"LEGIFRANCE_API", "LEGIFRANCE_LEGI", "LEGIFRANCE_LODA"}
             and source.get("analysis_eligible") is True
             and source.get("claim_eligible", True) is not False
             and source.get("research_axis_relevant") is True
             and _citation_is_valid(source)
-            and source.get("applicability_verified_for_date") is True
+            and (
+                source.get("applicability_verified_for_date") is True
+                or is_verified_stored_normative_version(source)
+            )
             and _ai_source_temporally_eligible(source)
         ]
         covered_axes = {axis for source in statutory_sources for axis in (source.get("research_axis_matches") or [])}

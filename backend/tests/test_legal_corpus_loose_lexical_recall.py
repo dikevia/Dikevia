@@ -32,7 +32,7 @@ async def test_legal_corpus_keeps_strict_query_and_adds_or_lexical_fallback():
     assert "c.search_vector @@ st.original_query" in conn.query
     assert "c.search_vector @@ st.loose_query" in conn.query
     assert "c.search_vector @@ st.expansion_query" in conn.query
-    assert "0.65 * ts_rank_cd(c.search_vector,st.loose_query)" in conn.query
+    assert "0.65 * ts_rank_cd(c.search_vector,st.loose_query, 1)" in conn.query
     assert "c.content_kind='FULL_TEXT'" in conn.query
     assert "WHEN anchor ~ '^page:[0-9]+$'" in conn.query
     assert "selected_chunks.page_start,selected_chunks.page_end" in conn.query
@@ -63,3 +63,24 @@ async def test_explicit_rqth_research_filters_broad_or_and_vector_results_by_dis
     assert conn.args[0].startswith("J ai une reconnaissance RQTH")
     assert conn.args[3].startswith("[1.00000000,")
     assert conn.args[5] is None
+
+
+@pytest.mark.asyncio
+async def test_corpus_prioritizes_complete_legal_expressions_without_source_bonuses():
+    conn = CaptureConn()
+    await search_legal_corpus(
+        conn, "Je reprends en temps partiel thérapeutique après un CITIS", date(2026, 12, 4)
+    )
+    assert '"temps partiel therapeutique"' in conn.args[6]
+    assert "AND c.search_vector @@ st.title_query" in conn.query
+    assert "PARTITION BY version_id" in conn.query
+    assert "FROM lexical_passages WHERE passage_rank=1" in conn.query
+    assert "r.candidate_rank<=120 AND p.passage_rank<=2" in conn.query
+
+
+@pytest.mark.asyncio
+async def test_dotted_acronym_reuses_lexical_expansion_and_topic_anchor():
+    conn = CaptureConn()
+    await search_legal_corpus(conn, "R.Q.T.H. et adaptation du poste", date(2026, 12, 4))
+    assert conn.args[0] == "RQTH et adaptation du poste"
+    assert "handicap" in conn.args[1]

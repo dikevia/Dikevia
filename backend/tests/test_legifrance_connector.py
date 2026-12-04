@@ -1386,3 +1386,34 @@ async def test_loda_exact_number_has_one_dated_fallback_without_promoting_jorf_o
     }]
     assert [source["source_id"] for source in sources] == ([consolidated_id] if consolidated_match else [])
     assert [item["textId"] for item in consultations] == ([consolidated_id] if consolidated_match else [])
+
+
+@pytest.mark.asyncio
+async def test_parallel_searches_reuse_the_same_piste_payload_only_within_the_turn(monkeypatch):
+    from app.config import settings
+    from app.legifrance import LegifranceConnector
+
+    monkeypatch.setattr(settings, "legifrance_client_id", "mock-id")
+    monkeypatch.setattr(settings, "legifrance_client_secret", "mock-secret")
+    paths = []
+
+    async def transport(request):
+        paths.append(request.url.path)
+        if request.url.path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "mock-token", "expires_in": 3600})
+        return httpx.Response(200, json={"results": []})
+
+    connector = LegifranceConnector(transport=httpx.MockTransport(transport))
+    payload = {"fond": "LODA_DATE", "recherche": {"dateVersion": 1796342400000}}
+    with connector.public_consultation_scope("first"):
+        await asyncio.gather(
+            connector._request("POST", "/search", json_body=payload),
+            connector._request("POST", "/search", json_body=dict(reversed(list(payload.items())))),
+        )
+        assert sum(path.endswith("/search") for path in paths) == 1
+        await connector._request("POST", "/search", json_body={**payload, "fond": "CODE_DATE"})
+        assert sum(path.endswith("/search") for path in paths) == 2
+
+    with connector.public_consultation_scope("second"):
+        await connector._request("POST", "/search", json_body=payload)
+    assert sum(path.endswith("/search") for path in paths) == 3

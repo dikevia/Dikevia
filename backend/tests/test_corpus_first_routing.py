@@ -1,3 +1,11 @@
+import asyncio
+
+import pytest
+
+from app.ai_provider import AIProviderUnavailable
+from app.legifrance import LegifranceUnavailable
+from app.schemas import AskRequest
+
 from app import orchestrator
 
 
@@ -8,10 +16,17 @@ def test_local_coverage_requires_verified_normative_version(monkeypatch):
                         lambda axes, item, target: axes[0] == "covered")
     source = {
         "source_id": "official", "source_type": "LEGIFRANCE_LODA",
+        "source_version_id": "LEGITEXT000000000001",
+        "source_key": "LEGIFRANCE_PISTE", "source_registry_status": "VERIFIED",
+        "source_full_text_ingestion_allowed": True,
         "document_kind": "DECREE", "official_source": True,
         "version_status": "IN_FORCE", "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
-        "content_kind": "FULL_TEXT", "excerpt": "Official excerpt",
-        "full_text": "Official excerpt", "citation_integrity": {"valid": True, "text_hash_verified": True},
+        "content_kind": "FULL_TEXT", "excerpt": "An exact official passage.",
+        "full_text": "An exact official passage.",
+        "citation_integrity": {
+            "valid": True, "text_hash_verified": True,
+            "verification_scope": "SOURCE_ID_AND_STORED_VERSION",
+        },
     }
     assert orchestrator._local_normative_coverage([[source]], ["covered"], "FPT")
     assert not orchestrator._local_normative_coverage([[source]], ["covered", "missing"], "FPT")
@@ -20,6 +35,66 @@ def test_local_coverage_requires_verified_normative_version(monkeypatch):
         {"version_status": "UNKNOWN"},
         {"temporal_status": "TEMPORAL_SCOPE_INCOMPLETE"},
         {"private_test_only": True},
+        {"excerpt": "A passage absent from the source."},
         {"citation_integrity": {"valid": True, "text_hash_verified": False}},
     ):
         assert not orchestrator._local_normative_coverage([[{**source, **patch}]], ["covered"], "FPT")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("piste_failure", [None, "http_429", "timeout", "network"])
+async def test_stored_normative_text_reaches_generation_with_piste_unavailable(monkeypatch, piste_failure):
+    passage = "Les agents territoriaux peuvent demander le remboursement des frais de déplacement engagés."
+    proof = {
+        "source_id": "LEGITEXT000000000001", "source_version_id": "LEGITEXT000000000001",
+        "source_type": "LEGIFRANCE_LODA", "source_key": "LEGIFRANCE_PISTE",
+        "source_registry_status": "VERIFIED", "source_full_text_ingestion_allowed": True,
+        "document_kind": "DECREE", "official_source": True,
+        "title": "Dispositions applicables aux agents territoriaux sur les frais de déplacement",
+        "version_status": "IN_FORCE", "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
+        "content_kind": "FULL_TEXT", "full_text": passage, "excerpt": passage,
+        "citation_integrity": {
+            "valid": True, "text_hash_verified": True,
+            "verification_scope": "SOURCE_ID_AND_STORED_VERSION",
+        },
+    }
+    received = []
+
+    async def local_search(*args, **kwargs):
+        return [proof]
+
+    async def piste(*args, **kwargs):
+        if piste_failure == "timeout":
+            raise asyncio.TimeoutError()
+        if piste_failure:
+            raise LegifranceUnavailable(piste_failure)
+        return []
+
+    async def token(self):
+        return "mock"
+
+    async def available():
+        return {"status": "AVAILABLE"}
+
+    async def generate(**kwargs):
+        received.extend(kwargs["sources"])
+        raise AIProviderUnavailable("Fournisseur simulé indisponible")
+
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", local_search)
+    monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
+    monkeypatch.setattr(type(orchestrator.legifrance), "_get_token", token)
+    monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", piste)
+    monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", piste)
+    monkeypatch.setattr(orchestrator.case_law_connector, "search", piste)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(orchestrator, "check_provider_availability", available)
+    monkeypatch.setattr(orchestrator, "analyze_question", generate)
+
+    result = await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Quels sont les frais de déplacement remboursés aux agents territoriaux ?"),
+        "00000000-0000-0000-0000-000000000001", conn=object(),
+    )
+    assert any(item["source_type"] == "LEGIFRANCE_LODA" and item["claim_eligible"] for item in received)
+    assert result.verification_status == "NON_VERIFIE"
+    assert any(item["excerpt"] == passage and item["claim_eligible"] is False for item in result.sources)

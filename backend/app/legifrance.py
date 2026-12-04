@@ -131,6 +131,8 @@ class _PublicConsultations:
     locks: dict[tuple, asyncio.Lock] = field(default_factory=dict)
     responses: dict[tuple, dict] = field(default_factory=dict)
     reused: int = 0
+    searches: int = 0
+    consultations: int = 0
 
 
 class LegifranceConnector:
@@ -158,8 +160,9 @@ class LegifranceConnector:
         finally:
             self._consultations.reset(token)
             logger.info(
-                "JURIS_PISTE_CONSULTATIONS request_id=%s unique=%d reused=%d",
-                request_id, len(state.locks), state.reused,
+                "JURIS_PISTE_CONSULTATIONS request_id=%s unique=%d reused=%d "
+                "http_searches=%d http_consultations=%d",
+                request_id, len(state.locks), state.reused, state.searches, state.consultations,
             )
 
     async def _consult_public_document(self, path: str, **body) -> dict:
@@ -305,6 +308,21 @@ class LegifranceConnector:
             logger.warning("PISTE_COOLDOWN_WRITE_UNAVAILABLE type=%s", type(exc).__name__)
 
     async def _request(self, method: str, path: str, *, json_body: dict | None = None) -> dict:
+        state = self._consultations.get()
+        if state is None or path.lstrip("/") != "search":
+            return await self._request_once(method, path, json_body=json_body)
+        # Search variants can converge on the same endpoint payload. Share
+        # successful results only within the turn, including across search axes.
+        key = (self.environment, "/search", method, json.dumps(json_body, sort_keys=True))
+        lock = state.locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            if key in state.responses:
+                state.reused += 1
+            else:
+                state.responses[key] = await self._request_once(method, path, json_body=json_body)
+            return state.responses[key]
+
+    async def _request_once(self, method: str, path: str, *, json_body: dict | None = None) -> dict:
         # Bound concurrent PISTE traffic across all parallel research axes.
         is_search = path.lstrip("/") == "search"
         async with self._request_semaphore:
@@ -320,6 +338,12 @@ class LegifranceConnector:
             url = urljoin(self.api_base, path.lstrip("/"))
             try:
                 async with self._http_client() as client:
+                    state = self._consultations.get()
+                    if state is not None:
+                        if is_search:
+                            state.searches += 1
+                        else:
+                            state.consultations += 1
                     response = await client.request(method, url, json=json_body,
                         headers={"Authorization": f"Bearer {token}", "Accept": "application/json",
                                  "Content-Type": "application/json"})

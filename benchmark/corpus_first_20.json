@@ -1,0 +1,22 @@
+[
+  {"id":"CF20-01","category":"Heures supplémentaires","question":"Mon chef m’a demandé de finir après mon service. La mairie peut-elle refuser de payer ces heures ?"},
+  {"id":"CF20-02","category":"Heures supplémentaires","question":"Un agent territorial à temps non complet dépasse son horaire. Quand parle-t-on d’heures complémentaires ou supplémentaires ?"},
+  {"id":"CF20-03","category":"Heures supplémentaires","question":"Les heures supplémentaires effectuées un dimanche ouvrent-elles droit à un repos compensateur ou à une indemnité majorée ?"},
+  {"id":"CF20-04","category":"Rémunération et IFSE","question":"Ma collectivité a baissé mon I.F.S.E. après un changement de fonctions. Quels points dois-je vérifier ?"},
+  {"id":"CF20-05","category":"Rémunération et IFSE","question":"Est-ce que tous les fonctionnaires territoriaux touchent automatiquement l’IFSE ?"},
+  {"id":"CF20-06","category":"Rémunération et IFSE","question":"À partir de combien de temps en arrêt je serai à demi-traitement ?"},
+  {"id":"CF20-07","category":"NBI","question":"Pour obtenir la N.B.I., faut-il avoir le grade correspondant ou exercer les fonctions prévues par les textes ?"},
+  {"id":"CF20-08","category":"NBI","question":"Un contractuel territorial chargé d’accueillir le public peut-il bénéficier de la nouvelle bonification indiciaire ?"},
+  {"id":"CF20-09","category":"Congés et temps de travail","question":"Puis-je reporter les jours de congés annuels que je n’ai pas pu prendre après un arrêt maladie ?"},
+  {"id":"CF20-10","category":"Congés et temps de travail","question":"Une mairie peut-elle modifier mon cycle de travail et m’imposer d’autres horaires ?"},
+  {"id":"CF20-11","category":"CITIS","question":"Quelle différence entre un congé de maladie ordinaire et le C.I.T.I.S. pour un fonctionnaire territorial ?"},
+  {"id":"CF20-12","category":"CITIS","question":"Je me suis blessé sur le trajet du travail. Comment déclarer l’accident et quels délais dois-je vérifier ?"},
+  {"id":"CF20-13","category":"Discipline","question":"Je suis convoqué à un entretien disciplinaire. Quels documents puis-je consulter ?"},
+  {"id":"CF20-14","category":"Discipline","question":"Lors d’une procédure disciplinaire territoriale, à quel moment le conseil de discipline doit-il être consulté ?"},
+  {"id":"CF20-15","category":"Temps partiel thérapeutique","question":"Comment demander un temps partiel thérapeutique après un congé pour raison de santé dans la territoriale ?"},
+  {"id":"CF20-16","category":"Temps partiel thérapeutique","question":"Un contractuel territorial à temps non complet peut-il reprendre en temps partiel thérapeutique ?"},
+  {"id":"CF20-17","category":"Instances","question":"Le C.S.T. doit-il être consulté avant une réorganisation des services municipaux ?"},
+  {"id":"CF20-18","category":"Instances","question":"Quelle instance examine les mesures touchant à la santé et à la sécurité dans une collectivité ?"},
+  {"id":"CF20-19","category":"Droits syndicaux","question":"Puis-je assister à une réunion syndicale pendant mes heures de service à la mairie ?"},
+  {"id":"CF20-20","category":"Droits syndicaux","question":"La collectivité peut-elle refuser une A.S.A. syndicale pour nécessité du service ?"}
+]

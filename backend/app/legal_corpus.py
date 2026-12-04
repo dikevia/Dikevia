@@ -14,10 +14,34 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
-from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
+from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC, normalize_administrative_acronyms
 
 CHUNK_SIZE = 4200
 CHUNK_OVERLAP = 300
+
+
+def is_verified_stored_normative_version(source: dict) -> bool:
+    """Recognize a dated, hash-verified copy from the registered PISTE corpus."""
+    identifier_prefix = {"LEGIFRANCE_LEGI": "LEGIARTI", "LEGIFRANCE_LODA": "LEGITEXT"}.get(
+        source.get("source_type"),
+    )
+    integrity = source.get("citation_integrity") or {}
+    return bool(
+        identifier_prefix
+        and re.fullmatch(identifier_prefix + r"\d{12}", str(source.get("source_version_id") or ""))
+        and source.get("source_key") == "LEGIFRANCE_PISTE"
+        and source.get("source_registry_status") == "VERIFIED"
+        and source.get("source_full_text_ingestion_allowed") is True
+        and source.get("document_kind") in {"CODE", "LAW", "ORDONNANCE", "DECREE", "ORDER"}
+        and source.get("official_source") is True
+        and source.get("content_kind") == "FULL_TEXT"
+        and source.get("version_status") == "IN_FORCE"
+        and source.get("temporal_status") in {"IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE"}
+        and isinstance(integrity, dict)
+        and integrity.get("verification_scope") == "SOURCE_ID_AND_STORED_VERSION"
+        and integrity.get("valid") is True
+        and integrity.get("text_hash_verified") is True
+    )
 
 
 def sha256_text(value: str) -> str:
@@ -477,7 +501,8 @@ def _expand_legal_query(query: str, max_variants: int) -> tuple[list[str], str |
         return variants, None
     seen = {_normalize_legal_phrase(original)}
     # Match the savings-account acronym CET and mask the demonstrative « cet ».
-    searchable = re.sub(r"\bcet\b", lambda match: match[0] if match[0] == "CET" else "#", original, flags=re.I)
+    searchable = re.sub(r"\bcet\b", lambda match: match[0] if match[0] == "CET" else "#",
+                        normalize_administrative_acronyms(original), flags=re.I)
     normalized = _normalize_lexical_trigger(searchable)
 
     def append_terms(terms: tuple[str, ...]) -> bool:
@@ -626,6 +651,17 @@ async def search_legal_corpus(
     variants, spelling_term = _expand_legal_query(query.strip(), max_variants=6)
     # The original wording keeps twice the lexical weight; curated variants widen recall.
     expansion_expression = " OR ".join(variants[1:])
+    normalized_query = _normalize_lexical_trigger(normalize_administrative_acronyms(query))
+    # A title containing a complete legal expression is useful even when its
+    # passage is short. Use only expressions observed in the question and
+    # registered as topic triggers, independent of collection size.
+    title_phrases = []
+    for pattern, _ in _LEXICAL_TRIGGER_RULES:
+        for match in pattern.finditer(normalized_query):
+            phrase = match[0]
+            if " " in phrase and phrase not in title_phrases:
+                title_phrases.append(phrase)
+    title_expression = " OR ".join(f'"{phrase}"' for phrase in title_phrases[:6])
     rows = await conn.fetch("""
       WITH search_terms AS (
         SELECT
@@ -647,7 +683,8 @@ async def search_legal_corpus(
           to_tsquery('french', public.unaccent(array_to_string(
             tsvector_to_array(to_tsvector('french',public.unaccent($2))), ' | '
           ))) AS expansion_query,
-          plainto_tsquery('french',$6::text) AS spelling_query
+          plainto_tsquery('french',$6::text) AS spelling_query,
+          websearch_to_tsquery('french',$7::text) AS title_query
       ), exact_documents AS MATERIALIZED (
         SELECT d.id
         FROM legal_documents d
@@ -660,9 +697,12 @@ async def search_legal_corpus(
           CASE WHEN st.spelling_query IS NULL THEN false
                ELSE to_tsvector('french',public.unaccent(d.title)) @@ st.spelling_query
           END AS spelling_title_match,
+          (numnode(st.title_query)>0
+           AND c.search_vector @@ st.title_query
+           AND to_tsvector('french',public.unaccent(d.title)) @@ st.title_query) AS topic_title_match,
           (2.0 * ts_rank_cd(c.search_vector,st.original_query)
-             + 0.65 * ts_rank_cd(c.search_vector,st.loose_query)
-             + ts_rank_cd(c.search_vector,st.expansion_query)) lexical_score
+             + 0.65 * ts_rank_cd(c.search_vector,st.loose_query, 1)
+             + ts_rank_cd(c.search_vector,st.expansion_query, 1)) lexical_score
         FROM legal_chunks c
         JOIN legal_document_versions v ON v.id=c.version_id
         JOIN legal_documents d ON d.id=v.document_id
@@ -682,10 +722,19 @@ async def search_legal_corpus(
             OR c.search_vector @@ st.expansion_query
             OR c.search_vector @@ st.spelling_query
           )
-      ), lexical_ranked AS (
-        SELECT chunk_id,version_id,ordinal,exact_match,
-          row_number() OVER(ORDER BY exact_match DESC,spelling_title_match DESC,lexical_score DESC,ordinal,chunk_id) candidate_rank
+      ), lexical_passages AS (
+        SELECT *,
+          row_number() OVER(PARTITION BY version_id
+            ORDER BY topic_title_match DESC,lexical_score DESC,ordinal,chunk_id) passage_rank
         FROM lexical_candidates
+      ), lexical_ranked AS (
+        -- Rank versions by their best matching passage before applying the
+        -- candidate budget. Repeated matches in a long document cannot fill
+        -- the pool. Keep its runner-up passage for complementary evidence.
+        SELECT version_id,
+          row_number() OVER(ORDER BY exact_match DESC,spelling_title_match DESC,topic_title_match DESC,
+                                     lexical_score DESC,chunk_id) candidate_rank
+        FROM lexical_passages WHERE passage_rank=1
       ), vector_ranked AS (
         SELECT c.id chunk_id,c.version_id,c.ordinal,
           row_number() OVER(ORDER BY c.embedding_384 <=> $4::vector) candidate_rank
@@ -709,9 +758,11 @@ async def search_legal_corpus(
         FROM (
           -- Exact metadata affects discovery rank only. Both date and privacy
           -- predicates still ran on the matched version before candidates entered RRF.
-          SELECT chunk_id,version_id,ordinal,
-                 2.0/(60.0+candidate_rank) + CASE WHEN exact_match THEN 1.0 ELSE 0.0 END AS score
-          FROM lexical_ranked WHERE candidate_rank<=120
+          SELECT p.chunk_id,p.version_id,p.ordinal,
+                 2.0/(59.0+r.candidate_rank+p.passage_rank)
+                 + CASE WHEN p.exact_match THEN 1.0 ELSE 0.0 END AS score
+          FROM lexical_ranked r JOIN lexical_passages p USING(version_id)
+          WHERE r.candidate_rank<=120 AND p.passage_rank<=2
           UNION ALL
           SELECT chunk_id,version_id,ordinal,1.0/(60.0+candidate_rank) AS score
           FROM vector_ranked
@@ -779,7 +830,8 @@ async def search_legal_corpus(
         selected_chunks.page_start,selected_chunks.page_end,selected_chunks.page_numbers
       FROM document_metadata metadata JOIN selected_chunks USING(version_id)
       ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
-    """, query.strip(), expansion_expression, limit, vector_literal, requested_date, spelling_term)
+    """, normalize_administrative_acronyms(query.strip()), expansion_expression, limit, vector_literal,
+        requested_date, spelling_term, title_expression)
     results = []
     for row in rows:
         item = dict(row)

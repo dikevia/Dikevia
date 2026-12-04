@@ -3,6 +3,8 @@
 import re
 import unicodedata
 
+from .legal_corpus import is_verified_stored_normative_version
+
 
 _ARTICLE_REFERENCE = re.compile(r"\b([LRD])\.?\s*(\d+(?:-\d+)*)\b", re.IGNORECASE)
 _DIRECT_LOOKUP_INTENT = re.compile(
@@ -46,7 +48,12 @@ def missing_direct_article_reference(question: str, sources: list[dict]) -> str 
     for source in source_records:
         if not isinstance(source, dict):
             continue
-        if source.get("source_type") not in {
+        stored_cgfp_article = (
+            source.get("source_type") == "LEGIFRANCE_LEGI"
+            and _fold(source.get("title")).startswith("code general de la fonction publique")
+            and is_verified_stored_normative_version(source)
+        )
+        if not stored_cgfp_article and source.get("source_type") not in {
             "LEGIFRANCE_API", "CGFP_SNAPSHOT",
         }:
             continue

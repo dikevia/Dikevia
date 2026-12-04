@@ -9,9 +9,12 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from .legal_topic_registry import normalize_administrative_acronyms
+
 
 def _fold(value: str) -> str:
-    value = unicodedata.normalize("NFKD", str(value or "").casefold())
+    value = normalize_administrative_acronyms(str(value or ""))
+    value = unicodedata.normalize("NFKD", value.casefold())
     value = "".join(ch for ch in value if not unicodedata.combining(ch))
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", value)).strip()
 

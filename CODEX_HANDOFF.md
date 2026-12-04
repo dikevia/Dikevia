@@ -1,6 +1,14 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Corpus First — classement et continuité du 4 décembre 2026
+
+- Reprise sur `808ae3b1`, CI `47239331015` réussie, révision confirmée via `/ready` sur Render `dep-dc91r6ff3r2c73aiumj0`, service gratuit en déploiement manuel. Neon compte 5 222 documents, 8 802 passages lexicalement et vectoriellement indexés, 49 textes locaux et 100 BIP privés au sein du corpus. Aucun changement de données ou de forfait.
+- Le classement lexical retient les versions sur leur meilleur passage et conserve un second passage éligible. La concordance d'une expression juridique complète entre question, titre et passage améliore la récupération sans pondération par collection. Les variantes d'acronymes pointés passent par le référentiel commun. MiniLM, RRF, HNSW et le cross-encoder existants continuent d'être utilisés.
+- Les versions locales datées, enregistrées dans la source officielle et intactes sont reconnues par les garde-fous du versant et du statut. Un guide ou un snapshot ne devient pas une preuve normative. En cas d'échec de génération, les extraits locaux confirmés restent consultables comme pistes. Les recherches PISTE identiques partagent le résultat pendant un tour et les compteurs distinguent recherches et consultations HTTP. Les journaux documentaires exposent uniquement les collections publiques.
+- Vingt questions comparées sur Neon, en lexical et hybride. Sur les deux questions de TPT, CDG59 passe de hors top 20 aux rangs 6 et 8 en lexical, 7 et 10 en hybride. La recette constate également une perte de rang d'une fiche CNFPT et un recul d'un résultat CGFP dans les résultats unitaires, à distinguer du classement final. Voir `docs/quality/CORPUS_FIRST_2026-12-04.md` et le détail JSON.
+- Les statuts finaux et la latence de bout en bout n'ont pas été mesurés sur ces vingt questions, faute de session Auth0 de recette. Les scénarios PISTE disponible, 429, délai et réseau sont testés avec des doubles. L'autonomie réelle dépend aussi de l'enrichissement en lois, décrets et arrêtés datés. Aucun résultat de validation humaine.
+
 ## Benchmark 9.json et limitation PISTE
 
 - Les onze tours de `9.json` ont été rapprochés des traces Render sur `f1be162f`. Sur les mêmes onze questions que `8.json`, les abstentions passent de 6 à 11 et les réponses partielles de 5 à 0. La latence moyenne passe de 25,895 à 15,748 s, le P95 de 34,703 à 20,020 s, sans dépassement serveur ou client. MiniLM encode les onze questions et dix recherches hybrides sont exécutées dans les deux exports. La baisse de latence coïncide avec l'absence de recherche officielle aboutie et la réduction des appels de synthèse.

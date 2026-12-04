@@ -5,6 +5,26 @@ applicability, a person's status, or the validity of a source.
 """
 from __future__ import annotations
 
+import re
+
+
+_ADMINISTRATIVE_ACRONYMS = (
+    "ASA", "CAP", "CCP", "CDI", "CDD", "CET", "CGFP", "CITIS", "CLM",
+    "CLD", "CMO", "CST", "FPH", "FPE", "FPT", "IFSE", "IHTS", "NBI",
+    "RIFSEEP", "RQTH", "TPT",
+)
+_DOTTED_ACRONYM = re.compile(
+    r"(?<!\w)(?:" + "|".join(r"\.\s*".join(acronym) for acronym in _ADMINISTRATIVE_ACRONYMS)
+    + r")(?:\.(?!\w))?(?!\w)", re.IGNORECASE,
+)
+
+
+def normalize_administrative_acronyms(value: str) -> str:
+    """Unify dotted spellings only for established administrative acronyms."""
+    return _DOTTED_ACRONYM.sub(
+        lambda match: re.sub(r"[.\s]", "", match[0]).upper(), value,
+    )
+
 DISABILITY_WORKPLACE_TOPIC = {
     "key": "handicap_amenagement_poste",
     "scope_key": "DISABILITY_WORKPLACE_ADJUSTMENT",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
+from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC, normalize_administrative_acronyms
 
 
 _ARTICLE_REFERENCE = re.compile(r"\b(?:article\s+)?[LRD]\.?\s*\d+(?:-\d+)*\b", re.IGNORECASE)
@@ -297,7 +297,7 @@ _TOPIC_EXPANSIONS = (
 )
 
 def _fold(value: str) -> str:
-    normalized = unicodedata.normalize("NFKD", value.casefold())
+    normalized = unicodedata.normalize("NFKD", normalize_administrative_acronyms(value).casefold())
     ascii_text = "".join(char for char in normalized if not unicodedata.combining(char))
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", ascii_text)).strip()
 

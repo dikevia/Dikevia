@@ -13,6 +13,7 @@ from functools import cached_property
 from typing import Any
 
 from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
+from .legal_corpus import is_verified_stored_normative_version
 
 
 _FPT_MARKERS = (
@@ -160,10 +161,13 @@ def classify_public_service_scope(
         "FONCTIONNAIRE_STATUS_UNSPECIFIED",
     }
     contractual_status_confirmed = normalized_agent_status == "CONTRACTUEL_EXPLICIT"
-    live_legifrance_source = source.get("source_type") == "LEGIFRANCE_API"
-    live_legal_text_source = source.get("source_type") in {
-        "LEGIFRANCE_API", "LEGIFRANCE_LODA",
-    }
+    stored_normative_version = is_verified_stored_normative_version(source)
+    verified_cgfp_article = source.get("source_type") == "LEGIFRANCE_API" or (
+        source.get("source_type") == "LEGIFRANCE_LEGI" and stored_normative_version
+    )
+    verified_legal_text = verified_cgfp_article or source.get("source_type") == "LEGIFRANCE_LODA"
+    if not article_ref and verified_cgfp_article and title_folded.startswith("code general de la fonction publique"):
+        article_ref = _fold(str(source.get("official_number") or ""))
 
     # Implementing decrees are not interchangeable between territorial
     # functionaries and contract agents. Keep them as contextual leads when
@@ -183,7 +187,7 @@ def classify_public_service_scope(
             ],
             "analysis_eligible": target_versant == "FPT",
             "claim_eligible": (
-                target_versant == "FPT" and live_legal_text_source
+                target_versant == "FPT" and verified_legal_text
                 and (functionary_status_confirmed or allow_general_framework_claims)
             ),
         }
@@ -202,7 +206,7 @@ def classify_public_service_scope(
             "analysis_eligible": target_versant == "FPT",
             "claim_eligible": (
                 target_versant == "FPT"
-                and live_legal_text_source
+                and verified_legal_text
                 and (
                     (
                         functionary_status_confirmed
@@ -226,7 +230,7 @@ def classify_public_service_scope(
             ],
             "analysis_eligible": target_versant == "FPT",
             "claim_eligible": (
-                target_versant == "FPT" and live_legal_text_source
+                target_versant == "FPT" and verified_legal_text
                 and (contractual_status_confirmed or allow_general_framework_claims)
             ),
         }
@@ -319,7 +323,7 @@ def classify_public_service_scope(
             ],
             "analysis_eligible": True,
             "claim_eligible": (
-                source.get("source_type") == "LEGIFRANCE_API"
+                verified_cgfp_article
                 and (
                     (
                         functionary_status_confirmed
@@ -331,7 +335,7 @@ def classify_public_service_scope(
         }
     # CGFP L. 822-1 to L. 822-5 establish the ordinary sick-leave framework
     # for civil servants across the three public-service branches. The bundled
-    # snapshot is contextual only; claims require a live official article.
+    # snapshot is contextual only; claims require a dated official article.
     if (
         title_folded.startswith("code general de la fonction publique")
         and article_ref in {f"l822 {number}" for number in range(1, 6)}
@@ -343,7 +347,7 @@ def classify_public_service_scope(
                 "Le texte statutaire commun doit être complété par les règles d'application du versant concerné",
             ],
             "analysis_eligible": True,
-            "claim_eligible": live_legifrance_source,
+            "claim_eligible": verified_cgfp_article,
         }
 
     # The statutory waiting-day rule is Article 115 of the 2017 Finance Act.
@@ -369,7 +373,7 @@ def classify_public_service_scope(
     }:
         return {
             "scope": (
-                "FPT" if source.get("source_type") in {"LEGIFRANCE_API", "CGFP_SNAPSHOT"}
+                "FPT" if verified_cgfp_article or source.get("source_type") == "CGFP_SNAPSHOT"
                 else "GENERAL_PUBLIC_SERVICE"
             ),
             "evidence": [
@@ -377,7 +381,7 @@ def classify_public_service_scope(
                 "Pour la FPT, compléter par le décret n° 87-602 du 30 juillet 1987 ; ne pas transposer ce régime aux agents contractuels",
             ],
             "analysis_eligible": True,
-            "claim_eligible": live_legifrance_source and functionary_status_confirmed,
+            "claim_eligible": verified_cgfp_article and functionary_status_confirmed,
         }
     # Articles L. 332-8 to L. 332-14 belong to the CGFP subsection devoted
     # specifically to permanent contractual employment in the FPT. Their
@@ -482,7 +486,7 @@ def classify_public_service_scope(
     rifseep_reference_text = _fold(" ".join((title, text)))
     is_rifseep_reference = (
         target_versant == "FPT"
-        and live_legal_text_source
+        and verified_legal_text
         and "2014 513" in title_folded
         and any(marker in rifseep_reference_text for marker in (
             "regime indemnitaire tenant compte des fonctions",
