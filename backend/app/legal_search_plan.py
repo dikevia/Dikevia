@@ -240,7 +240,7 @@ _TOPIC_EXPANSIONS = (
     (
         ("comite social territorial", "comité social territorial", "CST",
          "formation specialisee", "formation spécialisée"),
-        "CGFP dialogue social comité social territorial décret 2021-571 "
+        "CGFP livre II titre V comité social territorial articles R251 R252 R253 R254 "
         "formation spécialisée compétences consultation collectivités territoriales",
     ),
     (
@@ -800,8 +800,8 @@ _TOPIC_RESEARCH_AXES = (
         ("comite social territorial", "comité social territorial", "CST",
          "formation specialisee", "formation spécialisée"),
         (
-            "CGFP comité social territorial compétences consultation collectivités territoriales",
-            "décret 2021-571 CST formation spécialisée ordre du jour avis règlement intérieur",
+            "CGFP livre II titre V articles R251 R252 R253 R254 comité social territorial compétences consultation collectivités territoriales",
+            "CGFP R253-24 R253-74 R254-56 CST formation spécialisée ordre du jour avis règlement intérieur",
         ),
     ),
     (
