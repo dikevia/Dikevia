@@ -194,9 +194,14 @@ def _answer_citation_issues(
     if validated_claims:
         # Never let an article recovered for one claim legitimize another.
         for claim in validated_claims:
-            metadata = _verified_loda_article_metadata(claim, claim_sources)
+            # An unrelated retrieved article must not legitimize a citation
+            # in this claim. Only the claim's source and verified dependency
+            # sources can establish its explicit references.
+            bound_ids = {claim.get("source_id"), *claim.get("premise_source_ids", ())}
+            bound_sources = [source for source in claim_sources if source.get("source_id") in bound_ids]
+            metadata = _verified_loda_article_metadata(claim, bound_sources)
             claim_issues.update(_answer_citation_issues(
-                _render_integrated_claims([claim])[0], [*claim_sources, *metadata],
+                _render_integrated_claims([claim])[0], [*bound_sources, *metadata],
             ))
             extra_metadata.extend(metadata)
     claim_sources = [*claim_sources, *extra_metadata]
