@@ -847,6 +847,10 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
         "jour de carence", "jours de carence", "cmo",
     )):
         return []
+    # A remuneration question must retrieve the amount of treatment before
+    # administrative formalities. Preserve the other statutory leads for PISTE.
+    if re.search(r"\b(?:remuner\w*|paie|paiement|pay\w*|traitement|salaire)\b", folded):
+        return ["article L822-3", "article L822-2", "article L822-4", "article L822-1", "article L822-5"]
     return [f"article L822-{number}" for number in range(1, 6)]
 
 
@@ -1676,6 +1680,24 @@ def _bound_generation_sources(
         ):
             chosen.add(index)
             break
+
+    # Preserve one relevant, explicitly non-normative public guide when
+    # sufficient slots remain. It improves explanation without giving the
+    # model any additional citable legal authority or transferring private data.
+    if eligible and limit - len(chosen) >= 2:
+        for index, source in enumerate(sources):
+            if (
+                index not in chosen
+                and not _is_private_test_source(source)
+                and source.get("source_type") in {"SERVICE_PUBLIC_PART", "INSTITUTIONAL_GUIDANCE"}
+                and source.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY"
+                and source.get("claim_eligible") is False
+                and source.get("research_axis_relevant") is True
+                and _citation_is_valid(source)
+                and (source.get("legal_assurance") or {}).get("usable_for_interpretation") is True
+            ):
+                chosen.add(index)
+                break
 
     for index in (*eligible, *range(len(sources))):
         if len(chosen) >= limit:
