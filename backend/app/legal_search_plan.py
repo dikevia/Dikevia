@@ -979,6 +979,19 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
             continue
         if is_medical_council_appeal_question(original) and "conseil medical" in triggers and not therapeutic_part_time_present:
             continue
+        # A TPT request alone is not a request about ordinary sick leave.
+        # Preserve the separate illness axis only if an independent leave
+        # or medical-council issue is actually mentioned.
+        if (
+            therapeutic_part_time_present
+            and "CGFP congé maladie ordinaire" in axes[0]
+            and not any(
+                _contains_trigger(folded, marker)
+                for marker in triggers
+                if _fold(marker) not in {"temps partiel therapeutique"}
+            )
+        ):
+            continue
         if union_assistance_convocation and "CGFP livre II droit syndical" in axes[0]:
             continue
         # A personal-convenience availability request has its own implementing
@@ -1245,6 +1258,19 @@ def build_official_research_axes(question: str) -> list[str]:
         if is_annual_leave_report_question(original) and "conges annuels" in triggers:
             continue
         if is_medical_council_appeal_question(original) and "conseil medical" in triggers and not therapeutic_part_time_present:
+            continue
+        # A TPT request alone is not a request about ordinary sick leave.
+        # Preserve the separate illness axis only if an independent leave
+        # or medical-council issue is actually mentioned.
+        if (
+            therapeutic_part_time_present
+            and "CGFP congé maladie ordinaire" in axes[0]
+            and not any(
+                _contains_trigger(folded, marker)
+                for marker in triggers
+                if _fold(marker) not in {"temps partiel therapeutique"}
+            )
+        ):
             continue
         if union_assistance_convocation and "CGFP livre II droit syndical" in axes[0]:
             continue
