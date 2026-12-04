@@ -16,9 +16,11 @@ const SEGMENT_CHARS = 500;
 const SEGMENT_OVERLAP = 60;
 let extractorPromise = null;
 
-function getExtractor() {
+function getExtractor(progressCallback = undefined) {
   if (!extractorPromise) {
-    extractorPromise = pipeline("feature-extraction", MODEL_ID, { dtype: "q8", device: "wasm" })
+    extractorPromise = pipeline("feature-extraction", MODEL_ID, {
+      dtype: "q8", device: "wasm", progress_callback: progressCallback,
+    })
       .catch(error => {
         extractorPromise = null;
         throw error;
@@ -87,9 +89,21 @@ self.onmessage = async (event) => {
     }
     let stage = "initialize";
     try {
-      const extractor = await getExtractor();
+      const bytesByFile = new Map();
+      let lastProgressAt = 0;
+      const extractor = await getExtractor(progress => {
+        if (progress?.status !== "progress" || !Number.isFinite(progress.loaded)) return;
+        const file = progress.file || "";
+        if (progress.loaded <= (bytesByFile.get(file) || 0)) return;
+        bytesByFile.set(file, progress.loaded);
+        const now = Date.now();
+        if (now - lastProgressAt < 500) return;
+        lastProgressAt = now;
+        self.postMessage({ type: "warmup_progress" });
+      });
       // Use synthetic text only; readiness requires a real WASM inference.
       stage = "infer";
+      self.postMessage({ type: "warmup_progress" });
       const output = await extractor("Initialisation du moteur sémantique.", { pooling: "mean", normalize: false });
       stage = "validate";
       normalizedMean([Array.from(output.data, Number)]);

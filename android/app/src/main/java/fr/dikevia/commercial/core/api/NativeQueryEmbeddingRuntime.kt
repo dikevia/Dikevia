@@ -83,6 +83,7 @@ class NativeQueryEmbeddingRuntime(
     private val pageRetry = EmbeddingPageRetry()
     private val startedAtMs = SystemClock.elapsedRealtime()
     @Volatile private var readinessMs: Long? = null
+    @Volatile private var warmupTimedOut = false
     @Volatile private var terminalStatus: NativeEmbeddingAttempt.Status? = null
     @Volatile private var retryScheduled = false
     @Volatile private var pageAttempts = 1
@@ -169,9 +170,10 @@ class NativeQueryEmbeddingRuntime(
     internal fun benchmarkPreflight(): NativeEmbeddingAttempt {
         val waitStarted = SystemClock.elapsedRealtime()
         try {
-            // Bound preflight; background bridge recovery may still finish later.
-            readiness.get(90, TimeUnit.SECONDS)
+            // Let the page report its 180 s cold-start watchdog before giving up locally.
+            readiness.get(190, TimeUnit.SECONDS)
         } catch (_: TimeoutException) {
+            warmupTimedOut = true
             return NativeEmbeddingAttempt(
                 null, NativeEmbeddingAttempt.Status.NOT_INITIALIZED,
                 SystemClock.elapsedRealtime() - waitStarted, readinessMs,
@@ -195,7 +197,8 @@ class NativeQueryEmbeddingRuntime(
         }
     }
 
-    internal val needsRestart: Boolean get() = runtimeDisabled || disposed
+    internal val needsRestart: Boolean
+        get() = runtimeDisabled || disposed || (warmupTimedOut && !pageReady)
 
     fun embedBlocking(text: String): List<Float>? = embedWithDiagnostics(text).vector
 

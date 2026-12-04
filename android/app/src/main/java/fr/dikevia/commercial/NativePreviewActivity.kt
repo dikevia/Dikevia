@@ -816,7 +816,7 @@ class NativePreviewActivity : FragmentActivity() {
                 runOnUiThread {
                     if (sameSession()) benchmarkProgress = benchmarkProgress.copy(
                         completed = initialCount,
-                        message = "Autotest local MiniLM en cours…",
+                        message = "Autotest local MiniLM en cours… Le premier chargement peut prendre jusqu’à 3 minutes.",
                     )
                 }
                 if (completed < allCases.size) {

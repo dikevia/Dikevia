@@ -85,7 +85,8 @@ function scenario() {
     assert.ok(entry, "expected timer");
     timers.delete(entry[0]); entry[1].callback();
   };
-  return {workers, events, fire, window};
+  const timer = delay => [...timers.entries()].find(([, v]) => v.delay === delay)?.[0];
+  return {workers, events, fire, timer, window};
 }
 {
   const {workers, events, fire, window} = scenario();
@@ -107,11 +108,21 @@ function scenario() {
 }
 {
   const {workers, events, fire} = scenario();
-  fire(40000);
-  fire(750);
-  fire(40000);
-  assert.equal(workers.length, 2);
-  assert.ok(workers.every(w => w.terminated));
+  fire(45000);
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].terminated, true);
+  assert.deepEqual(events, ["WARMUP_TIMEOUT"]);
+}
+{
+  const {workers, events, fire, timer} = scenario();
+  const idle = timer(45000), deadline = timer(180000);
+  workers[0].onmessage({data: {type:"warmup_progress"}});
+  assert.notEqual(timer(45000), idle);
+  assert.equal(timer(180000), deadline);
+  assert.equal(workers[0].terminated, undefined);
+  fire(180000);
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].terminated, true);
   assert.deepEqual(events, ["WARMUP_TIMEOUT"]);
 }
 {
@@ -155,7 +166,7 @@ async function run(pipeline, WebAssembly) {
   vm.runInNewContext(code, {self,env,pipeline,WebAssembly});
   assert.equal(env.useBrowserCache, false);
   await self.onmessage({data:{warmup:true}});
-  return events[0];
+  return events.at(-1);
 }
 (async () => {
   const good = async () => async () => ({data:[1,...Array(383).fill(0)]});
@@ -196,7 +207,8 @@ def test_a_failed_native_embedding_runtime_can_be_restarted_before_the_next_benc
     runtime = (sources / "core/api/NativeQueryEmbeddingRuntime.kt").read_text(encoding="utf-8")
     activity = (sources / "NativePreviewActivity.kt").read_text(encoding="utf-8")
     benchmark = activity.split("private fun startBenchmark(", 1)[1].split("private fun stopBenchmark(", 1)[0]
-    assert "needsRestart: Boolean get() = runtimeDisabled || disposed" in runtime
+    assert "runtimeDisabled || disposed || (warmupTimedOut && !pageReady)" in runtime
+    assert "warmupTimedOut = true" in runtime
     assert "currentRuntime == null || currentRuntime.needsRestart" in benchmark
     assert benchmark.index("currentRuntime?.dispose()") < benchmark.index("benchmarkRuntime.benchmarkPreflight()")
     assert benchmark.index("if (probe.vector == null)") < benchmark.index("benchmarkStore.createCampaign")

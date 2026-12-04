@@ -14,7 +14,11 @@
   let worker;
   let attempts = 0;
   let ready = false;
-  let warmupTimer;
+  const warmupBudget = 180000;
+  const warmupIdleBudget = 45000;
+  let warmupIdleTimer;
+  let warmupDeadline;
+  let retryTimer;
   let cspBlocked = false;
   const knownFailures = new Set([
     "WASM_UNAVAILABLE", "WASM_INITIALIZATION", "TOKENIZER_DOWNLOAD", "TOKENIZER_INITIALIZATION",
@@ -24,15 +28,21 @@
   window.addEventListener("securitypolicyviolation", (event) => {
     if (["worker-src", "script-src", "connect-src"].includes(event.effectiveDirective)) cspBlocked = true;
   });
-  function failInitialization(code) {
+  function watchWarmupProgress() {
+    clearTimeout(warmupIdleTimer);
+    warmupIdleTimer = setTimeout(() => failInitialization("WARMUP_TIMEOUT", false), warmupIdleBudget);
+  }
+  function failInitialization(code, retry = true) {
     const safeCode = cspBlocked ? "CSP_BLOCKED" : code;
-    clearTimeout(warmupTimer);
+    clearTimeout(warmupIdleTimer);
+    clearTimeout(retryTimer);
     if (worker) worker.terminate();
     worker = null;
-    if (attempts < 2) {
-      setTimeout(startWorker, 750);
-    } else if (window.AndroidEmbedding) {
-      window.AndroidEmbedding.onRuntimeError(safeCode);
+    if (retry && attempts < 2) {
+      retryTimer = setTimeout(startWorker, 750);
+    } else {
+      clearTimeout(warmupDeadline);
+      if (window.AndroidEmbedding) window.AndroidEmbedding.onRuntimeError(safeCode);
     }
   }
   function startWorker() {
@@ -40,14 +50,17 @@
     cspBlocked = false;
     try {
     worker = new Worker("/static/legal-embedding-worker.js", { type: "module" });
-    warmupTimer = setTimeout(() => failInitialization("WARMUP_TIMEOUT"), 40000);
+    watchWarmupProgress();
     const currentWorker = worker;
     worker.onmessage = (event) => {
       if (worker !== currentWorker) return;
       const result = event.data || {};
       if (!window.AndroidEmbedding) return;
-      if (result.type === "ready") {
-        clearTimeout(warmupTimer);
+      if (result.type === "warmup_progress" && !ready) {
+        watchWarmupProgress();
+      } else if (result.type === "ready") {
+        clearTimeout(warmupIdleTimer);
+        clearTimeout(warmupDeadline);
         ready = true;
         window.AndroidEmbedding.onReady();
       } else if (result.type === "initialization_failed") {
@@ -72,6 +85,7 @@
       failInitialization("WORKER_START_FAILED");
     }
   }
+  warmupDeadline = setTimeout(() => failInitialization("WARMUP_TIMEOUT", false), warmupBudget);
   startWorker();
 })();
 </script>
