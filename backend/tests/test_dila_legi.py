@@ -1,0 +1,110 @@
+from datetime import date
+
+import pytest
+
+from app.dila_legi import ARCHIVE_BASE, SOURCE_KEY, article_record
+from app.legal_corpus import is_verified_stored_normative_version, resolve_legal_source_key, temporal_status
+
+IDENTITY = "LEGIARTI000000000001"
+ARCHIVE = "LEGI_20261203-215001.tar.gz"
+MEMBER = f"legi/global/article/{IDENTITY}.xml"
+CHECKED_ON = date(2026, 12, 4)
+PASSAGE = "Le congé est accordé dans les conditions fixées au présent article."
+
+
+def xml(state="VIGUEUR", end="2999-01-01", link_state=None):
+    return f"""
+    <ARTICLE><META><META_COMMUN><ID>{IDENTITY}</ID><ORIGINE>LEGI</ORIGINE></META_COMMUN>
+      <META_SPEC><META_ARTICLE><NUM>1</NUM><ETAT>{state}</ETAT>
+      <DATE_DEBUT>2026-01-01</DATE_DEBUT><DATE_FIN>{end}</DATE_FIN><TYPE>AUTONOME</TYPE>
+      </META_ARTICLE></META_SPEC></META>
+      <CONTEXTE><TEXTE cid="LEGITEXT000000000001" nature="DECRET" num="88-145">
+      <TITRE_TXT>Décret n° 88-145 concernant les agents contractuels territoriaux</TITRE_TXT>
+      </TEXTE></CONTEXTE>
+      <VERSIONS><VERSION><LIEN_ART id="{IDENTITY}" debut="2026-01-01" fin="{end}" etat="{link_state or state}"/>
+      </VERSION></VERSIONS>
+      <BLOC_TEXTUEL><CONTENU><p>{PASSAGE}</p></CONTENU></BLOC_TEXTUEL>
+      <LIENS><LIEN typelien="MODIFICATION" sens="cible" id="LEGIARTI000000000002"/></LIENS>
+    </ARTICLE>""".encode()
+
+
+def record(**kwargs):
+    row = article_record(xml(**kwargs), MEMBER, ARCHIVE, CHECKED_ON)
+    row["raw_version_payload"]["archive_sha256"] = "a" * 64
+    return row
+
+
+def test_legi_import_keeps_exact_temporal_lineage_and_official_uri():
+    row = record(state="MODIFIE", end="2026-12-03")
+    assert row["source_id"] == row["source_version_id"] == IDENTITY
+    assert row["official_url"].endswith("/loda/article_lc/" + IDENTITY)
+    assert row["valid_to"] == date(2026, 12, 2)
+    assert row["raw_version_payload"]["end_exclusive"] == "2026-12-03"
+    assert row["raw_version_payload"]["references"][0]["id"] == "LEGIARTI000000000002"
+    assert resolve_legal_source_key(row) == SOURCE_KEY
+
+
+@pytest.mark.parametrize("requested,end,state,link_state,expected", [
+    (date(2026, 12, 4), "2999-01-01", "VIGUEUR", None, "IN_FORCE_ON_REQUESTED_DATE"),
+    (date(2026, 12, 5), "2999-01-01", "VIGUEUR", None, "TEMPORAL_SCOPE_INCOMPLETE"),
+    (date(2026, 12, 2), "2026-12-03", "ABROGE", None, "IN_FORCE_ON_REQUESTED_DATE"),
+    (date(2026, 12, 3), "2026-12-03", "ABROGE", None, "NO_LONGER_IN_FORCE"),
+    (date(2026, 12, 4), "2999-01-01", "VIGUEUR", "MODIFIE", "TEMPORAL_SCOPE_INCOMPLETE"),
+])
+def test_legi_temporal_status_requires_consistent_dates_and_feed_coverage(requested, end, state, link_state, expected):
+    row = record(end=end, state=state, link_state=link_state)
+    status = temporal_status(row["valid_from"], row["valid_to"], requested, row["document_kind"],
+                             raw_payload=row["raw_version_payload"], version_status=row["version_status"],
+                             source_version_id=row["source_version_id"])
+    assert status == expected
+
+
+def test_hash_and_origin_are_required_for_normative_admission():
+    row = {
+        **record(), "source_registry_status": "VERIFIED", "source_full_text_ingestion_allowed": True,
+        "official_source": True, "content_kind": "FULL_TEXT", "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
+        "citation_integrity": {"valid": True, "text_hash_verified": True,
+                               "verification_scope": "SOURCE_ID_AND_STORED_VERSION",
+                               "dila_legi_provenance_verified": True},
+    }
+    assert row["raw_version_payload"]["archive_url"] == ARCHIVE_BASE + ARCHIVE
+    assert is_verified_stored_normative_version(row)
+    for check in ("text_hash_verified", "dila_legi_provenance_verified"):
+        assert not is_verified_stored_normative_version(
+            {**row, "citation_integrity": {**row["citation_integrity"], check: False}}
+        )
+
+
+def test_legi_refuses_mismatched_member_identity():
+    with pytest.raises(ValueError, match="origine"):
+        article_record(xml(), "legi/global/article/LEGIARTI000000000002.xml", ARCHIVE, CHECKED_ON)
+
+
+def test_local_legi_can_support_a_claim_during_official_search_outage():
+    from app.legal_assurance import validate_claim_evidence
+    from app.legal_corpus import clean_text
+    from app.orchestrator import _classify_permanent_source_scope
+
+    row = record()
+    passage = clean_text(row["full_text"])
+    row.update(
+        source_registry_status="VERIFIED", source_full_text_ingestion_allowed=True,
+        official_source=True, content_kind="FULL_TEXT", temporal_status="IN_FORCE_ON_REQUESTED_DATE",
+        citation_integrity={"valid": True, "text_hash_verified": True,
+                            "verification_scope": "SOURCE_ID_AND_STORED_VERSION",
+                            "dila_legi_provenance_verified": True},
+        excerpt=passage, full_text=passage, research_axis_relevant=True,
+    )
+    scope = _classify_permanent_source_scope(row, "FPT", agent_status="CONTRACTUEL_EXPLICIT")
+    row.update(public_service_scope=scope["scope"], analysis_eligible=scope["analysis_eligible"], claim_eligible=scope["claim_eligible"])
+    generated = {"claims": [{"text": passage, "quote": passage, "source_id": row["source_id"]}]}
+    assert validate_claim_evidence(generated, [row])["valid"]
+    row["temporal_status"] = "TEMPORAL_SCOPE_INCOMPLETE"
+    assert not validate_claim_evidence(generated, [row])["valid"]
+
+
+def test_tpt_exact_discovery_retrieves_the_statutory_framework():
+    from app.orchestrator import _indexed_research_queries
+
+    question = "Comment demander un temps partiel thérapeutique en mairie ?"
+    assert _indexed_research_queries(question, "FPT", [question])[0].endswith("article L823-1")

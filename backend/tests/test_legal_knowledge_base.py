@@ -588,7 +588,7 @@ async def test_search_prioritizes_original_terms_over_fpt_expansions():
     assert "c.search_vector @@ st.expansion_query" in conn.query
     assert conn.args[0] == original
     assert "IHTS" in conn.args[1]
-    assert len(conn.args) == 7
+    assert len(conn.args) == 8
     assert conn.args[3] is None
     assert conn.args[4] == date(2026, 1, 1)
     assert conn.args[5] is None

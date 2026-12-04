@@ -1,6 +1,14 @@
 # Dikévia — reprise technique Codex
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
+## Corpus normatif DILA LEGI
+
+- Reprise du code applicatif `15ef6021` avec le suivi documentaire de `935d33df`. Le fonds officiel LEGI est lu en flux compressé. Le lot sélectionne les actes prioritaires à partir de références publiques extraites du corpus, y compris les références seules issues du BIP. Aucun extrait BIP n'entre dans l'import.
+- `scripts/import_dila_legi.py` conserve un document immuable par version d'article. Il applique les mises à jour et les listes de retrait dans l'ordre et conserve les états et liens du XML. Les dates de fin DILA sont exclusives. La borne d'applicabilité du fonds ouvert dépend du jour couvert par la dernière chaîne vérifiée. Modifier ou révoquer une preuve ne supprime pas le corpus.
+- La migration 039 enregistre la provenance DILA ouverte. Les preuves nécessitent le registre, les empreintes, une version et une date compatibles, puis le même contrôle de versant et d'affirmation. La vectorisation utilise le même espace MiniLM 384 et la même agrégation des segments.
+- Sur la recherche hybride Neon, CNFPT revient au rang 5 pour CF20-10. CDG59 conserve les rangs 7 et 10 pour CF20-15 et CF20-16. La recherche TPT ajoute des requêtes exactes L823-1 à L823-3. Ces recherches séparent le cadre des fonctionnaires du régime contractuel, qui exige ses propres preuves.
+- Le protocole `docs/quality/RECETTE_ANDROID_CORPUS_FIRST.md` réutilise la session Auth0 et les campagnes Android existantes. L'export ne demande aucun jeton. L'exactitude de bout en bout reste à mesurer sur l'appareil.
+
 ## Corpus First — classement et continuité du 4 décembre 2026
 
 - Reprise sur `808ae3b1`, CI `47239331015` réussie, révision confirmée via `/ready` sur Render `dep-dc91r6ff3r2c73aiumj0`, service gratuit en déploiement manuel. Neon compte 5 222 documents, 8 802 passages lexicalement et vectoriellement indexés, 49 textes locaux et 100 BIP privés au sein du corpus. Aucun changement de données ou de forfait.

@@ -813,6 +813,11 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
         "indemnite de fonctions",
     )):
         return [f"article L714-{number}" for number in range(4, 9)]
+    if _is_general_tpt_framework_question(question, "GENERAL_INFORMATION"):
+        # Send both branches through their normal scope checks. These exact
+        # leads restore the statutory framework, without treating it as the
+        # regime applicable to a contract agent.
+        return ["article L823-1", "article L823-2", "article L823-3"]
     if any(marker in folded for marker in (
         "accident de service", "accident de travail", "accident du travail",
         "chute au travail", "chute pendant le service", "tombe au travail",
@@ -2649,6 +2654,8 @@ class LegalOrchestrator:
                     remaining = min(remaining, stage_cap)
                 if remaining <= 0:
                     raise asyncio.TimeoutError()
+                if facts_reference_date:
+                    kwargs["normative_date"] = facts_reference_date
                 return await asyncio.wait_for(search_legal_corpus(*args, **kwargs), timeout=remaining)
             # Keep stable axis order and save each finished batch immediately,
             # even if a sibling lookup expires. A raw connection stays sequential.
@@ -3527,6 +3534,7 @@ class LegalOrchestrator:
                         "version_key": item.get("version_key"),
                         "text_sha256": item.get("text_sha256"),
                         "title": item.get("title"), "official_number": item.get("official_number"),
+                        "article": _source_metadata(item).get("article"),
                         "case_number": item.get("official_number"),
                         "document_kind": source_document_kind, "jurisdiction": item.get("jurisdiction"),
                         "raw_metadata": item.get("raw_metadata") or {},

@@ -163,9 +163,11 @@ def classify_public_service_scope(
     contractual_status_confirmed = normalized_agent_status == "CONTRACTUEL_EXPLICIT"
     stored_normative_version = is_verified_stored_normative_version(source)
     verified_cgfp_article = source.get("source_type") == "LEGIFRANCE_API" or (
-        source.get("source_type") == "LEGIFRANCE_LEGI" and stored_normative_version
+        source.get("document_kind") == "CODE" and stored_normative_version
     )
-    verified_legal_text = verified_cgfp_article or source.get("source_type") == "LEGIFRANCE_LODA"
+    verified_legal_text = stored_normative_version or source.get("source_type") in {
+        "LEGIFRANCE_API", "LEGIFRANCE_LODA",
+    }
     if not article_ref and verified_cgfp_article and title_folded.startswith("code general de la fonction publique"):
         article_ref = _fold(str(source.get("official_number") or ""))
 
@@ -430,15 +432,19 @@ def classify_public_service_scope(
             "analysis_eligible": target_versant == "FPT",
             "claim_eligible": (
                 target_versant == "FPT"
-                and source.get("source_type") == "LEGIFRANCE_LODA"
-                and source.get("source_status") == "OFFICIAL_TEXT_ID_VERIFIED"
+                and (stored_normative_version or (
+                    source.get("source_type") == "LEGIFRANCE_LODA"
+                    and source.get("source_status") == "OFFICIAL_TEXT_ID_VERIFIED"
+                ))
             ),
         }
 
     if (
         target_versant == "FPT"
-        and source.get("source_type") == "LEGIFRANCE_LODA"
-        and source.get("source_status") == "OFFICIAL_TEXT_ID_VERIFIED"
+        and (stored_normative_version or (
+            source.get("source_type") == "LEGIFRANCE_LODA"
+            and source.get("source_status") == "OFFICIAL_TEXT_ID_VERIFIED"
+        ))
         and source.get("document_kind") == "LAW"
         and _fold(str(source.get("official_number") or "")) == "68 1250"
         and re.match(r"^loi (?:n )?68 1250\b", title_folded)
@@ -662,7 +668,7 @@ def is_ihts_question(question: str) -> bool:
 
 def is_complementary_working_time_authority(question: str, source: dict[str, Any]) -> bool:
     """Keep distinct legal layers when the query explicitly calls for them."""
-    if source.get("source_type") != "LEGIFRANCE_LODA":
+    if source.get("source_type") != "LEGIFRANCE_LODA" and not is_verified_stored_normative_version(source):
         return False
     number = _fold(str(source.get("official_number") or ""))
     query = _fold(question)

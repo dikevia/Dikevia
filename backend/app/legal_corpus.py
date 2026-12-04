@@ -14,14 +14,28 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
+from .dila_legi import ARCHIVE_BASE, ARCHIVE_NAME, METHOD as LEGI_METHOD, SOURCE_KEY as LEGI_SOURCE_KEY
 from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC, normalize_administrative_acronyms
 
 CHUNK_SIZE = 4200
 CHUNK_OVERLAP = 300
 
 
+def dila_legi_provenance_verified(payload: dict, version_id: str | None) -> bool:
+    archive = str(payload.get("archive_url") or "")
+    return bool(
+        re.fullmatch(r"LEGIARTI\d{12}", str(version_id or ""))
+        and payload.get("import_method") == LEGI_METHOD
+        and archive.startswith(ARCHIVE_BASE)
+        and ARCHIVE_NAME.fullmatch(archive.removeprefix(ARCHIVE_BASE))
+        and str(payload.get("member") or "").endswith(f"/{version_id}.xml")
+        and re.fullmatch(r"[a-f\d]{64}", str(payload.get("xml_sha256") or ""))
+        and re.fullmatch(r"[a-f\d]{64}", str(payload.get("archive_sha256") or ""))
+    )
+
+
 def is_verified_stored_normative_version(source: dict) -> bool:
-    """Recognize a dated, hash-verified copy from the registered PISTE corpus."""
+    """Recognize a dated, hash-verified copy from a registered official corpus."""
     identifier_prefix = {"LEGIFRANCE_LEGI": "LEGIARTI", "LEGIFRANCE_LODA": "LEGITEXT"}.get(
         source.get("source_type"),
     )
@@ -29,7 +43,12 @@ def is_verified_stored_normative_version(source: dict) -> bool:
     return bool(
         identifier_prefix
         and re.fullmatch(identifier_prefix + r"\d{12}", str(source.get("source_version_id") or ""))
-        and source.get("source_key") == "LEGIFRANCE_PISTE"
+        and isinstance(integrity, dict)
+        and source.get("source_key") in {"LEGIFRANCE_PISTE", LEGI_SOURCE_KEY}
+        and (
+            source.get("source_key") != LEGI_SOURCE_KEY
+            or integrity.get("dila_legi_provenance_verified") is True
+        )
         and source.get("source_registry_status") == "VERIFIED"
         and source.get("source_full_text_ingestion_allowed") is True
         and source.get("document_kind") in {"CODE", "LAW", "ORDONNANCE", "DECREE", "ORDER"}
@@ -37,7 +56,6 @@ def is_verified_stored_normative_version(source: dict) -> bool:
         and source.get("content_kind") == "FULL_TEXT"
         and source.get("version_status") == "IN_FORCE"
         and source.get("temporal_status") in {"IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE"}
-        and isinstance(integrity, dict)
         and integrity.get("verification_scope") == "SOURCE_ID_AND_STORED_VERSION"
         and integrity.get("valid") is True
         and integrity.get("text_hash_verified") is True
@@ -93,6 +111,22 @@ def temporal_status(valid_from: date | None, valid_to: date | None, requested: d
                 raw_payload = json.loads(raw_payload)
             except (ValueError, TypeError):
                 raw_payload = {}
+        payload = raw_payload or {}
+        if payload.get("import_method") == LEGI_METHOD:
+            if valid_from and requested < valid_from:
+                return "NOT_YET_EFFECTIVE"
+            if valid_to and requested > valid_to:
+                return "NO_LONGER_IN_FORCE"
+            # The sentinel 2999 is not an assurance of future applicability.
+            if (
+                valid_from and version_status == "IN_FORCE"
+                and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(payload.get("checked_on") or ""))
+                and valid_from.isoformat() <= requested.isoformat() <= payload["checked_on"]
+                and payload.get("coverage_revoked") is not True
+                and dila_legi_provenance_verified(payload, source_version_id)
+            ):
+                return "IN_FORCE_ON_REQUESTED_DATE"
+            return "TEMPORAL_SCOPE_INCOMPLETE"
         # An explicit repeal status always excludes a text from current-law answers.
         # Historical applicability still requires an independently verified version.
         if version_status in {"REPEALED", "NOT_IN_FORCE"}:
@@ -178,7 +212,9 @@ def resolve_legal_source_key(item: dict[str, Any]) -> str | None:
     source_id = str(metadata.get("source_id") or "").strip().lower()
     resolved: str | None = None
 
-    if source_type in {"LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT", "LEGIFRANCE_JORF"}:
+    if source_type == "LEGIFRANCE_LEGI" and metadata.get("import_method") == LEGI_METHOD:
+        resolved = LEGI_SOURCE_KEY
+    elif source_type in {"LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT", "LEGIFRANCE_JORF"}:
         resolved = "LEGIFRANCE_PISTE"
     elif source_type == "CGFP_SNAPSHOT":
         resolved = "CGFP_SNAPSHOT"
@@ -386,6 +422,7 @@ _LEGAL_QUERY_EXPANSIONS = {
     "protection fonctionnelle": ("protection juridique de l'agent", "assistance de la collectivité"),
     "harcèlement moral": ("agissements répétés", "dégradation des conditions de travail"),
     "temps de travail": ("durée du travail", "cycle de travail", "décompte du temps de travail"),
+    "cycle de travail": ("temps de travail", "durée du travail"),
     "astreinte": ("période d'astreinte", "intervention pendant astreinte"),
 }
 
@@ -633,6 +670,7 @@ def select_multi_source_chunks(results_by_query: list[list[dict]], limit: int = 
 async def search_legal_corpus(
     conn, query: str, requested_date: date, limit: int = 12,
     query_embedding: list[float] | None = None,
+    *, normative_date: date | None = None,
 ) -> list[dict]:
     if not isinstance(query, str) or len(query.strip()) < 2 or len(query) > 500:
         raise ValueError("La recherche documentaire doit contenir entre 2 et 500 caractères.")
@@ -656,11 +694,17 @@ async def search_legal_corpus(
     # passage is short. Use only expressions observed in the question and
     # registered as topic triggers, independent of collection size.
     title_phrases = []
-    for pattern, _ in _LEXICAL_TRIGGER_RULES:
+    for pattern, terms in _LEXICAL_TRIGGER_RULES:
         for match in pattern.finditer(normalized_query):
             phrase = match[0]
             if " " in phrase and phrase not in title_phrases:
                 title_phrases.append(phrase)
+                # Short registered equivalents restore matching titles when the
+                # question uses another name for the same working-time concept.
+                for term in terms:
+                    equivalent = _normalize_lexical_trigger(term)
+                    if equivalent in {"temps de travail", "duree du travail"} and equivalent not in title_phrases:
+                        title_phrases.append(equivalent)
     title_expression = " OR ".join(f'"{phrase}"' for phrase in title_phrases[:6])
     rows = await conn.fetch("""
       WITH search_terms AS (
@@ -713,8 +757,10 @@ async def search_legal_corpus(
                OR c.search_vector @@ st.topic_anchor_query)
           AND (coalesce(d.raw_metadata ->> 'private_test_only','false') != 'true'
                OR current_setting('app.private_cig_corpus',true) = 'on')
-          AND (v.valid_from IS NULL OR v.valid_from <= $5::date)
-          AND (v.valid_to IS NULL OR v.valid_to >= $5::date)
+          AND (v.valid_from IS NULL OR v.valid_from <=
+               (CASE WHEN d.source_key='DILA_LEGI_OPEN_DATA' THEN coalesce($8::date,$5::date) ELSE $5::date END))
+          AND (v.valid_to IS NULL OR v.valid_to >=
+               (CASE WHEN d.source_key='DILA_LEGI_OPEN_DATA' THEN coalesce($8::date,$5::date) ELSE $5::date END))
           AND (
             exact.id IS NOT NULL
             OR c.search_vector @@ st.original_query
@@ -745,8 +791,10 @@ async def search_legal_corpus(
         WHERE $4::vector IS NOT NULL
           AND (coalesce(d.raw_metadata ->> 'private_test_only','false') != 'true'
                OR current_setting('app.private_cig_corpus',true) = 'on')
-          AND (v.valid_from IS NULL OR v.valid_from <= $5::date)
-          AND (v.valid_to IS NULL OR v.valid_to >= $5::date)
+          AND (v.valid_from IS NULL OR v.valid_from <=
+               (CASE WHEN d.source_key='DILA_LEGI_OPEN_DATA' THEN coalesce($8::date,$5::date) ELSE $5::date END))
+          AND (v.valid_to IS NULL OR v.valid_to >=
+               (CASE WHEN d.source_key='DILA_LEGI_OPEN_DATA' THEN coalesce($8::date,$5::date) ELSE $5::date END))
           AND c.embedding_384 IS NOT NULL
           AND c.embedding_384_model='sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'
           AND c.embedding_384_dimensions=384
@@ -831,14 +879,15 @@ async def search_legal_corpus(
       FROM document_metadata metadata JOIN selected_chunks USING(version_id)
       ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
     """, normalize_administrative_acronyms(query.strip()), expansion_expression, limit, vector_literal,
-        requested_date, spelling_term, title_expression)
+        requested_date, spelling_term, title_expression, normative_date)
     results = []
     for row in rows:
         item = dict(row)
-        item["temporal_status"] = temporal_status(item.get("valid_from"), item.get("valid_to"), requested_date,
+        evidence_date = (normative_date or requested_date) if item.get("source_key") == LEGI_SOURCE_KEY else requested_date
+        item["temporal_status"] = temporal_status(item.get("valid_from"), item.get("valid_to"), evidence_date,
             item.get("document_kind"), item.get("signature_date"), item.get("raw_payload"),
             item.get("version_status"), source_version_id=item.get("source_version_id"))
-        item["requested_date"] = requested_date.isoformat()
+        item["requested_date"] = evidence_date.isoformat()
         metadata = item.get("raw_metadata")
         if isinstance(metadata, str):
             try:
@@ -867,12 +916,21 @@ async def search_legal_corpus(
         expected_hash = item.get("text_sha256")
         actual_hash = sha256_text(full_text) if full_text else None
         hash_verified = bool(expected_hash and actual_hash and expected_hash.strip() == actual_hash)
-        item.pop("raw_payload", None)
+        payload = item.pop("raw_payload", None)
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except ValueError:
+                payload = None
         item["full_text"] = full_text if hash_verified else ""
         item["official_source"] = item.get("source_status") in {
             "OFFICIAL_TEXT_RETRIEVED", "OFFICIAL_TEXT_ID_VERIFIED", "OFFICIAL_XML_IMPORTED", "MANUALLY_VERIFIED"}
         item["citation_integrity"] = {"valid": bool(item["source_id"] and item["source_status"] and hash_verified and item.get("content_kind") == "FULL_TEXT"),
             "verification_scope": "SOURCE_ID_AND_STORED_VERSION", "text_hash_verified": hash_verified,
             "temporal_status": item["temporal_status"]}
+        if item.get("source_key") == LEGI_SOURCE_KEY:
+            item["citation_integrity"]["dila_legi_provenance_verified"] = (
+                isinstance(payload, dict) and dila_legi_provenance_verified(payload, item.get("source_version_id"))
+            )
         results.append(item)
     return results

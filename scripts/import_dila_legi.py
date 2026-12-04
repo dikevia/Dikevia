@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Build a bounded FPT selection from the official LEGI XML archive chain."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import math
+import os
+import re
+import tarfile
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path, PurePosixPath
+from urllib.request import urlopen
+
+from import_cgfp_to_legal_corpus import validate_ingest_dsn
+from generate_legal_embeddings import (
+    DIMENSIONS, MODEL_NAME, assert_staging_database, normalized_mean, split_for_embedding,
+)
+from app.dila_legi import ARCHIVE_BASE, ARCHIVE_NAME, ARTICLE_ID, SOURCE_KEY, article_record
+from app.legal_corpus import clean_text, split_text, upsert_legal_document
+
+MANIFEST = {
+    "Droit syndical": ("85-397",),
+    "Créances publiques": ("68-1250",),
+    "Santé et sécurité": ("85-603",),
+    "Congés et santé": ("87-602", "2004-777", "2021-1462", "2025-564"),
+    "Agents contractuels": ("88-145",),
+    "Discipline": ("89-677",),
+    "Temps de travail": ("91-298", "2000-815", "2001-623", "2002-60", "2020-592"),
+    "Rémunération et IFSE": ("91-875", "2014-513"),
+    "NBI": ("93-863", "2006-779", "2006-780"),
+    "Dialogue social": ("2021-571",),
+}
+NUMBERS = {number for numbers in MANIFEST.values() for number in numbers}
+NUMBER_PATTERN = re.compile(rb'\bnum="(?:' + b"|".join(n.encode() for n in sorted(NUMBERS)) + rb')"')
+MAX_RECORDS = 6000
+
+
+def archive_day(name: str) -> date:
+    return datetime.strptime(name.split("_")[-1][:8], "%Y%m%d").date()
+
+
+def archive_chain(index: str, today: date) -> list[str]:
+    names = {name for name in re.findall(r'href="([^"]+)"', index) if ARCHIVE_NAME.fullmatch(name)}
+    baseline = max((name for name in names if name.startswith("Freemium_") and archive_day(name) <= today), default=None)
+    if baseline is None:
+        raise ValueError("Aucune archive globale officielle disponible.")
+    updates = sorted(
+        name for name in names if name.startswith("LEGI_")
+        and baseline.split("_")[-1] < name.split("_")[-1] and archive_day(name) <= today
+    )
+    published_days = {archive_day(name) for name in updates}
+    day = archive_day(baseline) + timedelta(days=1)
+    # A missing edition must not silently renew the eligibility horizon.
+    while day < today:
+        if day not in published_days:
+            raise ValueError(f"Chaîne des mises à jour LEGI incomplète au {day}.")
+        day += timedelta(days=1)
+    return [baseline, *updates]
+
+
+class DigestReader:
+    def __init__(self, stream):
+        self.stream = stream
+        self.digest = hashlib.sha256()
+
+    def read(self, size):
+        data = self.stream.read(size)
+        self.digest.update(data)
+        return data
+
+
+def member_key(name: str) -> str:
+    """Remove only the day wrapper; preserve group and full member path."""
+    root, marker, tail = name.partition("legi/global/")
+    return marker + tail if marker else str(PurePosixPath(name))
+
+
+def update_selection(stream, archive_name: str, selection: dict) -> str:
+    """Match article identifiers and apply official removals before replacements."""
+    reader = DigestReader(stream)
+    removed = set()
+    added = {}
+    with tarfile.open(fileobj=reader, mode="r|gz", bufsize=128 * 1024) as archive:
+        while member := archive.next():
+            archive.members.clear()
+            if not member.isfile():
+                continue
+            path = PurePosixPath(member.name)
+            if path.name == "liste_suppression_legi.dat":
+                if member.size > 4_000_000:
+                    raise ValueError("Liste de retrait hors limite.")
+                for line in archive.extractfile(member).read().decode().splitlines():
+                    key = member_key(line.strip())
+                    removed.add(key.removesuffix(".xml") + ".xml")
+                continue
+            if "/article/" not in member.name or not ARTICLE_ID.fullmatch(path.stem) or path.suffix != ".xml":
+                continue
+            if member.size > 4_000_000:
+                raise ValueError("Article LEGI hors limite.")
+            xml = archive.extractfile(member).read()
+            if NUMBER_PATTERN.search(xml):
+                added[member_key(member.name)] = (member.name, archive_name, xml)
+                if len(added) + len(selection) > MAX_RECORDS * 2:
+                    raise ValueError("Sélection d'articles LEGI hors limite.")
+    while reader.read(128 * 1024):
+        pass
+    for key in removed - added.keys():
+        selection.pop(key, None)
+    selection.update(added)
+    return reader.digest.hexdigest()
+
+
+def make_records(selection: dict, checked_on: date) -> list[dict]:
+    records = {}
+    for member, archive, xml in selection.values():
+        article = article_record(xml, member, archive, checked_on)
+        if article is None or article["official_number"] not in NUMBERS:
+            continue
+        identifier = article["source_version_id"]
+        other = records.get(identifier)
+        if other and article["raw_version_payload"]["xml_sha256"] != other["raw_version_payload"]["xml_sha256"]:
+            raise ValueError(f"Versions XML contradictoires pour {identifier}.")
+        records[identifier] = article
+    if not records or len(records) > MAX_RECORDS:
+        raise ValueError("Sélection LEGI vide ou hors limite.")
+    return list(records.values())
+
+
+def build_vectors(records: list[dict], embed) -> dict[str, list[str]]:
+    """Reuse the existing segmented document pooling and model space."""
+    vectors = {}
+    for row in records:
+        passage_vectors = []
+        for chunk in split_text(clean_text(row["full_text"])):
+            vector = normalized_mean(embed(split_for_embedding(chunk)))
+            if len(vector) != DIMENSIONS or not all(math.isfinite(value) for value in vector):
+                raise ValueError("Nombre de dimensions MiniLM inattendu.")
+            passage_vectors.append("[" + ",".join(f"{value:.8f}" for value in vector) + "]")
+        vectors[row["source_version_id"]] = passage_vectors
+    return vectors
+
+
+async def apply_records(records: list[dict], dsn: str, vectors: dict[str, list[str]] | None = None) -> None:
+    import asyncpg
+
+    validate_ingest_dsn(dsn)
+    conn = await asyncpg.connect(dsn, command_timeout=120)
+    try:
+        if await conn.fetchval("SELECT current_user") != "cfdt_juris_ingest":
+            raise ValueError("Rôle d'ingestion requis.")
+        await assert_staging_database(conn)
+        async with conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", SOURCE_KEY)
+            if await conn.fetchval("""
+                SELECT EXISTS (SELECT 1 FROM legal_documents
+                    WHERE source_type='LEGIFRANCE_LEGI' AND source_key IS DISTINCT FROM $1
+                      AND source_id = ANY($2::text[]))
+            """, SOURCE_KEY, [row["source_version_id"] for row in records]):
+                raise ValueError("Une autre provenance utilise déjà un identifiant LEGI sélectionné.")
+            # Withdraw outdated eligibility without deleting a stored text or vector.
+            await conn.execute("""
+                UPDATE legal_document_versions v
+                SET raw_payload = jsonb_set(v.raw_payload, '{coverage_revoked}', 'true')
+                FROM legal_documents d WHERE d.id=v.document_id AND d.source_key=$1
+                  AND NOT (v.source_version_id = ANY($2::text[]))
+            """, SOURCE_KEY, [row["source_version_id"] for row in records])
+            for row in records:
+                row["raw_version_payload"]["coverage_revoked"] = False
+                result = await upsert_legal_document(conn, row)
+                if vectors is not None:
+                    chunk_vectors = vectors[row["source_version_id"]]
+                    if len(chunk_vectors) != result["chunks"]:
+                        raise ValueError("Le nombre de vecteurs diffère du nombre de passages.")
+                    await conn.executemany("""
+                       UPDATE legal_chunks SET embedding_384=$3::vector,
+                         embedding_384_model=$4, embedding_384_dimensions=384,
+                         embedding_384_updated_at=now()
+                       WHERE version_id=$1::uuid AND ordinal=$2 AND embedding_384 IS NULL
+                    """, [(result["version_id"], index, vector, MODEL_NAME)
+                          for index, vector in enumerate(chunk_vectors)])
+    finally:
+        await conn.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True, help="Local JSON of verified public XML records.")
+    parser.add_argument("--apply", action="store_true", help="Write via the dedicated ingest role.")
+    parser.add_argument("--embed", action="store_true", help="Build MiniLM vectors locally before applying.")
+    args = parser.parse_args()
+    today = datetime.now(timezone.utc).date()
+    with urlopen(ARCHIVE_BASE, timeout=30) as stream:
+        index = stream.read(1024 * 1024).decode()
+        if stream.geturl() != ARCHIVE_BASE:
+            raise ValueError("Index LEGI redirigé vers un autre emplacement.")
+    chain = archive_chain(index, today)
+    selection = {}
+    provenance = {}
+    for name in chain:
+        url = ARCHIVE_BASE + name
+        with urlopen(url, timeout=90) as stream:
+            if stream.geturl() != url:
+                raise ValueError("Archive LEGI redirigée vers un autre emplacement.")
+            provenance[name] = update_selection(stream, name, selection)
+    records = make_records(selection, today)
+    for record in records:
+        payload = record["raw_version_payload"]
+        payload["archive_sha256"] = provenance[payload["archive_url"].removeprefix(ARCHIVE_BASE)]
+    if args.apply:
+        vectors = None
+        if args.embed:
+            from fastembed import TextEmbedding
+            vectors = build_vectors(records, TextEmbedding(model_name=MODEL_NAME).embed)
+        asyncio.run(apply_records(records, os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", ""), vectors))
+    args.out.write_text(json.dumps({"archives": provenance, "articles": records}, default=str, ensure_ascii=False))
+    print(json.dumps({"articles": len(records), "instruments": len({r["raw_metadata"]["instrument_id"] for r in records}),
+                      "kinds": Counter(row["document_kind"] for row in records)}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
