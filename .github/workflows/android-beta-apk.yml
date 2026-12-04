@@ -7,6 +7,10 @@ on:
         description: Publier avec la clé bêta persistante
         type: boolean
         default: false
+      prepare_local_signing:
+        description: Préparer un APK de travail pour signature locale
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -126,3 +130,12 @@ jobs:
           path: android/app/build/outputs/apk/admin/debug/app-admin-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Préparer le paquet de travail à signer localement
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.prepare_local_signing && !inputs.publish_signed_beta }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: dikevia-standard-beta-local-signing-input
+          path: android/app/build/outputs/apk/standard/debug/app-standard-debug.apk
+          if-no-files-found: error
+          retention-days: 1
