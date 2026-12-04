@@ -1,3 +1,5 @@
+import pytest
+
 from app.documentary_rules import documentary_rule_leads, exact_documentary_rule_passage
 from app.orchestrator import _literal_documentary_answer
 
@@ -143,8 +145,6 @@ def test_exact_normative_article_leads_precede_broad_index_search():
     assert _indexed_research_queries("C'est quoi la NBI QPV ?", "FPT", axes)[-3:] == [
         "LEGIARTI000050864932", *axes,
     ]
-import pytest
-
 
 
 @pytest.mark.asyncio
