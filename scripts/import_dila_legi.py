@@ -126,16 +126,21 @@ def update_selection(stream, archive_name: str, selection: dict) -> str:
     return reader.digest.hexdigest()
 
 
-def make_records(selection: dict, checked_on: date) -> list[dict]:
+def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | None = None) -> list[dict]:
     records = {}
+    rejected = conflicts if conflicts is not None else set()
     for member, archive, xml in selection.values():
         article = article_record(xml, member, archive, checked_on)
         if article is None or not is_prioritized_xml(xml):
             continue
         identifier = article["source_version_id"]
+        if identifier in rejected:
+            continue
         other = records.get(identifier)
         if other and article["raw_version_payload"]["xml_sha256"] != other["raw_version_payload"]["xml_sha256"]:
-            raise ValueError(f"Versions XML contradictoires pour {identifier}.")
+            rejected.add(identifier)
+            del records[identifier]
+            continue
         records[identifier] = article
     if not records or len(records) > MAX_RECORDS:
         raise ValueError("Sélection LEGI vide ou hors limite.")
@@ -218,7 +223,8 @@ def main() -> None:
             if stream.geturl() != url:
                 raise ValueError("Archive LEGI redirigée vers un autre emplacement.")
             provenance[name] = update_selection(stream, name, selection)
-    records = make_records(selection, today)
+    conflicts: set[str] = set()
+    records = make_records(selection, today, conflicts=conflicts)
     for record in records:
         payload = record["raw_version_payload"]
         payload["archive_sha256"] = provenance[payload["archive_url"].removeprefix(ARCHIVE_BASE)]
@@ -228,9 +234,11 @@ def main() -> None:
             from fastembed import TextEmbedding
             vectors = build_vectors(records, TextEmbedding(model_name=MODEL_NAME).embed)
         asyncio.run(apply_records(records, os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", ""), vectors))
-    args.out.write_text(json.dumps({"archives": provenance, "articles": records}, default=str, ensure_ascii=False))
+    args.out.write_text(json.dumps({"archives": provenance, "articles": records,
+                                   "conflicting_version_ids": sorted(conflicts)}, default=str, ensure_ascii=False))
     print(json.dumps({"articles": len(records), "instruments": len({r["raw_metadata"]["instrument_id"] for r in records}),
-                      "kinds": Counter(row["document_kind"] for row in records)}, ensure_ascii=False))
+                      "kinds": Counter(row["document_kind"] for row in records),
+                      "conflicting_versions": len(conflicts)}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -125,3 +125,22 @@ def test_archive_chain_does_not_certify_an_unprocessed_day(monkeypatch):
         "LEGI_20261202-212925.tar.gz",
         "LEGI_20261203-215001.tar.gz",
     ]
+
+
+def test_conflicting_xml_copies_do_not_become_evidence(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import make_records
+
+    divergent = xml().replace(PASSAGE.encode(), b"Une autre version du texte pour le meme identifiant.")
+    second_id = "LEGIARTI000000000003"
+    second = xml().replace(IDENTITY.encode(), second_id.encode())
+    selection = {
+        "original": (MEMBER, ARCHIVE, xml()),
+        "copy": (MEMBER, ARCHIVE, divergent),
+        "independent": (f"legi/global/article/{second_id}.xml", ARCHIVE, second),
+    }
+    rejected = set()
+    rows = make_records(selection, CHECKED_ON, conflicts=rejected)
+    assert [row["source_version_id"] for row in rows] == [second_id]
+    assert rejected == {IDENTITY}
