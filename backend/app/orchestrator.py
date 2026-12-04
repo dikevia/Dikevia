@@ -1716,17 +1716,21 @@ def _bound_generation_sources(
         if isinstance(axis, str) and axis.strip()
     ))
     eligible = [index for index, source in enumerate(sources) if _can_ground_claim(source)]
-    for axis in axes:
-        if any(axis in (sources[index].get("research_axis_matches") or []) for index in chosen):
-            continue
-        match = next(
-            (index for index in eligible if axis in (sources[index].get("research_axis_matches") or [])),
-            None,
-        )
-        if match is not None:
-            chosen.add(match)
-        if len(chosen) >= limit:
+    # Maximize distinct evidence coverage within the fixed input budget.
+    # Preserve the upstream rank as the tie-breaker, and never broaden
+    # claim eligibility just because a source matches more axes.
+    uncovered = set(axes)
+    matches = {
+        index: set(sources[index].get("research_axis_matches") or []) & uncovered
+        for index in eligible
+    }
+    while uncovered and len(chosen) < limit and matches:
+        match = max(matches, key=lambda index: (len(matches[index] & uncovered), -index))
+        newly_covered = matches.pop(match) & uncovered
+        if not newly_covered:
             break
+        chosen.add(match)
+        uncovered -= newly_covered
 
     if not chosen and eligible:
         chosen.add(eligible[0])
