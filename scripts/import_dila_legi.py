@@ -112,9 +112,13 @@ def is_prioritized_xml(xml: bytes) -> bool:
     if context is None:
         return False
     attributes = context[1]
+    cid = CONTEXT_CID_PATTERN.search(attributes)
+    if cid and cid[1].decode("ascii") in INSTRUMENT_IDS:
+        # A known identifier with a contradictory number is not rescued
+        # by a different manifest entry.
+        return context_instrument_number(attributes) is not None
     return bool(
         NUMBER_PATTERN.search(attributes)
-        or context_instrument_number(attributes) is not None
         or (CGFP in attributes and CGFP_ARTICLE_PATTERN.search(xml))
         or (b'date_signature="1986-03-14"' in attributes and b'nature="ARRETE"' in attributes
             and LEAVE_ORDER.encode() in xml)
@@ -210,7 +214,7 @@ def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | Non
 def checkpoint_policy() -> str:
     """Bind the resume state to the exact selection policy and importer format."""
     return hashlib.sha256(json.dumps({
-        "format": 3, "numbers": sorted(NUMBERS), "instrument_ids": INSTRUMENT_IDS,
+        "format": 4, "numbers": sorted(NUMBERS), "instrument_ids": INSTRUMENT_IDS,
         "cgfp": CGFP.decode(),
         "cgfp_pattern": CGFP_ARTICLE_PATTERN.pattern.decode(),
         "leave_order": LEAVE_ORDER,
