@@ -16,7 +16,7 @@ Mise à jour : 2026-12-05. Ce fichier est un registre de suivi, pas une certific
 - Import quotidien : PR 157 intégrée; première exécution automatique non vérifiée.
 - Complément documentaire : PR 158, 93ca09026dbe834dd71cd4cc57eb8d8a1df0cb14, CI 47548716274 réussie, NON fusionnée. Conserver en attente chantier 5/4.
 - Dernier benchmark connu avant actualisation DILA : 31 questions, 17 abstentions, moyenne 44,910 s; pas de validation juridique humaine.
-## 1 — Corpus (ACTIF)
+## 1 — Corpus (MAINTENANCE ; extensions suspendues)
 - [x] Import DILA, recherche hybride, PISTE complémentaire, recherche ciblée 2020-592, recherche exacte par article, restitution documentaire existants.
 - [x] Actualisation DILA du 5 décembre, programmation quotidienne, intégrité vectorielle constatée.
 - [ ] Auditer date réelle et champ du snapshot CGFP, identifier écarts avec versions officielles.
@@ -31,8 +31,8 @@ Mise à jour : 2026-12-05. Ce fichier est un registre de suivi, pas une certific
 - PR 159 : prévisualisation législative CGFP livres I–VIII, strictement sans écriture ni vectorisation, sélection historique conservée ; plafond existant de 6000 versions. Head 3b44f23ce1ca60d90e1afe6ccaabc0530297e4af.
 - CI 47558562274 et prévisualisation 47558562343 en cours au dernier contrôle. Aucun résultat de couverture réelle validé. Ne pas importer ni fusionner avant examen.
 - Décret 2020-592 : déjà présent dans le manifeste et les recherches ciblées PISTE ; absence locale persistante, cause non établie.
-- Les autres chantiers restent suspendus.
-## 2 — NLU (SUSPENDU)
+- Historique : les autres chantiers étaient suspendus pendant cet audit.
+## 2 — NLU (ACTIF)
 Reconnaissance des intentions et axes déjà développée. Restant : mesurer sur formulations naturelles, ambiguïtés, questions multilignes, statut et temporalité; préserver contexte et distinctions.
 ## 3 — Raisonnement (SUSPENDU)
 Recherche multi-articles et instructions de raisonnement déjà développées. Restant : mesurer règle/conditions/exceptions/application, cas individuels, compétence/procédure; ne pas confondre preuve et conclusion.
@@ -42,5 +42,7 @@ Conservation des preuves et restitution littérale déjà développées. Restant
 Détection des aspects et références simplifiées existantes. PR 158 en attente. Restant : réponses directes, claires, utiles, complètes; comparer avant/après sans modifier statut juridique artificiellement.
 ## 6 — Rapidité (SUSPENDU)
 MiniLM Android, HNSW, timings et réduction des appels facultatifs existants. Restant : profiler et optimiser PISTE/RAG/Gemini sous contraintes gratuites, mesurer moyenne/P95 sur jeu identique.
+## Décision de priorité — 5 décembre 2026
+Le fondateur demande de recentrer les développements sur Juris : corpus existant conséquent, extensions non indispensables suspendues, maintenance officielle conservée. Le corpus n'est pas certifié exhaustif ; les lacunes restent consignées et seules les corrections bloquantes seront traitées. PR 159 en attente de résultats, sans fusion ni import élargi. Chantier actif : NLU, puis raisonnement, abstentions, NLG, rapidité, un à la fois. Avant correction NLU, établir un benchmark de compréhension indépendant de Gemini et de la disponibilité du corpus.
 ## Clôture
 Aucun chantier clôturé à ce jour. Ne pas ouvrir pilote sur la seule réussite des tests logiciels. Les résultats juridiques doivent être évalués séparément.
