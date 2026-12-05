@@ -60,8 +60,10 @@ def _source_metadata(source: dict) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _is_simple_definition_question(question: str) -> bool:
+def _is_simple_definition_question(question: str, *, requested_facets: list[str] | None = None) -> bool:
     """Avoid two optional LLM planning calls for short, generic definition requests."""
+    if any(facet != "DEFINITION" for facet in requested_facets or ()):
+        return False
     normalized = _fold(str(question or ""))
     normalized = re.sub(r"[^a-z0-9 ]+", " ", normalized)
     normalized = re.sub(r"\s+", " ", normalized).strip()
@@ -2750,10 +2752,12 @@ class LegalOrchestrator:
             contextual_question,
             _effective_employer_for_versant(request.public_service, conversation_employer),
             request.public_service,
+            current_turn=current_question,
         )
         legal_context["versant_fonction_publique"] = request.public_service
         legal_context["contexte_conversationnel_juridique"] = conversation_state
-        if _is_simple_definition_question(contextual_question):
+        requested_facets = legal_context.get("aspects_demandes", [])
+        if _is_simple_definition_question(contextual_question, requested_facets=requested_facets):
             legal_context["requested_response_mode"] = "GENERAL_DEFINITION"
         if general_tpt_framework_question:
             legal_context["requested_response_mode"] = "GENERAL_LEGAL_FRAMEWORK"
@@ -3500,7 +3504,7 @@ class LegalOrchestrator:
                 and parsed_date is None
                 and not period_start and not period_end
                 and question_intent != "PERSONAL_CASE"
-                and _is_simple_definition_question(current_question)
+                and _is_simple_definition_question(current_question, requested_facets=requested_facets)
                 and not re.search(r"jurisprudence|arrêt|décision|article\s+[LDR]\s*\d", current_question, re.I)
                 and _local_normative_coverage(
                     stored_by_query, research_axes or research_queries, request.public_service,

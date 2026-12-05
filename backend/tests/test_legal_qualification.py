@@ -972,3 +972,48 @@ def test_nlu_intent_does_not_inherit_prior_question_as_current_request():
     facets = qualify_legal_question(question)["aspects_demandes"]
     assert "DEFINITION" in facets
     assert "RECOURS" not in facets
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("C’est quoi la NBI QPV ?\nComment l’obtenir ?", {"DEFINITION", "DEMARCHE"}),
+    ("Je prépare la réunion du CST.\nQuels délais s’appliquent ?\nÀ qui écrire ?", {"DELAI", "DEMARCHE"}),
+    ("Un collègue a reçu une sanction.\nComment nous défendre ?\nQuels justificatifs garder ?", {"RECOURS", "PREUVE"}),
+    ("L’agent veut contester son entretien professionnel.\nSous combien de jours ?", {"RECOURS", "DELAI"}),
+    ("Je prépare une CCP.\nComment demander les pièces ?", {"DEMARCHE"}),
+    ("Je siège en formation spécialisée.\nComment signaler le risque ?", {"DEMARCHE"}),
+])
+def test_nlu_retains_facets_across_lines_of_the_actual_user_turn(question, expected):
+    qualification = qualify_legal_question(question, current_turn=question)
+    assert set(qualification["aspects_demandes"]) == expected
+    assert qualification["agent_status"] == "NOT_SPECIFIED"
+    assert qualification["public_service"] == "FPT"
+
+
+def test_multiline_current_turn_does_not_inherit_facets_from_prior_question():
+    current = "Et pour les contractuels ?\nSous combien de jours ?"
+    resolved = build_contextual_research_context(
+        current, ["Comment me défendre et quels justificatifs garder après une sanction disciplinaire ?"],
+    )
+    assert resolved.is_followup
+    assert "justificatifs" in resolved.question
+    qualification = qualify_legal_question(resolved.question, current_turn=current)
+    assert qualification["aspects_demandes"] == ["DELAI"]
+    assert "DISCIPLINE" in qualification["topics"]
+    assert qualification["agent_status"] == "NOT_SPECIFIED"
+
+
+def test_multiline_current_turn_excludes_labeled_background_and_quotes():
+    question = (
+        "Que signifie la NBI ?\nComment l’obtenir ?\n"
+        "> Comment faire appel ?\n"
+        "Contexte : Quels justificatifs dois-je garder ?\nQuel délai ?"
+    )
+    facets = qualify_legal_question(question, current_turn=question)["aspects_demandes"]
+    assert facets == ["DEFINITION", "DEMARCHE"]
+
+
+def test_multiline_current_turn_can_resume_after_background():
+    question = "Contexte : Quels justificatifs dois-je garder ?\nQuestion : Que signifie la NBI ?\nComment l’obtenir ?"
+    assert qualify_legal_question(question, current_turn=question)["aspects_demandes"] == [
+        "DEFINITION", "DEMARCHE",
+    ]
