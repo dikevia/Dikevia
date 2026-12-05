@@ -881,6 +881,26 @@ def _build_versant_fallback_research(
     if public_service == "FPT":
         queries = build_official_search_queries(question)
         axes = build_official_research_axes(question)
+        if settings.juris_article_links_enabled and len(queries) < 5:
+            # Optional discovery only: retain all original searches and coverage
+            # axes. A missing procedural source must not cause an abstention.
+            current_turn = str(question or "").splitlines()[0] if question else ""
+            qualification = qualify_legal_question(current_turn, public_service="FPT")
+            facets = set(qualification.get("aspects_demandes") or [])
+            topics = set(qualification.get("topics") or [])
+            if topics and topics != {"UNCLASSIFIED"} and not (
+                "DEFINITION" in facets and not facets.intersection({"DROIT_OU_OBLIGATION", "RECOURS"})
+            ):
+                if "RECOURS" in facets:
+                    dimension = "contestation décision administrative garanties procédurales autorité compétente délais voies de recours"
+                elif "DROIT_OU_OBLIGATION" in facets:
+                    dimension = "conditions d'application exceptions compétence garanties procédure"
+                else:
+                    dimension = ""
+                if dimension and current_turn.strip():
+                    candidate = f"fonction publique territoriale {dimension} {current_turn[:220]}"[:500]
+                    if candidate not in queries:
+                        queries = [*queries, candidate]
         # A single recognized topic does not become a mandatory coverage axis:
         # only independently identified sub-questions are required to be covered.
         return queries, axes
