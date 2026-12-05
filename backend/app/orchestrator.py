@@ -108,7 +108,7 @@ def _unconfirmed_answer_facets(aspects: list[str], claims: list[dict]) -> list[s
         "MONTANT_OU_CALCUL": r"\b\d+(?:[.,]\d+)?\s*(?:euros?|points?|pour cent|fois)\b|\b(?:taux|plafond|coefficient|majoration|multipli\w*|calcul\w*)\b",
         "RECOURS": r"\b(?:recours gracieux|recours hierarchique|recours contentieux|tribunal administratif|saisir|demander la revision|demande de revision|contestation devant|faire appel)\b",
         "PREUVE": r"\b(?:justificatif\w*|pointage\w*|piece\w* justificative\w*|attestation\w*|document\w* probant\w*|moyen\w* de preuve|produire|conserver)\b",
-        "DEMARCHE": r"\b(?:adresser|deposer|transmettre|presenter|formuler|introduire|solliciter|demander par ecrit|demande ecrite|saisir|notifier|remettre)\b",
+        "DEMARCHE": r"\b(?:adress(?:er|e|ee|es|ees|ez)|depos(?:er|e|ee|es|ees|ez)|transmettre|transmis(?:e|es)?|present(?:er|e|ee|es|ees|ez)|formul(?:er|e|ee|es|ees|ez)|introduire|introduit(?:e|es|s)?|sollicit(?:er|e|ee|es|ees|ez)|demander par ecrit|demande ecrite|saisir|saisi(?:e|es|s)?|notifi(?:er|e|ee|es|ees|ez)|remettre|remis(?:e|es)?)\b",
     }
     return [
         facet for facet in dict.fromkeys(aspects or [])
