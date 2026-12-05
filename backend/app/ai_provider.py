@@ -869,15 +869,18 @@ def parse_structured_answer(content: Any) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
-def _document_wire_aliases(source_ids) -> tuple[dict[str, str], dict[str, str]]:
+def _document_wire_aliases(source_ids, *, citable_ids: set[str] | None = None) -> tuple[dict[str, str], dict[str, str]]:
     """Use collision-free opaque aliases for document IDs altered by privacy filters."""
     identifiers = list(dict.fromkeys(s for s in source_ids if isinstance(s, str)))
     occupied = set(identifiers)
     encode = {}
     for index, identifier in enumerate(identifiers, start=1):
-        if redact_direct_identifiers(identifier) == identifier:
+        if citable_ids is None and redact_direct_identifiers(identifier) == identifier:
             continue
-        alias = f"DOCUMENT_REF_{index}"
+        prefix = "DOCUMENT_REF" if citable_ids is None else (
+            "PREUVE" if identifier in citable_ids else "CONTEXTE"
+        )
+        alias = f"{prefix}_{index}"
         while alias in occupied:
             alias += "_X"
         occupied.add(alias)
@@ -1120,6 +1123,28 @@ def _provider_api_base() -> str:
     return base
 
 
+def _decision_reasoning_guidance(context: dict) -> str:
+    """Optional instructions for evidence-grounded decision questions, not legal facts."""
+    facets = set(context.get("aspects_demandes") or [])
+    if not facets.intersection({"DROIT_OU_OBLIGATION", "RECOURS"}):
+        return ""
+    return (
+        "\nRAISONNEMENT JURIDIQUE : distingue la décision ou le comportement contesté, "
+        "les faits déclarés par l'agent et les faits encore inconnus. "
+        "Pour chaque question explicite, identifie la règle applicable, ses conditions et "
+        "la conséquence juridique démontrée. Ne traite pas un fait déclaré comme une preuve documentaire. "
+        "Si la conclusion dépend de plusieurs dispositions, établis les prémisses séparément "
+        "et rattache la conclusion à leurs dépendances selon le schéma existant. "
+        "Ne présente pas une simple définition de la mesure comme une réponse à sa légalité. "
+        "Formule d'abord une conclusion utile si les preuves le permettent, sinon une conclusion "
+        "conditionnelle ou la règle étayée avec la limite précise. "
+        "Distingue légalité de fond, compétence et garanties procédurales quand elles sont pertinentes. "
+        "Pour une demande de recours, distingue les voies, délais et pièces uniquement lorsqu'ils sont étayés. "
+        "Ne transforme jamais une dimension non documentée en condition bloquant les autres propositions valides. "
+        "Relis les aspects explicites de la demande avant de produire le JSON, sans ajouter de fait ni de citation. "
+    )
+
+
 async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None) -> AIAnalysisResult | None:
     if not (settings.ai_api_key and settings.ai_model):
         return None
@@ -1150,7 +1175,11 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         source["source_id"] for source in sources if isinstance(source.get("source_id"), str)
     )
 
-    encode_ids, decode_ids = _document_wire_aliases(candidate_ids)
+    citable_ids = None
+    if settings.juris_short_citation_ids_enabled:
+        citable_ids = {key for key, count in candidate_ids.items()
+                       if count == 1 and len(eligible_sources.get(key, ())) == 1}
+    encode_ids, decode_ids = _document_wire_aliases(candidate_ids, citable_ids=citable_ids)
 
     def is_citable(source: dict) -> bool:
         identifier = source.get("source_id")
@@ -1211,6 +1240,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 "le champ facultatif depends_on avec au plus trois positions antérieures dans claims, comptées à partir de zéro. "
                 "Explique le renvoi ou le lien qui ressort des textes. Une analogie ou un guide ne suffit pas à établir ce lien. "
                 "Pour répondre clairement, expose d'abord les propositions utiles à la décision, puis les exceptions et démarches démontrées."
+                + (_decision_reasoning_guidance(context) if settings.juris_article_links_enabled else "")
             )},
             {"role": "user", "content": json.dumps(redact_provider_payload({
                 "question_actuelle": redact_direct_identifiers(question), "employeur": employer, "date_de_reference_pour_la_recherche": facts_date,

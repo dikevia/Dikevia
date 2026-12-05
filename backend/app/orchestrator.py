@@ -92,6 +92,30 @@ def _is_general_tpt_framework_question(question: str, question_intent: str) -> b
     ))
 
 
+def _unconfirmed_answer_facets(aspects: list[str], claims: list[dict]) -> list[str]:
+    """Advisory lexical coverage check over validated claim text, not legal validation.
+
+    A match is only a signal of coverage, never proof that a facet is answered
+    correctly. A missing match must never invalidate a supported proposition.
+    Exclude quotes, source titles and user conditions from the coverage scan.
+    """
+    text = " ".join(
+        _fold(str(claim.get("text") or ""))
+        for claim in claims if isinstance(claim, dict)
+    )
+    patterns = {
+        "DELAI": r"\b(?:\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|trente) (?:jours?|semaines?|mois|ans?|annees?|heures?)\b|\b(?:sans delai|des reception|a compter de|point de depart|prescription quadriennale)\b",
+        "MONTANT_OU_CALCUL": r"\b\d+(?:[.,]\d+)?\s*(?:euros?|points?|pour cent|fois)\b|\b(?:taux|plafond|coefficient|majoration|multipli\w*|calcul\w*)\b",
+        "RECOURS": r"\b(?:recours gracieux|recours hierarchique|recours contentieux|tribunal administratif|saisir|demander la revision|demande de revision|contestation devant|faire appel)\b",
+        "PREUVE": r"\b(?:justificatif\w*|pointage\w*|piece\w* justificative\w*|attestation\w*|document\w* probant\w*|moyen\w* de preuve|produire|conserver)\b",
+        "DEMARCHE": r"\b(?:adress(?:er|e|ee|es|ees|ez)|depos(?:er|e|ee|es|ees|ez)|transmettre|transmis(?:e|es)?|present(?:er|e|ee|es|ees|ez)|formul(?:er|e|ee|es|ees|ez)|introduire|introduit(?:e|es|s)?|sollicit(?:er|e|ee|es|ees|ez)|demander par ecrit|demande ecrite|saisir|saisi(?:e|es|s)?|notifi(?:er|e|ee|es|ees|ez)|remettre|remis(?:e|es)?)\b",
+    }
+    return [
+        facet for facet in dict.fromkeys(aspects or [])
+        if facet in patterns and not re.search(patterns[facet], text)
+    ]
+
+
 def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
     """Render source-validated propositions as a coherent answer, not a document catalogue."""
     unique_sources: dict[str, str] = {}
@@ -371,6 +395,35 @@ def _bip_reference_leads(cards: list[dict]) -> tuple[list[str], list[str]]:
             kind = match[1].lower().replace("decret", "décret").replace("arrete", "arrêté")
             instruments.append(f"{kind} {match[2]}")
     return list(dict.fromkeys(articles))[:3], list(dict.fromkeys(instruments))[:3]
+
+
+def _linked_cgfp_queries(rows, axes, target, searched):
+    """One local hop from a verified CGFP article. Links are discovery hints."""
+    prefix = "Code général de la fonction publique — article "
+    seen = set(searched)
+    for batch in rows:
+        for record in batch:
+            seen.add(record.get("title"))
+    queries = []
+    for batch in rows:
+        for record in batch:
+            if (not str(record.get("title") or "").startswith(prefix)
+                    or _is_private_test_source(record)
+                    or not is_verified_stored_normative_version(record)
+                    or not _source_relevant_for_target(axes, record, target)):
+                continue
+            excerpt = str(record.get("excerpt") or "")[:2500]
+            # Bare references cannot be attributed where another code is named.
+            if re.search(r"\bcode\b", excerpt, re.I):
+                continue
+            for match in re.finditer(r"\barticle\s+([LRD])\.?\s*(\d{3}-\d+(?:-\d+)*)\b", excerpt, re.I):
+                query = f"{prefix}{match[1].upper()}{match[2]}"
+                if query not in seen:
+                    queries.append(query)
+                    seen.add(query)
+                    if len(queries) == 2:
+                        return queries
+    return queries
 
 
 def _corpus_reference_leads(rows, axes, target, private_cards=()):
@@ -852,6 +905,26 @@ def _build_versant_fallback_research(
     if public_service == "FPT":
         queries = build_official_search_queries(question)
         axes = build_official_research_axes(question)
+        if settings.juris_article_links_enabled and len(queries) < 5:
+            # Optional discovery only: retain all original searches and coverage
+            # axes. A missing procedural source must not cause an abstention.
+            current_turn = str(question or "").splitlines()[0] if question else ""
+            qualification = qualify_legal_question(current_turn, public_service="FPT")
+            facets = set(qualification.get("aspects_demandes") or [])
+            topics = set(qualification.get("topics") or [])
+            if topics and topics != {"UNCLASSIFIED"} and not (
+                "DEFINITION" in facets and not facets.intersection({"DROIT_OU_OBLIGATION", "RECOURS"})
+            ):
+                if "RECOURS" in facets:
+                    dimension = "contestation décision administrative garanties procédurales autorité compétente délais voies de recours"
+                elif "DROIT_OU_OBLIGATION" in facets:
+                    dimension = "conditions d'application exceptions compétence garanties procédure"
+                else:
+                    dimension = ""
+                if dimension and current_turn.strip():
+                    candidate = f"fonction publique territoriale {dimension} {current_turn[:220]}"[:500]
+                    if candidate not in queries:
+                        queries = [*queries, candidate]
         # A single recognized topic does not become a mandatory coverage axis:
         # only independently identified sub-questions are required to be covered.
         return queries, axes
@@ -913,6 +986,10 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     if str(public_service or "").upper() != "FPT":
         return []
     folded = _fold(str(question or ""))
+    if settings.juris_article_links_enabled and re.search(
+        r"\b(?:retrograd\w*|sanction disciplinaire|conseil de discipline)\b", folded,
+    ):
+        return ["article L532-5", "article L533-1", "article L532-4"]
     nbi_markers = (
         "nbi", "nouvelle bonification indiciaire", "bonification indiciaire",
     )
@@ -3390,7 +3467,21 @@ class LegalOrchestrator:
         # coverage decision and still sees any additional snapshot leads.
         async with asyncio.TaskGroup() as group:
             snapshot_task = group.create_task(search_cgfp_index())
+            index_start = time.perf_counter()
             stored_search_failed = await bounded_initial_index_search()
+            if settings.juris_article_links_enabled and not stored_search_failed and not period_start and not period_end:
+                spare = min(1.0, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - (time.perf_counter() - index_start),
+                            remaining_stage_budget(1.0))
+                if spare > 0.3:
+                    links = _linked_cgfp_queries(stored_by_query, research_queries, request.public_service,
+                                                 initial_document_queries)
+                    if links:
+                        try:
+                            await asyncio.wait_for(search_indexed_documents(
+                                links, stored_by_query, include_vector=False, budget_seconds=spare,
+                            ), timeout=spare)
+                        except TimeoutError:
+                            logger.info("JURIS_LINK_LOOKUP_TIMEOUT request_id=%s", request_id)
             if private_bip_cards is not None:
                 private_bip_cards.extend(_private_bip_cards(
                     stored_by_query, research_axes or research_queries, request.public_service,
@@ -5035,6 +5126,15 @@ class LegalOrchestrator:
             missing.append("La délibération de la collectivité et le dispositif local de compensation restent à vérifier.")
 
         if ai_answer:
+            if settings.juris_article_links_enabled:
+                unconfirmed_facets = _unconfirmed_answer_facets(
+                    legal_context.get("aspects_demandes", []), final_validated_claims,
+                )
+                if unconfirmed_facets:
+                    logger.info(
+                        "JURIS_ADVISORY_COMPLETENESS request_id=%s unconfirmed_facets=%s",
+                        request_id, ",".join(unconfirmed_facets),
+                    )
             cited_sources_for_status = _sources_cited_in_answer(ai_answer, claim_sources)
             ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
             answer = ai_answer + "\n\n---\n" + _build_answer_status_note(cited_sources_for_status)

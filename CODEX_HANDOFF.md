@@ -1,4 +1,14 @@
 # Dikévia — reprise technique Codex
+
+## Branche juris/qualite-fpt50 — 5 décembre
+
+Référence de retour arrière et production de référence : `1ef79516`. La branche de développement est isolée. Les 50 request_id et leurs diagnostics figurent dans [le relevé par question](docs/quality/FPT50_BASELINE.md). Sur 25 abstentions, 10 générations sans affirmation exploitable, 9 échecs de validation initiale, 4 indisponibilités de génération et 2 rejets contradictoires. La recherche initiale prend 24,52 s en moyenne. La fréquence des quotas parmi les indisponibilités reste à mesurer.
+
+Deux extensions indépendantes, désactivées par défaut dans config.py. JURIS_ARTICLE_LINKS_ENABLED étend la recherche disciplinaire et suit au plus deux renvois explicites de passages CGFP publics, pertinents et datés. Une seule profondeur, au plus une seconde dans le budget de recherche initial, sans récursion. Les articles passent par le parcours d’admission existant. Fondements de recherche : [CGFP L532-5](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044425422) et [L533-1](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044425388). JURIS_SHORT_CITATION_IDS_ENABLED distingue identifiants courts de preuve et de contexte dans le paquet Gemini. La résolution est propre à la requête et conserve les validations. Fichiers applicatifs : backend/app/config.py, orchestrator.py et ai_provider.py. Régression : backend/tests/test_juris_article_links.py. Les 218 tests ciblés passent. Désactivation indépendante par les deux variables à false.
+
+Prochaine action : rejouer les mêmes questions et les formulations inédites sur cette branche avec chaque option séparément. Évaluer les erreurs de référence, les exclusions, la conservation de chaque réponse valide et la latence. La pertinence juridique humaine, le parcours Android candidat, les 105 XML et la version applicable du décret 2020-592 restent ouverts. La baisse des abstentions et les gains de latence ne sont pas démontrés. Le retrait des actes créateurs de droits et les recours du cas disciplinaire nécessitent des fondements distincts.
+
+
 État vérifié le 2 décembre 2026 (heure de Paris). Ce document est un point de reprise, pas une certification de livraison.
 
 ## Juris — conservation des preuves documentaires, 4 décembre
