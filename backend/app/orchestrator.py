@@ -630,6 +630,45 @@ def _literal_documentary_answer(sources: list[dict], question: str, public_servi
     return "\n".join(lines), cards
 
 
+def _documentary_complement(sources, question, public_service, requested_date, facets, cited_sources):
+    """Offer one exact missing-aspect provision, separately from validated claims."""
+    mapping = {
+        ("68-1250", "1"): "DELAI",
+        ("68-1250", "2"): "DELAI",
+        ("85-1250", "5-1"): "DELAI",
+        ("2002-60", "2"): "PREUVE",
+        ("2002-60", "8"): "MONTANT_OU_CALCUL",
+    }
+    # Exclude an entire instrument already cited: a consolidated source may
+    # already cover this article, and its original card must remain intact.
+    cited_numbers = {s.get("official_number") for s in cited_sources}
+    cited_ids = {s.get("source_id") for s in cited_sources}
+    leads = [lead for lead in documentary_rule_leads(question, public_service)
+             if mapping.get((lead[1], lead[2])) in facets and lead[1] not in cited_numbers]
+    if not leads:
+        return None
+    exact = _exact_documentary_sources(
+        [s for s in sources if s.get("source_id") not in cited_ids],
+        leads, question, public_service, requested_date,
+    )
+    for lead in leads:
+        for source in exact.values():
+            passage = exact_documentary_rule_passage(source, lead)
+            if not passage:
+                continue
+            card = _documentary_source_cards([source], limit=1)[0]
+            card.update(excerpt=passage, reference_role="VERIFIED_LITERAL_RULE",
+                        claim_eligible=True, analysis_eligible=True)
+            section = (
+                "\n\nDisposition officielle complémentaire — consultation documentaire, "
+                "application individuelle à vérifier :\n"
+                f"• {lead[0].capitalize()}, texte n° {lead[1]}, article {lead[2]} : "
+                f"« {passage} » [source:{source['source_id']}]"
+            )
+            return section, card
+    return None
+
+
 def _approved_local_documentary_cards(sources: list[dict]) -> list[dict]:
     """Return bounded, tenant-scoped excerpts without sending them to the model."""
     cards = []
@@ -5125,6 +5164,7 @@ class LegalOrchestrator:
         if ai_answer and parsed_date is None and is_ihts_question(request.question):
             missing.append("La délibération de la collectivité et le dispositif local de compensation restent à vérifier.")
 
+        documentary_complement_card = None
         if ai_answer:
             if settings.juris_article_links_enabled:
                 unconfirmed_facets = _unconfirmed_answer_facets(
@@ -5139,6 +5179,14 @@ class LegalOrchestrator:
             ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
             answer = ai_answer + "\n\n---\n" + _build_answer_status_note(cited_sources_for_status)
             answer = _append_temporal_reservations_to_answer(answer, missing)
+            if settings.juris_article_links_enabled and not period_start and not period_end:
+                complement = _documentary_complement(
+                    documentary_pool, contextual_question, request.public_service,
+                    parsed_date or effective_date, unconfirmed_facets, cited_sources_for_status,
+                )
+                if complement:
+                    section, documentary_complement_card = complement
+                    answer += section
         else:
             lines = [
                 "Je n'ai pas pu établir une réponse suffisamment fiable à la question précise à partir des éléments retrouvés.",
@@ -5248,6 +5296,8 @@ class LegalOrchestrator:
             sources = fallback_sources
             _log_documentary_stage(request_id, "documentary_fallback", sources)
 
+        if documentary_complement_card is not None:
+            sources.append(documentary_complement_card)
         sources = _merge_approved_local_cards(sources, approved_local_cards)
 
         # Keep full texts server-side for checks/analysis, but return only bounded

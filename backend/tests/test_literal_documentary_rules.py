@@ -226,3 +226,38 @@ async def test_verified_neon_article_survives_candidate_and_provider_selection(
     assert any(row["official_number"] == number and row["article"] == article for row in response.sources)
     assert texts[number] in response.answer
     assert "phase=documentary_pool" in caplog.text and "phase=documentary_cited" in caplog.text
+
+
+def test_documentary_complement_preserves_existing_citations_and_limits_scope():
+    from datetime import date
+    from app.orchestrator import _documentary_complement
+
+    question = "Quelle preuve conserver pour mes heures supplémentaires demandées par mon chef ?"
+    # Synthetic test excerpt, not a quotation intended for legal use.
+    passage = "Le contrôle automatisé des heures ou le décompte déclaratif contrôlable est prévu."
+    evidence = {**source(), "official_source_id": "LEGIARTI000006207435",
+                "source_version_id": "LEGIARTI000006207435", "article": "2",
+                "title": "Décret 2002-60 — article 2",
+                "full_text": passage, "excerpt": passage,
+                "requested_effective_date": "2026-12-05"}
+    day = date(2026, 12, 5)
+    cited = [{"source_id": "existing", "official_number": "91-875"}]
+    original = [dict(s) for s in cited]
+    result = _documentary_complement([evidence], question, "FPT", day, ["PREUVE"], cited)
+    assert result is not None
+    section, card = result
+    assert "consultation documentaire" in section
+    assert "[source:CORPUS_VERSION_test]" in section
+    assert card["excerpt"] == passage
+    assert card["reference_role"] == "VERIFIED_LITERAL_RULE"
+    assert "full_text" not in card
+    assert cited == original
+    for changes in ({"claim_eligible": False}, {"analysis_eligible": False},
+                    {"private_test_only": True}, {"requested_effective_date": "2026-12-04"},
+                    {"temporal_status": "TEMPORAL_SCOPE_INCOMPLETE"}, {"article": "3"}):
+        assert _documentary_complement([{**evidence, **changes}], question, "FPT", day, ["PREUVE"], cited) is None
+    assert _documentary_complement([evidence], question, "FPH", day, ["PREUVE"], cited) is None
+    assert _documentary_complement([evidence], question, "FPT", day, [], cited) is None
+    assert _documentary_complement([evidence], question, "FPT", day, ["RECOURS"], cited) is None
+    assert _documentary_complement([evidence], question, "FPT", day, ["PREUVE"], [{"official_number": "2002-60"}]) is None
+    assert _documentary_complement([evidence], question, "FPT", day, ["PREUVE"], [{"source_id": evidence["source_id"]}]) is None
