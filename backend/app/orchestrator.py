@@ -92,6 +92,30 @@ def _is_general_tpt_framework_question(question: str, question_intent: str) -> b
     ))
 
 
+def _unconfirmed_answer_facets(aspects: list[str], claims: list[dict]) -> list[str]:
+    """Advisory lexical coverage check over validated claim text, not legal validation.
+
+    A match is only a signal of coverage, never proof that a facet is answered
+    correctly. A missing match must never invalidate a supported proposition.
+    Exclude quotes, source titles and user conditions from the coverage scan.
+    """
+    text = " ".join(
+        _fold(str(claim.get("text") or ""))
+        for claim in claims if isinstance(claim, dict)
+    )
+    patterns = {
+        "DELAI": r"\b(?:\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|trente) (?:jours?|semaines?|mois|ans?|annees?|heures?)\b|\b(?:sans delai|des reception|a compter de|point de depart|prescription quadriennale)\b",
+        "MONTANT_OU_CALCUL": r"\b\d+(?:[.,]\d+)?\s*(?:euros?|points?|pour cent|fois)\b|\b(?:taux|plafond|coefficient|majoration|multipli\w*|calcul\w*)\b",
+        "RECOURS": r"\b(?:recours gracieux|recours hierarchique|recours contentieux|tribunal administratif|saisir|demander la revision|demande de revision|contestation devant|faire appel)\b",
+        "PREUVE": r"\b(?:justificatif\w*|pointage\w*|piece\w* justificative\w*|attestation\w*|document\w* probant\w*|moyen\w* de preuve|produire|conserver)\b",
+        "DEMARCHE": r"\b(?:adresser|deposer|transmettre|presenter|formuler|introduire|solliciter|demander par ecrit|demande ecrite|saisir|notifier|remettre)\b",
+    }
+    return [
+        facet for facet in dict.fromkeys(aspects or [])
+        if facet in patterns and not re.search(patterns[facet], text)
+    ]
+
+
 def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
     """Render source-validated propositions as a coherent answer, not a document catalogue."""
     unique_sources: dict[str, str] = {}
@@ -5102,6 +5126,15 @@ class LegalOrchestrator:
             missing.append("La délibération de la collectivité et le dispositif local de compensation restent à vérifier.")
 
         if ai_answer:
+            if settings.juris_article_links_enabled:
+                unconfirmed_facets = _unconfirmed_answer_facets(
+                    legal_context.get("aspects_demandes", []), final_validated_claims,
+                )
+                if unconfirmed_facets:
+                    logger.info(
+                        "JURIS_ADVISORY_COMPLETENESS request_id=%s unconfirmed_facets=%s",
+                        request_id, ",".join(unconfirmed_facets),
+                    )
             cited_sources_for_status = _sources_cited_in_answer(ai_answer, claim_sources)
             ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
             answer = ai_answer + "\n\n---\n" + _build_answer_status_note(cited_sources_for_status)
