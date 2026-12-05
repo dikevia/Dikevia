@@ -940,3 +940,35 @@ def test_nlu_preserves_complete_terms_and_common_variations(question, topic):
 
     assert topic in qualify_legal_question(question)["topics"]
     assert topic in _matched_question_topics(question)
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("Ont-ils le droit de me rétrograder ?", "DROIT_OU_OBLIGATION"),
+    ("La mairie a-t-elle le droit de modifier mes horaires ?", "DROIT_OU_OBLIGATION"),
+    ("Est-ce autorisé de refuser cette demande ?", "DROIT_OU_OBLIGATION"),
+    ("Quelles conditions faut-il remplir pour obtenir la NBI ?", "DROIT_OU_OBLIGATION"),
+    ("Comment me défendre face à cette décision ?", "RECOURS"),
+    ("Que puis-je faire contre cette sanction ?", "RECOURS"),
+    ("Comment faire annuler cette décision ?", "RECOURS"),
+    ("Quelles formalités dois-je accomplir ?", "DEMARCHE"),
+    ("Comment en bénéficier ?", "DEMARCHE"),
+    ("Puis-je récupérer mes heures supplémentaires ?", "DROIT_OU_OBLIGATION"),
+    ("Combien de temps puis-je reporter mes congés ?", "DELAI"),
+])
+def test_nlu_natural_legal_intent_preserves_existing_facets(question, expected):
+    qualification = qualify_legal_question(question)
+    assert expected in qualification["aspects_demandes"]
+    assert qualification["agent_status"] == "NOT_SPECIFIED"
+
+
+def test_nlu_combines_independent_legality_and_defense_intents():
+    question = "Ma collectivité a-t-elle le droit de me sanctionner ? Comment me défendre ?"
+    facets = qualify_legal_question(question)["aspects_demandes"]
+    assert {"DROIT_OU_OBLIGATION", "RECOURS"} <= set(facets)
+
+
+def test_nlu_intent_does_not_inherit_prior_question_as_current_request():
+    question = "Que signifie la NBI ?\nContexte : Comment me défendre face à une sanction ?"
+    facets = qualify_legal_question(question)["aspects_demandes"]
+    assert "DEFINITION" in facets
+    assert "RECOURS" not in facets
