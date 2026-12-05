@@ -869,15 +869,18 @@ def parse_structured_answer(content: Any) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
-def _document_wire_aliases(source_ids) -> tuple[dict[str, str], dict[str, str]]:
+def _document_wire_aliases(source_ids, *, citable_ids: set[str] | None = None) -> tuple[dict[str, str], dict[str, str]]:
     """Use collision-free opaque aliases for document IDs altered by privacy filters."""
     identifiers = list(dict.fromkeys(s for s in source_ids if isinstance(s, str)))
     occupied = set(identifiers)
     encode = {}
     for index, identifier in enumerate(identifiers, start=1):
-        if redact_direct_identifiers(identifier) == identifier:
+        if citable_ids is None and redact_direct_identifiers(identifier) == identifier:
             continue
-        alias = f"DOCUMENT_REF_{index}"
+        prefix = "DOCUMENT_REF" if citable_ids is None else (
+            "PREUVE" if identifier in citable_ids else "CONTEXTE"
+        )
+        alias = f"{prefix}_{index}"
         while alias in occupied:
             alias += "_X"
         occupied.add(alias)
@@ -1150,7 +1153,11 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         source["source_id"] for source in sources if isinstance(source.get("source_id"), str)
     )
 
-    encode_ids, decode_ids = _document_wire_aliases(candidate_ids)
+    citable_ids = None
+    if settings.juris_short_citation_ids_enabled:
+        citable_ids = {key for key, count in candidate_ids.items()
+                       if count == 1 and len(eligible_sources.get(key, ())) == 1}
+    encode_ids, decode_ids = _document_wire_aliases(candidate_ids, citable_ids=citable_ids)
 
     def is_citable(source: dict) -> bool:
         identifier = source.get("source_id")

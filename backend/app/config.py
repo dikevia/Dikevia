@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     vector_search_enabled: bool = True
     # Optional local-only ONNX cross-encoder. Disabled until model files and
     # available RAM/CPU have been validated on the target runtime.
+    juris_short_citation_ids_enabled: bool = False
+    juris_article_links_enabled: bool = False
     legal_cross_encoder_enabled: bool = False
     legal_cross_encoder_onnx_path: str = ""
     legal_cross_encoder_tokenizer_path: str = ""

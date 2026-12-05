@@ -373,6 +373,35 @@ def _bip_reference_leads(cards: list[dict]) -> tuple[list[str], list[str]]:
     return list(dict.fromkeys(articles))[:3], list(dict.fromkeys(instruments))[:3]
 
 
+def _linked_cgfp_queries(rows, axes, target, searched):
+    """One local hop from a verified CGFP article. Links are discovery hints."""
+    prefix = "Code général de la fonction publique — article "
+    seen = set(searched)
+    for batch in rows:
+        for record in batch:
+            seen.add(record.get("title"))
+    queries = []
+    for batch in rows:
+        for record in batch:
+            if (not str(record.get("title") or "").startswith(prefix)
+                    or _is_private_test_source(record)
+                    or not is_verified_stored_normative_version(record)
+                    or not _source_relevant_for_target(axes, record, target)):
+                continue
+            excerpt = str(record.get("excerpt") or "")[:2500]
+            # Bare references cannot be attributed where another code is named.
+            if re.search(r"\bcode\b", excerpt, re.I):
+                continue
+            for match in re.finditer(r"\barticle\s+([LRD])\.?\s*(\d{3}-\d+(?:-\d+)*)\b", excerpt, re.I):
+                query = f"{prefix}{match[1].upper()}{match[2]}"
+                if query not in seen:
+                    queries.append(query)
+                    seen.add(query)
+                    if len(queries) == 2:
+                        return queries
+    return queries
+
+
 def _corpus_reference_leads(rows, axes, target, private_cards=()):
     """Use relevant, hash-bound passages from all accessible national collections."""
     passages = list(private_cards)
@@ -913,6 +942,10 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     if str(public_service or "").upper() != "FPT":
         return []
     folded = _fold(str(question or ""))
+    if settings.juris_article_links_enabled and re.search(
+        r"\b(?:retrograd\w*|sanction disciplinaire|conseil de discipline)\b", folded,
+    ):
+        return ["article L532-5", "article L533-1", "article L532-4"]
     nbi_markers = (
         "nbi", "nouvelle bonification indiciaire", "bonification indiciaire",
     )
@@ -3390,7 +3423,21 @@ class LegalOrchestrator:
         # coverage decision and still sees any additional snapshot leads.
         async with asyncio.TaskGroup() as group:
             snapshot_task = group.create_task(search_cgfp_index())
+            index_start = time.perf_counter()
             stored_search_failed = await bounded_initial_index_search()
+            if settings.juris_article_links_enabled and not stored_search_failed and not period_start and not period_end:
+                spare = min(1.0, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - (time.perf_counter() - index_start),
+                            remaining_stage_budget(1.0))
+                if spare > 0.3:
+                    links = _linked_cgfp_queries(stored_by_query, research_queries, request.public_service,
+                                                 initial_document_queries)
+                    if links:
+                        try:
+                            await asyncio.wait_for(search_indexed_documents(
+                                links, stored_by_query, include_vector=False, budget_seconds=spare,
+                            ), timeout=spare)
+                        except TimeoutError:
+                            logger.info("JURIS_LINK_LOOKUP_TIMEOUT request_id=%s", request_id)
             if private_bip_cards is not None:
                 private_bip_cards.extend(_private_bip_cards(
                     stored_by_query, research_axes or research_queries, request.public_service,
