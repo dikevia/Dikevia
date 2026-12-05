@@ -917,6 +917,15 @@ def _build_versant_fallback_research(
     if public_service == "FPT":
         queries = build_official_search_queries(question)
         axes = build_official_research_axes(question)
+        if settings.juris_semantic_routing_enabled and len(queries) < 5:
+            # One optional discovery query; never replace original queries or
+            # create mandatory coverage axes from an inferred legal concept.
+            from .legal_semantic_routing import semantic_research_hint
+            hint = semantic_research_hint(_fold(question))
+            if hint:
+                candidate = f"fonction publique territoriale {hint}"
+                if candidate not in queries:
+                    queries = [*queries, candidate]
         if settings.juris_article_links_enabled and len(queries) < 5:
             # Optional discovery only: retain all original searches and coverage
             # axes. A missing procedural source must not cause an abstention.
