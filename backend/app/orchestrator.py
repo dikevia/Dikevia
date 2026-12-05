@@ -413,10 +413,12 @@ def _linked_cgfp_queries(rows, axes, target, searched):
                     or not _source_relevant_for_target(axes, record, target)):
                 continue
             excerpt = str(record.get("excerpt") or "")[:2500]
-            # Bare references cannot be attributed where another code is named.
+            # In mixed-code passages only individually attributed CGFP links
+            # are safe discovery hints; do not infer ownership of bare links.
+            pattern = r"\barticle\s+([LRD])\.?\s*(\d{3}-\d+(?:-\d+)*)\b"
             if re.search(r"\bcode\b", excerpt, re.I):
-                continue
-            for match in re.finditer(r"\barticle\s+([LRD])\.?\s*(\d{3}-\d+(?:-\d+)*)\b", excerpt, re.I):
+                pattern += r"\s+du\s+code général de la fonction publique\b"
+            for match in re.finditer(pattern, excerpt, re.I):
                 query = f"{prefix}{match[1].upper()}{match[2]}"
                 if query not in seen:
                     queries.append(query)

@@ -1,5 +1,9 @@
 # Dikévia — reprise technique Codex
 
+## Itération renvois explicites — 5 décembre
+
+Base bb6c038c, CI pull_request 47519125326 réussie avant modification. Les extraits mentionnant un code ne sont plus tous exclus : seuls les renvois individuels explicitement attribués au CGFP sont retenus dans ce cas. Les références nues ambiguës restent exclues. Budget, profondeur, admission, réservoir, feature flag et configuration inchangés. Six cas isolés du motif Python ont réussi localement ; quatre cas mixtes ajoutés aux tests applicatifs, suite intégrale non exécutée localement. CI du nouveau SHA et recette Android à confirmer. Aucun déploiement, accès Neon ou appel Gemini supplémentaire. Prochaine action : vérifier CI et comparer couverture des renvois à budget identique.
+
 ## Branche juris/qualite-fpt50 — 5 décembre
 
 Référence de retour arrière et production de référence : `1ef79516`. La branche de développement est isolée. Les 50 request_id et leurs diagnostics figurent dans [le relevé par question](docs/quality/FPT50_BASELINE.md). Sur 25 abstentions, 10 générations sans affirmation exploitable, 9 échecs de validation initiale, 4 indisponibilités de génération et 2 rejets contradictoires. La recherche initiale prend 24,52 s en moyenne. La fréquence des quotas parmi les indisponibilités reste à mesurer.

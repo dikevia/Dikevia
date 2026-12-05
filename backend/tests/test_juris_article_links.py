@@ -116,3 +116,19 @@ def test_advisory_completeness_recognizes_supported_claim_text_only():
 def test_advisory_completeness_does_not_infer_legality_from_keywords():
     assert juris._unconfirmed_answer_facets(["DROIT_OU_OBLIGATION", "DEFINITION"], []) == []
     assert juris._unconfirmed_answer_facets(["PREUVE", "PREUVE"], [{"text": "La règle générale est applicable."}]) == ["PREUVE"]
+
+
+def test_link_expansion_mixed_codes_requires_explicit_cgfp_attribution(monkeypatch):
+    prefix = "Code général de la fonction publique — article "
+    monkeypatch.setattr(juris, "_source_relevant_for_target", lambda *args: True)
+    monkeypatch.setattr(juris, "is_verified_stored_normative_version", lambda row: row.get("verified"))
+    for excerpt, expected in [
+        ("Article L. 533-1 du code général de la fonction publique et article L123-1 du code du travail.", ["L533-1"]),
+        ("Article L123-1 et article L533-1 du code du travail.", []),
+        ("Article R822-1 du code général de la fonction publique. Article L123-1 du code du travail.", ["R822-1"]),
+        ("Article L123-1 du code du travail. Article L533-1.", []),
+    ]:
+        source = dict(title=prefix+"L532-5", verified=True, excerpt=excerpt)
+        assert juris._linked_cgfp_queries([[source]], ["garanties"], "FPT", []) == [
+            prefix+article for article in expected
+        ]
