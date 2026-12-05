@@ -67,6 +67,10 @@ NUMBER_PATTERN = re.compile(rb'\bnum="(?:' + b"|".join(n.encode() for n in sorte
 CONTEXT_TEXT_PATTERN = re.compile(rb"<CONTEXTE>\s*<TEXTE\b([^>]*)>")
 CGFP = b'cid="LEGITEXT000044416551"'
 CGFP_ARTICLE_PATTERN = re.compile(rb"<NUM>\s*L(?:822-(?:[1-5]|1[89]|2[0-3])|823-[1-6])\s*</NUM>")
+# Opt-in preview only: broaden to legislative CGFP books I–VIII.
+# Keep historical versions and the same lineage checks. Never apply this
+# experimental selection until its real volume and storage are reviewed.
+CGFP_PREVIEW_PATTERN = re.compile(rb"<NUM>\s*L[1-8][0-9]{2}-[0-9]+(?:-[0-9]+)*\s*</NUM>")
 LEAVE_ORDER = "Arrêté du 14 mars 1986 relatif à la liste des maladies"
 MAX_RECORDS = 6000
 
@@ -346,7 +350,14 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path, help="Trusted local XML resume file; omit for full rebuild.")
     parser.add_argument("--apply", action="store_true", help="Write via the dedicated ingest role.")
     parser.add_argument("--embed", action="store_true", help="Build MiniLM vectors locally before applying.")
+    parser.add_argument("--preview-cgfp", action="store_true",
+                        help="Dry-run broader legislative CGFP selection; never writes to the database.")
     args = parser.parse_args()
+    if args.preview_cgfp:
+        if args.apply or args.embed or args.checkpoint:
+            parser.error("--preview-cgfp is read-only and requires a fresh archive scan")
+        global CGFP_ARTICLE_PATTERN
+        CGFP_ARTICLE_PATTERN = CGFP_PREVIEW_PATTERN
     today = datetime.now(timezone.utc).date()
     with urlopen(ARCHIVE_BASE, timeout=30) as stream:
         index = stream.read(1024 * 1024).decode()
