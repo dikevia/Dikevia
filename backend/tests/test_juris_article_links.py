@@ -34,3 +34,49 @@ def test_short_source_handles_distinguish_context_and_never_resolve_unknown_clai
     claims = [{"source_id": key} for key in [enc[ids[0]], ids[0], "PREUVE_899"]]
     _restore_document_ids({"claims": claims}, "claims", dec)
     assert [claim["source_id"] for claim in claims] == [ids[0], None, "PREUVE_899"]
+
+
+def test_intent_driven_discovery_preserves_original_queries_and_axes(monkeypatch):
+    question = "Ma mairie a-t-elle le droit de me rétrograder sans conseil de discipline ?"
+    monkeypatch.setattr(juris.settings, "juris_article_links_enabled", False)
+    baseline_queries, baseline_axes = juris._build_versant_fallback_research(question, "FPT")
+    monkeypatch.setattr(juris.settings, "juris_article_links_enabled", True)
+    queries, axes = juris._build_versant_fallback_research(question, "FPT")
+    assert queries[:len(baseline_queries)] == baseline_queries
+    assert len(queries) == len(baseline_queries) + 1
+    assert "garanties procédure" in queries[-1]
+    assert axes == baseline_axes
+
+
+def test_intent_driven_discovery_recognizes_defense_without_mandating_coverage(monkeypatch):
+    question = "Comment me défendre contre cette sanction disciplinaire ?"
+    monkeypatch.setattr(juris.settings, "juris_article_links_enabled", False)
+    original_queries, original_axes = juris._build_versant_fallback_research(question, "FPT")
+    monkeypatch.setattr(juris.settings, "juris_article_links_enabled", True)
+    queries, axes = juris._build_versant_fallback_research(question, "FPT")
+    assert queries[:len(original_queries)] == original_queries
+    assert len(queries) == len(original_queries) + 1
+    assert "voies de recours" in queries[-1]
+    assert axes == original_axes
+
+
+def test_intent_driven_discovery_preserves_simple_definition_and_other_versants(monkeypatch):
+    for question, versant in [
+        ("C'est quoi la NBI ?", "FPT"),
+        ("La direction peut-elle refuser mes congés annuels ?", "FPH"),
+        ("La direction peut-elle refuser mes congés annuels ?", "FPE"),
+    ]:
+        monkeypatch.setattr(juris.settings, "juris_article_links_enabled", False)
+        baseline = juris._build_versant_fallback_research(question, versant)
+        monkeypatch.setattr(juris.settings, "juris_article_links_enabled", True)
+        assert juris._build_versant_fallback_research(question, versant) == baseline
+
+
+def test_intent_driven_discovery_does_not_displace_existing_searches(monkeypatch):
+    original = [f"query {i}" for i in range(5)]
+    monkeypatch.setattr(juris, "build_official_search_queries", lambda question: original)
+    monkeypatch.setattr(juris, "build_official_research_axes", lambda question: ["existing axis"])
+    monkeypatch.setattr(juris.settings, "juris_article_links_enabled", True)
+    assert juris._build_versant_fallback_research(
+        "Mon employeur a-t-il le droit de me sanctionner ?", "FPT"
+    ) == (original, ["existing axis"])
