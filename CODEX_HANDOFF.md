@@ -1,8 +1,12 @@
 # Dikévia — reprise technique Codex
 
+## Juris Embeddings FPT — évaluation contrastive hors production
+
+Ajout de 12 triplets synthétiques (36 textes), évaluateur cosine positif/négatif et tests synthétiques. Jeu à réserver à l'évaluation, pas à l'entraînement; revue juridique humaine en attente. Générer les vecteurs MiniLM avec `python scripts/compare_legal_embedding_parity.py generate-fastembed --input docs/quality/fpt_contrastive_v1.json --output /tmp/fpt-vectors.json`, puis `python scripts/evaluate_fpt_contrastive.py --dataset docs/quality/fpt_contrastive_v1.json --embeddings /tmp/fpt-vectors.json`. Comparaison Solon possible sur export de même format, sans mélanger les espaces vectoriels. Aucun modèle entraîné ni benchmark réel exécuté. Tests applicatifs ajoutés, CI à confirmer. Aucune modification du moteur, de Neon ou de Render. La mention des six tests isolés précédents n'est pas étayée par un journal d'exécution disponible; seule la CI 47565238891 est confirmée.
+
 ## Itération renvois explicites — 5 décembre
 
-Base bb6c038c, CI pull_request 47519125326 réussie avant modification. Les extraits mentionnant un code ne sont plus tous exclus : seuls les renvois individuels explicitement attribués au CGFP sont retenus dans ce cas. Les références nues ambiguës restent exclues. Budget, profondeur, admission, réservoir, feature flag et configuration inchangés. Six cas isolés du motif Python ont réussi localement ; quatre cas mixtes ajoutés aux tests applicatifs, suite intégrale non exécutée localement. CI du nouveau SHA et recette Android à confirmer. Aucun déploiement, accès Neon ou appel Gemini supplémentaire. Prochaine action : vérifier CI et comparer couverture des renvois à budget identique.
+Base bb6c038c, CI pull_request 47519125326 réussie avant modification. Les extraits mentionnant un code ne sont plus tous exclus : seuls les renvois individuels explicitement attribués au CGFP sont retenus dans ce cas. Les références nues ambiguës restent exclues. Budget, profondeur, admission, réservoir, feature flag et configuration inchangés. Aucune preuve disponible d'exécution des six cas isolés du motif Python ; quatre cas mixtes ajoutés aux tests applicatifs, suite intégrale non exécutée localement. CI du nouveau SHA et recette Android à confirmer. Aucun déploiement, accès Neon ou appel Gemini supplémentaire. Prochaine action : vérifier CI et comparer couverture des renvois à budget identique.
 
 ## Branche juris/qualite-fpt50 — 5 décembre
 
