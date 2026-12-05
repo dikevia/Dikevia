@@ -6,6 +6,9 @@ on:
     paths:
       - 'scripts/import_dila_legi.py'
       - '.github/workflows/dila-legi-import-staging.yml'
+  schedule:
+    # UTC, after the date rolls over; the importer fails closed on missing archives.
+    - cron: '20 0 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -47,7 +50,7 @@ jobs:
         if: github.event_name == 'push' || inputs.mode == 'dry-run'
         run: python scripts/import_dila_legi.py --out "${RUNNER_TEMP}/legi-records.json"
       - name: Import and vectorize via dedicated staging ingest role
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'apply-staging'
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'apply-staging')
         env:
           LEGAL_CORPUS_INGEST_DATABASE_URL: ${{ secrets.LEGAL_CORPUS_INGEST_DATABASE_URL }}
         run: |
