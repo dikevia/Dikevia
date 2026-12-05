@@ -94,3 +94,25 @@ def test_decision_guidance_is_targeted_and_preserves_evidence_requirements():
         assert "conclusion utile si les preuves le permettent" in guidance
         assert "sans ajouter de fait ni de citation" in guidance
         assert "autres propositions valides" in guidance
+
+
+def test_advisory_completeness_detects_missing_recourse_and_delay():
+    claims = [{"text": "La rétrogradation est une sanction disciplinaire du troisième groupe.",
+               "quote": "recours gracieux dans un délai de deux mois",
+               "source_title": "Tribunal administratif"}]
+    original = [dict(claim) for claim in claims]
+    assert juris._unconfirmed_answer_facets(["DROIT_OU_OBLIGATION", "RECOURS", "DELAI"], claims) == ["RECOURS", "DELAI"]
+    assert claims == original
+
+
+def test_advisory_completeness_recognizes_supported_claim_text_only():
+    claims = [
+        {"text": "Un recours gracieux peut être adressé à l'autorité compétente."},
+        {"text": "Le délai court à compter de la notification et dure deux mois."},
+    ]
+    assert juris._unconfirmed_answer_facets(["RECOURS", "DELAI", "DEMARCHE"], claims) == []
+
+
+def test_advisory_completeness_does_not_infer_legality_from_keywords():
+    assert juris._unconfirmed_answer_facets(["DROIT_OU_OBLIGATION", "DEFINITION"], []) == []
+    assert juris._unconfirmed_answer_facets(["PREUVE", "PREUVE"], [{"text": "La règle générale est applicable."}]) == ["PREUVE"]
