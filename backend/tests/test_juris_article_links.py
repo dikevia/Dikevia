@@ -80,3 +80,17 @@ def test_intent_driven_discovery_does_not_displace_existing_searches(monkeypatch
     assert juris._build_versant_fallback_research(
         "Mon employeur a-t-il le droit de me sanctionner ?", "FPT"
     ) == (original, ["existing axis"])
+
+
+def test_decision_guidance_is_targeted_and_preserves_evidence_requirements():
+    from app.ai_provider import _decision_reasoning_guidance
+
+    assert _decision_reasoning_guidance({}) == ""
+    assert _decision_reasoning_guidance({"aspects_demandes": ["DEFINITION"]}) == ""
+    for facet in ("DROIT_OU_OBLIGATION", "RECOURS"):
+        guidance = _decision_reasoning_guidance({"aspects_demandes": [facet]})
+        assert "faits encore inconnus" in guidance
+        assert "prémisses séparément" in guidance
+        assert "conclusion utile si les preuves le permettent" in guidance
+        assert "sans ajouter de fait ni de citation" in guidance
+        assert "autres propositions valides" in guidance
