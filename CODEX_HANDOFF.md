@@ -1,5 +1,9 @@
 # Dikévia — reprise technique Codex
 
+## Playbooks FPT ciblés — expérimentation
+
+Ajout d'une grille d'analyse déterministe pour 13 familles thématiques existantes (deux grilles maximum par question), et d'une consigne de distinction des rôles des passages jurisprudentiels lorsqu'une source de cette nature est présente. Inspiration conceptuelle : https://github.com/open-legal-products/mike-workflows (MIT) et https://github.com/Legal-NLP-EkStep/rhetorical-role-baseline ; rédaction originale, aucun code externe copié. Option JURIS_LEGAL_PLAYBOOKS_ENABLED=false par défaut, réservée à la synthèse FPT hors définition simple. Pas de nouvelle source, appel IA, modèle, dépendance ou changement des filtres. Cinq tests unitaires isolés du module ont réussi localement (import direct hors package); CI intégrale à vérifier. La grille jurisprudentielle est une instruction, pas un classifieur de passages ni une preuve. Recette : comparer option off/on, même corpus et questions FPT50, exactitude par axe, abstentions, citations rejetées, latence et tokens. Gains non démontrés, pas de déploiement.
+
 ## Complétude des réponses conditionnelles
 
 Le contrôle consultatif de couverture exclut désormais le préfixe conditionnel exact ajouté par validate_claim_evidence; un recours ou délai mentionné uniquement dans l'hypothèse ne compte plus comme une réponse. Le texte, les citations, l'admission des preuves et le feature flag existant restent inchangés. Trois tests ajoutés; exécution CI à confirmer. Aucun nouvel appel IA, aucun déploiement. Ce correctif améliore le diagnostic de couverture, pas directement le rappel documentaire ni la justesse juridique mesurée.
