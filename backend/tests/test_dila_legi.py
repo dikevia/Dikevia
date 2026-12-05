@@ -284,3 +284,55 @@ def test_manifest_recovers_exact_instrument_with_missing_number(monkeypatch, cid
     unrelated = candidate.replace(cid.encode(), b"LEGITEXT000000000001").replace(
         b"<LIEN_ART ", b'<LIEN_ART cid="' + cid.encode() + b'" ', 1)
     assert not is_prioritized_xml(unrelated)
+
+
+@pytest.mark.parametrize("number", ["L111-1", "L212-1", "L311-1", "L411-1", "L533-1", "L621-1", "L712-1", "L823-1"])
+def test_cgfp_preview_keeps_official_article_lineage(monkeypatch, number):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    import import_dila_legi as importer
+
+    candidate = xml().replace(b'cid="LEGITEXT000000000001" nature="DECRET" num="88-145"',
+                              b'cid="LEGITEXT000044416551" nature="CODE" num=""')
+    candidate = candidate.replace(b"<NUM>1</NUM>", f"<NUM>{number}</NUM>".encode())
+    before = importer.is_prioritized_xml(candidate)
+    assert before == (number == "L823-1")
+    monkeypatch.setattr(importer, "CGFP_ARTICLE_PATTERN", importer.CGFP_PREVIEW_PATTERN)
+    assert importer.is_prioritized_xml(candidate)
+    result = importer.make_records({"article": (MEMBER, ARCHIVE, candidate)}, CHECKED_ON)
+    assert result[0]["official_number"] == number
+    assert result[0]["document_kind"] == "CODE"
+    assert result[0]["raw_metadata"]["instrument_id"] == "LEGITEXT000044416551"
+    assert result[0]["version_status"] == "IN_FORCE"
+    assert not importer.is_prioritized_xml(candidate.replace(b"LEGITEXT000044416551", b"LEGITEXT000000000001"))
+
+
+@pytest.mark.parametrize("option", ["--apply", "--embed", "--checkpoint"])
+def test_cgfp_preview_refuses_database_writes_or_checkpoint(monkeypatch, tmp_path, option):
+    import sys
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    import import_dila_legi as importer
+
+    args = ["import_dila_legi.py", "--out", str(tmp_path / "out.json"), "--preview-cgfp", option]
+    if option == "--checkpoint":
+        args.append(str(tmp_path / "checkpoint.json"))
+    monkeypatch.setattr(sys, "argv", args)
+    monkeypatch.setattr(importer, "urlopen", lambda *a, **k: pytest.fail("No network allowed before argument validation"))
+    with pytest.raises(SystemExit) as exc:
+        importer.main()
+    assert exc.value.code == 2
+    assert not (tmp_path / "out.json").exists()
+
+
+def test_cgfp_preview_does_not_select_other_codes_or_regulatory_articles(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    import import_dila_legi as importer
+
+    monkeypatch.setattr(importer, "CGFP_ARTICLE_PATTERN", importer.CGFP_PREVIEW_PATTERN)
+    candidate = xml().replace(b'cid="LEGITEXT000000000001" nature="DECRET" num="88-145"',
+                              b'cid="LEGITEXT000044416551" nature="CODE" num=""')
+    for number in ("R211-1", "D311-1", "L911-1", "L533-1bis"):
+        assert not importer.is_prioritized_xml(candidate.replace(b"<NUM>1</NUM>", f"<NUM>{number}</NUM>".encode()))
+    assert importer.is_prioritized_xml(xml())  # preserve existing decree selection
