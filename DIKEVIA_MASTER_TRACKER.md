@@ -1,0 +1,39 @@
+# Dikévia — référence commune des six chantiers
+
+Mise à jour : 2026-12-05. Ce fichier est un registre de suivi, pas une certification juridique.
+## Règles
+- Un chantier à la fois, clôture sur preuves et tests avant le suivant.
+- Conserver les fonctionnalités validées, isoler les changements, ne pas déployer sur la seule foi d'une CI verte.
+- Aucun coût supplémentaire, aucune écriture directe en base hors import officiel autorisé.
+- Objectifs utilisateur : >=80% réponses juridiquement correctes, moyenne 15 s, zéro erreur juridique grave sur le jeu validé. Mesurer sur les mêmes questions et conditions; validation humaine nécessaire.
+- Avant toute modification, vérifier main, PR ouvertes, CI, révision Render et corpus réellement interrogé. Mettre à jour ce registre avec preuve, date et limites. Ne pas dupliquer une fonctionnalité existante.
+## Référence vérifiée
+- Main avant création du registre : 58a9fa67a8d65fdbb70d6a448aa5fd45c36894b7.
+- DILA : 1649 versions, checked_on 2026-12-05, import 47523343276 réussi.
+- CGFP snapshot : 4242 versions, aucune portant checked_on 2026-12-05 (champ DILA, ne constitue pas à lui seul une preuve d'obsolescence).
+- Dernier comptage : 10527 passages et vecteurs.
+- Comparateur de non-régression : PR 156 intégrée; ne certifie pas la qualité juridique.
+- Import quotidien : PR 157 intégrée; première exécution automatique non vérifiée.
+- Complément documentaire : PR 158, 93ca09026dbe834dd71cd4cc57eb8d8a1df0cb14, CI 47548716274 réussie, NON fusionnée. Conserver en attente chantier 5/4.
+- Dernier benchmark connu avant actualisation DILA : 31 questions, 17 abstentions, moyenne 44,910 s; pas de validation juridique humaine.
+## 1 — Corpus (ACTIF)
+- [x] Import DILA, recherche hybride, PISTE complémentaire, recherche ciblée 2020-592, recherche exacte par article, restitution documentaire existants.
+- [x] Actualisation DILA du 5 décembre, programmation quotidienne, intégrité vectorielle constatée.
+- [ ] Auditer date réelle et champ du snapshot CGFP, identifier écarts avec versions officielles.
+- [ ] Résoudre absence locale 2020-592 : identifier cause et preuve de version applicable, sans assimiler publication JORF à consolidation. Ne pas réécrire la recherche PISTE existante.
+- [ ] Tester sur cas réels le secours PISTE existant, y compris version historique et indisponibilité.
+- [ ] Vérifier première exécution quotidienne automatique.
+- [ ] Étudier reprise incrémentale : intégrité, provenance, chaîne complète; aucune confiance aveugle dans un cache public.
+- [ ] Valider couverture, dates, références, isolation des documents privés et non-régression avant clôture.
+## 2 — NLU (SUSPENDU)
+Reconnaissance des intentions et axes déjà développée. Restant : mesurer sur formulations naturelles, ambiguïtés, questions multilignes, statut et temporalité; préserver contexte et distinctions.
+## 3 — Raisonnement (SUSPENDU)
+Recherche multi-articles et instructions de raisonnement déjà développées. Restant : mesurer règle/conditions/exceptions/application, cas individuels, compétence/procédure; ne pas confondre preuve et conclusion.
+## 4 — Abstentions (SUSPENDU)
+Conservation des preuves et restitution littérale déjà développées. Restant : rejouer échecs après actualisation, isoler génération/validation/entailment, préserver affirmations valides sans relâcher preuves.
+## 5 — NLG (SUSPENDU)
+Détection des aspects et références simplifiées existantes. PR 158 en attente. Restant : réponses directes, claires, utiles, complètes; comparer avant/après sans modifier statut juridique artificiellement.
+## 6 — Rapidité (SUSPENDU)
+MiniLM Android, HNSW, timings et réduction des appels facultatifs existants. Restant : profiler et optimiser PISTE/RAG/Gemini sous contraintes gratuites, mesurer moyenne/P95 sur jeu identique.
+## Clôture
+Aucun chantier clôturé à ce jour. Ne pas ouvrir pilote sur la seule réussite des tests logiciels. Les résultats juridiques doivent être évalués séparément.
