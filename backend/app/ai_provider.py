@@ -1123,6 +1123,28 @@ def _provider_api_base() -> str:
     return base
 
 
+def _decision_reasoning_guidance(context: dict) -> str:
+    """Optional instructions for evidence-grounded decision questions, not legal facts."""
+    facets = set(context.get("aspects_demandes") or [])
+    if not facets.intersection({"DROIT_OU_OBLIGATION", "RECOURS"}):
+        return ""
+    return (
+        "\nRAISONNEMENT JURIDIQUE : distingue la décision ou le comportement contesté, "
+        "les faits déclarés par l'agent et les faits encore inconnus. "
+        "Pour chaque question explicite, identifie la règle applicable, ses conditions et "
+        "la conséquence juridique démontrée. Ne traite pas un fait déclaré comme une preuve documentaire. "
+        "Si la conclusion dépend de plusieurs dispositions, établis les prémisses séparément "
+        "et rattache la conclusion à leurs dépendances selon le schéma existant. "
+        "Ne présente pas une simple définition de la mesure comme une réponse à sa légalité. "
+        "Formule d'abord une conclusion utile si les preuves le permettent, sinon une conclusion "
+        "conditionnelle ou la règle étayée avec la limite précise. "
+        "Distingue légalité de fond, compétence et garanties procédurales quand elles sont pertinentes. "
+        "Pour une demande de recours, distingue les voies, délais et pièces uniquement lorsqu'ils sont étayés. "
+        "Ne transforme jamais une dimension non documentée en condition bloquant les autres propositions valides. "
+        "Relis les aspects explicites de la demande avant de produire le JSON, sans ajouter de fait ni de citation. "
+    )
+
+
 async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None) -> AIAnalysisResult | None:
     if not (settings.ai_api_key and settings.ai_model):
         return None
@@ -1218,6 +1240,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 "le champ facultatif depends_on avec au plus trois positions antérieures dans claims, comptées à partir de zéro. "
                 "Explique le renvoi ou le lien qui ressort des textes. Une analogie ou un guide ne suffit pas à établir ce lien. "
                 "Pour répondre clairement, expose d'abord les propositions utiles à la décision, puis les exceptions et démarches démontrées."
+                + (_decision_reasoning_guidance(context) if settings.juris_article_links_enabled else "")
             )},
             {"role": "user", "content": json.dumps(redact_provider_payload({
                 "question_actuelle": redact_direct_identifiers(question), "employeur": employer, "date_de_reference_pour_la_recherche": facts_date,
