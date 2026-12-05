@@ -25,6 +25,13 @@ Mise à jour : 2026-12-05. Ce fichier est un registre de suivi, pas une certific
 - [ ] Vérifier première exécution quotidienne automatique.
 - [ ] Étudier reprise incrémentale : intégrité, provenance, chaîne complète; aucune confiance aveugle dans un cache public.
 - [ ] Valider couverture, dates, références, isolation des documents privés et non-régression avant clôture.
+### Journal corpus — extension CGFP
+- Audit Neon : 4242 versions du snapshot en statut UNKNOWN, dates d'effet non renseignées, importées le 25 novembre 2026 ; le snapshot du 31 octobre n'est pas une preuve temporelle autonome.
+- Taille physique constatée de la base : 162439168 octets, dont legal_chunks 104775680 octets. Ce n'est pas une mesure du quota facturé.
+- PR 159 : prévisualisation législative CGFP livres I–VIII, strictement sans écriture ni vectorisation, sélection historique conservée ; plafond existant de 6000 versions. Head 3b44f23ce1ca60d90e1afe6ccaabc0530297e4af.
+- CI 47558562274 et prévisualisation 47558562343 en cours au dernier contrôle. Aucun résultat de couverture réelle validé. Ne pas importer ni fusionner avant examen.
+- Décret 2020-592 : déjà présent dans le manifeste et les recherches ciblées PISTE ; absence locale persistante, cause non établie.
+- Les autres chantiers restent suspendus.
 ## 2 — NLU (SUSPENDU)
 Reconnaissance des intentions et axes déjà développée. Restant : mesurer sur formulations naturelles, ambiguïtés, questions multilignes, statut et temporalité; préserver contexte et distinctions.
 ## 3 — Raisonnement (SUSPENDU)
