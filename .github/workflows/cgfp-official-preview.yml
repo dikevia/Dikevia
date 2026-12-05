@@ -1,0 +1,63 @@
+name: Corpus — prévisualisation CGFP (lecture seule)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cgfp-official-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cgfp-official-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.event.repository.private == false && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: backend:scripts
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install existing corpus dependencies
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m pip install -r backend/requirements-embeddings.txt
+      - name: Inspect expanded official archive selection without database access
+        run: python scripts/import_dila_legi.py --preview-cgfp --out "${RUNNER_TEMP}/cgfp-preview.json"
+      - name: Report only aggregate public coverage
+        run: |
+          python - <<'PY'
+          import json, os
+          from collections import Counter
+          from pathlib import Path
+          from datetime import date
+          from app.legal_corpus import clean_text, split_text
+          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "cgfp-preview.json").read_text())
+          today = date.today().isoformat()
+          rows = report["articles"]
+          cgfp = [r for r in rows if r["raw_metadata"]["instrument_id"] == "LEGITEXT000044416551"]
+          current = [r for r in cgfp if r["version_status"] == "IN_FORCE" and r["valid_from"] <= today and (r["valid_to"] is None or r["valid_to"] >= today)]
+          print(json.dumps({
+              "total_versions": len(rows),
+              "cgfp_versions": len(cgfp),
+              "cgfp_current_versions": len(current),
+              "cgfp_distinct_current_articles": len({r["raw_metadata"]["article"] for r in current}),
+              "current_by_book": dict(Counter(r["raw_metadata"]["article"][:2] for r in current)),
+              "cgfp_passages": sum(len(split_text(clean_text(r["full_text"]))) for r in cgfp),
+              "conflicts_all_instruments": len(report["conflicting_version_ids"]),
+              "archives": len(report["archives"]),
+          }, ensure_ascii=False))
+          PY
+      - name: Remove temporary public selection
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/cgfp-preview.json"
