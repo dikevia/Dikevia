@@ -132,3 +132,25 @@ def test_link_expansion_mixed_codes_requires_explicit_cgfp_attribution(monkeypat
         assert juris._linked_cgfp_queries([[source]], ["garanties"], "FPT", []) == [
             prefix+article for article in expected
         ]
+
+
+def test_advisory_completeness_excludes_structured_condition():
+    condition = "vous avez déposé un recours gracieux depuis deux mois"
+    claims = [{"condition": condition,
+               "text": f"Si {condition}, la décision reste applicable."}]
+    original = [dict(claim) for claim in claims]
+    assert juris._unconfirmed_answer_facets(["RECOURS", "DELAI", "DEMARCHE"], claims) == ["RECOURS", "DELAI", "DEMARCHE"]
+    assert claims == original
+
+
+def test_advisory_completeness_retains_actual_conditional_conclusion():
+    condition = "vous avez reçu une décision"
+    claims = [{"condition": condition,
+               "text": f"Si {condition}, un recours gracieux peut être adressé à l'autorité compétente."}]
+    assert juris._unconfirmed_answer_facets(["RECOURS", "DEMARCHE", "DELAI"], claims) == ["DELAI"]
+
+
+def test_advisory_completeness_does_not_strip_unmatched_prefix():
+    claims = [{"condition": "vous êtes titulaire",
+               "text": "Un recours gracieux peut être adressé à l'autorité compétente."}]
+    assert juris._unconfirmed_answer_facets(["RECOURS", "DEMARCHE"], claims) == []

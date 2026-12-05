@@ -1,5 +1,9 @@
 # Dikévia — reprise technique Codex
 
+## Complétude des réponses conditionnelles
+
+Le contrôle consultatif de couverture exclut désormais le préfixe conditionnel exact ajouté par validate_claim_evidence; un recours ou délai mentionné uniquement dans l'hypothèse ne compte plus comme une réponse. Le texte, les citations, l'admission des preuves et le feature flag existant restent inchangés. Trois tests ajoutés; exécution CI à confirmer. Aucun nouvel appel IA, aucun déploiement. Ce correctif améliore le diagnostic de couverture, pas directement le rappel documentaire ni la justesse juridique mesurée.
+
 ## Juris Embeddings FPT — évaluation contrastive hors production
 
 Ajout de 12 triplets synthétiques (36 textes), évaluateur cosine positif/négatif et tests synthétiques. Jeu à réserver à l'évaluation, pas à l'entraînement; revue juridique humaine en attente. Générer les vecteurs MiniLM avec `python scripts/compare_legal_embedding_parity.py generate-fastembed --input docs/quality/fpt_contrastive_v1.json --output /tmp/fpt-vectors.json`, puis `python scripts/evaluate_fpt_contrastive.py --dataset docs/quality/fpt_contrastive_v1.json --embeddings /tmp/fpt-vectors.json`. Comparaison Solon possible sur export de même format, sans mélanger les espaces vectoriels. Aucun modèle entraîné ni benchmark réel exécuté. Tests applicatifs ajoutés, CI à confirmer. Aucune modification du moteur, de Neon ou de Render. La mention des six tests isolés précédents n'est pas étayée par un journal d'exécution disponible; seule la CI 47565238891 est confirmée.
