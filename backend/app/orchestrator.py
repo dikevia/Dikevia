@@ -3275,7 +3275,13 @@ class LegalOrchestrator:
             targeted_cgfp_articles = _build_targeted_cgfp_article_queries(
                 contextual_question, request.public_service,
             )
-            targeted_cgfp_articles = list(dict.fromkeys([*targeted_cgfp_articles, *bip_article_leads]))
+            # Keep one exact graph identity within the existing query cap.
+            # Ordinary research axes still keep their slots.
+            exact_graph_ids = [query for query in bip_article_leads
+                               if re.fullmatch(r"LEGIARTI\d{12}", query)][:1]
+            targeted_cgfp_articles = list(dict.fromkeys([
+                *exact_graph_ids, *targeted_cgfp_articles, *bip_article_leads,
+            ]))
             # Reserve exact CGFP provisions instead of allowing broad
             # snapshot discovery to consume the bounded CGFP query budget.
             code_query_inputs = research_queries
@@ -3599,7 +3605,11 @@ class LegalOrchestrator:
                                            request_id, type(exc).__name__)
                         else:
                             graph_local = list(dict.fromkeys([*graph_local, *persistent_local]))[:3]
-                            graph_code = list(dict.fromkeys([*graph_code, *persistent_code]))[:3]
+                            merged_code = list(dict.fromkeys([*graph_code, *persistent_code]))
+                            exact_id = next((query for query in merged_code
+                                             if re.fullmatch(r"LEGIARTI\d{12}", query)), None)
+                            graph_code = ([query for query in merged_code if query != exact_id][:2] + [exact_id]
+                                          if exact_id else merged_code[:3])
                             graph_regulatory = list(dict.fromkeys([*graph_regulatory, *persistent_regulatory]))[:3]
                             logger.warning("JURIS_PERSISTENT_GRAPH request_id=%s local=%d code=%d regulatory=%d",
                                            request_id, len(persistent_local), len(persistent_code), len(persistent_regulatory))
