@@ -66,3 +66,40 @@ def test_explicit_article_lists_not_ranges_or_mixed_codes():
         "L612-1", "L612-2", "L612-3", "décret 2004-777 article 1", "décret 2004-777 article 5",
     }
     assert build_reference_graph([source("Articles 1 à 5 du décret n° 2004-777.")]) == ()
+
+
+
+def test_second_hop_only_follows_exact_retrieved_target():
+    from app.legal_reference_graph import second_hop_queries
+    first = "Code général de la fonction publique — article L612-1"
+    exact = source("Article L612-2 du CGFP.", source_id="resolved", title=first)
+    unrelated = source("Article L999-9 du CGFP.", source_id="unrelated",
+                       title="Code général de la fonction publique — article L612-3")
+    result = second_hop_queries([unrelated, exact], [first])
+    assert result == (["Code général de la fonction publique — article L612-2"],
+                      ["article L612-2"], [])
+    assert second_hop_queries([unrelated], [first]) == ([], [], [])
+    assert second_hop_queries([exact], [first], searched=result[0] + result[1]) == ([], [], [])
+
+
+def test_second_hop_rejects_private_and_wrong_regulatory_article():
+    from app.legal_reference_graph import second_hop_queries
+    exact = source("Article L612-2 du CGFP.", document_kind="DECREE",
+                   official_number="2004-777", raw_metadata={"article": "5"})
+    attempted = ["décret 2004-777 article 5"]
+    assert second_hop_queries([exact], attempted)[1] == ["article L612-2"]
+    for patch in ({"raw_metadata": {"article": "1"}},
+                  {"source_type": "LOCAL_COLLECTIVITY_DOCUMENT"},
+                  {"citation_integrity": {"valid": False, "text_hash_verified": True}}):
+        assert second_hop_queries([{**exact, **patch}], attempted) == ([], [], [])
+
+
+def test_second_hop_bounded_and_no_self_cycle():
+    from app.legal_reference_graph import second_hop_queries
+    first = "Code général de la fonction publique — article L612-1"
+    exact = source("CGFP article L612-1. CGFP article L612-2. CGFP article L612-3.",
+                   title=first)
+    local, code, regulatory = second_hop_queries([exact], [first], searched=["article L612-1"])
+    assert local == ["Code général de la fonction publique — article L612-2"]
+    assert code == ["article L612-2"]
+    assert regulatory == []

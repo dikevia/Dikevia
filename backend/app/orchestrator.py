@@ -22,7 +22,7 @@ from .solon_budget import benchmark_request_deadline, EXPLICIT_SOLON_MAX_SECONDS
 from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
-from .legal_reference_graph import build_reference_graph, graph_queries
+from .legal_reference_graph import build_reference_graph, graph_queries, second_hop_queries
 from .legal_coverage import framework_aspects, framework_queries, reserve_framework_sources, framework_evidence_labels
 from .evidence_text import normalize_evidence_text
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
@@ -3581,12 +3581,45 @@ class LegalOrchestrator:
                     ) if settings.juris_article_links_enabled else []
                     links = list(dict.fromkeys([*graph_local, *previous_links]))[:2]
                     if links:
+                        link_start = time.perf_counter()
+                        first_hop_offset = len(stored_by_query)
                         try:
                             await asyncio.wait_for(search_indexed_documents(
                                 links, stored_by_query, include_vector=False, budget_seconds=spare,
                             ), timeout=spare)
                         except TimeoutError:
                             logger.info("JURIS_LINK_LOOKUP_TIMEOUT request_id=%s", request_id)
+                        if settings.juris_legal_graph_enabled:
+                            # Only newly retrieved, relevant, identity-matched targets
+                            # may supply a second-hop lead. Keep the same Neon deadline.
+                            linked_candidates = [
+                                item for batch in stored_by_query[first_hop_offset:] for item in batch
+                                if isinstance(item, dict) and not _is_private_test_source(item)
+                                and _citation_is_valid(item)
+                                and _source_relevant_for_target(
+                                    research_axes or research_queries, item, request.public_service,
+                                )
+                            ]
+                            next_local, next_code, next_regulatory = second_hop_queries(
+                                linked_candidates, links,
+                                searched=(*initial_document_queries, *graph_local, *graph_code, *graph_regulatory),
+                            )
+                            graph_code = list(dict.fromkeys([*graph_code, *next_code]))[:3]
+                            graph_regulatory = list(dict.fromkeys([*graph_regulatory, *next_regulatory]))[:3]
+                            remaining = min(spare - (time.perf_counter() - link_start),
+                                            remaining_stage_budget(1.0))
+                            if next_local and remaining > 0.3:
+                                try:
+                                    await asyncio.wait_for(search_indexed_documents(
+                                        next_local, stored_by_query, include_vector=False,
+                                        budget_seconds=remaining,
+                                    ), timeout=remaining)
+                                except TimeoutError:
+                                    logger.info("JURIS_LINK_LOOKUP_TIMEOUT request_id=%s", request_id)
+                            logger.warning(
+                                "JURIS_LEGAL_GRAPH_HOP2 request_id=%s local=%d code=%d regulatory=%d",
+                                request_id, len(next_local), len(next_code), len(next_regulatory),
+                            )
             if private_bip_cards is not None:
                 private_bip_cards.extend(_private_bip_cards(
                     stored_by_query, research_axes or research_queries, request.public_service,

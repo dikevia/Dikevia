@@ -38,7 +38,7 @@ def _safe_passage(source):
     metadata = metadata if isinstance(metadata, dict) else {}
     if any(item.get("private_test_only") not in (None, False, "false") for item in (source, metadata)):
         return None
-    if source.get("source_type") in {"LOCAL_DOCUMENT", "PERSONAL_DOCUMENT"} or source.get("transfer_status"):
+    if source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"} or source.get("transfer_status"):
         return None
     if source.get("reference_role") in {"PERSONAL_CONTEXT_ONLY", "FACTUAL_CONTEXT_ONLY"}:
         return None
@@ -123,3 +123,54 @@ def graph_queries(edges, *, searched=(), limit=2):
         return result[:limit]
 
     return collect("local_query"), collect("code_query"), collect("regulatory_query")
+
+
+
+def linked_reference_sources(sources, attempted_queries):
+    """Only expand records whose identity matches an actually attempted target.
+
+    A fuzzy result about another article of the same decree is not a resolved
+    edge. Metadata and title checks are routing checks, never proof of law.
+    """
+    attempted = {q.casefold().strip() for q in attempted_queries if isinstance(q, str)}
+    if not attempted:
+        return ()
+    result = []
+    seen = set()
+    for source in sources:
+        if len(result) >= _MAX_SOURCES:
+            break
+        if _safe_passage(source) is None:
+            continue
+        identifiers = set()
+        source_id = source.get("source_id")
+        if isinstance(source_id, str) and _OFFICIAL_ID.fullmatch(source_id):
+            identifiers.add(source_id.casefold())
+        title = source.get("title")
+        if isinstance(title, str) and re.fullmatch(
+            r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*[A-Z]?", title, re.I
+        ):
+            identifiers.add(title.casefold())
+        metadata = source.get("raw_metadata")
+        metadata = metadata if isinstance(metadata, dict) else {}
+        kind = {"DECREE": "décret", "LAW": "loi", "ORDONNANCE": "ordonnance",
+                "ORDER": "arrêté"}.get(source.get("document_kind"))
+        number = str(source.get("official_number") or "")
+        article = str(metadata.get("article") or source.get("article") or "").strip().lower()
+        if kind and re.fullmatch(_NUM, number) and re.fullmatch(_ART, article):
+            identifiers.add(f"{kind} {number} article {article}")
+        if not (identifiers & attempted):
+            continue
+        key = (str(source_id), str(source.get("version_id") or ""), source.get("excerpt"))
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(source)
+    return tuple(result)
+
+
+def second_hop_queries(sources, attempted_queries, *, searched=()):
+    """At most one new lead per endpoint, from identity-matched retrieved targets."""
+    resolved = linked_reference_sources(sources, attempted_queries)
+    return graph_queries(build_reference_graph(resolved),
+                         searched=(*searched, *attempted_queries), limit=1)
