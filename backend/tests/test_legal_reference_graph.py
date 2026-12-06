@@ -56,3 +56,13 @@ def test_duplicates_cycles_and_budget():
     assert len(build_reference_graph(many)) == 24
     assert len(graph_queries(build_reference_graph(many), limit=50)[0]) == 3
     assert graph_queries(edges, limit=0) == ([], [], [])
+
+
+
+def test_explicit_article_lists_not_ranges_or_mixed_codes():
+    text = "Articles L. 612-1, L. 612-2 et L. 612-3 du CGFP. Articles 1 et 5 du décret n° 2004-777. Articles L. 123-1 et L. 123-2 du code du travail."
+    edges = build_reference_graph([source(text)])
+    assert {e.target for e in edges} == {
+        "L612-1", "L612-2", "L612-3", "décret 2004-777 article 1", "décret 2004-777 article 5",
+    }
+    assert build_reference_graph([source("Articles 1 à 5 du décret n° 2004-777.")]) == ()

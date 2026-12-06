@@ -23,6 +23,7 @@ from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .legal_reference_graph import build_reference_graph, graph_queries
+from .legal_coverage import framework_aspects, framework_queries
 from .evidence_text import normalize_evidence_text
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
@@ -2895,6 +2896,10 @@ class LegalOrchestrator:
         fallback_queries, fallback_axes = _build_versant_fallback_research(
             contextual_question, request.public_service,
         )
+        coverage_aspects = framework_aspects(
+            current_question, public_service=request.public_service,
+            question_intent=question_intent, followup=is_followup,
+        ) if settings.juris_legal_graph_enabled else ()
         research_plan = None
         planning_started_at = time.perf_counter()
         deterministic_first = _prefer_deterministic_research(
@@ -2980,6 +2985,11 @@ class LegalOrchestrator:
             legal_context["axes_recherche_documentaire"] = research_axes
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
+        if coverage_aspects:
+            research_queries = framework_queries(research_queries, coverage_aspects)
+            legal_context["framework_coverage_aspects"] = [label for label, _ in coverage_aspects]
+            logger.info("JURIS_FRAMEWORK_COVERAGE request_id=%s aspects=%d",
+                        request_id, len(coverage_aspects))
         if gemma_hint is not None and len(research_queries) < 5:
             extended = unique_research_queries([*research_queries, gemma_hint])[:5]
             logger.warning("JURIS_GEMMA_HINT request_id=%s added=%s", request_id, len(extended) > len(research_queries))

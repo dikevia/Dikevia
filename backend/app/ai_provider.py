@@ -21,6 +21,7 @@ import httpx
 from .config import settings
 from .legal_qualification import RECENT_USER_CONTEXT_LIMIT
 from .legal_playbooks import legal_playbook_guidance
+from .legal_coverage import framework_aspects, coverage_guidance
 from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
 from .ai_privacy import redact_direct_identifiers, redact_provider_payload
 from .legal_assurance import ARTICLE_NUMBER_PATTERN, CODE_ARTICLE_CITATION_RE, prepare_claim_sources
@@ -1242,6 +1243,10 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 "Explique le renvoi ou le lien qui ressort des textes. Une analogie ou un guide ne suffit pas à établir ce lien. "
                 "Pour répondre clairement, expose d'abord les propositions utiles à la décision, puis les exceptions et démarches démontrées."
                 + (_decision_reasoning_guidance(context) if settings.juris_article_links_enabled else "")
+                + (coverage_guidance(framework_aspects(
+                    question.splitlines()[0], public_service=context.get("versant_fonction_publique", "FPT"),
+                    question_intent="GENERAL_INFORMATION",
+                )) if settings.juris_legal_graph_enabled and context.get("framework_coverage_aspects") else "")
                 + (legal_playbook_guidance(
                     context,
                     has_case_law=any(

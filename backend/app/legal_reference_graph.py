@@ -16,6 +16,8 @@ _ART = r"\d{1,4}(?:-\d{1,4})*(?:\s+(?:bis|ter|quater))?"
 _CODE_AFTER = re.compile(r"\barticles?\s+(?P<ref>" + _CODE_ID + r")\s+(?:du\s+|de\s+la\s+)?" + _CGFP + r"\b", re.I)
 _CODE_BEFORE = re.compile(r"\b" + _CGFP + r"\s*[,:\-–—]?\s*articles?\s+(?P<ref>" + _CODE_ID + r")\b", re.I)
 _REG = re.compile(r"\barticle\s+(?P<article>" + _ART + r")\s+(?:du|de\s+la|de\s+l['’])\s*(?P<kind>" + _KIND + r")\s+(?:n\s*[°ºo]\s*)?(?P<number>" + _NUM + r")\b", re.I)
+_CODE_LIST = re.compile(r"\barticles\s+(?P<refs>" + _CODE_ID + r"(?:\s*(?:,|et)\s*" + _CODE_ID + r"){1,5})\s+du\s+" + _CGFP + r"\b", re.I)
+_REG_LIST = re.compile(r"\barticles\s+(?P<refs>" + _ART + r"(?:\s*(?:,|et)\s*" + _ART + r"){1,5})\s+(?:du|de\s+la|de\s+l['’])\s*(?P<kind>" + _KIND + r")\s+(?:n\s*[°ºo]\s*)?(?P<number>" + _NUM + r")\b", re.I)
 _OFFICIAL_ID = re.compile(r"\bLEGIARTI\d{12}\b", re.I)
 
 
@@ -61,6 +63,18 @@ def _extract(origin, passage):
             query = "article " + ref
             yield ReferenceEdge(origin, "CGFP_ARTICLE", ref,
                                 "Code général de la fonction publique — " + query, query, None)
+    for match in _CODE_LIST.finditer(passage):
+        for value in re.findall(_CODE_ID, match["refs"], re.I):
+            ref = re.sub(r"[.\s]", "", value).upper()
+            query = "article " + ref
+            yield ReferenceEdge(origin, "CGFP_ARTICLE", ref,
+                                "Code général de la fonction publique — " + query, query, None)
+    for match in _REG_LIST.finditer(passage):
+        kind = match["kind"].lower().replace("decret", "décret").replace("arrete", "arrêté")
+        for value in re.findall(_ART, match["refs"], re.I):
+            article = " ".join(value.lower().split())
+            target = f"{kind} {match['number']} article {article}"
+            yield ReferenceEdge(origin, "REGULATORY_ARTICLE", target, target, None, target)
     for match in _REG.finditer(passage):
         kind = match["kind"].lower().replace("decret", "décret").replace("arrete", "arrêté")
         article = " ".join(match["article"].lower().split())
