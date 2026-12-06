@@ -86,6 +86,45 @@ def _extract(origin, passage):
             yield ReferenceEdge(origin, "OFFICIAL_ARTICLE_ID", ref, ref, None, None)
 
 
+def _snapshot_internal_edges(source, origin, passage):
+    """Discovery-only internal references in the owner's hash-bound CGFP.
+
+    An unqualified article number in another code is not attributed to CGFP.
+    Ranges are left to the existing search; no intermediate IDs are inferred.
+    """
+    metadata = source.get("raw_metadata")
+    if (source.get("source_type") != "CGFP_SNAPSHOT"
+            or source.get("source_key") != "CGFP_SNAPSHOT"
+            or not isinstance(metadata, dict)
+            or metadata.get("owner_trust_status") != "TRUSTED_BY_PROJECT_OWNER"):
+        return
+    own = str(metadata.get("article") or "").upper()
+    if not re.fullmatch(_CODE_ID, own):
+        return
+    # Match the entire list so that an external qualifier applies to all IDs.
+    pattern = re.compile(
+        r"\barticles?\s+(?P<refs>" + _CODE_ID
+        + r"(?:\s*(?:,|et|à)\s*" + _CODE_ID + r")*)", re.I
+    )
+    qualifier = re.compile(
+        r"^\s+(?:du\b|de\s+la\b|de\s+l['’]|des\b|d['’]|de\b)", re.I
+    )
+    for match in pattern.finditer(passage):
+        tail = passage[match.end():]
+        # Explicit CGFP attributions are handled by the normal extractor.
+        if qualifier.match(tail):
+            continue
+        if re.search(r"\sà\s", match["refs"], re.I):
+            continue
+        for value in re.findall(_CODE_ID, match["refs"], re.I):
+            ref = re.sub(r"[.\s]", "", value).upper()
+            if ref == own:
+                continue
+            query = "article " + ref
+            yield ReferenceEdge(origin, "CGFP_ARTICLE", ref,
+                                "Code général de la fonction publique — " + query, query, None)
+
+
 def build_reference_graph(sources):
     """Preserve origin/target identities and bound exploration, including cycles."""
     edges, seen = [], set()
@@ -96,7 +135,7 @@ def build_reference_graph(sources):
         if safe is None:
             continue
         origin, passage = safe
-        for edge in _extract(origin, passage):
+        for edge in (*_extract(origin, passage), *_snapshot_internal_edges(source, origin, passage)):
             key = (edge.origin, edge.kind, edge.target)
             if key in seen:
                 continue
