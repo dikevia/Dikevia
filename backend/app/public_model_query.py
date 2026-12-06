@@ -132,7 +132,12 @@ def public_query_from_terms(terms):
             or any(type(term) is not str or term not in PUBLIC_TERMS for term in terms)
             or len(set(terms)) != len(terms)):
         raise ValueError("Invalid public legal vocabulary")
-    return " ; ".join((PUBLIC_PREFIX, *terms))[:500]
+    result = PUBLIC_PREFIX
+    for term in terms:
+        if len(result) + len(term) + 3 > 500:
+            break
+        result += " ; " + term
+    return result
 
 
 def project_terms(question):
