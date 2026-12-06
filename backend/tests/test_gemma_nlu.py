@@ -254,3 +254,26 @@ def test_worker_rejects_invalid_plan_output(raw):
 
     with pytest.raises(ValueError):
         parse_plan({"choices": [{"finish_reason": "stop", "message": {"content": raw}}]})
+
+
+@pytest.mark.asyncio
+async def test_personal_question_requires_protocol_three_and_is_not_cached():
+    queue = GemmaQueue()
+    question = "Une collègue est absente et je demande une prime pour ses missions."
+    queue.claim(protocol=2, plan=True)
+    assert await queue.plan_personal_query(question, 0.1) == ("WORKER_OFFLINE", ())
+    queue.claim(protocol=3, plan=True)
+    task = asyncio.create_task(queue.plan_personal_query(question, 0.5))
+    await asyncio.sleep(0)
+    assert queue.claim(protocol=2, plan=True) is None
+    job = queue.claim(protocol=3, plan=True)
+    assert set(job) == {"id", "question", "plan"}
+    assert question_for_job(job) == question
+    assert payload(question, personal=True, plan=True)["messages"][1]["content"] == question
+    assert queue.complete(job["id"], ["REMUNERATION"])
+    assert await task == ("PLANNED", ("REMUNERATION",))
+    assert not queue._public_cache
+    assert queue.job is None
+    with pytest.raises(ValueError):
+        payload(question, plan=True)
+    assert await queue.plan_personal_query("x" * 501, 0.1) == ("QUESTION_NOT_ALLOWED", ())
