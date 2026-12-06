@@ -133,6 +133,8 @@ class _PublicConsultations:
     reused: int = 0
     searches: int = 0
     consultations: int = 0
+    quota_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    quota_checked_at: float = float('-inf')
 
 
 class LegifranceConnector:
@@ -322,12 +324,25 @@ class LegifranceConnector:
                 state.responses[key] = await self._request_once(method, path, json_body=json_body)
             return state.responses[key]
 
+    async def _refresh_search_quota_for_turn(self) -> None:
+        """Coalesce concurrent quota reads for one second within a public search turn."""
+        state = self._consultations.get()
+        if state is None:
+            await self._restore_search_quota()
+            return
+        async with state.quota_lock:
+            if time.monotonic() < self._search_quota_until:
+                return
+            if time.monotonic() - state.quota_checked_at >= 1.0:
+                await self._restore_search_quota()
+                state.quota_checked_at = time.monotonic()
+
     async def _request_once(self, method: str, path: str, *, json_body: dict | None = None) -> dict:
         # Bound concurrent PISTE traffic across all parallel research axes.
         is_search = path.lstrip("/") == "search"
         async with self._request_semaphore:
             if is_search and time.monotonic() >= self._search_quota_until:
-                await self._restore_search_quota()
+                await self._refresh_search_quota_for_turn()
             # Recheck inside the semaphore so queued calls do not hit an exhausted quota.
             if is_search and time.monotonic() < self._search_quota_until:
                 logger.info("PISTE_SEARCH_QUOTA_COOLDOWN")
