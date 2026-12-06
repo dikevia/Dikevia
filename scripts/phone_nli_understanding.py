@@ -248,7 +248,7 @@ def main():
         probabilities = weights / weights.sum()
         return {labels[i]: float(probabilities[i]) for i in labels}
     if args.catalog:
-        from phone_intent_catalog import load_catalog, load_cases, evaluate_catalog
+        from phone_intent_catalog import load_catalog, load_cases, evaluate_catalog, select_cases
         project = None
         if args.compare_projection:
             # Load the exact public projection from the same pinned revision,
@@ -256,7 +256,7 @@ def main():
             from catalog_projection.app.public_model_query import project_query
             project = project_query
         report = evaluate_catalog(
-            load_cases(args.dataset)[:args.limit], load_catalog(args.catalog),
+            select_cases(load_cases(args.dataset), args.limit), load_catalog(args.catalog),
             score, project=project, memory=memory, output=args.output,
         )
         report.update(model=REPO + "@" + REVISION, load_ms=load_ms,
