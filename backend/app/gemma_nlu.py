@@ -25,7 +25,7 @@ HINTS = {
     "HARASSMENT_AND_PROTECTION": "fonction publique territoriale protection fonctionnelle harcèlement agent public",
 }
 LABELS = frozenset(HINTS) | {"UNCLASSIFIED"}
-MAX_SECONDS = 6.0
+MAX_SECONDS = 15.0
 
 
 def canonical_question(text):
