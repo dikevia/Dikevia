@@ -56,6 +56,23 @@ def load_cases(path):
     return rows
 
 
+def select_cases(cases, limit):
+    """Cover categories evenly in small pilot runs; preserve full-set order."""
+    if limit >= len(cases):
+        return list(cases)
+    groups = {}
+    for case in cases:
+        groups.setdefault(case["category"], []).append(case)
+    ordered = []
+    for index in range(max(map(len, groups.values()), default=0)):
+        for group in groups.values():
+            if index < len(group):
+                ordered.append(group[index])
+                if len(ordered) == limit:
+                    return ordered
+    return ordered
+
+
 def rank_catalog(question, catalog, score):
     ranked = []
     for item in catalog:
