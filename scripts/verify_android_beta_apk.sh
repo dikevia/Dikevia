@@ -21,6 +21,18 @@ if [[ "$badging" != "package: name='$package'"* ]]; then
     exit 1
 fi
 
+# Verify the merged manifest, not only the source manifest.
+permissions="$("$aapt2" dump permissions "$apk")"
+if [[ "$package" == "fr.dikevia.commercial.beta" ]]; then
+    if ! grep -Fq "name='com.termux.permission.RUN_COMMAND'" <<< "$permissions"; then
+        echo "The standard beta lacks the Termux permission in its merged manifest." >&2
+        exit 1
+    fi
+elif grep -Fq "name='com.termux.permission.RUN_COMMAND'" <<< "$permissions"; then
+    echo "Unexpected Termux permission outside the standard beta." >&2
+    exit 1
+fi
+
 verification="$("$apksigner" verify --print-certs "$apk")"
 # Build-tools releases report either numbered signers or signing-scheme labels.
 mapfile -t signers < <(awk '
