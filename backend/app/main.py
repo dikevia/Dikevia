@@ -428,6 +428,9 @@ if settings.juris_solon_queue_probe_enabled:
 if settings.juris_solon_rag_benchmark_enabled:
     from .solon_rag_benchmark import build_benchmark_router
     app.include_router(build_benchmark_router(settings.juris_solon_probe_token))
+if settings.juris_gemma_nlu_benchmark_enabled:
+    from .gemma_nlu import build_gemma_router
+    app.include_router(build_gemma_router(settings.juris_solon_probe_token))
 
 
 @app.get("/auth-config.js", include_in_schema=False)
@@ -1807,7 +1810,19 @@ async def _has_private_cig_founder_access(conn, user_id, issuer, subject) -> boo
 async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity)):
     benchmark_mode = None
     benchmark_question = payload.question
-    if payload.question.startswith(("SOLON ON: ", "SOLON OFF: ")):
+    if payload.question.startswith("GEMMA ON: "):
+        from .gemma_nlu import canonical_question
+        from .solon_explicit import public_scope_allowed
+        if not settings.juris_gemma_nlu_benchmark_enabled:
+            raise HTTPException(403, "Benchmark public Gemma désactivé.")
+        try:
+            benchmark_question = canonical_question(payload.question)
+        except ValueError:
+            raise HTTPException(422, "Question hors benchmark public Gemma.") from None
+        if not public_scope_allowed(payload):
+            raise HTTPException(422, "Le benchmark exige une nouvelle conversation FPT sans documents ni période de faits.")
+        benchmark_mode = "GEMMA"
+    elif payload.question.startswith(("SOLON ON: ", "SOLON OFF: ")):
         from .solon_explicit import parse_benchmark, public_scope_allowed
         if not settings.juris_solon_rag_benchmark_enabled:
             raise HTTPException(403, "Benchmark public désactivé.")

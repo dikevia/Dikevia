@@ -2820,6 +2820,28 @@ class LegalOrchestrator:
                 sources=[],
                 missing_information=[],
             )
+        gemma_hint = None
+        # Public founder experiment only. Existing deterministic qualification stays authoritative.
+        if (solon_benchmark_mode == "GEMMA" and settings.juris_gemma_nlu_benchmark_enabled
+                and founder_cross_encoder_access):
+            from .gemma_nlu import MAX_SECONDS, advisory_query, gemma_queue
+            from .solon_explicit import public_scope_allowed
+            started = time.perf_counter()
+            status, label = "NOT_ISOLATED", None
+            if (public_scope_allowed(request) and request.employer == "NATIONAL"
+                    and not history and not allow_local_documents and not additional_local_sources
+                    and personal_user_id is None and contextual_question == current_question):
+                try:
+                    status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
+                    if label is not None:
+                        gemma_hint = advisory_query(legal_context, label)
+                except (OSError, ValueError, TypeError, RuntimeError):
+                    status, label, gemma_hint = "ADAPTER_ERROR", None, None
+            logger.warning(
+                "JURIS_GEMMA_NLU request_id=%s status=%s baseline=%s model=%s hint_available=%s elapsed_ms=%d",
+                request_id, status, legal_context.get("topic"), label or "NONE", bool(gemma_hint),
+                round((time.perf_counter() - started) * 1000),
+            )
         # The bounded definition path searches the live PISTE article and the
         # indexed Neon corpus simultaneously. A timed-out PISTE request cannot
         # prevent a clearly-labelled, non-live-verified CGFP definition.
@@ -2946,6 +2968,10 @@ class LegalOrchestrator:
             legal_context["axes_recherche_documentaire"] = research_axes
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
+        if gemma_hint is not None and len(research_queries) < 5:
+            extended = unique_research_queries([*research_queries, gemma_hint])[:5]
+            logger.warning("JURIS_GEMMA_HINT request_id=%s added=%s", request_id, len(extended) > len(research_queries))
+            research_queries = extended
         if partial_axes is not None:
             partial_axes[:] = list(dict.fromkeys(" ".join(query.split())[:250] for query in research_queries))
         live_sources: list[dict] = []
