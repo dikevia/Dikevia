@@ -2944,39 +2944,42 @@ class LegalOrchestrator:
                 sources=[],
                 missing_information=[],
             )
-        gemma_hint = None
-        # Automatic requests send only the fixed legal vocabulary projection.
-        # Existing deterministic qualification stays authoritative.
-        if (solon_benchmark_mode in ("GEMMA", "COMBINED", "AUTO") and settings.juris_gemma_nlu_benchmark_enabled
-                and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")):
-            from .gemma_nlu import MAX_SECONDS, advisory_query, gemma_queue, HINTS
-            from .solon_explicit import public_scope_allowed
-            started = time.perf_counter()
-            status, label = "NOT_ISOLATED", None
-            if (solon_benchmark_mode == "AUTO" or
-                    (public_scope_allowed(request) and request.employer == "NATIONAL"
-                     and not history and not allow_local_documents and not additional_local_sources
-                     and personal_user_id is None and contextual_question == current_question)):
-                try:
-                    if solon_benchmark_mode == "AUTO":
-                        status, label = await gemma_queue.classify_public_query(
-                            contextual_question, optional_ai_budget(MAX_SECONDS))
-                    else:
-                        status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
-                    if label is not None:
-                        gemma_hint = advisory_query(legal_context, label)
-                        if (solon_benchmark_mode == "AUTO" and gemma_hint is None
-                                and label in (legal_context.get("topics") or [])):
-                            gemma_hint = HINTS.get(label)
-                except (OSError, ValueError, TypeError, RuntimeError):
-                    status, label, gemma_hint = "ADAPTER_ERROR", None, None
-            if solon_metrics is not None:
-                solon_metrics["gemma_status"] = status
-            logger.warning(
-                "JURIS_GEMMA_NLU request_id=%s status=%s baseline=%s model=%s hint_available=%s elapsed_ms=%d",
-                request_id, status, legal_context.get("topic"), label or "NONE", bool(gemma_hint),
-                round((time.perf_counter() - started) * 1000),
-            )
+        async def gemma_advice():
+            gemma_hint = None
+            # Automatic requests send only the fixed legal vocabulary projection.
+            # Existing deterministic qualification stays authoritative.
+            if (solon_benchmark_mode in ("GEMMA", "COMBINED", "AUTO") and settings.juris_gemma_nlu_benchmark_enabled
+                    and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")):
+                from .gemma_nlu import MAX_SECONDS, advisory_query, gemma_queue, HINTS
+                from .solon_explicit import public_scope_allowed
+                started = time.perf_counter()
+                status, label = "NOT_ISOLATED", None
+                if (solon_benchmark_mode == "AUTO" or
+                        (public_scope_allowed(request) and request.employer == "NATIONAL"
+                         and not history and not allow_local_documents and not additional_local_sources
+                         and personal_user_id is None and contextual_question == current_question)):
+                    try:
+                        if solon_benchmark_mode == "AUTO":
+                            status, label = await gemma_queue.classify_public_query(
+                                contextual_question, optional_ai_budget(MAX_SECONDS))
+                        else:
+                            status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
+                        if label is not None:
+                            gemma_hint = advisory_query(legal_context, label)
+                            if (solon_benchmark_mode == "AUTO" and gemma_hint is None
+                                    and label in (legal_context.get("topics") or [])):
+                                gemma_hint = HINTS.get(label)
+                    except (OSError, ValueError, TypeError, RuntimeError):
+                        status, label, gemma_hint = "ADAPTER_ERROR", None, None
+                if solon_metrics is not None:
+                    solon_metrics["gemma_status"] = status
+                logger.warning(
+                    "JURIS_GEMMA_NLU request_id=%s status=%s baseline=%s model=%s hint_available=%s elapsed_ms=%d",
+                    request_id, status, legal_context.get("topic"), label or "NONE", bool(gemma_hint),
+                    round((time.perf_counter() - started) * 1000),
+                )
+            return gemma_hint
+
         # The bounded definition path searches the live PISTE article and the
         # indexed Neon corpus simultaneously. A timed-out PISTE request cannot
         # prevent a clearly-labelled, non-live-verified CGFP definition.
@@ -3040,14 +3043,16 @@ class LegalOrchestrator:
             or is_ihts_question(contextual_question),
         )
         primary_cooling_down = gemini_primary_in_cooldown()
-        if deterministic_first or primary_cooling_down:
-            logger.warning(
-                "JURIS_PLANNING_SKIPPED request_id=%s reason=%s",
-                request_id, "PRIMARY_QUOTA_COOLDOWN" if primary_cooling_down else "DETERMINISTIC_PLAN",
-            )
-        else:
+
+        async def remote_research_plan():
+            if deterministic_first or primary_cooling_down:
+                logger.warning(
+                    "JURIS_PLANNING_SKIPPED request_id=%s reason=%s",
+                    request_id, "PRIMARY_QUOTA_COOLDOWN" if primary_cooling_down else "DETERMINISTIC_PLAN",
+                )
+                return None
             try:
-                research_plan = await asyncio.wait_for(
+                return await asyncio.wait_for(
                     plan_legal_research(
                         question=contextual_question,
                         employer=_effective_employer_for_versant(request.public_service, conversation_employer),
@@ -3063,6 +3068,16 @@ class LegalOrchestrator:
                     "Planification IA indisponible ou trop lente ; utilisation du plan déterministe (request_id=%s, error_type=%s).",
                     request_id, type(exc).__name__,
                 )
+                return None
+
+        # Gemma's advisory label and Gemini's plan are independent. In normal
+        # chat, overlap them rather than spending two consecutive AI budgets.
+        # Neither operation changes the other's input or mandatory legal axes.
+        if solon_benchmark_mode == "AUTO":
+            gemma_hint, research_plan = await asyncio.gather(gemma_advice(), remote_research_plan())
+        else:
+            gemma_hint = await gemma_advice()
+            research_plan = await remote_research_plan()
         log_retrieval_time("planning", planning_started_at)
         needs_clarification = bool(
             research_plan is not None and research_plan.clarification_needed and not research_plan.queries
