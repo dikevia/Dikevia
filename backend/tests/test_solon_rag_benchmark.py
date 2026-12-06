@@ -206,3 +206,27 @@ async def test_automatic_ranking_cache_reuses_validated_public_passage_hashes():
     assert await rerank_public_benchmark(
         original, **params(q, question="Bob demande une NBI", automatic=True)
     ) is original
+
+
+@pytest.mark.asyncio
+async def test_personal_ranking_uses_full_question_but_never_caches_or_exports_private_passages():
+    q = BenchmarkQueue()
+    q.claim()
+    original = sources()
+    private = dict(source_type="LOCAL_DOCUMENT", article="L1", excerpt="Extrait privé fictif")
+    original.insert(1, private)
+    question = "Une collègue est absente et je demande une prime pour ses missions."
+    task = asyncio.create_task(rerank_public_benchmark(
+        original, **params(q, question=question, automatic=True, personal_question=True)))
+    await asyncio.sleep(0)
+    job = q.claim()
+    assert job is not None
+    assert job.query == question
+    assert job.passages == tuple(x.strip() for x in PUBLIC.values())
+    assert q.complete(job.id, [{"index": 0, "score": .1}, {"index": 1, "score": .8}])
+    assert await task == [original[2], private, original[0]]
+    assert not q._public_rank_cache
+    assert await rerank_public_benchmark(
+        original, **params(q, question=question, automatic=True, personal_question=True, founder=False)
+    ) is original
+    assert q.claim() is None
