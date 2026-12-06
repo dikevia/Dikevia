@@ -1,0 +1,638 @@
+{
+  "schema_version": "1.0",
+  "status": "EXPERIMENTAL_REVIEW_REQUIRED",
+  "purpose": "Catalogue de pistes sémantiques FPT : une hypothèse décrit une demande, jamais une règle de droit. Recherche uniquement, non exclusif, aucun droit ni statut déduit. Les pistes de recherche doivent être vérifiées.",
+  "mechanisms": [
+    {
+      "id": "FONCTIONS_INDEMNITES",
+      "topic": "REMUNERATION",
+      "hypothesis": "Je souhaite faire réexaminer mes indemnités parce que les responsabilités ou les missions qui me sont confiées ont changé.",
+      "research_leads": [
+        "IFSE",
+        "fonctions exercées",
+        "sujétions",
+        "délibération indemnitaire"
+      ]
+    },
+    {
+      "id": "PRIME_ENGAGEMENT",
+      "topic": "REMUNERATION",
+      "hypothesis": "Je souhaite comprendre la fixation de ma prime liée à mon engagement professionnel ou à ma manière de servir.",
+      "research_leads": [
+        "CIA",
+        "entretien professionnel",
+        "critères locaux"
+      ]
+    },
+    {
+      "id": "NBI",
+      "topic": "REMUNERATION",
+      "hypothesis": "Je souhaite savoir si les fonctions que j'exerce donnent droit à des points d'indice supplémentaires.",
+      "research_leads": [
+        "nouvelle bonification indiciaire",
+        "fonctions éligibles"
+      ]
+    },
+    {
+      "id": "TRAITEMENT_GRADE",
+      "topic": "REMUNERATION",
+      "hypothesis": "Je souhaite faire corriger mon traitement qui ne correspond pas à mon grade ou à mon échelon.",
+      "research_leads": [
+        "traitement indiciaire",
+        "classement",
+        "régularisation"
+      ]
+    },
+    {
+      "id": "PRIME_SUPPRESSION",
+      "topic": "REMUNERATION",
+      "hypothesis": "Mon employeur diminue ou supprime une indemnité que je percevais et je veux comprendre cette décision.",
+      "research_leads": [
+        "régime indemnitaire",
+        "modification",
+        "décision locale"
+      ]
+    },
+    {
+      "id": "CREANCE_PRESCRIPTION",
+      "topic": "REMUNERATION",
+      "hypothesis": "Je souhaite connaître le délai pour réclamer des sommes que l'administration me doit.",
+      "research_leads": [
+        "prescription quadriennale",
+        "interruption",
+        "créance"
+      ]
+    },
+    {
+      "id": "HEURES_PAYEES",
+      "topic": "WORKING_TIME",
+      "hypothesis": "Je souhaite obtenir le paiement des heures travaillées au-delà de mes horaires à la demande du service.",
+      "research_leads": [
+        "IHTS",
+        "dépassement du cycle",
+        "preuve"
+      ]
+    },
+    {
+      "id": "HEURES_REPOS",
+      "topic": "WORKING_TIME",
+      "hypothesis": "Je souhaite récupérer les heures supplémentaires effectuées sous forme de repos.",
+      "research_leads": [
+        "repos compensateur",
+        "heures supplémentaires"
+      ]
+    },
+    {
+      "id": "HEURES_PREUVE",
+      "topic": "WORKING_TIME",
+      "hypothesis": "Je souhaite établir la réalité des heures effectuées et de la demande de mon supérieur.",
+      "research_leads": [
+        "preuve",
+        "relevés horaires",
+        "autorisation"
+      ]
+    },
+    {
+      "id": "TEMPS_NON_COMPLET",
+      "topic": "WORKING_TIME",
+      "hypothesis": "Mon emploi est créé pour une durée inférieure au temps complet et je demande les règles applicables.",
+      "research_leads": [
+        "emploi à temps non complet",
+        "heures complémentaires"
+      ]
+    },
+    {
+      "id": "TEMPS_PARTIEL",
+      "topic": "WORKING_TIME",
+      "hypothesis": "Je souhaite réduire temporairement ma durée de travail ou modifier ma quotité sur mon emploi.",
+      "research_leads": [
+        "temps partiel sur autorisation ou de droit"
+      ]
+    },
+    {
+      "id": "CYCLE_ANNUALISATION",
+      "topic": "WORKING_TIME",
+      "hypothesis": "Je souhaite connaître les règles de répartition de mon temps de travail et de calcul du solde sur le cycle.",
+      "research_leads": [
+        "cycles",
+        "annualisation",
+        "décompte"
+      ]
+    },
+    {
+      "id": "ASTREINTE",
+      "topic": "WORKING_TIME",
+      "hypothesis": "Je dois rester disponible en dehors du service pour intervenir si nécessaire et je demande la compensation.",
+      "research_leads": [
+        "astreinte",
+        "intervention",
+        "indemnisation"
+      ]
+    },
+    {
+      "id": "HORAIRES_ATYPIQUES",
+      "topic": "WORKING_TIME",
+      "hypothesis": "Je souhaite connaître les conditions de compensation du travail de nuit, du dimanche ou d'un jour férié.",
+      "research_leads": [
+        "travail de nuit",
+        "dimanche",
+        "jours fériés"
+      ]
+    },
+    {
+      "id": "REPOS_GARANTIES",
+      "topic": "WORKING_TIME",
+      "hypothesis": "Je souhaite vérifier que mes horaires respectent les limites de durée de travail, les pauses et les repos obligatoires.",
+      "research_leads": [
+        "garanties minimales",
+        "repos quotidien",
+        "durée maximale"
+      ]
+    },
+    {
+      "id": "CONGES_REFUS",
+      "topic": "LEAVE",
+      "hypothesis": "Je souhaite contester le refus ou l'imposition de dates de congés annuels par mon employeur.",
+      "research_leads": [
+        "congés annuels",
+        "nécessités de service",
+        "décision"
+      ]
+    },
+    {
+      "id": "CONGES_REPORT",
+      "topic": "LEAVE",
+      "hypothesis": "Je n'ai pas pu prendre mes congés annuels et je souhaite savoir si je peux les reporter.",
+      "research_leads": [
+        "report de congés",
+        "empêchement",
+        "délais"
+      ]
+    },
+    {
+      "id": "CET",
+      "topic": "LEAVE",
+      "hypothesis": "Je souhaite déposer, utiliser ou faire indemniser des jours de mon compte épargne-temps.",
+      "research_leads": [
+        "compte épargne-temps",
+        "délibération"
+      ]
+    },
+    {
+      "id": "ASA_FAMILLE",
+      "topic": "LEAVE",
+      "hypothesis": "Je demande une autorisation d'absence liée à un événement familial ou personnel.",
+      "research_leads": [
+        "autorisations spéciales d'absence",
+        "conditions"
+      ]
+    },
+    {
+      "id": "PARENTALITE",
+      "topic": "LEAVE",
+      "hypothesis": "Je souhaite connaître les congés et absences liés à la naissance, l'adoption ou la parentalité.",
+      "research_leads": [
+        "maternité",
+        "paternité",
+        "congé parental"
+      ]
+    },
+    {
+      "id": "MALADIE_REMUNERATION",
+      "topic": "SICK_LEAVE_AND_SERVICE_INJURY",
+      "hypothesis": "Je suis moi-même en congé de maladie et je souhaite connaître le maintien de mon traitement et de mes primes.",
+      "research_leads": [
+        "congé de maladie",
+        "rémunération",
+        "carence"
+      ]
+    },
+    {
+      "id": "MALADIE_LONGUE",
+      "topic": "SICK_LEAVE_AND_SERVICE_INJURY",
+      "hypothesis": "Je souhaite connaître les conditions et conséquences d'un congé de longue maladie ou de longue durée.",
+      "research_leads": [
+        "CLM",
+        "CLD",
+        "conseil médical"
+      ]
+    },
+    {
+      "id": "ACCIDENT_SERVICE",
+      "topic": "SICK_LEAVE_AND_SERVICE_INJURY",
+      "hypothesis": "Je me suis blessé en raison du service ou pendant un trajet et je souhaite faire reconnaître cet accident.",
+      "research_leads": [
+        "imputabilité",
+        "accident de service",
+        "CITIS"
+      ]
+    },
+    {
+      "id": "MALADIE_PROFESSIONNELLE",
+      "topic": "SICK_LEAVE_AND_SERVICE_INJURY",
+      "hypothesis": "Je souhaite faire reconnaître le lien de ma maladie avec mon activité professionnelle.",
+      "research_leads": [
+        "maladie professionnelle",
+        "imputabilité",
+        "CITIS"
+      ]
+    },
+    {
+      "id": "TEMPS_THERAPEUTIQUE",
+      "topic": "SICK_LEAVE_AND_SERVICE_INJURY",
+      "hypothesis": "Je souhaite reprendre ou poursuivre mon activité avec une durée réduite pour raison de santé.",
+      "research_leads": [
+        "temps partiel thérapeutique",
+        "conditions"
+      ]
+    },
+    {
+      "id": "CONSEIL_MEDICAL",
+      "topic": "SICK_LEAVE_AND_SERVICE_INJURY",
+      "hypothesis": "Je souhaite comprendre ou contester un avis médical rendu sur ma situation administrative.",
+      "research_leads": [
+        "conseil médical",
+        "avis",
+        "contestation"
+      ]
+    },
+    {
+      "id": "INAPTITUDE_RECLASSEMENT",
+      "topic": "SICK_LEAVE_AND_SERVICE_INJURY",
+      "hypothesis": "Je ne peux plus exercer mes fonctions pour raison de santé et je souhaite connaître les possibilités de reclassement.",
+      "research_leads": [
+        "inaptitude",
+        "reclassement",
+        "période de préparation"
+      ]
+    },
+    {
+      "id": "NOMINATION_RETRAIT",
+      "topic": "CAREER_AND_PROMOTION",
+      "hypothesis": "Une décision individuelle de nomination a déjà été prise et je souhaite contester sa remise en cause.",
+      "research_leads": [
+        "retrait",
+        "abrogation",
+        "arrêté de nomination",
+        "recours"
+      ]
+    },
+    {
+      "id": "PROMOTION_PROPOSITION",
+      "topic": "CAREER_AND_PROMOTION",
+      "hypothesis": "Je souhaite obtenir une promotion ou comprendre la portée d'une proposition qui n'a pas encore donné lieu à une nomination.",
+      "research_leads": [
+        "avancement de grade",
+        "tableau",
+        "nomination"
+      ]
+    },
+    {
+      "id": "PROMOTION_INTERNE",
+      "topic": "CAREER_AND_PROMOTION",
+      "hypothesis": "Je souhaite accéder à un autre cadre d'emplois par promotion interne.",
+      "research_leads": [
+        "promotion interne",
+        "liste d'aptitude",
+        "conditions"
+      ]
+    },
+    {
+      "id": "ECHELON",
+      "topic": "CAREER_AND_PROMOTION",
+      "hypothesis": "Je souhaite vérifier la date de mon avancement d'échelon ou la reprise de mon ancienneté.",
+      "research_leads": [
+        "avancement d'échelon",
+        "classement"
+      ]
+    },
+    {
+      "id": "EVALUATION",
+      "topic": "CAREER_AND_PROMOTION",
+      "hypothesis": "Je souhaite comprendre ou contester mon compte rendu d'entretien professionnel.",
+      "research_leads": [
+        "entretien professionnel",
+        "recours",
+        "révision"
+      ]
+    },
+    {
+      "id": "MOBILITE",
+      "topic": "CAREER_AND_PROMOTION",
+      "hypothesis": "Je souhaite changer de poste, de service ou de collectivité, ou contester un changement qui m'est imposé.",
+      "research_leads": [
+        "mutation",
+        "mobilité",
+        "affectation"
+      ]
+    },
+    {
+      "id": "DETACHEMENT",
+      "topic": "CAREER_AND_PROMOTION",
+      "hypothesis": "Je souhaite exercer dans une autre administration tout en conservant un lien avec mon cadre d'emplois.",
+      "research_leads": [
+        "détachement",
+        "intégration",
+        "réintégration"
+      ]
+    },
+    {
+      "id": "DOSSIER_DISCIPLINAIRE",
+      "topic": "DISCIPLINE",
+      "hypothesis": "Une sanction est envisagée et je souhaite consulter les pièces ou être assisté avant la décision.",
+      "research_leads": [
+        "communication du dossier",
+        "assistance",
+        "procédure"
+      ]
+    },
+    {
+      "id": "SANCTION_RECOURS",
+      "topic": "DISCIPLINE",
+      "hypothesis": "Une sanction disciplinaire a déjà été décidée et je souhaite la contester.",
+      "research_leads": [
+        "sanction",
+        "motivation",
+        "proportionnalité",
+        "recours"
+      ]
+    },
+    {
+      "id": "SUSPENSION",
+      "topic": "DISCIPLINE",
+      "hypothesis": "L'administration m'écarte provisoirement de mes fonctions dans l'attente de l'examen des faits.",
+      "research_leads": [
+        "suspension conservatoire",
+        "durée",
+        "rémunération"
+      ]
+    },
+    {
+      "id": "RAPPEL_ORDRE",
+      "topic": "DISCIPLINE",
+      "hypothesis": "Je souhaite comprendre la portée d'un rappel à l'ordre ou d'une observation de ma hiérarchie.",
+      "research_leads": [
+        "rappel à l'ordre",
+        "qualification disciplinaire"
+      ]
+    },
+    {
+      "id": "RAPPORT_HIERARCHIQUE",
+      "topic": "REPORT_HIERARCHICAL_CONTESTATION",
+      "hypothesis": "Mon supérieur a rédigé un rapport me mettant en cause et je souhaite y répondre ou en contester le contenu.",
+      "research_leads": [
+        "rapport hiérarchique",
+        "accès",
+        "observations"
+      ]
+    },
+    {
+      "id": "NON_RENOUVELLEMENT",
+      "topic": "CONTRACTUAL_EMPLOYMENT",
+      "hypothesis": "Mon contrat arrive à son échéance et l'employeur ne souhaite pas le renouveler.",
+      "research_leads": [
+        "non-renouvellement",
+        "préavis",
+        "garanties"
+      ]
+    },
+    {
+      "id": "RUPTURE_ANTICIPEE",
+      "topic": "CONTRACTUAL_EMPLOYMENT",
+      "hypothesis": "L'employeur souhaite mettre fin à mon contrat avant la date de fin prévue.",
+      "research_leads": [
+        "licenciement",
+        "procédure",
+        "indemnité"
+      ]
+    },
+    {
+      "id": "CONTRAT_CDI",
+      "topic": "CONTRACTUAL_EMPLOYMENT",
+      "hypothesis": "Je souhaite connaître les conditions d'accès à un CDI ou de renouvellement de mes contrats.",
+      "research_leads": [
+        "CDD",
+        "CDI",
+        "durée",
+        "renouvellement"
+      ]
+    },
+    {
+      "id": "ESSAI",
+      "topic": "CONTRACTUAL_EMPLOYMENT",
+      "hypothesis": "Je souhaite comprendre les règles applicables à ma période d'essai et à sa rupture.",
+      "research_leads": [
+        "période d'essai",
+        "procédure"
+      ]
+    },
+    {
+      "id": "INSUFFISANCE_PRO",
+      "topic": "TERMINATION_OF_TITULAR",
+      "hypothesis": "Je suis fonctionnaire et l'administration envisage de mettre fin à mes fonctions pour insuffisance professionnelle.",
+      "research_leads": [
+        "insuffisance professionnelle",
+        "licenciement",
+        "garanties"
+      ]
+    },
+    {
+      "id": "TITULARISATION",
+      "topic": "TERMINATION_OF_TITULAR",
+      "hypothesis": "Je souhaite comprendre ma titularisation, la prolongation de mon stage ou le refus de titularisation.",
+      "research_leads": [
+        "stage",
+        "titularisation",
+        "décision"
+      ]
+    },
+    {
+      "id": "DEMISSION",
+      "topic": "TERMINATION_OF_TITULAR",
+      "hypothesis": "Je souhaite quitter volontairement mon emploi public et connaître les formalités.",
+      "research_leads": [
+        "démission",
+        "cessation de fonctions"
+      ]
+    },
+    {
+      "id": "PROTECTION_FONCTIONNELLE",
+      "topic": "HARASSMENT_AND_PROTECTION",
+      "hypothesis": "Je subis des menaces ou des violences en lien avec mes fonctions et je demande la protection de mon employeur.",
+      "research_leads": [
+        "protection fonctionnelle",
+        "agression",
+        "prise en charge"
+      ]
+    },
+    {
+      "id": "HARCELEMENT",
+      "topic": "HARASSMENT_AND_PROTECTION",
+      "hypothesis": "Je subis des agissements répétés dégradant mes conditions de travail et je souhaite faire reconnaître ou cesser cette situation.",
+      "research_leads": [
+        "harcèlement",
+        "prévention",
+        "signalement"
+      ]
+    },
+    {
+      "id": "DISCRIMINATION",
+      "topic": "HARASSMENT_AND_PROTECTION",
+      "hypothesis": "Je souhaite contester un traitement défavorable que je pense lié à un motif discriminatoire.",
+      "research_leads": [
+        "discrimination",
+        "égalité",
+        "preuve"
+      ]
+    },
+    {
+      "id": "TEMPS_SYNDICAL",
+      "topic": "UNION_RIGHTS",
+      "hypothesis": "Je souhaite connaître les heures ou autorisations dont je dispose pour exercer un mandat syndical.",
+      "research_leads": [
+        "crédit de temps syndical",
+        "décharge",
+        "ASA"
+      ]
+    },
+    {
+      "id": "INFORMATION_SYNDICALE",
+      "topic": "UNION_RIGHTS",
+      "hypothesis": "Je souhaite organiser ou participer à une réunion d'information syndicale.",
+      "research_leads": [
+        "réunion syndicale",
+        "accès",
+        "autorisation"
+      ]
+    },
+    {
+      "id": "MOYENS_SYNDICAUX",
+      "topic": "UNION_RIGHTS",
+      "hypothesis": "Je souhaite connaître les moyens matériels ou locaux que l'employeur doit mettre à disposition du syndicat.",
+      "research_leads": [
+        "locaux",
+        "moyens syndicaux"
+      ]
+    },
+    {
+      "id": "CST_DOCUMENTS",
+      "topic": "UNION_RIGHTS",
+      "hypothesis": "En tant que représentant du personnel je souhaite recevoir les documents nécessaires avant une réunion du CST.",
+      "research_leads": [
+        "CST",
+        "ordre du jour",
+        "documents",
+        "délais"
+      ]
+    },
+    {
+      "id": "CST_CONSULTATION",
+      "topic": "UNION_RIGHTS",
+      "hypothesis": "Je souhaite savoir si un projet de réorganisation doit être soumis au CST avant décision.",
+      "research_leads": [
+        "CST",
+        "consultation",
+        "organisation du service"
+      ]
+    },
+    {
+      "id": "FS_ENQUETE",
+      "topic": "UNION_RIGHTS",
+      "hypothesis": "Je souhaite connaître les pouvoirs d'enquête et d'inspection de la formation spécialisée en santé et sécurité.",
+      "research_leads": [
+        "formation spécialisée",
+        "enquête",
+        "visite"
+      ]
+    },
+    {
+      "id": "CAP_CCP",
+      "topic": "UNION_RIGHTS",
+      "hypothesis": "Je souhaite savoir quelle instance paritaire doit être consultée au sujet d'une décision individuelle.",
+      "research_leads": [
+        "CAP",
+        "CCP",
+        "compétence",
+        "consultation"
+      ]
+    },
+    {
+      "id": "PREVENTION_RISQUES",
+      "topic": "STAFFING_AND_WORK_CONDITIONS",
+      "hypothesis": "Je souhaite signaler les risques liés à la surcharge, au sous-effectif ou aux conditions de travail.",
+      "research_leads": [
+        "prévention",
+        "DUERP",
+        "risques psychosociaux"
+      ]
+    },
+    {
+      "id": "DROIT_RETRAIT",
+      "topic": "STAFFING_AND_WORK_CONDITIONS",
+      "hypothesis": "Je pense être exposé à un danger grave et imminent et je souhaite connaître mes possibilités de retrait.",
+      "research_leads": [
+        "danger grave et imminent",
+        "alerte",
+        "droit de retrait"
+      ]
+    },
+    {
+      "id": "MEDECINE_PREVENTIVE",
+      "topic": "STAFFING_AND_WORK_CONDITIONS",
+      "hypothesis": "Je souhaite obtenir une visite ou des préconisations de la médecine préventive.",
+      "research_leads": [
+        "médecine préventive",
+        "surveillance",
+        "préconisations"
+      ]
+    },
+    {
+      "id": "HANDICAP_POSTE",
+      "topic": "DISABILITY_WORKPLACE_ADJUSTMENT",
+      "hypothesis": "Je souhaite obtenir une adaptation de mon poste ou de mes conditions de travail en raison d'un handicap.",
+      "research_leads": [
+        "aménagement raisonnable",
+        "maintien dans emploi"
+      ]
+    },
+    {
+      "id": "TELETRAVAIL",
+      "topic": "TELEWORK",
+      "hypothesis": "Je souhaite exercer une partie de mon activité à distance ou contester un refus de télétravail.",
+      "research_leads": [
+        "télétravail",
+        "autorisation",
+        "organisation"
+      ]
+    },
+    {
+      "id": "FORMATION",
+      "topic": "PROFESSIONAL_TRAINING",
+      "hypothesis": "Je souhaite suivre une formation professionnelle ou utiliser mon CPF.",
+      "research_leads": [
+        "formation",
+        "CPF",
+        "autorisation"
+      ]
+    },
+    {
+      "id": "RETRAITE",
+      "topic": "RETIREMENT",
+      "hypothesis": "Je souhaite connaître mes conditions de départ en retraite ou de liquidation de pension.",
+      "research_leads": [
+        "retraite",
+        "pension",
+        "droits"
+      ]
+    },
+    {
+      "id": "DISPONIBILITE",
+      "topic": "AVAILABILITY",
+      "hypothesis": "Je souhaite interrompre temporairement mon activité par une disponibilité ou réintégrer mon administration.",
+      "research_leads": [
+        "disponibilité",
+        "réintégration"
+      ]
+    }
+  ]
+}
