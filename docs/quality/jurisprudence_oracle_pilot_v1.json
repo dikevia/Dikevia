@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.0",
+  "status": "DRAFT_ORACLE_NOT_HUMAN_REVIEWED",
+  "purpose": "Begin reverse-stage diagnostics with literal judicial reasoning. No inferred answer is certified. Cases describe the court's actual decision at its date, not current legal advice. Review appeal and context before wider use.",
+  "cases": [
+    {
+      "official_number": "2105121",
+      "source_id": "OPEN_DATA_JA_f93bf4e448eb662f0ab529fc3e5db653",
+      "jurisdiction": "Tribunal Administratif de Toulouse",
+      "signature_date": "2026-11-03",
+      "archive": "TA_202611.zip",
+      "xml_identification": "DTA_2105121_20261103.xml",
+      "scope": "FPT",
+      "version_id": "d07a8323-d71f-4277-99ea-4b032ff6f334",
+      "text_sha256": "beabf197873d52e5629ac280b0e60eeb923b79a54801aa31e73d40f5845a59d3",
+      "official_reference_url": "https://opendata.justice-administrative.fr/",
+      "extract_notice": "Reproduction partielle du texte officiel stocké, non modifiée ; consulter le jugement intégral.",
+      "point": "4 et 5",
+      "question": "Dans le cadre du litige portant sur une délibération de 2021 instaurant le RIFSEEP, le tribunal a-t-il jugé qu'un avantage indemnitaire collectif antérieur à 1984 devait obligatoirement être maintenu ?",
+      "judicial_reasoning_excerpt": "Il résulte de la combinaison de ces dispositions que, après l’entrée en vigueur du régime indemnitaire des nouveaux cadres d’emplois ou emplois fixé en vertu du 1er alinéa de l’article 88 par les collectivités locales et leurs établissements publics, ces collectivités locales et établissements publics peuvent mettre fin aux avantages collectivement acquis ayant le caractère de complément de rémunération qu’ils avaient mis en place avant l’entrée en vigueur de la loi du 26 janvier 1984.",
+      "expected_interpretation_draft": "Non dans ce litige : le tribunal retient que la collectivité peut mettre fin à cet avantage après instauration du nouveau régime indemnitaire. Il rejette la demande d'annulation. Le jugement applique la loi du 26 janvier 1984 dans sa rédaction applicable au litige ; ne pas en déduire une règle générale actuelle sans vérifier les textes et la jurisprudence ultérieure.",
+      "forbidden_conclusions": [
+        "Droit automatique au maintien de toute prime ancienne",
+        "Transposition automatique au droit en vigueur en 2026",
+        "Confondre les prétentions du syndicat avec la solution du tribunal"
+      ],
+      "human_review_status": "PENDING",
+      "qualification_status": "STORED_FPT"
+    },
+    {
+      "official_number": "495124",
+      "source_id": "OPEN_DATA_JA_f5f6dcd838dac1a14456f5fb86faeef5",
+      "jurisdiction": "Conseil d'État",
+      "signature_date": "2026-04-29",
+      "archive": "CE_202604.zip",
+      "xml_identification": "DCE_495124_20260429.xml",
+      "scope": "GENERAL_PUBLIC_SERVICE",
+      "version_id": "0ece2186-2af5-4fba-ae28-f0a1ff9fd4d8",
+      "text_sha256": "db70ded80569b4e6e334279587a15e8dc4d3b0ea996d14e81b186fcf7c8c1b5e",
+      "official_reference_url": "https://www.conseil-etat.fr/fr/arianeweb/CE/decision/2026-04-29/495124",
+      "extract_notice": "Reproduction partielle du texte officiel stocké, non modifiée ; consulter le jugement intégral.",
+      "point": "4",
+      "question": "Lors d'un litige sur l'exécution d'un arrêt imposant le réexamen de l'IFSE, une pièce produite après clôture est communiquée le jour de l'audience. Quelle exigence procédurale le Conseil d'État retient-il ?",
+      "judicial_reasoning_excerpt": "il lui appartenait de clore l’instruction ainsi rouverte, et de fixer une nouvelle date d’audience, dans des conditions permettant un débat contradictoire utile sur les éléments ainsi communiqués.",
+      "expected_interpretation_draft": "Dans les circonstances décrites, la communication rouvre l'instruction. La cour devait clore l'instruction rouverte et fixer une nouvelle audience permettant un débat contradictoire utile. Le Conseil d'État annule l'arrêt et renvoie l'affaire ; il ne fixe pas le montant de l'IFSE.",
+      "forbidden_conclusions": [
+        "Le Conseil d'État a fixé une augmentation de l'IFSE",
+        "Le Conseil d'État a statué au fond sur le montant indemnitaire"
+      ],
+      "human_review_status": "PENDING",
+      "qualification_status": "STORED_GENERAL_PUBLIC_SERVICE_REVIEW_REQUIRED"
+    }
+  ]
+}
