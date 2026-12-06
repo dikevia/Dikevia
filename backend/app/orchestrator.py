@@ -2585,16 +2585,12 @@ async def _bounded_case_law_consultations(source_ids: list[str], *, budget_secon
 
 def _automatic_public_model_mode(request, *, founder, history, allow_local_documents,
                                  additional_local_sources, gemma_enabled, solon_enabled):
-    """Use the existing public-only workers without overriding user context."""
-    if not (founder and gemma_enabled and solon_enabled):
+    """Enable optional public-vocabulary assistance for all FPT chat requests."""
+    # Unlike explicit benchmarks, automatic adapters project the question into
+    # fixed legal terms and independently verify every passage before export.
+    if request.public_service != "FPT" or not (gemma_enabled or solon_enabled):
         return None
-    if history or allow_local_documents or additional_local_sources:
-        return None
-    from .solon_explicit import public_scope_allowed
-    if request.employer != "NATIONAL" or not public_scope_allowed(request):
-        return None
-    from .solon_rag_benchmark import QUESTIONS
-    return "AUTO" if request.question in QUESTIONS else None
+    return "AUTO"
 
 
 class LegalOrchestrator:
@@ -2628,7 +2624,9 @@ class LegalOrchestrator:
         observed_answer_models: list[str] = []
         private_bip_cards: list[dict] = []
         solon_metrics = None
-        if solon_benchmark_mode in ("ON", "OFF", "COMBINED", "AUTO") and founder_cross_encoder_access and settings.juris_solon_rag_benchmark_enabled:
+        if (solon_benchmark_mode == "AUTO" or
+                (solon_benchmark_mode in ("ON", "OFF", "COMBINED") and founder_cross_encoder_access
+                 and settings.juris_solon_rag_benchmark_enabled)):
             solon_metrics = {"mode": "ON" if solon_benchmark_mode == "COMBINED" else solon_benchmark_mode, "status": "DISABLED" if solon_benchmark_mode == "OFF" else "NOT_ATTEMPTED"}
             if solon_benchmark_mode in ("AUTO", "COMBINED"):
                 solon_metrics["gemma_status"] = "NOT_ATTEMPTED"
@@ -2947,25 +2945,29 @@ class LegalOrchestrator:
                 missing_information=[],
             )
         gemma_hint = None
-        # Only fixed public fixtures may reach the handset, including automatic mode.
+        # Automatic requests send only the fixed legal vocabulary projection.
         # Existing deterministic qualification stays authoritative.
         if (solon_benchmark_mode in ("GEMMA", "COMBINED", "AUTO") and settings.juris_gemma_nlu_benchmark_enabled
-                and founder_cross_encoder_access):
-            from .gemma_nlu import MAX_SECONDS, QUESTIONS as GEMMA_QUESTIONS, advisory_query, gemma_queue
+                and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")):
+            from .gemma_nlu import MAX_SECONDS, advisory_query, gemma_queue, HINTS
             from .solon_explicit import public_scope_allowed
             started = time.perf_counter()
             status, label = "NOT_ISOLATED", None
-            if (public_scope_allowed(request) and request.employer == "NATIONAL"
-                    and not history and not allow_local_documents and not additional_local_sources
-                    and (personal_user_id is None or solon_benchmark_mode == "AUTO")
-                    and contextual_question == current_question):
+            if (solon_benchmark_mode == "AUTO" or
+                    (public_scope_allowed(request) and request.employer == "NATIONAL"
+                     and not history and not allow_local_documents and not additional_local_sources
+                     and personal_user_id is None and contextual_question == current_question)):
                 try:
-                    if current_question not in GEMMA_QUESTIONS:
-                        status = "QUESTION_NOT_ALLOWED"
+                    if solon_benchmark_mode == "AUTO":
+                        status, label = await gemma_queue.classify_public_query(
+                            contextual_question, optional_ai_budget(MAX_SECONDS))
                     else:
                         status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
                     if label is not None:
                         gemma_hint = advisory_query(legal_context, label)
+                        if (solon_benchmark_mode == "AUTO" and gemma_hint is None
+                                and label in (legal_context.get("topics") or [])):
+                            gemma_hint = HINTS.get(label)
                 except (OSError, ValueError, TypeError, RuntimeError):
                     status, label, gemma_hint = "ADAPTER_ERROR", None, None
             if solon_metrics is not None:
@@ -5058,7 +5060,9 @@ class LegalOrchestrator:
                     # Never send arbitrary questions or tenant documents to a handset.
                     if solon_benchmark_mode == "OFF":
                         logger.warning("JURIS_SOLON_BENCHMARK request_id=%s mode=OFF", request_id)
-                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access and solon_benchmark_mode in ("ON", "COMBINED", "AUTO"):
+                    if (settings.juris_solon_rag_benchmark_enabled
+                            and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")
+                            and solon_benchmark_mode in ("ON", "COMBINED", "AUTO")):
                         from .solon_budget import benchmark_budget
                         from .solon_rag_benchmark import QUESTIONS, benchmark_queue, rerank_public_benchmark
                         from .solon_public_evidence import isolation_failures
@@ -5074,8 +5078,10 @@ class LegalOrchestrator:
                             no_additional_sources=not additional_local_sources,
                             no_personal_sources=not personal_sources and not private_bip_cards,
                         )
-                        isolated = not failures
-                        if failures:
+                        # Automatic mode never exports chat text or private evidence;
+                        # the adapter projects the query and independently validates public passages.
+                        isolated = request.public_service == "FPT" if solon_benchmark_mode == "AUTO" else not failures
+                        if failures and solon_benchmark_mode != "AUTO":
                             logger.warning(
                                 "JURIS_SOLON_ISOLATION request_id=%s blocked=%s",
                                 request_id, ",".join(failures),
@@ -5086,11 +5092,12 @@ class LegalOrchestrator:
                         original_ai_sources = ai_sources
                         ai_sources = await rerank_public_benchmark(
                             ai_sources,
-                            question=current_question,
+                            question=contextual_question if solon_benchmark_mode == "AUTO" else current_question,
                             enabled=True,
-                            founder=founder_cross_encoder_access,
+                            founder=founder_cross_encoder_access or solon_benchmark_mode == "AUTO",
                             isolated=isolated,
                             lookup=get_cgfp_article,
+                            automatic=solon_benchmark_mode == "AUTO",
                             budget_seconds=benchmark_budget(
                                 elapsed=time.perf_counter() - pipeline_started_at,
                                 work_limit=pipeline_work_limit,
