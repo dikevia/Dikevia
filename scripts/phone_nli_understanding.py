@@ -8,6 +8,7 @@ import argparse
 import json
 import math
 import statistics
+import shutil
 import time
 from pathlib import Path
 
@@ -178,11 +179,19 @@ def main():
     parser.add_argument("--download", action="store_true", help="Allow the pinned public model download")
     parser.add_argument("--output", type=Path, default=Path("nli_understanding.json"))
     parser.add_argument("--multi", action="store_true", help="Run four-hypothesis diagnostic")
+    parser.add_argument("--model", choices=("minilm", "mdeberta"), default="minilm")
     args = parser.parse_args()
+    global REPO, REVISION
+    if args.model == "mdeberta":
+        REPO = "Xenova/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+        REVISION = "ef4006e4379d06c1d1d78e95315d32cd06785e63"
+        if args.download and shutil.disk_usage(Path.home()).free < 1024**3:
+            raise SystemExit("INSUFFICIENT_DISK_FOR_PILOT")
     before = memory()
     print("MEMORY_BEFORE_KIB", before, flush=True)
     # Conservative pilot guard; this is not a measured model RAM requirement.
-    if before.get("MemAvailable", 0) < 800 * 1024:
+    required_kib = (1024 if args.model == "mdeberta" else 800) * 1024
+    if before.get("MemAvailable", 0) < required_kib:
         raise SystemExit("INSUFFICIENT_AVAILABLE_RAM_FOR_PILOT")
     try:
         import numpy as np
@@ -193,6 +202,8 @@ def main():
         raise SystemExit("MISSING_DEPENDENCY " + str(exc.name)) from None
     paths = {name: hf_hub_download(REPO, name, revision=REVISION, token=False,
                                    local_files_only=not args.download) for name in FILES}
+    if memory().get("MemAvailable", 0) < required_kib:
+        raise SystemExit("INSUFFICIENT_AVAILABLE_RAM_AFTER_DOWNLOAD")
     config = json.loads(Path(paths["config.json"]).read_text())
     labels = {int(k): str(v).lower() for k, v in config["id2label"].items()}
     if set(labels) != {0, 1, 2} or set(labels.values()) != {"entailment", "neutral", "contradiction"}:
@@ -201,10 +212,16 @@ def main():
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
+    if args.model == "mdeberta":
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
     started = time.monotonic()
     session = ort.InferenceSession(paths["onnx/model_quantized.onnx"],
                                    sess_options=options, providers=["CPUExecutionProvider"])
     load_ms = round((time.monotonic() - started)*1000)
+    print("MODEL_READY", args.model, "load_ms", load_ms, "MEMORY_KIB", memory(), flush=True)
+    if memory().get("MemAvailable", 0) < 350 * 1024:
+        raise SystemExit("LOW_MEMORY_STOP_AFTER_LOAD")
     inputs = {item.name for item in session.get_inputs()}
     if not {"input_ids", "attention_mask"} <= inputs or not inputs <= {"input_ids", "attention_mask", "token_type_ids"}:
         raise SystemExit("UNEXPECTED_ONNX_INPUTS")
