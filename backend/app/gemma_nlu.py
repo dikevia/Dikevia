@@ -147,6 +147,7 @@ class GemmaQueue:
         self.last_poll = float("-inf")
         self.last_v2_poll = float("-inf")
         self.last_plan_poll = float("-inf")
+        self.last_personal_poll = float("-inf")
         self._public_cache = OrderedDict()
 
     async def classify(self, question, timeout):
@@ -196,10 +197,18 @@ class GemmaQueue:
                 self._public_cache.popitem(last=False)
         return status, labels or ()
 
+    async def plan_personal_query(self, question, timeout):
+        """Full current-turn question, no cache; only the authenticated personal path calls this."""
+        if not isinstance(question, str) or not 1 <= len(question.strip()) <= 500:
+            return "QUESTION_NOT_ALLOWED", ()
+        status, labels = await self._classify({"question": question, "plan": True}, timeout)
+        return status, labels or ()
+
     async def _classify(self, payload, timeout):
         if not 0 < timeout <= MAX_SECONDS:
             return "NO_BUDGET", None
         last_poll = (
+            self.last_personal_poll if "question" in payload else
             self.last_plan_poll if payload.get("plan") else
             self.last_v2_poll if "terms" in payload else self.last_poll
         )
@@ -221,13 +230,17 @@ class GemmaQueue:
 
     def claim(self, protocol=1, plan=False):
         self.last_poll = time.monotonic()
-        if protocol == 2:
+        if protocol in (2, 3):
             self.last_v2_poll = self.last_poll
             if plan:
                 self.last_plan_poll = self.last_poll
+            if protocol == 3 and plan:
+                self.last_personal_poll = self.last_poll
         if self.job is None or self.leased or self.future.done():
             return None
-        if "terms" in self.job and protocol != 2:
+        if "question" in self.job and protocol != 3:
+            return None
+        if "terms" in self.job and protocol not in (2, 3):
             return None
         if self.job.get("plan") and not plan:
             return None
@@ -265,7 +278,8 @@ def build_gemma_router(token, *, queue=gemma_queue):
     @router.get("/claim")
     async def claim(request: Request, protocol: int = 1, plan: bool = False):
         authorize(request)
-        return {"job": queue.claim(protocol, plan=plan)}
+        result = queue.claim(protocol, plan=plan)
+        return {"job": result}
 
     @router.post("/complete")
     async def complete(request: Request):
