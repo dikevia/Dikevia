@@ -8,13 +8,14 @@ from fastapi import APIRouter, HTTPException, Request
 
 from .solon_queue import SolonQueue, preserve_evidence_order
 from .solon_diagnostics import Reason, emit, gate
+from .solon_fpt50 import FPT50_QUESTIONS
 
 QUESTIONS = (
     "Quels sont les droits en matière de congés annuels ?",
     "Quelles sont les règles du temps partiel dans la fonction publique territoriale ?",
     "Qu'est-ce que la protection fonctionnelle ?",
     "Quelles sont les garanties en matière disciplinaire ?",
-)
+) + FPT50_QUESTIONS
 _PUBLIC_TYPES = {"CGFP_SNAPSHOT", "LEGIFRANCE_API", "LEGIFRANCE_LEGI"}
 
 

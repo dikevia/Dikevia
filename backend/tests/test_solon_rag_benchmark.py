@@ -4,6 +4,7 @@ from fastapi import FastAPI
 import httpx
 import pytest
 
+from app.solon_fpt50 import FPT50_QUESTIONS
 from app.solon_rag_benchmark import BenchmarkQueue, QUESTIONS, build_benchmark_router, rerank_public_benchmark
 
 TOKEN = 'a' * 64
@@ -80,3 +81,34 @@ async def test_timeout_keeps_exact_list():
     q.claim()
     s = sources()
     assert await rerank_public_benchmark(s, **params(q, budget_seconds=.01)) is s
+
+
+def test_scope():
+    assert len(QUESTIONS) == len(set(QUESTIONS)) == 54
+    assert len(FPT50_QUESTIONS) == 50
+    assert QUESTIONS[4:] == FPT50_QUESTIONS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('question', FPT50_QUESTIONS)
+async def test_exact_public_question_roundtrip(question):
+    queue = BenchmarkQueue()
+    queue.claim()
+    original = sources()
+    task = asyncio.create_task(rerank_public_benchmark(original, **params(queue, question=question)))
+    await asyncio.sleep(0)
+    job = queue.claim()
+    assert job is not None
+    assert job.query == question
+    assert queue.complete(job.id, [{'index': 0, 'score': .1}, {'index': 1, 'score': .8}])
+    assert await task == original[::-1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('question', FPT50_QUESTIONS)
+async def test_private_suffix_rejected(question):
+    queue = BenchmarkQueue()
+    queue.claim()
+    original = sources()
+    assert await rerank_public_benchmark(original, **params(queue, question=question + ' Mon dossier privé')) is original
+    assert queue.claim() is None
