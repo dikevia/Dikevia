@@ -199,7 +199,7 @@ def payload(question, *, plan=False, personal=False):
     return {
         "messages": [
             {"role": "system", "content": instruction + "; ".join(f"{k}: {v}" for k, v in LABELS.items())},
-            {"role": "user", "content": re.sub(r"\bCST\b", "comité social territorial (CST)", question)},
+            {"role": "user", "content": question if personal else re.sub(r"\bCST\b", "comité social territorial (CST)", question)},
         ],
         "chat_template_kwargs": {"enable_thinking": False},
         "temperature": 0,
