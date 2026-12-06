@@ -1,5 +1,7 @@
 """Founder-only public benchmark adapter; never transmit raw chat or tenant text."""
 import hmac
+import hashlib
+from collections import OrderedDict
 import json
 import re
 import time
@@ -24,6 +26,8 @@ QUESTIONS = (
 # Keep the existing FPT100 order and add only exact, already-public Gemma fixtures.
 QUESTIONS = tuple(dict.fromkeys((*QUESTIONS, *GEMMA_QUESTIONS)))
 _PUBLIC_TYPES = {"CGFP_SNAPSHOT", "LEGIFRANCE_API", "LEGIFRANCE_LEGI"}
+RANK_CACHE_MAX_ENTRIES = 128
+RANK_CACHE_TTL_SECONDS = 900.0
 
 
 class BenchmarkQueue(SolonQueue):
@@ -32,6 +36,24 @@ class BenchmarkQueue(SolonQueue):
     def __init__(self):
         super().__init__()
         self.last_poll = float("-inf")
+        self._public_rank_cache = OrderedDict()
+
+    def cached_rank(self, query, passages):
+        key = hashlib.sha256(json.dumps((query, passages), ensure_ascii=False).encode("utf-8")).digest()
+        cached = self._public_rank_cache.get(key)
+        if cached is not None:
+            expires, ranking = cached
+            if expires > time.monotonic():
+                self._public_rank_cache.move_to_end(key)
+                return key, ranking
+            del self._public_rank_cache[key]
+        return key, None
+
+    def remember_rank(self, key, ranking):
+        self._public_rank_cache[key] = (time.monotonic() + RANK_CACHE_TTL_SECONDS, ranking)
+        self._public_rank_cache.move_to_end(key)
+        while len(self._public_rank_cache) > RANK_CACHE_MAX_ENTRIES:
+            self._public_rank_cache.popitem(last=False)
 
     def claim(self):
         self.last_poll = time.monotonic()
@@ -102,7 +124,7 @@ async def rerank_public_benchmark(sources, *, question, enabled, founder, isolat
     if canonical_question is None:
         report(Reason.QUESTION_NOT_ALLOWED)
         return sources
-    if not queue.online():
+    if not automatic and not queue.online():
         report(Reason.WORKER_OFFLINE)
         return sources
     try:
@@ -117,9 +139,21 @@ async def rerank_public_benchmark(sources, *, question, enabled, founder, isolat
         if len(indices) < 2:
             report(Reason.INSUFFICIENT_CANDIDATES, len(indices))
             return sources
-        ranking = await queue.rank(canonical_question, tuple(passages), budget_seconds)
+        public_passages = tuple(passages)
+        key, ranking = queue.cached_rank(canonical_question, public_passages) if automatic else (None, None)
+        cache_hit = ranking is not None
+        if not cache_hit:
+            if not queue.online():
+                report(Reason.WORKER_OFFLINE, len(indices))
+                return sources
+            ranking = await queue.rank(canonical_question, public_passages, budget_seconds)
         result = preserve_evidence_order(sources, tuple(indices), ranking)
+        if automatic and not cache_hit and result is not sources:
+            queue.remember_rank(key, ranking)
         report(Reason.RANKING_UNAVAILABLE if result is sources else Reason.RANKING_ACCEPTED, len(indices))
+        if diagnostics is not None:
+            diagnostics["cache_hit"] = cache_hit
+            diagnostics["order_changed"] = any(a is not b for a, b in zip(sources, result))
         return result
     except (OSError, ValueError, TypeError, KeyError, RuntimeError):
         report(Reason.ADAPTER_ERROR)
