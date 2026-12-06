@@ -122,7 +122,15 @@ def graph_queries(edges, *, searched=(), limit=2):
             result.append(value)
         return result[:limit]
 
-    return collect("local_query"), collect("code_query"), collect("regulatory_query")
+    # Reserve one exact official ID for the live date-scoped lookup, even
+    # when the local-query slots are filled by more common article numbers.
+    code = collect("code_query")
+    official = next((edge.target for edge in edges
+                     if edge.kind == "OFFICIAL_ARTICLE_ID"
+                     and edge.target.casefold() not in blocked), None)
+    if official and limit:
+        code = [*code[:limit - 1], official]
+    return collect("local_query"), code, collect("regulatory_query")
 
 
 
