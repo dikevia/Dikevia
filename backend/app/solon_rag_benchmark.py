@@ -13,6 +13,7 @@ from .gemma_nlu import QUESTIONS as GEMMA_QUESTIONS
 from .solon_budget import EXPLICIT_SOLON_MAX_SECONDS
 from .legal_corpus import is_verified_stored_normative_version
 from .solon_public_evidence import stored_public_passage
+from .public_model_query import project_query
 
 QUESTIONS = (
     "Quels sont les droits en matière de congés annuels ?",
@@ -82,7 +83,7 @@ def _canonical_passage(source, lookup):
 
 
 async def rerank_public_benchmark(sources, *, question, enabled, founder, isolated, lookup,
-                                  budget_seconds, queue=benchmark_queue, diagnostics=None):
+                                  budget_seconds, queue=benchmark_queue, diagnostics=None, automatic=False):
     started = time.monotonic()
     def report(reason, candidates=0):
         elapsed_ms = round((time.monotonic() - started) * 1000)
@@ -95,8 +96,9 @@ async def rerank_public_benchmark(sources, *, question, enabled, founder, isolat
     if reason is not None:
         report(reason)
         return sources
-    # Use the constant, not the incoming string, and never accept free-form text.
-    canonical_question = next((q for q in QUESTIONS if question == q), None)
+    # Automatic requests transmit only fixed legal vocabulary, never raw chat.
+    # Explicit benchmarks retain their exact public fixture protocol.
+    canonical_question = project_query(question) if automatic else next((q for q in QUESTIONS if question == q), None)
     if canonical_question is None:
         report(Reason.QUESTION_NOT_ALLOWED)
         return sources
