@@ -10,11 +10,154 @@ from urllib.request import HTTPRedirectHandler, Request, ProxyHandler, build_ope
 
 URL = "http://127.0.0.1:8766/v1/chat/completions"
 REMOTE = "https://dikevia-vector-beta-staging.onrender.com/api/v1/internal/gemma-nlu"
+PUBLIC_TERMS = (
+    "temps de travail",
+    "temps partiel",
+    "temps partiel therapeutique",
+    "temps non complet",
+    "heures supplementaires",
+    "heures sup",
+    "ihts",
+    "astreinte",
+    "annualisation",
+    "repos compensateur",
+    "travail de nuit",
+    "travail le dimanche",
+    "sanction",
+    "discipline",
+    "conseil de discipline",
+    "avertissement",
+    "blame",
+    "revocation",
+    "exclusion temporaire",
+    "dossier individuel",
+    "rapport hierarchique",
+    "insuffisance professionnelle",
+    "radiation des cadres",
+    "licenciement",
+    "fin de contrat",
+    "renouvellement",
+    "non renouvellement",
+    "recrutement",
+    "periode d essai",
+    "titularisation",
+    "stagiaire",
+    "fonctionnaire",
+    "contractuel",
+    "cdd",
+    "cdi",
+    "syndicat",
+    "droit syndical",
+    "cst",
+    "cap",
+    "ccp",
+    "formation specialisee",
+    "credit d heures",
+    "decharge syndicale",
+    "autorisation speciale d absence",
+    "asa",
+    "greve",
+    "droit de retrait",
+    "charge de travail",
+    "sous effectif",
+    "risques professionnels",
+    "risques psychosociaux",
+    "sante et securite",
+    "accident de service",
+    "maladie professionnelle",
+    "citis",
+    "conge maladie",
+    "clm",
+    "cld",
+    "cmo",
+    "inaptitude",
+    "reclassement",
+    "handicap",
+    "rqth",
+    "amenagement du poste",
+    "medecine preventive",
+    "harcelement",
+    "agression",
+    "protection fonctionnelle",
+    "discrimination",
+    "remuneration",
+    "traitement indiciaire",
+    "regime indemnitaire",
+    "rifseep",
+    "ifse",
+    "nbi",
+    "qpv",
+    "prime",
+    "indemnite",
+    "conges annuels",
+    "conge annuel",
+    "conge parental",
+    "conge maternite",
+    "conge paternite",
+    "compte epargne temps",
+    "cet",
+    "retraite",
+    "pension",
+    "teletravail",
+    "formation professionnelle",
+    "cpf",
+    "avancement",
+    "promotion interne",
+    "entretien professionnel",
+    "mobilite",
+    "mutation",
+    "detachement",
+    "disponibilite",
+    "demission",
+    "droit a la formation",
+    "deontologie",
+    "cumul d activites",
+    "obligation de reserve",
+    "secret professionnel",
+    "lanceur d alerte",
+    "recours",
+    "contestation",
+    "delai",
+    "prescription",
+    "preuve",
+    "demande",
+    "refus",
+    "eligibilite",
+    "calcul",
+    "motivation",
+    "procedure",
+    "jurisprudence",
+    "competence",
+    "egalite",
+    "conditions",
+    "obligation",
+)
+PUBLIC_PREFIX = "fonction publique territoriale"
+
+
+def public_query_from_terms(terms):
+    if (not isinstance(terms, (list, tuple)) or len(terms) > 16
+            or any(type(term) is not str or term not in PUBLIC_TERMS for term in terms)
+            or len(set(terms)) != len(terms)):
+        raise ValueError("Invalid public legal vocabulary")
+    return " ; ".join((PUBLIC_PREFIX, *terms))[:500]
+
+
 LABELS = {
     "WORKING_TIME": "heures supplémentaires, temps de travail, temps partiel",
     "DISCIPLINE": "sanctions, procédure disciplinaire",
     "UNION_RIGHTS": "droits syndicaux, comité social territorial (CST), formation spécialisée",
     "HARASSMENT_AND_PROTECTION": "protection fonctionnelle, harcèlement",
+    "REMUNERATION": "rémunération, régime indemnitaire, traitement, NBI, IFSE",
+    "LEAVE": "congés, absences, compte épargne temps",
+    "CAREER": "carrière, avancement, mobilité, promotion, mutation",
+    "EMPLOYMENT": "recrutement, contrat, licenciement, titularisation",
+    "HEALTH_AND_SAFETY": "santé, sécurité, accident, maladie, reclassement",
+    "RETIREMENT": "retraite, pension",
+    "TRAINING": "formation professionnelle, CPF",
+    "TELEWORK": "télétravail",
+    "ETHICS": "déontologie, obligations, cumul activités",
+    "RECOURSE": "recours administratif, contentieux, délais",
     "UNCLASSIFIED": "autre sujet ou incertitude",
 }
 CASES = (
@@ -33,7 +176,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 def payload(question):
     if question not in {q for q, _ in CASES}:
-        raise ValueError("Public fixtures only")
+        parts = question.split(" ; ")
+        if not parts or parts[0] != PUBLIC_PREFIX or public_query_from_terms(parts[1:]) != question:
+            raise ValueError("Public legal vocabulary only")
     return {
         "messages": [
             {"role": "system", "content": "Classification en droit de la fonction publique territoriale française. Choisis uniquement un code de la liste, sans explication ni conseil : " + "; ".join(f"{k}: {v}" for k, v in LABELS.items())},
@@ -83,7 +228,8 @@ def remote_call(token, endpoint, data=None, timeout=3):
     if endpoint not in ("claim", "complete"):
         raise ValueError("Invalid endpoint")
     raw = json.dumps(data).encode() if data is not None else None
-    req = Request(REMOTE + "/" + endpoint, data=raw, headers={
+    suffix = "?protocol=2" if endpoint == "claim" else ""
+    req = Request(REMOTE + "/" + endpoint + suffix, data=raw, headers={
         "Authorization": "Bearer " + token, "Content-Type": "application/json",
     })
     with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=timeout) as response:
@@ -94,10 +240,12 @@ def remote_call(token, endpoint, data=None, timeout=3):
 
 
 def question_for_job(job):
-    if not isinstance(job, dict) or set(job) != {"id", "case"}:
+    if not isinstance(job, dict) or set(job) not in ({"id", "case"}, {"id", "terms"}):
         raise ValueError("Invalid job")
     if not isinstance(job["id"], str) or not re.fullmatch(r"[a-f0-9]{32}", job["id"]):
         raise ValueError("Invalid job ID")
+    if "terms" in job:
+        return public_query_from_terms(job["terms"])
     if type(job["case"]) is not int or not 0 <= job["case"] < len(CASES):
         raise ValueError("Invalid case")
     return CASES[job["case"]][0]
