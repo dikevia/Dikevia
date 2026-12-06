@@ -174,3 +174,60 @@ def second_hop_queries(sources, attempted_queries, *, searched=()):
     resolved = linked_reference_sources(sources, attempted_queries)
     return graph_queries(build_reference_graph(resolved),
                          searched=(*searched, *attempted_queries), limit=1)
+
+
+
+def version_citation_keys(source):
+    """Prepare persistent CITES targets for an approved, hash-bound corpus version.
+
+    This pure function performs no database writes. The ingestion job must use
+    the origin version UUID and hash, not the current document's identity.
+    """
+    import hashlib
+
+    if not isinstance(source, dict):
+        return ()
+    metadata = source.get("raw_metadata")
+    metadata = metadata if isinstance(metadata, dict) else {}
+    payload = source.get("raw_payload")
+    payload = payload if isinstance(payload, dict) else {}
+    if any(item.get("private_test_only") not in (None, False, "false")
+           for item in (source, metadata, payload)):
+        return ()
+    if source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}:
+        return ()
+    if source.get("source_full_text_ingestion_allowed") is not True:
+        return ()
+    registry_status = source.get("source_registry_status")
+    if registry_status != "VERIFIED" and not (
+        registry_status == "CONDITIONAL"
+        and source.get("source_type") == "INSTITUTIONAL_GUIDANCE"
+        and metadata.get("source_registry_status") in {"REUSE_APPROVED", "APPROVED"}
+        and metadata.get("reuse_status") in {"REUSE_APPROVED", "APPROVED"}
+    ):
+        return ()
+    if source.get("source_type") == "INSTITUTIONAL_GUIDANCE" and (
+        metadata.get("source_registry_status") not in {"REUSE_APPROVED", "APPROVED"}
+        or metadata.get("reuse_status") not in {"REUSE_APPROVED", "APPROVED"}
+    ):
+        return ()
+    full = source.get("full_text")
+    digest = str(source.get("text_sha256") or "").strip()
+    origin = source.get("source_id")
+    if not isinstance(full, str) or not full.strip() or not isinstance(origin, str) or not origin:
+        return ()
+    if not re.fullmatch(r"[a-f0-9]{64}", digest) or hashlib.sha256(full.encode("utf-8")).hexdigest() != digest:
+        return ()
+    # Bound one ingestion unit; overlap keeps citations spanning chunk cuts.
+    # No prose, titles or private facts are persisted in the target key.
+    result = []
+    seen = set()
+    for start in range(0, min(len(full), 200000), 2250):
+        for edge in _extract(origin, full[start:start + 2500]):
+            key = (edge.kind, edge.target)
+            if key not in seen:
+                seen.add(key)
+                result.append(key)
+                if len(result) >= 128:
+                    return tuple(result)
+    return tuple(result)
