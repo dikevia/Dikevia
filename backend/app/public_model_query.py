@@ -140,17 +140,65 @@ def public_query_from_terms(terms):
     return result
 
 
+# Common spoken French, acronyms and paraphrases are normalized to known
+# public concepts. No user-provided token is copied into the worker payload.
+_PUBLIC_ALIASES = {
+    "accident du travail": "accident de service",
+    "accident de travail": "accident de service",
+    "arret maladie": "conge maladie",
+    "arret de travail": "conge maladie",
+    "mi temps therapeutique": "temps partiel therapeutique",
+    "temps partiel therapeutique tpt": "temps partiel therapeutique",
+    "tpt": "temps partiel therapeutique",
+    "heures supp": "heures supplementaires",
+    "heures sup payees": "heures supplementaires",
+    "demi traitement": "traitement indiciaire",
+    "mise en dispo": "disponibilite",
+    "rapport de mon chef": "rapport hierarchique",
+    "rapport de mon superieur": "rapport hierarchique",
+    "entretien annuel": "entretien professionnel",
+    "fin de cdd": "fin de contrat",
+    "contrat non renouvele": "non renouvellement",
+    "virer": "licenciement",
+    "licencie": "licenciement",
+    "tele travailler": "teletravail",
+    "comite social territorial": "cst",
+    "commission administrative paritaire": "cap",
+    "commission consultative paritaire": "ccp",
+    "chsct": "formation specialisee",
+    "conge de longue maladie": "clm",
+    "conge de longue duree": "cld",
+    "conge de maladie ordinaire": "cmo",
+    "quartier prioritaire": "qpv",
+    "nouvelle bonification indiciaire": "nbi",
+    "temps non complet": "temps non complet",
+}
+
+
+def _term_pattern(term):
+    ending = "s?" if len(term.split()[-1]) >= 5 and not term.endswith(("s", "x", "z")) else ""
+    return re.compile(r"(?<![a-z0-9])" + re.escape(term) + ending + r"(?![a-z0-9])")
+
+
+_PUBLIC_PATTERNS = tuple(
+    (_term_pattern(term), term, len(term)) for term in PUBLIC_TERMS
+) + tuple(
+    (_term_pattern(alias), term, len(alias)) for alias, term in _PUBLIC_ALIASES.items()
+)
+
+
 def project_terms(question):
-    folded = unicodedata.normalize("NFKD", str(question or "").casefold())
+    from .legal_topic_registry import normalize_administrative_acronyms
+    normalized = normalize_administrative_acronyms(str(question or ""))
+    folded = unicodedata.normalize("NFKD", normalized.casefold())
     folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
     folded = re.sub(r"[^a-z0-9]+", " ", folded).strip()
     matched = []
-    for term in PUBLIC_TERMS:
-        ending = "s?" if len(term.split()[-1]) >= 5 and not term.endswith(("s", "x", "z")) else ""
-        match = re.search(r"(?<![a-z0-9])" + re.escape(term) + ending + r"(?![a-z0-9])", folded)
+    for pattern, term, length in _PUBLIC_PATTERNS:
+        match = pattern.search(folded)
         if match:
-            matched.append((match.start(), -len(term), term))
-    return tuple(term for _, _, term in sorted(matched)[:16])
+            matched.append((match.start(), -length, term))
+    return tuple(dict.fromkeys(term for _, _, term in sorted(matched)))[:16]
 
 
 def project_query(question):
