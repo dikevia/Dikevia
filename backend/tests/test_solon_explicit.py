@@ -39,3 +39,49 @@ def test_public_scope():
     dict(facts_end_date="2026-02-01"), dict(situation_ongoing=True)])
 def test_private_or_temporal_context_rejected(overrides):
     assert not public_scope_allowed(payload(**overrides))
+
+
+def automatic_mode(request_overrides=None, **options):
+    from app.gemma_nlu import QUESTIONS
+    from app.orchestrator import _automatic_public_model_mode
+
+    request = payload(**dict(
+        {"question": QUESTIONS[-1], "employer": "NATIONAL"},
+        **(request_overrides or {}),
+    ))
+    defaults = dict(founder=True, history=[], allow_local_documents=False,
+                    additional_local_sources=[], gemma_enabled=True, solon_enabled=True)
+    return _automatic_public_model_mode(request, **dict(defaults, **options))
+
+
+def test_ordinary_public_founder_question_activates_both_workers_without_prefix():
+    assert automatic_mode() == "AUTO"
+
+
+@pytest.mark.parametrize("overrides", [
+    {"question": "Question personnelle non autorisée"},
+    {"employer": "Ville de Saint-Étienne"},
+    {"public_service": "FPE"},
+    {"collectivity_id": "x"},
+    {"conversation_id": "x"},
+    {"local_document_ids": ["x"]},
+    {"confirm_local_document_ai_transfer": True},
+    {"facts_date": "2026-01-01"},
+    {"facts_start_date": "2026-01-01"},
+    {"facts_end_date": "2026-02-01"},
+    {"situation_ongoing": True},
+])
+def test_automatic_workers_never_receive_private_or_out_of_scope_requests(overrides):
+    assert automatic_mode(overrides) is None
+
+
+@pytest.mark.parametrize("options", [
+    {"founder": False},
+    {"history": [{"role": "user", "content": "personal"}]},
+    {"allow_local_documents": True},
+    {"additional_local_sources": [{"text": "private"}]},
+    {"gemma_enabled": False},
+    {"solon_enabled": False},
+])
+def test_automatic_workers_respect_authorization_context_and_feature_switches(options):
+    assert automatic_mode(**options) is None
