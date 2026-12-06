@@ -1912,6 +1912,18 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
             private_cig_founder_access = await _has_private_cig_founder_access(
                 conn, ctx.user_id, ctx.principal.issuer, ctx.principal.subject,
             )
+            personal_phone_models = False
+            if (settings.juris_personal_phone_models_enabled and private_cig_founder_access
+                    and benchmark_mode is None and payload.public_service == "FPT"
+                    and not payload.local_document_ids and not payload.confirm_local_document_ai_transfer
+                    and len(payload.question) <= 500
+                    and "PIÈCES JOINTES TRANSMISES" not in payload.question.upper()):
+                # A free-email entitlement is insufficient. Automatically disable
+                # this personal path if more than one OIDC-bound founder exists.
+                personal_phone_models = bool(await conn.fetchval(
+                    """SELECT count(DISTINCT user_id)=1 FROM platform_founder_entitlements
+                       WHERE revoked_at IS NULL AND oidc_issuer IS NOT NULL AND oidc_subject IS NOT NULL"""
+                ))
             entitlements = resolve_entitlements(
                 subscription["plan_code"] if subscription else None,
                 subscription["status"] if subscription else None,
@@ -1980,6 +1992,7 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
             personal_user_id=ctx.user_id if benchmark_mode is None else None,
             founder_cross_encoder_access=bool(founder),
             additional_local_sources=explicit_session_sources,
+            **({"personal_phone_models": True} if personal_phone_models else {}),
             **({"solon_benchmark_mode": benchmark_mode} if benchmark_mode else {}),
         )
     except Exception as exc:
