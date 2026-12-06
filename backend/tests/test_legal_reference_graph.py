@@ -51,7 +51,7 @@ def test_duplicates_cycles_and_budget():
         source(passage, source_id="another-public-guide"),
     ])
     assert len(edges) == 3
-    assert graph_queries(edges, searched=["article L612-1"], limit=1)[1] == []
+    assert graph_queries(edges, searched=["article L612-1"], limit=1)[1] == ["LEGIARTI000000000001"]
     many = [source(f"CGFP article L612-{i}", source_id=f"guide-{i}") for i in range(1, 100)]
     assert len(build_reference_graph(many)) == 24
     assert len(graph_queries(build_reference_graph(many), limit=50)[0]) == 3
@@ -103,3 +103,13 @@ def test_second_hop_bounded_and_no_self_cycle():
     assert local == ["Code général de la fonction publique — article L612-2"]
     assert code == ["article L612-2"]
     assert regulatory == []
+
+
+def test_official_id_reserves_one_live_lookup_within_existing_budget():
+    edges = build_reference_graph([source(
+        "CGFP article L612-1. CGFP article L612-2. LEGIARTI000000000001."
+    )])
+    assert graph_queries(edges)[1] == ["article L612-1", "LEGIARTI000000000001"]
+    assert graph_queries(edges, searched=["LEGIARTI000000000001"])[1] == [
+        "article L612-1", "article L612-2"
+    ]
