@@ -30,9 +30,10 @@ MAX_SECONDS = 6.0
 
 def canonical_question(text):
     if text.startswith(COMBINED_PREFIX):
-        if text[len(COMBINED_PREFIX):] != COMBINED_QUESTION:
+        question = text[len(COMBINED_PREFIX):]
+        if question not in QUESTIONS:
             raise ValueError("Question hors benchmark conjoint")
-        return COMBINED_QUESTION
+        return question
     if not text.startswith(PREFIX):
         raise ValueError("Explicit benchmark required")
     return QUESTIONS[QUESTIONS.index(text[len(PREFIX):])]
