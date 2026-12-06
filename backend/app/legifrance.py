@@ -992,9 +992,31 @@ class LegifranceConnector:
             raise LegifranceUnavailable("Toutes les consultations LODA ont échoué.") from consulted[0]
         return [item for item in consulted if isinstance(item, dict)]
 
-    async def search_code_articles(self, query: str, effective_date: date, *, code_name: str | None = None) -> list[dict]:
+    async def search_code_articles(
+        self, query: str, effective_date: date, *, code_name: str | None = None,
+        _expected_article_id: str | None = None,
+    ) -> list[dict]:
         if not query or len(query.strip()) < 2 or len(query) > 500:
             raise ValueError("La recherche Légifrance doit contenir entre 2 et 500 caractères.")
+        # An exact ID is a discovery lead, not a proof of applicability.
+        exact_id = query.strip().upper()
+        if ARTICLE_ID_RE.fullmatch(exact_id):
+            detail = await self._consult_public_document("/consult/getArticle", id=exact_id)
+            for node in self._walk_dicts(detail):
+                if self._first_value(node, ("id", "idarticle", "id_article")) != exact_id:
+                    continue
+                number = self._first_value(node, ("num", "numero", "numArticle"))
+                official_code = self._first_value(node, ("nomCode", "titreCode", "codeName", "nameCode"))
+                if not number or not official_code or len(official_code) > 200:
+                    continue
+                normalized = re.sub(r"[.\s]+", "", number.upper())
+                if not re.fullmatch(r"[LDR]?\d+(?:-\d+)*", normalized):
+                    continue
+                return await self.search_code_articles(
+                    "article " + normalized, effective_date,
+                    code_name=official_code, _expected_article_id=exact_id,
+                )
+            return []
         payload = self._search_payload(query.strip(), effective_date, code_name, precise=True)
         result = await self._request("POST", "/search", json_body=payload)
         article_ids = self._find_article_ids(result)
@@ -1076,12 +1098,12 @@ class LegifranceConnector:
             raw_num = self._first_value(article_metadata, ("num", "numero", "numArticle"))
             article_ref = re.sub(r"[^A-Z0-9-]", "", raw_num.upper()) if raw_num else None
             article_label = re.sub(r"[.\s]+", "", raw_num.upper()) if raw_num else None
-            code_name = self._first_value(
+            returned_code_name = self._first_value(
                 article_metadata, ("nomCode", "titreCode", "codeName", "nameCode")
             )
             logger.warning(
                 "DIKEVIA_DIAGNOSTIC PISTE_GET_ARTICLE_METADATA id=%s num=%s normalized_num=%s code_name=%s",
-                article_id, raw_num, article_ref, code_name,
+                article_id, raw_num, article_ref, returned_code_name,
             )
             # The search result already supplied this exact LEGIARTI id.
             # If getArticle omits num, retain the id-bound result but mark its
@@ -1121,7 +1143,7 @@ class LegifranceConnector:
             return {
                 "source_type": "LEGIFRANCE_API", "source_id": article_id, "article": article_label,
                 "article_id": article_id, "source_version_id": article_id,
-                "title": f"{code_name or settings.legifrance_code_name} — {article_label or article_id}",
+                "title": f"{returned_code_name or code_name or settings.legifrance_code_name} — {article_label or article_id}",
                 "text": text[:20000],
                 "excerpt": self._relevant_excerpt(text, query.strip(), max_chars=1800),
                 "analysis_excerpt": self._relevant_excerpt(text, query.strip(), max_chars=8000),
@@ -1146,6 +1168,8 @@ class LegifranceConnector:
                 "source_url": "https://www.legifrance.gouv.fr/",
             }
 
+        if _expected_article_id is not None:
+            article_ids = [item for item in article_ids if item == _expected_article_id]
         get_article_calls = len(article_ids)
         consulted = await asyncio.gather(
             *(consult_one_article(article_id) for article_id in article_ids),
