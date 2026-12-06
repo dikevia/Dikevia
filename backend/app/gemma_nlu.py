@@ -1,4 +1,4 @@
-"""Bounded public-only Gemma routing experiment; never carries personal text."""
+"""Bounded Gemma routing; personal text only on explicitly authorized founder path."""
 import asyncio
 import hmac
 import json
@@ -9,7 +9,7 @@ from collections import OrderedDict
 
 from .public_model_query import project_terms, public_query_from_terms
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
 QUESTIONS = (
     "Mon employeur refuse de payer mes heures supplémentaires.",
@@ -276,10 +276,10 @@ def build_gemma_router(token, *, queue=gemma_queue):
             raise HTTPException(401, "Unauthorized")
 
     @router.get("/claim")
-    async def claim(request: Request, protocol: int = 1, plan: bool = False):
+    async def claim(request: Request, response: Response, protocol: int = 1, plan: bool = False):
         authorize(request)
-        result = queue.claim(protocol, plan=plan)
-        return {"job": result}
+        response.headers["Cache-Control"] = "no-store"
+        return {"job": queue.claim(protocol, plan=plan)}
 
     @router.post("/complete")
     async def complete(request: Request):
