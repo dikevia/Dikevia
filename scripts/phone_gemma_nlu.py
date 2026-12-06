@@ -179,15 +179,19 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def payload(question, *, plan=False):
-    if question not in {q for q, _ in CASES}:
+def payload(question, *, plan=False, personal=False):
+    if personal:
+        if not plan or not isinstance(question, str) or not 1 <= len(question.strip()) <= 500:
+            raise ValueError("Invalid personal question")
+    elif question not in {q for q, _ in CASES}:
         parts = question.split(" ; ")
         if not parts or parts[0] != PUBLIC_PREFIX or public_query_from_terms(parts[1:]) != question:
             raise ValueError("Public legal vocabulary only")
     instruction = (
         "Analyse les axes de recherche en droit de la fonction publique territoriale française. "
         "Choisis de un à trois codes pertinents, dans l'ordre de priorité, séparés par |. "
-        "Ne choisis que les axes explicitement présents. UNCLASSIFIED seul si aucun. "
+        "Identifie la demande réelle et distingue le demandeur, les tiers et les circonstances. "
+        "Ne confonds pas le sujet du contexte avec l’objet de la demande. UNCLASSIFIED seul si aucun. "
         "N'ajoute aucune explication, citation, conseil ni code absent de la liste : "
         if plan else
         "Classification en droit de la fonction publique territoriale française. Choisis uniquement un code de la liste, sans explication ni conseil : "
@@ -227,8 +231,8 @@ def parse_plan(result):
     return labels
 
 
-def classify(question, timeout=20, *, plan=False):
-    req = Request(URL, data=json.dumps(payload(question, plan=plan)).encode(), headers={"Content-Type": "application/json"})
+def classify(question, timeout=20, *, plan=False, personal=False):
+    req = Request(URL, data=json.dumps(payload(question, plan=plan, personal=personal)).encode(), headers={"Content-Type": "application/json"})
     with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=timeout) as response:
         raw = response.read(32769)
     if len(raw) > 32768:
@@ -255,7 +259,7 @@ def remote_call(token, endpoint, data=None, timeout=3):
     if endpoint not in ("claim", "complete"):
         raise ValueError("Invalid endpoint")
     raw = json.dumps(data).encode() if data is not None else None
-    suffix = "?protocol=2&plan=true" if endpoint == "claim" else ""
+    suffix = "?protocol=3&plan=true" if endpoint == "claim" else ""
     req = Request(REMOTE + "/" + endpoint + suffix, data=raw, headers={
         "Authorization": "Bearer " + token, "Content-Type": "application/json",
     })
@@ -267,10 +271,15 @@ def remote_call(token, endpoint, data=None, timeout=3):
 
 
 def question_for_job(job):
-    if not isinstance(job, dict) or set(job) not in ({"id", "case"}, {"id", "terms"}, {"id", "terms", "plan"}):
+    if not isinstance(job, dict) or set(job) not in ({"id", "case"}, {"id", "terms"}, {"id", "terms", "plan"}, {"id", "question", "plan"}):
         raise ValueError("Invalid job")
     if not isinstance(job["id"], str) or not re.fullmatch(r"[a-f0-9]{32}", job["id"]):
         raise ValueError("Invalid job ID")
+    if "question" in job:
+        question = job["question"]
+        if job["plan"] is not True or not isinstance(question, str) or not 1 <= len(question.strip()) <= 500:
+            raise ValueError("Invalid personal question")
+        return question
     if "terms" in job:
         if "plan" in job and job["plan"] is not True:
             raise ValueError("Invalid plan flag")
@@ -321,7 +330,7 @@ def run_worker(seconds):
             break
         started = time.monotonic()
         try:
-            label = classify(question, timeout=min(12, remaining), plan=plan)
+            label = classify(question, timeout=min(12, remaining), plan=plan, personal="question" in job)
         except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
             print("GEMMA_LOCAL_ERROR", type(exc).__name__, flush=True)
             continue
