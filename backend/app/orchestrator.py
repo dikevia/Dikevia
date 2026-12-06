@@ -2219,6 +2219,38 @@ def _uncovered_regulatory_leads(rows: list[list[dict]], leads: list[str], target
     return [lead for lead in leads if lead not in covered]
 
 
+def _uncovered_graph_code_leads(rows: list[list[dict]], leads: list[str], target: str) -> list[str]:
+    """Only suppress exact graph lookups with admissible, date-verified local evidence."""
+    covered = set()
+    for batch in rows:
+        for item in batch:
+            if (
+                not isinstance(item, dict)
+                or _is_private_test_source(item)
+                or not is_verified_stored_normative_version(item)
+                or not isinstance(item.get("excerpt"), str)
+                or not isinstance(item.get("full_text"), str)
+            ):
+                continue
+            excerpt = " ".join(item["excerpt"].split())
+            if len(excerpt) < 20 or excerpt not in " ".join(item["full_text"].split()):
+                continue
+            scope = _classify_permanent_source_scope(item, target)
+            if scope.get("analysis_eligible") is not True or scope.get("claim_eligible") is not True:
+                continue
+            identifier = str(item.get("source_version_id") or "")
+            if re.fullmatch(r"LEGIARTI\d{12}", identifier):
+                covered.add(identifier)
+            title = str(item.get("title") or "")
+            match = re.fullmatch(
+                r"Code général de la fonction publique — article ([LDR]\d{3,4}-\d+(?:-\d+)*[A-Z]?)",
+                title,
+            )
+            if match and item.get("document_kind") == "CODE":
+                covered.add("article " + match.group(1))
+    return [lead for lead in leads if lead not in covered]
+
+
 def _tag_official_versions(items: list[dict], requested_date: date, endpoint: str) -> list[dict]:
     """Give each dated API result a unique citation key while retaining its official ID."""
     tagged = []
@@ -3719,6 +3751,12 @@ class LegalOrchestrator:
                 stored_by_query, research_axes or research_queries, request.public_service,
                 private_cards=private_bip_cards or (),
             )
+            # Skip only redundant graph lookups, not explicit user searches,
+            # historical comparisons or independently planned legal axes.
+            if not stored_search_failed and parsed_date is None and not period_start and not period_end:
+                graph_code = _uncovered_graph_code_leads(
+                    stored_by_query, graph_code, request.public_service,
+                )
             # Precise article edges supplement, never replace, the old discovery leads.
             bip_article_leads = list(dict.fromkeys([*graph_code, *bip_article_leads]))
             bip_regulatory_leads = list(dict.fromkeys([*graph_regulatory, *bip_regulatory_leads]))
