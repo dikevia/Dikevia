@@ -165,3 +165,29 @@ async def test_public_label_cache_reuses_only_validated_projection_and_expires()
     for key, (_, label) in list(q._public_cache.items()):
         q._public_cache[key] = (float("-inf"), label)
     assert await q.classify_public_query("Bob demande une NBI", 0.5) == ("WORKER_OFFLINE", None)
+
+
+@pytest.mark.parametrize("question,label,topic,expected,excluded", [
+    ("Comment demander un temps partiel ?", "WORKING_TIME", "WORKING_TIME", "temps partiel", "heures supplementaires"),
+    ("Je veux une promotion interne", "CAREER", "CAREER_AND_PROMOTION", "promotion interne", "mutation"),
+    ("Mon accident du travail n'est pas reconnu", "HEALTH_AND_SAFETY", "SICK_LEAVE_AND_SERVICE_INJURY", "accident de service", "conge maladie"),
+    ("Comment contester un refus de NBI QPV ?", "REMUNERATION", "REMUNERATION", "nbi", "ifse"),
+    ("Quel recours contre une sanction ?", "RECOURSE", "DISCIPLINE", "recours", "prescription"),
+])
+def test_automatic_advice_is_specific_to_question(question, label, topic, expected, excluded):
+    from app.gemma_nlu import automatic_advisory_query
+
+    hint = automatic_advisory_query({"topic": topic, "topics": [topic]}, label, question)
+    assert hint is not None
+    assert expected in hint and excluded not in hint
+
+
+def test_automatic_advice_never_invents_or_overrides_legal_topic():
+    from app.gemma_nlu import automatic_advisory_query
+
+    assert automatic_advisory_query({"topic": "LEAVE"}, "WORKING_TIME", "conges annuels") is None
+    assert automatic_advisory_query({"topic": "UNCLASSIFIED"}, "REMUNERATION", "Alice Exemple") is None
+    assert automatic_advisory_query({"topic": "REMUNERATION", "explicit_self_versant_mismatch": "FPH"},
+                                    "REMUNERATION", "NBI") is None
+    hint = automatic_advisory_query({"topic": "UNCLASSIFIED"}, "DISCIPLINE", "Alice Exemple dossier 123456 : sanction")
+    assert hint and "sanction" in hint and "Alice" not in hint and "123456" not in hint
