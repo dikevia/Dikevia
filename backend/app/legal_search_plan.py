@@ -453,6 +453,30 @@ def is_medical_council_appeal_question(question: str) -> bool:
     return "conseil medical" in folded and bool(re.search(r"\b(?:contest\w*|recours|reexamen|appel)\b", folded))
 
 
+def career_decision_dispute_axes(question: str) -> list[str]:
+    """Research a contested individual grade decision, not a presumed entitlement.
+
+    A promotion proposal or a place on a list is not necessarily a signed
+    appointment. Keep the decision type, withdrawal and financial effects
+    distinct. A generic late payment or a request for promotion is not enough.
+    """
+    folded = _fold(str(question or ""))
+    grade = re.search(r"\b(?:avancement de grade|promotion(?: de grade)?|promu(?:e|s|es)?|nomme(?:e|s|es)? (?:au|dans le) grade|changement de grade)\b", folded)
+    act = re.search(r"\b(?:arrete(?:s)?|decision(?:s)? (?:individuelle|de nomination|de promotion)|nomination)\b", folded)
+    dispute = re.search(r"\b(?:avis defavorable|retir\w*|annul\w*|abrog\w*|retrograd\w*|non execut\w*|pas (?:applique|execute|pris en compte)|toujours (?:au|en tant qu|en tant que|dans|l ancien)|rappel a l ordre|refus\w*|contest\w*)\b", folded)
+    if not (grade and act and dispute):
+        return []
+    axes = [
+        "CGFP L522-24 L522-28 fonction publique territoriale avancement de grade tableau avancement arrêté individuel nomination distinction proposition décision effective",
+        "CRPA code relations public administration L242-1 L242-2 L241-2 retrait abrogation décision créatrice de droits délai quatre mois exceptions fraude Conseil Etat Ternon 197018 recours notification",
+    ]
+    if re.search(r"\b(?:paie|pay\w*|salaire|traitement|remuner\w*|indice|bulletin\w*|rappel de traitement)\b", folded):
+        axes.append("CGFP L712-1 L712-2 grade échelon traitement exécution arrêté reconstitution carrière rappel rémunération loi 68-1250 articles 1 et 2 prescription quadriennale")
+    if re.search(r"\b(?:rappel a l ordre|disciplin\w*|sanction\w*|retrograd\w*|avertissement|blame)\b", folded):
+        axes.append("CGFP L533-1 L532-4 fonctionnaire territorial rappel à l'ordre sanction disciplinaire rétrogradation procédure distinction avis et décision")
+    return axes
+
+
 def _focused_procedure_axes(question: str) -> list[tuple[str, ...]]:
     result = []
     if is_annual_leave_report_question(question):
@@ -489,8 +513,11 @@ def build_official_search_query(question: str, max_length: int = 500) -> str:
     if _ARTICLE_REFERENCE.search(current_turn) and _DIRECT_ARTICLE_LOOKUP.search(current_turn_folded):
         return original[:max_length]
 
+    career_dispute = career_decision_dispute_axes(original)
     focused = _focused_procedure_axes(original)
-    if focused:
+    if career_dispute:
+        expansion = career_dispute[0]
+    elif focused:
         expansion = focused[0][0]
     elif is_working_time_balance_question(original):
         expansion = (
@@ -951,6 +978,12 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
     if _ARTICLE_REFERENCE.search(current_turn) and _DIRECT_ARTICLE_LOOKUP.search(_fold(current_turn)):
         return queries
     folded = _fold(original)
+    career_dispute = career_decision_dispute_axes(original)
+    if career_dispute:
+        # Keep each legally distinct axis ahead of generic payment searches.
+        # The existing five-query orchestrator cap accommodates the original
+        # wording plus all four possible leads.
+        return list(dict.fromkeys([primary, *career_dispute]))[:max(1, min(max_queries, 5))]
     focused = _focused_procedure_axes(original)
     matched_axes = list(focused)
     contract_triggers, contract_axes = next(
@@ -1166,6 +1199,9 @@ def build_official_research_axes(question: str) -> list[str]:
         and _DIRECT_ARTICLE_LOOKUP.search(_fold(current_turn))
     ):
         return []
+    career_dispute = career_decision_dispute_axes(original)
+    if career_dispute:
+        return career_dispute
     folded = _fold(original)
     # An invitation to bring a union representative to an unspecified
     # hierarchical summons is not enough to classify the procedure. The
