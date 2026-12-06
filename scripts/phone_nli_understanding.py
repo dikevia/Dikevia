@@ -180,7 +180,16 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("nli_understanding.json"))
     parser.add_argument("--multi", action="store_true", help="Run four-hypothesis diagnostic")
     parser.add_argument("--model", choices=("minilm", "mdeberta"), default="minilm")
+    parser.add_argument("--catalog", type=Path, help="Run the full semantic catalogue experiment")
+    parser.add_argument("--dataset", type=Path, help="Repository FPT100 evaluation dataset")
+    parser.add_argument("--limit", type=int, default=10, help="Catalogue cases to attempt (1-100)")
+    parser.add_argument("--compare-projection", action="store_true", help="Compare the existing public-vocabulary projection")
     args = parser.parse_args()
+    if args.catalog:
+        if not args.dataset or args.multi or not 1 <= args.limit <= 100:
+            parser.error("--catalog requires --dataset, --limit 1-100, and no --multi")
+    elif args.dataset or args.compare_projection:
+        parser.error("--dataset and --compare-projection require --catalog")
     global REPO, REVISION
     if args.model == "mdeberta":
         REPO = "Xenova/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
@@ -238,6 +247,26 @@ def main():
         weights = np.exp(logits - max(logits))
         probabilities = weights / weights.sum()
         return {labels[i]: float(probabilities[i]) for i in labels}
+    if args.catalog:
+        from phone_intent_catalog import load_catalog, load_cases, evaluate_catalog
+        project = None
+        if args.compare_projection:
+            # Load the exact public projection from the same pinned revision,
+            # copied to an isolated local namespace for this experiment.
+            from catalog_projection.app.public_model_query import project_query
+            project = project_query
+        report = evaluate_catalog(
+            load_cases(args.dataset)[:args.limit], load_catalog(args.catalog),
+            score, project=project, memory=memory, output=args.output,
+        )
+        report.update(model=REPO + "@" + REVISION, load_ms=load_ms,
+                      memory_before_kib=before, memory_after_kib=memory())
+        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("CATALOG_COMPLETED", report["completed"], "/", report["planned_cases"],
+              "MEDIAN_MS", report["median_full_ms"], flush=True)
+        print("HUMAN_REVIEW_REQUIRED", flush=True)
+        print("REPORT_WRITTEN", args.output.name, flush=True)
+        return
     if args.multi:
         report = evaluate_multi(score)
         report.update(load_ms=load_ms, memory_before_kib=before, memory_after_kib=memory())
