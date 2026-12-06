@@ -57,3 +57,9 @@ Audit des conversations accessibles, des 15 exports originaux de la bibliothèqu
 - Toutes les grandes briques existent : NLU, contexte, recherche hybride, validation, restitution documentaire, NLG, chronométrage. Ne pas les reconstruire. Le cas des aspects demandés limités à la première ligne est une piste de test NLU, pas un défaut d'impact prouvé.
 - Priorité : recette appairée post-actualisation, puis isoler les options déjà activées, cibler les causes démontrées. Aucun nouveau développement transversal sans diagnostic. Maintenir corpus sans extension générale. Seuil utilisateur 80% objectif intermédiaire, seuil de livraison existant plus strict dans fpt_benchmark.py (93% exactitude, 95% pertinence, 98% appui, revue humaine).
 - Aucun fichier de benchmark, contenu privé, identifiant de requête individuel ou secret publié dans le dépôt. Aucun changement de code applicatif, de base, de déploiement ou de forfait lors de cet audit.
+
+## Décision de développement — abandon des deux pilotes NLI
+- MiniLMv2-NLI et mDeBERTa : abandonnés sur décision du fondateur. Le script commun `scripts/phone_nli_understanding.py` est retiré de main (`c190546f`). Ne pas réintroduire ces modèles sans nouvelle décision.
+- Conserver MiniLM multilingue d'embedding, Gemma et Solon dans leurs fonctions existantes. Le catalogue FPT expérimental et son évaluateur indépendant d'un modèle sont conservés, sans pilote NLI exécutable ni intégration en production.
+- Les modèles téléchargés sur le téléphone ne sont pas supprimés par cette modification GitHub. Les commits historiques restent conservés.
+- Correctif de lint E731 dans le benchmark Solon (`16621dea`) ; nouvelle CI à vérifier. Aucun déploiement nécessaire pour ce nettoyage.
