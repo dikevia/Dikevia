@@ -46,6 +46,7 @@ from .legal_search_plan import (
     is_annual_leave_report_question,
     is_medical_council_appeal_question,
     is_working_time_balance_question,
+    career_decision_dispute_axes,
     select_required_research_axes,
     merge_ai_and_fallback_research_queries,
     unique_research_queries,
@@ -1046,6 +1047,14 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     if str(public_service or "").upper() != "FPT":
         return []
     folded = _fold(str(question or ""))
+    career_dispute = career_decision_dispute_axes(question)
+    if career_dispute:
+        leads = ["article L522-28", "article L522-24"]
+        if any("L712-2" in axis for axis in career_dispute):
+            leads.append("article L712-2")
+        if any("L533-1" in axis for axis in career_dispute):
+            leads.append("article L533-1")
+        return leads
     if settings.juris_article_links_enabled and re.search(
         r"\b(?:retrograd\w*|sanction disciplinaire|conseil de discipline)\b", folded,
     ):
@@ -2986,7 +2995,9 @@ class LegalOrchestrator:
                     try:
                         if solon_benchmark_mode == "AUTO":
                             status, labels = await gemma_queue.plan_public_query(
-                                contextual_question, optional_ai_budget(MAX_SECONDS))
+                                contextual_question, optional_ai_budget(
+                                    min(MAX_SECONDS, 3.0) if career_decision_dispute_axes(contextual_question)
+                                    else MAX_SECONDS))
                             label = "|".join(labels) if labels else None
                             gemma_hint = automatic_advisory_queries(
                                 legal_context, labels, contextual_question)
@@ -3050,6 +3061,12 @@ class LegalOrchestrator:
             current_question, public_service=request.public_service,
             question_intent=question_intent, followup=is_followup,
         ) if settings.juris_legal_graph_enabled else ()
+        career_dispute = (
+            career_decision_dispute_axes(contextual_question) if request.public_service == "FPT" else []
+        )
+        if career_dispute:
+            # Preserve the specific multi-axis plan even if a generic framework matches.
+            coverage_aspects = ()
         if coverage_aspects:
             # A whole-question match establishes one broad framework, not three
             # independent mandatory questions. In particular, legacy part-time
@@ -3112,6 +3129,11 @@ class LegalOrchestrator:
         ):
             research_plan = None
             needs_clarification = False
+        if needs_clarification and career_dispute:
+            # A missing document prevents an individual conclusion, not research
+            # into the conditional statutory framework.
+            research_plan = None
+            needs_clarification = False
         if needs_clarification:
             clarification = research_plan.clarification_needed
             logger.info("Clarification juridique demandée avant recherche documentaire (request_id=%s).", request_id)
@@ -3153,6 +3175,10 @@ class LegalOrchestrator:
             legal_context["axes_recherche_documentaire"] = research_axes
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
+        if career_dispute:
+            # Never let a model paraphrase displace a recognized substantive
+            # axis; retain at most one independent semantic lead.
+            research_queries = unique_research_queries([*career_dispute, *research_queries, *fallback_queries])[:5]
         if coverage_aspects:
             # Keep the user's actual question first, not an AI reformulation
             # that could reintroduce a different legal mechanism.
