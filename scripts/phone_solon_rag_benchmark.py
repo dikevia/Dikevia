@@ -44,7 +44,7 @@ def work(remote, local, seconds, *, request=call, clock=time.monotonic, sleep=ti
         try:
             result = request(LOCAL, local, data={
                 'query': job['query'], 'passages': job['passages'],
-            }, timeout=min(7, deadline - clock()))
+            }, timeout=min(16, deadline - clock()))
         except (OSError, URLError) as exc:
             if not transient(exc):
                 raise
