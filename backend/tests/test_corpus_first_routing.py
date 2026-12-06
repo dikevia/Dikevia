@@ -122,3 +122,35 @@ def test_regulatory_leads_require_matching_admissible_local_instrument(monkeypat
     for patch in ({"private_test_only": True}, {"temporal_status": "TEMPORAL_SCOPE_INCOMPLETE"},
                   {"source_key": "DILA_LEGI_OPEN_DATA"}, {"excerpt": "Different legal content."}):
         assert orchestrator._uncovered_regulatory_leads([[{**source, **patch}]], leads, "FPT") == leads
+
+
+def test_graph_code_leads_require_exact_verified_local_article(monkeypatch):
+    monkeypatch.setattr(orchestrator, "_classify_permanent_source_scope",
+                        lambda *args: {"analysis_eligible": True, "claim_eligible": True})
+    identifier = "LEGIARTI000000000001"
+    source = {
+        "source_id": identifier, "source_version_id": identifier,
+        "source_type": "LEGIFRANCE_LEGI", "source_key": "LEGIFRANCE_PISTE",
+        "source_registry_status": "VERIFIED", "source_full_text_ingestion_allowed": True,
+        "document_kind": "CODE", "official_source": True,
+        "title": "Code général de la fonction publique — article L612-1",
+        "version_status": "IN_FORCE", "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
+        "content_kind": "FULL_TEXT", "excerpt": "Passage officiel exact de cet article.",
+        "full_text": "Passage officiel exact de cet article.",
+        "citation_integrity": {
+            "valid": True, "text_hash_verified": True,
+            "verification_scope": "SOURCE_ID_AND_STORED_VERSION",
+        },
+    }
+    leads = [identifier, "article L612-1", "article L612-2", "LEGIARTI000000000002"]
+    assert orchestrator._uncovered_graph_code_leads([[source]], leads, "FPT") == leads[2:]
+    for patch in (
+        {"private_test_only": True},
+        {"temporal_status": "TEMPORAL_SCOPE_INCOMPLETE"},
+        {"excerpt": "Un autre passage non présent dans le texte."},
+        {"citation_integrity": {"valid": True, "text_hash_verified": False}},
+        {"source_type": "CGFP_SNAPSHOT"},
+    ):
+        assert orchestrator._uncovered_graph_code_leads([[{**source, **patch}]], leads, "FPT") == leads
+    foreign = {**source, "title": "Code du travail — article L612-1"}
+    assert orchestrator._uncovered_graph_code_leads([[foreign]], leads, "FPT") == leads[1:]
