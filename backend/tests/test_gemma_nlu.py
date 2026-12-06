@@ -107,3 +107,36 @@ def test_combined_question_is_shared_and_budget_is_bounded():
     assert benchmark_request_deadline(base=65, mode="COMBINED", founder=False, enabled=True) == 65
     assert benchmark_work_limit(base=56, deadline=deadline, eligible=True, online=True,
                                 cap=EXPLICIT_SOLON_MAX_SECONDS) == 76
+
+
+@pytest.mark.asyncio
+async def test_dynamic_worker_protocol_projects_unknown_questions_without_raw_text():
+    from app.public_model_query import PUBLIC_TERMS, project_query, project_terms
+    from phone_gemma_nlu import PUBLIC_TERMS as PHONE_TERMS
+
+    assert PUBLIC_TERMS == PHONE_TERMS
+    question = "Mme Alice Exemple, dossier 998877, demande une NBI QPV et un recours."
+    projected = project_query(question)
+    assert "nbi" in projected and "qpv" in projected and "recours" in projected
+    assert "Alice" not in projected and "998877" not in projected
+    assert all(term in PUBLIC_TERMS for term in project_terms(question))
+    q = GemmaQueue()
+    q.claim()  # legacy worker cannot receive a dynamic job
+    assert await q.classify_public_query(question, 0.1) == ("WORKER_OFFLINE", None)
+    q.claim(protocol=2)
+    task = asyncio.create_task(q.classify_public_query(question, 0.5))
+    await asyncio.sleep(0)
+    assert q.claim() is None
+    job = q.claim(protocol=2)
+    assert set(job) == {"id", "terms"}
+    assert question_for_job(job) == projected
+    assert payload(projected)["messages"][1]["content"] == projected
+    assert q.complete(job["id"], "REMUNERATION")
+    assert await task == ("CLASSIFIED", "REMUNERATION")
+
+
+def test_dynamic_worker_rejects_raw_or_noncanonical_terms():
+    with pytest.raises(ValueError):
+        question_for_job({"id": "a" * 32, "terms": ["Alice Exemple"]})
+    with pytest.raises(ValueError):
+        payload("fonction publique territoriale ; texte privé")
