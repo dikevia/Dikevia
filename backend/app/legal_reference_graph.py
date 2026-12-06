@@ -224,6 +224,45 @@ def second_hop_queries(sources, attempted_queries, *, searched=()):
 
 
 
+def cgfp_snapshot_citation_keys(source):
+    """Return bounded internal discovery keys for the exact trusted snapshot."""
+    import hashlib
+
+    if not isinstance(source, dict) or source.get("source_type") != "CGFP_SNAPSHOT":
+        return ()
+    metadata = source.get("raw_metadata")
+    payload = source.get("raw_payload")
+    if not isinstance(metadata, dict) or not isinstance(payload, dict):
+        return ()
+    if any(item.get("private_test_only") not in (None, False, "false")
+           for item in (source, metadata, payload)):
+        return ()
+    snapshot = "4752c5a89453b53784bd074d427dfca9253b161369eb960f0082757dbd12d113"
+    if (source.get("source_key") != "CGFP_SNAPSHOT"
+            or metadata.get("snapshot_sha256") != snapshot
+            or payload.get("snapshot_sha256") != snapshot
+            or metadata.get("article") != payload.get("article")
+            or metadata.get("owner_trust_status") != "TRUSTED_BY_PROJECT_OWNER"):
+        return ()
+    full = source.get("full_text")
+    origin = source.get("source_id")
+    digest = str(source.get("text_sha256") or "").strip()
+    if not isinstance(full, str) or not full or not isinstance(origin, str) or not origin:
+        return ()
+    if hashlib.sha256(full.encode("utf-8")).hexdigest() != digest:
+        return ()
+    seen = set()
+    result = []
+    for edge in _snapshot_internal_edges(source, origin, full[:200000]):
+        key = (edge.kind, edge.target)
+        if key not in seen:
+            seen.add(key)
+            result.append(key)
+            if len(result) >= 128:
+                break
+    return tuple(result)
+
+
 def version_citation_keys(source):
     """Prepare persistent CITES targets for an approved, hash-bound corpus version.
 
