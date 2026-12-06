@@ -191,3 +191,66 @@ def test_automatic_advice_never_invents_or_overrides_legal_topic():
                                     "REMUNERATION", "NBI") is None
     hint = automatic_advisory_query({"topic": "UNCLASSIFIED"}, "DISCIPLINE", "Alice Exemple dossier 123456 : sanction")
     assert hint and "sanction" in hint and "Alice" not in hint and "123456" not in hint
+
+
+@pytest.mark.asyncio
+async def test_multi_theme_planning_roundtrip_and_legacy_worker_isolation():
+    from app.gemma_nlu import automatic_advisory_queries
+    from phone_gemma_nlu import parse_plan
+
+    queue = GemmaQueue()
+    app = FastAPI()
+    app.include_router(build_gemma_router(TOKEN, queue=queue))
+    question = "Alice Exemple dossier 123456 : accident du travail, refus de protection fonctionnelle, recours"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get(BASE + "/claim?protocol=2&plan=true", headers=AUTH)).json() == {"job": None}
+        task = asyncio.create_task(queue.plan_public_query(question, 0.5))
+        await asyncio.sleep(0)
+        assert queue.claim(protocol=2) is None
+        job = (await client.get(BASE + "/claim?protocol=2&plan=true", headers=AUTH)).json()["job"]
+        assert set(job) == {"id", "terms", "plan"}
+        projected = question_for_job(job)
+        assert "Alice" not in projected and "123456" not in projected
+        assert payload(projected, plan=True)["max_tokens"] == 64
+        labels = parse_plan({"choices": [{"finish_reason": "stop", "message": {
+            "content": "HEALTH_AND_SAFETY|HARASSMENT_AND_PROTECTION|RECOURSE"}}]})
+        assert (await client.post(BASE + "/complete", headers=AUTH,
+                                  json={"id": job["id"], "labels": labels})).status_code == 200
+        assert await task == ("PLANNED", tuple(labels))
+        assert await queue.plan_public_query(question, 0.5) == ("PLAN_CACHE_HIT", tuple(labels))
+    hints = automatic_advisory_queries({"topic": "UNCLASSIFIED"}, labels, question)
+    assert len(hints) == 3
+    assert "accident de service" in hints[0]
+    assert "protection fonctionnelle" in hints[1]
+    assert "recours" in hints[2]
+
+
+@pytest.mark.asyncio
+async def test_plan_falls_back_to_protocol_two_worker():
+    queue = GemmaQueue()
+    queue.claim(protocol=2)
+    task = asyncio.create_task(queue.plan_public_query("NBI", 0.5))
+    await asyncio.sleep(0)
+    job = queue.claim(protocol=2)
+    assert set(job) == {"id", "terms"}
+    assert queue.complete(job["id"], "REMUNERATION")
+    assert await task == ("CLASSIFIED", ("REMUNERATION",))
+
+
+@pytest.mark.parametrize("labels", [
+    [], ["DISCIPLINE", "DISCIPLINE"], ["UNCLASSIFIED", "DISCIPLINE"],
+    ["DISCIPLINE", "CAREER", "LEAVE", "RECOURSE"], ["UNKNOWN"], ["LEAVE", 123],
+])
+def test_invalid_multi_theme_plan_is_rejected(labels):
+    from app.gemma_nlu import automatic_advisory_queries, valid_plan_labels
+
+    assert not valid_plan_labels(labels)
+    assert automatic_advisory_queries({}, labels, "congés annuels") == ()
+
+
+@pytest.mark.parametrize("raw", ["DISCIPLINE|DISCIPLINE", "UNCLASSIFIED|LEAVE", "UNKNOWN", "LEAVE|CAREER|DISCIPLINE|RECOURSE"])
+def test_worker_rejects_invalid_plan_output(raw):
+    from phone_gemma_nlu import parse_plan
+
+    with pytest.raises(ValueError):
+        parse_plan({"choices": [{"finish_reason": "stop", "message": {"content": raw}}]})
