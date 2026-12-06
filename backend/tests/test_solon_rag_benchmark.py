@@ -176,3 +176,33 @@ async def test_automatic_ranking_accepts_novel_question_and_exports_only_public_
     assert job.passages == tuple(x.strip() for x in PUBLIC.values())
     assert q.complete(job.id, [{"index": 0, "score": .1}, {"index": 1, "score": .8}])
     assert await task == [original[2], private, original[0]]
+
+
+@pytest.mark.asyncio
+async def test_automatic_ranking_cache_reuses_validated_public_passage_hashes():
+    q = BenchmarkQueue()
+    q.claim()
+    original = sources()
+    diagnostics = {}
+    task = asyncio.create_task(rerank_public_benchmark(
+        original, **params(q, question="Alice demande une NBI", automatic=True, diagnostics=diagnostics)))
+    await asyncio.sleep(0)
+    job = q.claim()
+    assert job is not None
+    assert q.complete(job.id, [{"index": 0, "score": .1}, {"index": 1, "score": .8}])
+    assert await task == original[::-1]
+    assert diagnostics["cache_hit"] is False
+    assert diagnostics["order_changed"] is True
+    q.last_poll = float("-inf")
+    assert await rerank_public_benchmark(
+        original, **params(q, question="Bob demande une NBI", automatic=True, diagnostics=diagnostics)
+    ) == original[::-1]
+    assert diagnostics["cache_hit"] is True
+    assert await rerank_public_benchmark(
+        original, **params(q, question="Bob demande des congés annuels", automatic=True)
+    ) is original
+    for key, (_, ranking) in list(q._public_rank_cache.items()):
+        q._public_rank_cache[key] = (float("-inf"), ranking)
+    assert await rerank_public_benchmark(
+        original, **params(q, question="Bob demande une NBI", automatic=True)
+    ) is original
