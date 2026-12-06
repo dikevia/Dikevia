@@ -129,3 +129,26 @@ def test_trusted_snapshot_discovers_internal_references_without_certifying_law()
     assert not build_reference_graph([{**item, "source_key": "OTHER"}])
     assert not build_reference_graph([{**item, "raw_metadata": {"article": "D124-25"}}])
     assert not build_reference_graph([{**item, "private_test_only": True}])
+
+
+def test_persistent_snapshot_keys_bound_to_exact_snapshot_and_text():
+    import hashlib
+    from app.legal_reference_graph import cgfp_snapshot_citation_keys
+
+    text = "Voir l'article D. 124-24 et l'article L. 123-1 du code du travail."
+    meta = {
+        "owner_trust_status": "TRUSTED_BY_PROJECT_OWNER",
+        "article": "D124-25",
+        "snapshot_sha256": "4752c5a89453b53784bd074d427dfca9253b161369eb960f0082757dbd12d113",
+    }
+    item = source(text, source_type="CGFP_SNAPSHOT", source_key="CGFP_SNAPSHOT",
+                  raw_metadata=meta, raw_payload=dict(meta),
+                  text_sha256=hashlib.sha256(text.encode()).hexdigest())
+    assert cgfp_snapshot_citation_keys(item) == (("CGFP_ARTICLE", "D124-24"),)
+    for patch in (
+        {"text_sha256": "a" * 64},
+        {"raw_payload": {**meta, "article": "D124-26"}},
+        {"raw_payload": {**meta, "private_test_only": True}},
+        {"raw_metadata": {**meta, "snapshot_sha256": "b" * 64}},
+    ):
+        assert cgfp_snapshot_citation_keys({**item, **patch}) == ()
