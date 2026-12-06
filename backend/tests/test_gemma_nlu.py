@@ -30,7 +30,7 @@ def test_contract_and_explicit_scope():
 
 
 @pytest.mark.parametrize("job", [{"id": "a" * 32, "case": -1}, {"id": "a" * 32, "case": True},
-                                 {"id": "a" * 32, "case": 4}, {"id": "a" * 32, "case": 0, "query": "private"}])
+                                 {"id": "a" * 32, "case": 5}, {"id": "a" * 32, "case": 0, "query": "private"}])
 def test_worker_rejects_noncanonical_jobs(job):
     with pytest.raises(ValueError):
         question_for_job(job)
@@ -84,3 +84,21 @@ async def test_timeout_and_invalid_result_fall_back():
     job = q.claim()
     assert not q.complete(job["id"], "Invented label")
     assert await task == ("INVALID_RESULT", None)
+
+
+def test_combined_question_is_shared_and_budget_is_bounded():
+    from app.gemma_nlu import COMBINED_QUESTION
+    from app.solon_rag_benchmark import QUESTIONS as SOLON_QUESTIONS
+    from app.solon_budget import benchmark_request_deadline, benchmark_work_limit, EXPLICIT_SOLON_MAX_SECONDS
+
+    assert COMBINED_QUESTION in SOLON_QUESTIONS
+    assert canonical_question("JURIS IA ON: " + COMBINED_QUESTION) == COMBINED_QUESTION
+    with pytest.raises(ValueError):
+        canonical_question("JURIS IA ON: " + COMBINED_QUESTION + " privé")
+    with pytest.raises(ValueError):
+        canonical_question("JURIS IA ON: " + QUESTIONS[0])
+    deadline = benchmark_request_deadline(base=65, mode="COMBINED", founder=True, enabled=True)
+    assert deadline == 70
+    assert benchmark_request_deadline(base=65, mode="COMBINED", founder=False, enabled=True) == 65
+    assert benchmark_work_limit(base=56, deadline=deadline, eligible=True, online=True,
+                                cap=EXPLICIT_SOLON_MAX_SECONDS) == 64

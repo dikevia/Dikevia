@@ -11,7 +11,7 @@ from urllib.request import HTTPRedirectHandler, Request, ProxyHandler, build_ope
 URL = "http://127.0.0.1:8766/v1/chat/completions"
 REMOTE = "https://dikevia-vector-beta-staging.onrender.com/api/v1/internal/gemma-nlu"
 LABELS = {
-    "WORKING_TIME": "heures supplémentaires, temps de travail",
+    "WORKING_TIME": "heures supplémentaires, temps de travail, temps partiel",
     "DISCIPLINE": "sanctions, procédure disciplinaire",
     "UNION_RIGHTS": "droits syndicaux, comité social territorial (CST), formation spécialisée",
     "HARASSMENT_AND_PROTECTION": "protection fonctionnelle, harcèlement",
@@ -22,6 +22,7 @@ CASES = (
     ("On envisage de me sanctionner sans me laisser consulter mon dossier.", "DISCIPLINE"),
     ("Les élus du CST peuvent-ils recevoir les documents avant la réunion ?", "UNION_RIGHTS"),
     ("Un agent demande la protection fonctionnelle après des menaces.", "HARASSMENT_AND_PROTECTION"),
+    ("Quelles sont les règles du temps partiel dans la fonction publique territoriale ?", "WORKING_TIME"),
 )
 
 

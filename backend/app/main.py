@@ -1810,8 +1810,8 @@ async def _has_private_cig_founder_access(conn, user_id, issuer, subject) -> boo
 async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity)):
     benchmark_mode = None
     benchmark_question = payload.question
-    if payload.question.startswith("GEMMA ON: "):
-        from .gemma_nlu import canonical_question
+    if payload.question.startswith(("GEMMA ON: ", "JURIS IA ON: ")):
+        from .gemma_nlu import canonical_question, COMBINED_PREFIX
         from .solon_explicit import public_scope_allowed
         if not settings.juris_gemma_nlu_benchmark_enabled:
             raise HTTPException(403, "Benchmark public Gemma désactivé.")
@@ -1821,7 +1821,10 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
             raise HTTPException(422, "Question hors benchmark public Gemma.") from None
         if not public_scope_allowed(payload):
             raise HTTPException(422, "Le benchmark exige une nouvelle conversation FPT sans documents ni période de faits.")
-        benchmark_mode = "GEMMA"
+        combined = payload.question.startswith(COMBINED_PREFIX)
+        if combined and not settings.juris_solon_rag_benchmark_enabled:
+            raise HTTPException(403, "Benchmark public Solon désactivé.")
+        benchmark_mode = "COMBINED" if combined else "GEMMA"
     elif payload.question.startswith(("SOLON ON: ", "SOLON OFF: ")):
         from .solon_explicit import parse_benchmark, public_scope_allowed
         if not settings.juris_solon_rag_benchmark_enabled:

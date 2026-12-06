@@ -13,8 +13,11 @@ QUESTIONS = (
     "On envisage de me sanctionner sans me laisser consulter mon dossier.",
     "Les élus du CST peuvent-ils recevoir les documents avant la réunion ?",
     "Un agent demande la protection fonctionnelle après des menaces.",
+    "Quelles sont les règles du temps partiel dans la fonction publique territoriale ?",
 )
 PREFIX = "GEMMA ON: "
+COMBINED_PREFIX = "JURIS IA ON: "
+COMBINED_QUESTION = QUESTIONS[-1]
 HINTS = {
     "WORKING_TIME": "fonction publique territoriale durée du travail heures supplémentaires",
     "DISCIPLINE": "fonction publique territoriale procédure disciplinaire garanties agent public",
@@ -26,6 +29,10 @@ MAX_SECONDS = 6.0
 
 
 def canonical_question(text):
+    if text.startswith(COMBINED_PREFIX):
+        if text[len(COMBINED_PREFIX):] != COMBINED_QUESTION:
+            raise ValueError("Question hors benchmark conjoint")
+        return COMBINED_QUESTION
     if not text.startswith(PREFIX):
         raise ValueError("Explicit benchmark required")
     return QUESTIONS[QUESTIONS.index(text[len(PREFIX):])]

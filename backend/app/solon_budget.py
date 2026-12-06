@@ -7,7 +7,7 @@ EXPLICIT_DEADLINE_EXTRA_SECONDS = 5.0
 
 
 def benchmark_request_deadline(*, base, mode, founder, enabled):
-    if enabled and founder and mode in ("ON", "OFF"):
+    if enabled and founder and mode in ("ON", "OFF", "COMBINED"):
         return base + EXPLICIT_DEADLINE_EXTRA_SECONDS
     return base
 

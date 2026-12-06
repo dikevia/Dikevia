@@ -2505,8 +2505,8 @@ class LegalOrchestrator:
         observed_answer_models: list[str] = []
         private_bip_cards: list[dict] = []
         solon_metrics = None
-        if solon_benchmark_mode in ("ON", "OFF") and founder_cross_encoder_access and settings.juris_solon_rag_benchmark_enabled:
-            solon_metrics = {"mode": solon_benchmark_mode, "status": "DISABLED" if solon_benchmark_mode == "OFF" else "NOT_ATTEMPTED"}
+        if solon_benchmark_mode in ("ON", "OFF", "COMBINED") and founder_cross_encoder_access and settings.juris_solon_rag_benchmark_enabled:
+            solon_metrics = {"mode": "ON" if solon_benchmark_mode == "COMBINED" else solon_benchmark_mode, "status": "DISABLED" if solon_benchmark_mode == "OFF" else "NOT_ATTEMPTED"}
 
         def retrieval_mode():
             if "HYBRID" in completed_index_modes:
@@ -2822,7 +2822,7 @@ class LegalOrchestrator:
             )
         gemma_hint = None
         # Public founder experiment only. Existing deterministic qualification stays authoritative.
-        if (solon_benchmark_mode == "GEMMA" and settings.juris_gemma_nlu_benchmark_enabled
+        if (solon_benchmark_mode in ("GEMMA", "COMBINED") and settings.juris_gemma_nlu_benchmark_enabled
                 and founder_cross_encoder_access):
             from .gemma_nlu import MAX_SECONDS, advisory_query, gemma_queue
             from .solon_explicit import public_scope_allowed
@@ -4785,7 +4785,7 @@ class LegalOrchestrator:
                     # Never send arbitrary questions or tenant documents to a handset.
                     if solon_benchmark_mode == "OFF":
                         logger.warning("JURIS_SOLON_BENCHMARK request_id=%s mode=OFF", request_id)
-                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access and solon_benchmark_mode == "ON":
+                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access and solon_benchmark_mode in ("ON", "COMBINED"):
                         from .solon_budget import benchmark_budget, benchmark_work_limit
                         from .solon_rag_benchmark import QUESTIONS, benchmark_queue, rerank_public_benchmark
                         from .solon_public_evidence import isolation_failures
@@ -4810,7 +4810,7 @@ class LegalOrchestrator:
                         # Explicit public A/B tests may use an eight-second ranking cap.
                         # Preserve both AI reserves and the finalization margin.
                         eligible = isolated and current_question in QUESTIONS and len(ai_sources) >= 2
-                        cap = EXPLICIT_SOLON_MAX_SECONDS if solon_benchmark_mode == "ON" else SOLON_MAX_SECONDS
+                        cap = EXPLICIT_SOLON_MAX_SECONDS if solon_benchmark_mode in ("ON", "COMBINED") else SOLON_MAX_SECONDS
                         deadline = benchmark_request_deadline(
                             base=CHAT_REQUEST_DEADLINE_SECONDS, mode=solon_benchmark_mode,
                             founder=founder_cross_encoder_access, enabled=settings.juris_solon_rag_benchmark_enabled,
@@ -4839,8 +4839,9 @@ class LegalOrchestrator:
                             ),
                             diagnostics=solon_metrics,
                         )
-                        logger.info("JURIS_SOLON_BENCHMARK request_id=%s applied=%s",
-                                    request_id, ai_sources is not original_ai_sources)
+                        logger.warning("JURIS_SOLON_RESULT request_id=%s applied=%s status=%s",
+                                       request_id, ai_sources is not original_ai_sources,
+                                       (solon_metrics or {}).get("status", "UNKNOWN"))
                     if ai_sources:
                         _log_documentary_stage(request_id, "generation_selected", ai_sources)
                         ai_stage = "answer_generation"
