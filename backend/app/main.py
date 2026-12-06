@@ -421,6 +421,10 @@ app.include_router(oidc_sessions_router)
 if settings.juris_solon_probe_enabled:
     from .solon_probe import build_solon_probe_router
     app.include_router(build_solon_probe_router(settings.juris_solon_probe_token))
+# Queue transport remains synthetic and separately opt-in.
+if settings.juris_solon_queue_probe_enabled:
+    from .solon_queue_probe import build_queue_probe_router
+    app.include_router(build_queue_probe_router(settings.juris_solon_probe_token))
 
 
 @app.get("/auth-config.js", include_in_schema=False)
