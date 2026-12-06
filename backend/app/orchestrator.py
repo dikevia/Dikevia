@@ -4747,18 +4747,25 @@ class LegalOrchestrator:
                     if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access:
                         from .solon_budget import benchmark_budget, benchmark_work_limit
                         from .solon_rag_benchmark import QUESTIONS, benchmark_queue, rerank_public_benchmark
-                        isolated = (
-                            request.employer == "NATIONAL"
-                            and request.public_service == "FPT"
-                            and not history
-                            and not current_period_provided
-                            and contextual_question == current_question
-                            and not request.collectivity_id
-                            and not request.local_document_ids
-                            and not request.confirm_local_document_ai_transfer
-                            and not additional_local_sources
-                            and not personal_sources
+                        from .solon_public_evidence import isolation_failures
+                        failures = isolation_failures(
+                            national=request.employer == "NATIONAL",
+                            fpt=request.public_service == "FPT",
+                            no_history=not history,
+                            no_facts_period=not current_period_provided,
+                            same_question=contextual_question == current_question,
+                            no_collectivity=not request.collectivity_id,
+                            no_document_ids=not request.local_document_ids,
+                            no_transfer=not request.confirm_local_document_ai_transfer,
+                            no_additional_sources=not additional_local_sources,
+                            no_personal_sources=not personal_sources,
                         )
+                        isolated = not failures
+                        if failures:
+                            logger.warning(
+                                "JURIS_SOLON_ISOLATION request_id=%s blocked=%s",
+                                request_id, ",".join(failures),
+                            )
                         # Use up to three seconds of the outer safety margin only
                         # for an isolated, allowlisted benchmark with a live worker.
                         eligible = isolated and current_question in QUESTIONS and len(ai_sources) >= 2

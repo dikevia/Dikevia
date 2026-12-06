@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException, Request
 from .solon_queue import SolonQueue, preserve_evidence_order
 from .solon_diagnostics import Reason, emit, gate
 from .solon_fpt50 import FPT50_QUESTIONS
+from .legal_corpus import is_verified_stored_normative_version
+from .solon_public_evidence import stored_public_passage
 
 QUESTIONS = (
     "Quels sont les droits en matière de congés annuels ?",
@@ -36,6 +38,9 @@ benchmark_queue = BenchmarkQueue()
 
 
 def _canonical_passage(source, lookup):
+    stored = stored_public_passage(source, is_verified_stored_normative_version)
+    if stored is not None:
+        return stored
     if not isinstance(source, dict) or source.get("source_type") not in _PUBLIC_TYPES:
         return None
     integrity = source.get("citation_integrity")
