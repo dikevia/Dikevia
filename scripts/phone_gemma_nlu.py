@@ -159,13 +159,21 @@ def run_worker(seconds):
     return 0
 
 
+def duration_seconds(value):
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError("Durée entière requise.") from None
+    if not 30 <= seconds <= 14400:
+        raise argparse.ArgumentTypeError("Durée comprise entre 30 et 14400 secondes.")
+    return seconds
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker", action="store_true")
-    parser.add_argument("--seconds", type=int, default=180)
+    parser.add_argument("--seconds", type=duration_seconds, default=180)
     args = parser.parse_args()
-    if not 30 <= args.seconds <= 600:
-        parser.error("Duration must be between 30 and 600 seconds")
     return run_worker(args.seconds) if args.worker else smoke()
 
 
