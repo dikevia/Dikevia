@@ -156,3 +156,23 @@ async def test_reports_actual_ranking_outcome():
     assert diagnostics["status"] == "RANKING_ACCEPTED"
     assert diagnostics["candidates"] == 2
     assert diagnostics["elapsed_ms"] >= 0
+
+
+@pytest.mark.asyncio
+async def test_automatic_ranking_accepts_novel_question_and_exports_only_public_evidence():
+    q = BenchmarkQueue()
+    q.claim()
+    original = sources()
+    private = dict(source_type="LOCAL_DOCUMENT", article="L1", excerpt="Alice Exemple, dossier 998877")
+    original.insert(1, private)
+    question = "Alice Exemple dossier 998877 : recours contre refus de NBI QPV"
+    task = asyncio.create_task(rerank_public_benchmark(
+        original, **params(q, question=question, automatic=True)))
+    await asyncio.sleep(0)
+    job = q.claim()
+    assert job is not None
+    assert "nbi" in job.query and "qpv" in job.query and "recours" in job.query
+    assert "Alice" not in job.query and "998877" not in job.query
+    assert job.passages == tuple(x.strip() for x in PUBLIC.values())
+    assert q.complete(job.id, [{"index": 0, "score": .1}, {"index": 1, "score": .8}])
+    assert await task == [original[2], private, original[0]]
