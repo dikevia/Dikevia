@@ -41,6 +41,7 @@ LABELS = frozenset(HINTS) | {"UNCLASSIFIED"}
 MAX_SECONDS = 15.0
 CACHE_MAX_ENTRIES = 128
 CACHE_TTL_SECONDS = 900.0
+MAX_PLAN_LABELS = 3
 
 
 def canonical_question(text):
@@ -116,6 +117,28 @@ def automatic_advisory_query(context, label, question):
     return public_query_from_terms(selected)
 
 
+def valid_plan_labels(labels):
+    return (
+        isinstance(labels, (list, tuple))
+        and 1 <= len(labels) <= MAX_PLAN_LABELS
+        and all(isinstance(label, str) and label in LABELS for label in labels)
+        and len(set(labels)) == len(labels)
+        and ("UNCLASSIFIED" not in labels or len(labels) == 1)
+    )
+
+
+def automatic_advisory_queries(context, labels, question):
+    """Treat model-selected themes as optional, independently grounded queries."""
+    if not valid_plan_labels(labels):
+        return ()
+    result = []
+    for label in labels:
+        hint = automatic_advisory_query(context, label, question)
+        if hint and hint not in result:
+            result.append(hint)
+    return tuple(result)
+
+
 class GemmaQueue:
     def __init__(self):
         self.job = None
@@ -123,6 +146,7 @@ class GemmaQueue:
         self.leased = False
         self.last_poll = float("-inf")
         self.last_v2_poll = float("-inf")
+        self.last_plan_poll = float("-inf")
         self._public_cache = OrderedDict()
 
     async def classify(self, question, timeout):
@@ -149,10 +173,36 @@ class GemmaQueue:
                 self._public_cache.popitem(last=False)
         return status, label
 
+    async def plan_public_query(self, question, timeout):
+        terms = project_terms(question)
+        public_query_from_terms(terms)
+        # Keep the older dynamic classifier usable until the handset is updated.
+        if time.monotonic() - self.last_plan_poll > 2.5:
+            status, label = await self.classify_public_query(question, timeout)
+            return status, (label,) if label is not None else ()
+        key = ("__plan__", *terms)
+        cached = self._public_cache.get(key)
+        if cached is not None:
+            expires, labels = cached
+            if expires > time.monotonic():
+                self._public_cache.move_to_end(key)
+                return "PLAN_CACHE_HIT", labels
+            del self._public_cache[key]
+        status, labels = await self._classify({"terms": list(terms), "plan": True}, timeout)
+        if status == "PLANNED" and valid_plan_labels(labels):
+            self._public_cache[key] = (time.monotonic() + CACHE_TTL_SECONDS, labels)
+            self._public_cache.move_to_end(key)
+            while len(self._public_cache) > CACHE_MAX_ENTRIES:
+                self._public_cache.popitem(last=False)
+        return status, labels or ()
+
     async def _classify(self, payload, timeout):
         if not 0 < timeout <= MAX_SECONDS:
             return "NO_BUDGET", None
-        last_poll = self.last_v2_poll if "terms" in payload else self.last_poll
+        last_poll = (
+            self.last_plan_poll if payload.get("plan") else
+            self.last_v2_poll if "terms" in payload else self.last_poll
+        )
         if time.monotonic() - last_poll > 2.5:
             return "WORKER_OFFLINE", None
         if self.job is not None:
@@ -162,19 +212,24 @@ class GemmaQueue:
         self.leased = False
         try:
             label = await asyncio.wait_for(self.future, timeout)
-            return ("CLASSIFIED", label) if label else ("INVALID_RESULT", None)
+            success = "PLANNED" if payload.get("plan") else "CLASSIFIED"
+            return (success, label) if label else ("INVALID_RESULT", None)
         except asyncio.TimeoutError:
             return "TIMEOUT", None
         finally:
             self.job, self.future, self.leased = None, None, False
 
-    def claim(self, protocol=1):
+    def claim(self, protocol=1, plan=False):
         self.last_poll = time.monotonic()
         if protocol == 2:
             self.last_v2_poll = self.last_poll
+            if plan:
+                self.last_plan_poll = self.last_poll
         if self.job is None or self.leased or self.future.done():
             return None
         if "terms" in self.job and protocol != 2:
+            return None
+        if self.job.get("plan") and not plan:
             return None
         self.leased = True
         return dict(self.job)
@@ -182,7 +237,12 @@ class GemmaQueue:
     def complete(self, job_id, label):
         if self.job is None or not self.leased or self.future.done() or self.job["id"] != job_id:
             return False
-        if not isinstance(label, str) or label not in LABELS:
+        if self.job.get("plan"):
+            if not valid_plan_labels(label):
+                self.future.set_result(None)
+                return False
+            label = tuple(label)
+        elif not isinstance(label, str) or label not in LABELS:
             self.future.set_result(None)
             return False
         self.future.set_result(label)
@@ -203,9 +263,9 @@ def build_gemma_router(token, *, queue=gemma_queue):
             raise HTTPException(401, "Unauthorized")
 
     @router.get("/claim")
-    async def claim(request: Request, protocol: int = 1):
+    async def claim(request: Request, protocol: int = 1, plan: bool = False):
         authorize(request)
-        return {"job": queue.claim(protocol)}
+        return {"job": queue.claim(protocol, plan=plan)}
 
     @router.post("/complete")
     async def complete(request: Request):
@@ -217,13 +277,13 @@ def build_gemma_router(token, *, queue=gemma_queue):
             raw.extend(part)
         try:
             data = json.loads(raw)
-            if not isinstance(data, dict) or set(data) != {"id", "label"}:
+            if not isinstance(data, dict) or set(data) not in ({"id", "label"}, {"id", "labels"}):
                 raise ValueError()
             if not isinstance(data["id"], str) or not re.fullmatch(r"[a-f0-9]{32}", data["id"]):
                 raise ValueError()
         except (ValueError, TypeError, UnicodeError):
             raise HTTPException(400, "Invalid result") from None
-        if not queue.complete(data["id"], data["label"]):
+        if not queue.complete(data["id"], data.get("labels", data.get("label"))):
             raise HTTPException(409, "No valid active job")
         return {"accepted": True}
 
