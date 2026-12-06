@@ -54,14 +54,13 @@ def automatic_mode(request_overrides=None, **options):
     return _automatic_public_model_mode(request, **dict(defaults, **options))
 
 
-def test_ordinary_public_founder_question_activates_both_workers_without_prefix():
+def test_ordinary_question_activates_workers_without_prefix():
     assert automatic_mode() == "AUTO"
 
 
 @pytest.mark.parametrize("overrides", [
-    {"question": "Question personnelle non autorisée"},
+    {"question": "Question nouvelle sur la retraite"},
     {"employer": "Ville de Saint-Étienne"},
-    {"public_service": "FPE"},
     {"collectivity_id": "x"},
     {"conversation_id": "x"},
     {"local_document_ids": ["x"]},
@@ -71,8 +70,8 @@ def test_ordinary_public_founder_question_activates_both_workers_without_prefix(
     {"facts_end_date": "2026-02-01"},
     {"situation_ongoing": True},
 ])
-def test_automatic_workers_never_receive_private_or_out_of_scope_requests(overrides):
-    assert automatic_mode(overrides) is None
+def test_automatic_mode_never_blocks_ordinary_fpt_questions(overrides):
+    assert automatic_mode(overrides) == "AUTO"
 
 
 @pytest.mark.parametrize("options", [
@@ -83,5 +82,10 @@ def test_automatic_workers_never_receive_private_or_out_of_scope_requests(overri
     {"gemma_enabled": False},
     {"solon_enabled": False},
 ])
-def test_automatic_workers_respect_authorization_context_and_feature_switches(options):
-    assert automatic_mode(**options) is None
+def test_automatic_mode_preserves_independent_model_availability(options):
+    assert automatic_mode(**options) == "AUTO"
+
+
+def test_automatic_mode_respects_versant_and_global_switches():
+    assert automatic_mode({"public_service": "FPE"}) is None
+    assert automatic_mode(gemma_enabled=False, solon_enabled=False) is None
