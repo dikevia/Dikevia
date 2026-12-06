@@ -18,7 +18,7 @@ from .cross_encoder_reranker import (
     CrossEncoderUnavailable, rerank_sources_with_cross_encoder, should_run_cross_encoder,
 )
 from .cgfp import get_cgfp_article
-from .solon_budget import benchmark_request_deadline, EXPLICIT_SOLON_MAX_SECONDS, SOLON_MAX_SECONDS
+from .solon_budget import benchmark_request_deadline, benchmark_synthesis_work_limit, EXPLICIT_SOLON_MAX_SECONDS, SOLON_MAX_SECONDS
 from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
@@ -2589,9 +2589,14 @@ class LegalOrchestrator:
         # calls. Cancellation propagates to awaited retrieval/provider tasks.
         request_id = str(uuid4())
         started_at = time.perf_counter()
+        benchmark_enabled = (
+            settings.juris_gemma_nlu_benchmark_enabled if solon_benchmark_mode == "GEMMA"
+            else settings.juris_solon_rag_benchmark_enabled and settings.juris_gemma_nlu_benchmark_enabled
+            if solon_benchmark_mode == "COMBINED" else settings.juris_solon_rag_benchmark_enabled
+        )
         request_deadline = benchmark_request_deadline(
             base=CHAT_REQUEST_DEADLINE_SECONDS, mode=solon_benchmark_mode,
-            founder=founder_cross_encoder_access, enabled=settings.juris_solon_rag_benchmark_enabled,
+            founder=founder_cross_encoder_access, enabled=benchmark_enabled,
         )
         outcome = "ERROR"
         reason = "INTERNAL_FAILURE"
@@ -4998,12 +5003,28 @@ class LegalOrchestrator:
                         ))
                         logger.warning("JURIS_FRAMEWORK_EVIDENCE request_id=%s selected=%d planned=%d",
                                        request_id, len(selected_aspects), len(coverage_aspects))
+                    # Extend synthesis budget only after normal retrieval and relevance.
+                    # Identical ceiling for all four experimental arms, even on worker failure.
+                    benchmark_enabled = (
+                        settings.juris_gemma_nlu_benchmark_enabled if solon_benchmark_mode == "GEMMA"
+                        else settings.juris_solon_rag_benchmark_enabled and settings.juris_gemma_nlu_benchmark_enabled
+                        if solon_benchmark_mode == "COMBINED" else settings.juris_solon_rag_benchmark_enabled
+                    )
+                    experiment_deadline = benchmark_request_deadline(
+                        base=CHAT_REQUEST_DEADLINE_SECONDS, mode=solon_benchmark_mode,
+                        founder=founder_cross_encoder_access, enabled=benchmark_enabled,
+                    )
+                    pipeline_work_limit = benchmark_synthesis_work_limit(
+                        base=JURIS_PIPELINE_WORK_BUDGET_SECONDS, deadline=experiment_deadline,
+                        mode=solon_benchmark_mode, founder=founder_cross_encoder_access,
+                        enabled=benchmark_enabled,
+                    )
                     # Controlled founder benchmark only, after coverage-aware evidence selection.
                     # Never send arbitrary questions or tenant documents to a handset.
                     if solon_benchmark_mode == "OFF":
                         logger.warning("JURIS_SOLON_BENCHMARK request_id=%s mode=OFF", request_id)
                     if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access and solon_benchmark_mode in ("ON", "COMBINED"):
-                        from .solon_budget import benchmark_budget, benchmark_work_limit
+                        from .solon_budget import benchmark_budget
                         from .solon_rag_benchmark import QUESTIONS, benchmark_queue, rerank_public_benchmark
                         from .solon_public_evidence import isolation_failures
                         failures = isolation_failures(
@@ -5024,21 +5045,9 @@ class LegalOrchestrator:
                                 "JURIS_SOLON_ISOLATION request_id=%s blocked=%s",
                                 request_id, ",".join(failures),
                             )
-                        # Explicit public A/B tests may use an eight-second ranking cap.
-                        # Preserve both AI reserves and the finalization margin.
-                        eligible = isolated and current_question in QUESTIONS and len(ai_sources) >= 2
-                        cap = EXPLICIT_SOLON_MAX_SECONDS if solon_benchmark_mode in ("ON", "COMBINED") else SOLON_MAX_SECONDS
-                        deadline = benchmark_request_deadline(
-                            base=CHAT_REQUEST_DEADLINE_SECONDS, mode=solon_benchmark_mode,
-                            founder=founder_cross_encoder_access, enabled=settings.juris_solon_rag_benchmark_enabled,
-                        )
-                        pipeline_work_limit = benchmark_work_limit(
-                            base=JURIS_PIPELINE_WORK_BUDGET_SECONDS,
-                            deadline=deadline,
-                            eligible=eligible,
-                            online=eligible and benchmark_queue.online(),
-                            cap=cap,
-                        )
+                        # Experimental ranking has its own cap; preserve generation,
+                        # entailment and finalization reserves under the extended deadline.
+                        cap = EXPLICIT_SOLON_MAX_SECONDS
                         original_ai_sources = ai_sources
                         ai_sources = await rerank_public_benchmark(
                             ai_sources,
