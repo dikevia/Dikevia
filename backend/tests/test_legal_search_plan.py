@@ -996,3 +996,44 @@ def test_territorial_grade_article_does_not_apply_to_other_versants():
     }
     assert classify_public_service_scope(article, "FPT")["claim_eligible"]
     assert not classify_public_service_scope(article, "FPE")["analysis_eligible"]
+
+
+def test_added_duties_compensation_does_not_research_colleague_sick_leave():
+    from app.legal_search_plan import added_duties_compensation_axes
+    from app.legal_qualification import qualify_legal_question
+    from app.orchestrator import (
+        _build_targeted_cgfp_article_queries, _build_targeted_regulatory_queries,
+        _semantic_hard_topic_exclusion,
+    )
+
+    question = (
+        "Suite au congé maladie d'un collègue, je dois reprendre ses tâches en plus "
+        "des miennes depuis plusieurs mois. Puis-je demander une compensation financière ?"
+    )
+    axes = added_duties_compensation_axes(question)
+    assert len(axes) == 4
+    assert "L714-5" in axes[0] and "2014-513" in axes[0]
+    assert "2002-60" in axes[1] and "dépassement cycle" in axes[1]
+    assert "68-1250" in axes[3]
+    assert build_official_search_queries(question) == axes
+    assert build_official_research_axes(question) == axes
+    assert qualify_legal_question(question)["topic"] == "REMUNERATION"
+    assert "SICK_LEAVE_AND_SERVICE_INJURY" not in qualify_legal_question(question)["topics"]
+    assert _build_targeted_cgfp_article_queries(question) == ["article L714-4", "article L714-5"]
+    assert not any("87-602" in q for q in _build_targeted_regulatory_queries(question))
+    assert _semantic_hard_topic_exclusion(question, {
+        "title": "Code général de la fonction publique — L822-3", "article": "L822-3",
+    })
+    assert not _semantic_hard_topic_exclusion(question, {
+        "title": "Code général de la fonction publique — L714-5", "article": "L714-5",
+    })
+
+
+def test_added_duties_compensation_keeps_own_health_and_unrelated_questions_separate():
+    from app.legal_search_plan import added_duties_compensation_axes
+
+    assert not added_duties_compensation_axes("Je suis en arrêt maladie, ma prime est-elle maintenue ?")
+    assert not added_duties_compensation_axes("Je reprends les missions d'un collègue, est-ce légal ?")
+    assert not added_duties_compensation_axes("Je travaille en temps partiel, comment payer mes heures supplémentaires ?")
+    assert not added_duties_compensation_axes("Après mon arrêt maladie, je reprends des missions en plus, quelle rémunération ?")
+    assert added_duties_compensation_axes("Mon chef me donne des missions en plus sans dédommagement.")
