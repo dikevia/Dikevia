@@ -964,3 +964,35 @@ def test_grade_decision_dispute_does_not_infer_pay_or_discipline_without_facts()
     assert not career_decision_dispute_axes("Mon employeur refuse de payer ma prime depuis un an.")
     assert not career_decision_dispute_axes("Un avis défavorable à ma promotion a été rendu.")
     assert not career_decision_dispute_axes("Mon chef m'a fait un rappel à l'ordre.")
+
+
+def test_crpa_withdrawal_scope_requires_the_named_code_and_official_evidence():
+    from app.fpt_scope import classify_public_service_scope
+
+    official = {
+        "source_type": "LEGIFRANCE_API",
+        "title": "Code des relations entre le public et l'administration — L242-1",
+        "article": "L242-1",
+        "excerpt": "Le retrait d'une décision créatrice de droits est encadré par la loi.",
+    }
+    result = classify_public_service_scope(official, "FPT")
+    assert result["scope"] == "COMMON_PUBLIC_SERVICE"
+    assert result["claim_eligible"] is True
+    unverified = classify_public_service_scope({**official, "source_type": "CGFP_SNAPSHOT"}, "FPT")
+    assert unverified["claim_eligible"] is False
+    unrelated = classify_public_service_scope({
+        **official, "title": "Code de la route — L242-1",
+    }, "FPT")
+    assert not any("CRPA" in item for item in unrelated["evidence"])
+
+
+def test_territorial_grade_article_does_not_apply_to_other_versants():
+    from app.fpt_scope import classify_public_service_scope
+
+    article = {
+        "source_type": "LEGIFRANCE_API",
+        "title": "Code général de la fonction publique — L522-28",
+        "article": "L522-28",
+    }
+    assert classify_public_service_scope(article, "FPT")["claim_eligible"]
+    assert not classify_public_service_scope(article, "FPE")["analysis_eligible"]
