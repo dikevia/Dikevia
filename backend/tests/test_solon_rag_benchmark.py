@@ -84,9 +84,13 @@ async def test_timeout_keeps_exact_list():
 
 
 def test_scope():
-    assert len(QUESTIONS) == len(set(QUESTIONS)) == 104
+    from app.gemma_nlu import QUESTIONS as GEMMA_QUESTIONS
+
+    assert len(QUESTIONS) == len(set(QUESTIONS))
     assert len(FPT100_QUESTIONS) == 100
-    assert QUESTIONS[4:] == FPT100_QUESTIONS
+    assert QUESTIONS[4:104] == FPT100_QUESTIONS
+    assert set(GEMMA_QUESTIONS) <= set(QUESTIONS)
+    assert set(QUESTIONS[104:]) == set(GEMMA_QUESTIONS) - set(QUESTIONS[:104])
 
 
 @pytest.mark.asyncio
