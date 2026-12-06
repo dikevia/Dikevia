@@ -2590,6 +2590,7 @@ class LegalOrchestrator:
         private_bip_cards: list[dict] | None = None,
     ) -> AskResponse:
         pipeline_started_at = time.perf_counter()
+        pipeline_work_limit = JURIS_PIPELINE_WORK_BUDGET_SECONDS
         stage_started_at = pipeline_started_at
 
         def mark_stage(phase: str) -> None:
@@ -2625,7 +2626,7 @@ class LegalOrchestrator:
 
         def remaining_stage_budget(cap: float) -> float:
             return min(cap, max(
-                0.0, JURIS_PIPELINE_WORK_BUDGET_SECONDS -
+                0.0, pipeline_work_limit -
                 (time.perf_counter() - pipeline_started_at),
             ))
 
@@ -4744,27 +4745,43 @@ class LegalOrchestrator:
                     # Controlled founder benchmark only, after coverage-aware evidence selection.
                     # Never send arbitrary questions or tenant documents to a handset.
                     if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access:
-                        from .solon_rag_benchmark import rerank_public_benchmark
+                        from .solon_budget import benchmark_budget, benchmark_work_limit
+                        from .solon_rag_benchmark import QUESTIONS, benchmark_queue, rerank_public_benchmark
+                        isolated = (
+                            request.employer == "NATIONAL"
+                            and request.public_service == "FPT"
+                            and not history
+                            and not current_period_provided
+                            and contextual_question == current_question
+                            and not request.collectivity_id
+                            and not request.local_document_ids
+                            and not request.confirm_local_document_ai_transfer
+                            and not additional_local_sources
+                            and not personal_sources
+                        )
+                        # Use up to three seconds of the outer safety margin only
+                        # for an isolated, allowlisted benchmark with a live worker.
+                        eligible = isolated and current_question in QUESTIONS and len(ai_sources) >= 2
+                        pipeline_work_limit = benchmark_work_limit(
+                            base=JURIS_PIPELINE_WORK_BUDGET_SECONDS,
+                            deadline=CHAT_REQUEST_DEADLINE_SECONDS,
+                            eligible=eligible,
+                            online=eligible and benchmark_queue.online(),
+                        )
                         original_ai_sources = ai_sources
                         ai_sources = await rerank_public_benchmark(
                             ai_sources,
                             question=current_question,
                             enabled=True,
                             founder=founder_cross_encoder_access,
-                            isolated=(
-                                request.employer == "NATIONAL"
-                                and request.public_service == "FPT"
-                                and not history
-                                and not current_period_provided
-                                and contextual_question == current_question
-                                and not request.collectivity_id
-                                and not request.local_document_ids
-                                and not request.confirm_local_document_ai_transfer
-                                and not additional_local_sources
-                                and not personal_sources
-                            ),
+                            isolated=isolated,
                             lookup=get_cgfp_article,
-                            budget_seconds=optional_ai_budget(3.0),
+                            budget_seconds=benchmark_budget(
+                                elapsed=time.perf_counter() - pipeline_started_at,
+                                work_limit=pipeline_work_limit,
+                                generation=JURIS_AI_GENERATION_TIMEOUT_SECONDS,
+                                entailment=JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS,
+                            ),
                         )
                         logger.info("JURIS_SOLON_BENCHMARK request_id=%s applied=%s",
                                     request_id, ai_sources is not original_ai_sources)
