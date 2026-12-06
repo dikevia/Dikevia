@@ -1185,13 +1185,47 @@ class NativePreviewActivity : FragmentActivity() {
     }
 
     private var lastLocalModelLaunch = -60_000L
+    private var localModelPermissionInFlight = false
+    private val localModelPermission = "com.termux.permission.RUN_COMMAND"
+    private val localModelPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        localModelPermissionInFlight = false
+        if (granted && !isFinishing && !isDestroyed) launchLocalModels()
+    }
 
     override fun onResume() {
         super.onResume()
         if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "standard") return
-        // Never request broad Termux access silently. The model-host owner
-        // explicitly grants the permission in Android app settings.
-        if (checkSelfPermission("com.termux.permission.RUN_COMMAND") !=
+        if (checkSelfPermission(localModelPermission) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            launchLocalModels()
+            return
+        }
+        // Only prompt if this installed Termux actually declares the permission.
+        val permission = runCatching { packageManager.getPermissionInfo(localModelPermission, 0) }.getOrNull()
+        if (permission?.packageName != "com.termux") return
+        val prefs = getSharedPreferences("local_model_host", MODE_PRIVATE)
+        if (localModelPermissionInFlight || prefs.getBoolean("permission_explained", false)) return
+        localModelPermissionInFlight = true
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Activer Gemma et Solon sur cet appareil ?")
+            .setMessage("Sur le téléphone qui héberge les modèles, Dikévia peut demander à Termux de démarrer le superviseur local. Cette autorisation permet à Dikévia d’exécuter des commandes dans Termux. Accordez-la uniquement sur votre appareil de confiance. Vous pouvez refuser : Juris reste utilisable.")
+            .setPositiveButton("Activer") { _, _ ->
+                prefs.edit().putBoolean("permission_explained", true).apply()
+                localModelPermissionLauncher.launch(localModelPermission)
+            }
+            .setNegativeButton("Pas maintenant") { _, _ ->
+                prefs.edit().putBoolean("permission_explained", true).apply()
+                localModelPermissionInFlight = false
+            }
+            .setOnCancelListener { localModelPermissionInFlight = false }
+            .show()
+    }
+
+    private fun launchLocalModels() {
+        if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "standard") return
+        if (checkSelfPermission(localModelPermission) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastLocalModelLaunch < 30_000L) return
