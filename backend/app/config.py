@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     juris_article_links_enabled: bool = False
     juris_legal_playbooks_enabled: bool = False
     juris_semantic_routing_enabled: bool = False
+    juris_solon_probe_enabled: bool = False
+    juris_solon_probe_token: str = ""
     legal_cross_encoder_enabled: bool = False
     legal_cross_encoder_onnx_path: str = ""
     legal_cross_encoder_tokenizer_path: str = ""
