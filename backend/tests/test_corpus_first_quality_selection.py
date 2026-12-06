@@ -49,3 +49,28 @@ def test_generation_prefers_admissible_multi_axis_source_in_tight_budget():
     ]
     chosen = _bound_generation_sources(sources, ["a", "b", "c"], limit=2)
     assert [source["source_id"] for source in chosen] == ["second", "combined"]
+
+
+
+def test_optional_framework_reserves_distinct_evidence_without_displacing_required():
+    from app.legal_coverage import framework_aspects
+    aspects = framework_aspects(
+        "Quelles sont les règles du temps partiel dans la fonction publique territoriale ?",
+        public_service="FPT", question_intent="GENERAL_INFORMATION",
+    )
+    def source(identifier, passage, **extra):
+        return dict({
+            "source_id": identifier, "source_type": "LEGIFRANCE_LODA",
+            "claim_eligible": True, "citation_integrity": {"valid": True},
+            "excerpt": passage, "research_axis_matches": [],
+        }, **extra)
+    authorisation = source("a", "Temps partiel sur autorisation.", research_axis_matches=["required"])
+    redundant = [source(str(i), "Temps partiel sur autorisation.") for i in range(10)]
+    right = source("droit", "Le temps partiel est accordé de plein droit.")
+    procedure = source("recours", "Le refus doit être précédé d'un entretien.")
+    invalid = source("invalid", "Temps partiel de droit.", claim_eligible=False)
+    all_sources = [authorisation, *redundant, invalid, right, procedure]
+    result = _bound_generation_sources(all_sources, ["required"], limit=3, coverage_aspects=aspects)
+    assert [s["source_id"] for s in result] == ["a", "droit", "recours"]
+    assert _bound_generation_sources(all_sources, ["required"], limit=1, coverage_aspects=aspects) == [authorisation]
+    assert _bound_generation_sources([authorisation, *redundant], ["required"], limit=2, coverage_aspects=aspects)[0] == authorisation

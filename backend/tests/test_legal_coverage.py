@@ -65,3 +65,21 @@ def test_generic_part_time_framework_does_not_inject_overtime():
     assert len(result) == 4
     assert result[0] == QUESTION
     assert all("IHTS" not in q and "heures supplémentaires" not in q for q in result)
+
+
+
+def test_optional_evidence_selection_does_not_confuse_context_with_authority():
+    from app.legal_coverage import framework_evidence_labels
+    proof = {
+        "source_type": "LEGIFRANCE_LODA", "claim_eligible": True,
+        "citation_integrity": {"valid": True},
+        "excerpt": "Le temps partiel est accordé de plein droit.",
+    }
+    assert framework_evidence_labels(proof, aspects()) == {"temps partiel de droit"}
+    for patch in (
+        {"claim_eligible": False}, {"analysis_eligible": False},
+        {"citation_integrity": {"valid": False}},
+        {"private_test_only": True}, {"source_type": "PERSONAL_DOCUMENT"},
+    ):
+        assert not framework_evidence_labels({**proof, **patch}, aspects())
+    assert not framework_evidence_labels(proof, ())

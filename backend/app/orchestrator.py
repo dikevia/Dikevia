@@ -23,7 +23,7 @@ from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .legal_reference_graph import build_reference_graph, graph_queries
-from .legal_coverage import framework_aspects, framework_queries
+from .legal_coverage import framework_aspects, framework_queries, reserve_framework_sources, framework_evidence_labels
 from .evidence_text import normalize_evidence_text
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
@@ -1893,6 +1893,7 @@ def _can_ground_claim(source: dict) -> bool:
 def _bound_generation_sources(
     sources: list[dict], research_axes: list[str], limit: int = 12, *,
     exact_ids: frozenset[str] = frozenset(),
+    coverage_aspects=(),
 ) -> list[dict]:
     """Bound Gemini input while retaining evidence from independent axes.
 
@@ -1942,6 +1943,9 @@ def _bound_generation_sources(
         ):
             chosen.add(index)
             break
+
+    # Optional framework coverage never displaces mandatory axes or a transferred dossier.
+    chosen.update(reserve_framework_sources(sources, coverage_aspects, eligible, chosen, limit))
 
     # Preserve one relevant, explicitly non-normative public guide when
     # sufficient slots remain. It improves explanation without giving the
@@ -4824,7 +4828,15 @@ class LegalOrchestrator:
                         research_axes,
                         limit=12,
                         exact_ids=exact_ids,
+                        coverage_aspects=coverage_aspects,
                     )
+                    if coverage_aspects:
+                        selected_aspects = set().union(*(
+                            framework_evidence_labels(s, coverage_aspects) for s in ai_sources
+                            if _can_ground_claim(s)
+                        ))
+                        logger.warning("JURIS_FRAMEWORK_EVIDENCE request_id=%s selected=%d planned=%d",
+                                       request_id, len(selected_aspects), len(coverage_aspects))
                     # Controlled founder benchmark only, after coverage-aware evidence selection.
                     # Never send arbitrary questions or tenant documents to a handset.
                     if solon_benchmark_mode == "OFF":

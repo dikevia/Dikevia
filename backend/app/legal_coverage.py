@@ -2,6 +2,8 @@
 import re
 import unicodedata
 
+from .evidence_text import build_legal_evidence_text
+
 
 def _fold(value):
     return " ".join(re.sub(r"[^a-z0-9]+", " ", "".join(
@@ -90,3 +92,125 @@ def coverage_guidance(aspects):
         "à un autre statut. Réponds avec les preuves disponibles et signale les rubriques "
         "non documentées, sans inventer ni rejeter les propositions indépendantes étayées."
     )
+
+
+
+# Optional documentary coverage markers, not entailment or legal applicability.
+# Each match must occur in the same bounded text actually prepared for synthesis.
+_EVIDENCE_MARKERS = {
+    "temps partiel sur autorisation": (
+        r"\btemps partiel sur autorisation\b", r"\btemps partiel\b.{0,220}\bnecessites du service\b",
+        r"\bnecessites du service\b.{0,220}\btemps partiel\b",
+    ),
+    "temps partiel de droit": (
+        r"\btemps partiel de droit\b", r"\btemps partiel\b.{0,160}\b(?:de plein droit|accorde de droit)\b",
+        r"\b(?:de plein droit|accorde de droit)\b.{0,160}\btemps partiel\b",
+    ),
+    "demande, refus et recours": (
+        r"\brefus\b.{0,200}\b(?:motivation|motive|entretien|recours|temps partiel)\b",
+        r"\btemps partiel\b.{0,180}\b(?:renouvellement|refus|reintegre|reintegration)\b",
+        r"\b(?:renouvellement|refus|reintegre|reintegration)\b.{0,180}\btemps partiel\b",
+    ),
+    "sanctions et statut de l'agent": (
+        r"\b(?:sanctions? disciplinaires?|sanctions? du premier groupe)\b.{0,240}\b(?:avertissement|blame|exclusion|revocation|licenciement)\b",
+        r"\b(?:avertissement|blame|exclusion|revocation)\b.{0,200}\b(?:fonctionnaire|stagiaire|contractuel|sanction)\b",
+    ),
+    "garanties de défense et procédure": (
+        r"\b(?:communication|consultation|integralite)\b.{0,100}\bdossier\b",
+        r"\b(?:assiste|assistance)\b.{0,90}\bdefenseur\b", r"\bconseil de discipline\b.{0,160}\b(?:convocation|audition|dossier|observations)\b",
+    ),
+    "décision et contestation": (
+        r"\bsanction\b.{0,160}\b(?:motivee|motivation|proportionnalite|recours|notification)\b",
+        r"\b(?:annulation|contestation|notification)\b.{0,160}\bsanction\b",
+    ),
+    "compétences et consultations du CST": (
+        r"\b(?:comite social territorial|cst)\b.{0,220}\b(?:consulte|consultation|competences|attributions)\b",
+    ),
+    "fonctionnement et information des représentants": (
+        r"\b(?:ordre du jour|documents)\b.{0,140}\b(?:reunion|membres|delai|adresse|transmis|communication)\b",
+        r"\b(?:membres|reunion)\b.{0,140}\b(?:ordre du jour|documents)\b",
+    ),
+    "avis et suites": (
+        r"\bavis\b.{0,160}\b(?:vote|unanimite|reexamen|nouvelle deliberation|nouvelle consultation)\b",
+        r"\b(?:vote|unanimite|reexamen)\b.{0,160}\bavis\b",
+    ),
+    "attributions en santé et sécurité": (
+        r"\bformation specialisee\b.{0,220}\b(?:prevention|risques|sante|securite|conditions de travail)\b",
+    ),
+    "fonctionnement et moyens": (
+        r"\b(?:visites?|enquetes?)\b.{0,160}\b(?:formation specialisee|representants|delegation|services)\b",
+        r"\bformation specialisee\b.{0,160}\b(?:visites?|enquetes?|moyens|reunions?)\b",
+    ),
+    "signalement et suites": (
+        r"\bdanger grave et imminent\b.{0,220}\b(?:signal|enquete|registre|alerte)\w*\b",
+        r"\b(?:signal|enquete|registre|alerte)\w*\b.{0,220}\bdanger grave et imminent\b",
+    ),
+    "compétences de la CAP": (
+        r"\b(?:commission administrative paritaire|cap)\b.{0,220}\b(?:consulte|consultation|competences|saisie|attributions)\b",
+    ),
+    "compétences de la CCP": (
+        r"\b(?:commission consultative paritaire|ccp)\b.{0,220}\b(?:consulte|consultation|competences|saisie|attributions)\b",
+    ),
+    "fonctionnement et garanties": (
+        r"\b(?:commission|representants)\b.{0,160}\b(?:composition|quorum|convocation|dossier|saisine)\b",
+        r"\b(?:composition|quorum|convocation|dossier|saisine)\b.{0,160}\b(?:commission|representants)\b",
+    ),
+    "exercice et garanties du droit syndical": (
+        r"\b(?:droit syndical|liberte syndicale|mandat syndical|activite syndicale)\b.{0,200}\b(?:garanti|libre|discrimination|liberte|exercice)\w*\b",
+    ),
+    "moyens et temps syndical": (
+        r"\b(?:decharges? d activite de service|credit de temps syndical|locaux? syndicaux?|autorisation speciale d absence syndicale|reunion d information syndicale)\b",
+    ),
+    "démarches et contestation": (
+        r"\b(?:refus|autorisation|demande)\b.{0,180}\b(?:syndical|syndicale|necessites du service|recours)\b",
+    ),
+}
+
+
+def framework_evidence_labels(source, aspects):
+    """Match only optional aspects in the text sent to synthesis; no new authority."""
+    if not aspects or source.get("claim_eligible") is not True:
+        return frozenset()
+    integrity = source.get("citation_integrity")
+    if not isinstance(integrity, dict) or integrity.get("valid") is not True:
+        return frozenset()
+    if source.get("analysis_eligible") is False or source.get("research_axis_relevant") is False:
+        return frozenset()
+    if source.get("content_kind") == "METADATA":
+        return frozenset()
+    metadata = source.get("raw_metadata")
+    if source.get("private_test_only") or (isinstance(metadata, dict) and metadata.get("private_test_only")):
+        return frozenset()
+    if source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}:
+        return frozenset()
+    passage = _fold(build_legal_evidence_text(
+        source.get("full_text") or source.get("text") or "",
+        source.get("analysis_excerpt") or source.get("excerpt"),
+        max_chars=8500,
+        prioritize_excerpt=source.get("source_type") == "LEGIFRANCE_LODA",
+    ))
+    return frozenset(
+        label for label, _ in aspects
+        if any(re.search(pattern, passage) for pattern in _EVIDENCE_MARKERS.get(label, ()))
+    )
+
+
+def reserve_framework_sources(sources, aspects, eligible, chosen, limit):
+    """Return additional indices; preserve existing required choices and rank ties."""
+    if not aspects or len(chosen) >= limit:
+        return ()
+    uncovered = {label for label, _ in aspects}
+    matches = {index: framework_evidence_labels(sources[index], aspects) for index in eligible}
+    for index in chosen:
+        uncovered.difference_update(matches.get(index, ()))
+    extra = []
+    remaining = [index for index in eligible if index not in chosen]
+    while remaining and uncovered and len(chosen) + len(extra) < limit:
+        index = max(remaining, key=lambda i: (len(matches[i] & uncovered), -i))
+        covered = matches[index] & uncovered
+        if not covered:
+            break
+        extra.append(index)
+        uncovered.difference_update(covered)
+        remaining.remove(index)
+    return tuple(extra)
