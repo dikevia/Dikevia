@@ -1,0 +1,224 @@
+{
+  "schema_version": "1.0",
+  "purpose": "Synthetic contrastive semantic evaluation; not legal answers or training data. Human review pending. Keep out of retrieval and training.",
+  "items": [
+    {
+      "id": "temps-non-complet-q",
+      "text": "Mon poste est créé pour 28 heures par semaine."
+    },
+    {
+      "id": "temps-non-complet-p",
+      "text": "J'occupe un emploi territorial à temps non complet de 28 heures."
+    },
+    {
+      "id": "temps-non-complet-n",
+      "text": "Mon poste est à temps complet mais je demande une autorisation de travailler à 80 %."
+    },
+    {
+      "id": "temps-partiel-q",
+      "text": "Je suis sur un poste à temps plein et souhaite passer à 80 %."
+    },
+    {
+      "id": "temps-partiel-p",
+      "text": "Comment demander un temps partiel sur un emploi à temps complet ?"
+    },
+    {
+      "id": "temps-partiel-n",
+      "text": "La commune a créé mon emploi pour 28 heures hebdomadaires."
+    },
+    {
+      "id": "non-renouvellement-q",
+      "text": "Mon CDD arrive à son terme et la mairie ne veut pas le prolonger."
+    },
+    {
+      "id": "non-renouvellement-p",
+      "text": "Que faire face au non-renouvellement de mon contrat à son échéance ?"
+    },
+    {
+      "id": "non-renouvellement-n",
+      "text": "La mairie veut rompre mon CDD avant la date de fin prévue."
+    },
+    {
+      "id": "rupture-anticipee-q",
+      "text": "La mairie veut mettre fin à mon CDD avant son échéance."
+    },
+    {
+      "id": "rupture-anticipee-p",
+      "text": "Quelles garanties pour un licenciement en cours de contrat à durée déterminée ?"
+    },
+    {
+      "id": "rupture-anticipee-n",
+      "text": "Mon CDD arrive à échéance et ne sera pas renouvelé."
+    },
+    {
+      "id": "accident-service-q",
+      "text": "Je suis titulaire et je me suis blessé pendant mes fonctions."
+    },
+    {
+      "id": "accident-service-p",
+      "text": "Comment faire reconnaître l'imputabilité au service de mon accident en tant que fonctionnaire ?"
+    },
+    {
+      "id": "accident-service-n",
+      "text": "Je suis titulaire et mon arrêt est lié à une maladie sans lien allégué avec mes fonctions."
+    },
+    {
+      "id": "suspension-q",
+      "text": "La mairie m'écarte provisoirement en attendant l'examen des faits."
+    },
+    {
+      "id": "suspension-p",
+      "text": "Quel est le régime d'une suspension conservatoire de fonctions ?"
+    },
+    {
+      "id": "suspension-n",
+      "text": "Une exclusion temporaire de fonctions a été prononcée à titre de sanction."
+    },
+    {
+      "id": "report-conges-q",
+      "text": "Je n'ai pas pu prendre mes congés annuels pendant mon arrêt maladie."
+    },
+    {
+      "id": "report-conges-p",
+      "text": "Puis-je reporter les jours de congé annuel non utilisés à cause de la maladie ?"
+    },
+    {
+      "id": "report-conges-n",
+      "text": "Comment déposer des jours sur mon compte épargne-temps ?"
+    },
+    {
+      "id": "dossier-disciplinaire-q",
+      "text": "On me convoque pour une sanction et je veux voir les pièces contre moi."
+    },
+    {
+      "id": "dossier-disciplinaire-p",
+      "text": "Comment consulter mon dossier et les pièces de la procédure disciplinaire ?"
+    },
+    {
+      "id": "dossier-disciplinaire-n",
+      "text": "Comment obtenir une copie de mon compte rendu annuel d'entretien professionnel ?"
+    },
+    {
+      "id": "nbi-q",
+      "text": "Je suis titulaire et j'exerce des fonctions ouvrant éventuellement droit à des points supplémentaires."
+    },
+    {
+      "id": "nbi-p",
+      "text": "Comment vérifier mon éligibilité à la nouvelle bonification indiciaire liée aux fonctions exercées ?"
+    },
+    {
+      "id": "nbi-n",
+      "text": "Comment est fixé mon montant d'IFSE dans le régime indemnitaire ?"
+    },
+    {
+      "id": "astreinte-q",
+      "text": "Je dois rester joignable chez moi hors de mes horaires sans intervenir."
+    },
+    {
+      "id": "astreinte-p",
+      "text": "Comment est compensée une période d'astreinte sans intervention ?"
+    },
+    {
+      "id": "astreinte-n",
+      "text": "Comment décompter le temps de travail effectif pendant une intervention ?"
+    },
+    {
+      "id": "recuperation-q",
+      "text": "Je souhaite compenser mes heures supplémentaires par du repos plutôt que par de l'argent."
+    },
+    {
+      "id": "recuperation-p",
+      "text": "Comment récupérer mes heures supplémentaires sous forme de repos compensateur ?"
+    },
+    {
+      "id": "recuperation-n",
+      "text": "Comment obtenir le paiement des heures supplémentaires sous forme d'IHTS ?"
+    },
+    {
+      "id": "protection-q",
+      "text": "Un usager m'a menacé en raison de mes fonctions et je demande l'aide de mon employeur."
+    },
+    {
+      "id": "protection-p",
+      "text": "Comment solliciter la protection fonctionnelle après une menace liée au service ?"
+    },
+    {
+      "id": "protection-n",
+      "text": "Comment contester un refus de congé annuel pour nécessité de service ?"
+    }
+  ],
+  "cases": [
+    {
+      "id": "temps-non-complet",
+      "query": "temps-non-complet-q",
+      "positive": "temps-non-complet-p",
+      "negative": "temps-non-complet-n"
+    },
+    {
+      "id": "temps-partiel",
+      "query": "temps-partiel-q",
+      "positive": "temps-partiel-p",
+      "negative": "temps-partiel-n"
+    },
+    {
+      "id": "non-renouvellement",
+      "query": "non-renouvellement-q",
+      "positive": "non-renouvellement-p",
+      "negative": "non-renouvellement-n"
+    },
+    {
+      "id": "rupture-anticipee",
+      "query": "rupture-anticipee-q",
+      "positive": "rupture-anticipee-p",
+      "negative": "rupture-anticipee-n"
+    },
+    {
+      "id": "accident-service",
+      "query": "accident-service-q",
+      "positive": "accident-service-p",
+      "negative": "accident-service-n"
+    },
+    {
+      "id": "suspension",
+      "query": "suspension-q",
+      "positive": "suspension-p",
+      "negative": "suspension-n"
+    },
+    {
+      "id": "report-conges",
+      "query": "report-conges-q",
+      "positive": "report-conges-p",
+      "negative": "report-conges-n"
+    },
+    {
+      "id": "dossier-disciplinaire",
+      "query": "dossier-disciplinaire-q",
+      "positive": "dossier-disciplinaire-p",
+      "negative": "dossier-disciplinaire-n"
+    },
+    {
+      "id": "nbi",
+      "query": "nbi-q",
+      "positive": "nbi-p",
+      "negative": "nbi-n"
+    },
+    {
+      "id": "astreinte",
+      "query": "astreinte-q",
+      "positive": "astreinte-p",
+      "negative": "astreinte-n"
+    },
+    {
+      "id": "recuperation",
+      "query": "recuperation-q",
+      "positive": "recuperation-p",
+      "negative": "recuperation-n"
+    },
+    {
+      "id": "protection",
+      "query": "protection-q",
+      "positive": "protection-p",
+      "negative": "protection-n"
+    }
+  ]
+}

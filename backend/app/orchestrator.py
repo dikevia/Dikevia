@@ -99,10 +99,20 @@ def _unconfirmed_answer_facets(aspects: list[str], claims: list[dict]) -> list[s
     correctly. A missing match must never invalidate a supported proposition.
     Exclude quotes, source titles and user conditions from the coverage scan.
     """
-    text = " ".join(
-        _fold(str(claim.get("text") or ""))
-        for claim in claims if isinstance(claim, dict)
-    )
+    # The evidence validator prepends the exact structured condition to
+    # claim text. Its vocabulary alone does not answer a requested facet.
+    parts = []
+    for claim in claims:
+        if not isinstance(claim, dict):
+            continue
+        proposition = " ".join(str(claim.get("text") or "").split())
+        condition = claim.get("condition")
+        if isinstance(condition, str) and condition.strip():
+            prefix = "Si " + " ".join(condition.split()) + ", "
+            if proposition.startswith(prefix):
+                proposition = proposition[len(prefix):]
+        parts.append(_fold(proposition))
+    text = " ".join(parts)
     patterns = {
         "DELAI": r"\b(?:\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|trente) (?:jours?|semaines?|mois|ans?|annees?|heures?)\b|\b(?:sans delai|des reception|a compter de|point de depart|prescription quadriennale)\b",
         "MONTANT_OU_CALCUL": r"\b\d+(?:[.,]\d+)?\s*(?:euros?|points?|pour cent|fois)\b|\b(?:taux|plafond|coefficient|majoration|multipli\w*|calcul\w*)\b",
@@ -413,10 +423,12 @@ def _linked_cgfp_queries(rows, axes, target, searched):
                     or not _source_relevant_for_target(axes, record, target)):
                 continue
             excerpt = str(record.get("excerpt") or "")[:2500]
-            # Bare references cannot be attributed where another code is named.
+            # In mixed-code passages only individually attributed CGFP links
+            # are safe discovery hints; do not infer ownership of bare links.
+            pattern = r"\barticle\s+([LRD])\.?\s*(\d{3}-\d+(?:-\d+)*)\b"
             if re.search(r"\bcode\b", excerpt, re.I):
-                continue
-            for match in re.finditer(r"\barticle\s+([LRD])\.?\s*(\d{3}-\d+(?:-\d+)*)\b", excerpt, re.I):
+                pattern += r"\s+du\s+code général de la fonction publique\b"
+            for match in re.finditer(pattern, excerpt, re.I):
                 query = f"{prefix}{match[1].upper()}{match[2]}"
                 if query not in seen:
                     queries.append(query)
@@ -905,6 +917,15 @@ def _build_versant_fallback_research(
     if public_service == "FPT":
         queries = build_official_search_queries(question)
         axes = build_official_research_axes(question)
+        if settings.juris_semantic_routing_enabled and len(queries) < 5:
+            # One optional discovery query; never replace original queries or
+            # create mandatory coverage axes from an inferred legal concept.
+            from .legal_semantic_routing import semantic_research_hint
+            hint = semantic_research_hint(_fold(question))
+            if hint:
+                candidate = f"fonction publique territoriale {hint}"
+                if candidate not in queries:
+                    queries = [*queries, candidate]
         if settings.juris_article_links_enabled and len(queries) < 5:
             # Optional discovery only: retain all original searches and coverage
             # axes. A missing procedural source must not cause an abstention.
