@@ -32,6 +32,8 @@ data class FptBenchmarkCampaign(
     val revisions: List<String>,
     val models: List<String>,
     val metrics: FptBenchmarkMetrics,
+    val solonMode: FptBenchmarkMode = FptBenchmarkMode.CLASSIC,
+    val solonPairId: String? = null,
 )
 
 data class FptBenchmarkMetrics(
@@ -44,6 +46,8 @@ data class FptBenchmarkMetrics(
     val serverTimeouts: Int,
     val clientTimeouts: Int,
     val retrievalModes: Map<String, Int>,
+    val solonStatuses: Map<String, Int> = emptyMap(),
+    val solonAverageMs: Long? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("responses", responses)
@@ -55,6 +59,8 @@ data class FptBenchmarkMetrics(
         .put("server_timeouts", serverTimeouts)
         .put("client_timeout_attempts", clientTimeouts)
         .put("retrieval_modes", JSONObject(retrievalModes))
+        .put("solon_statuses", JSONObject(solonStatuses))
+        .put("solon_average_accepted_ms", solonAverageMs ?: JSONObject.NULL)
 }
 
 data class FptBenchmarkComparison(
@@ -141,7 +147,12 @@ class NativeFptBenchmark(
         }
     }
 
-    fun createCampaign(userId: String, organizationId: String): String = synchronized(storageLock) {
+    fun createCampaign(userId: String, organizationId: String,
+                       solonMode: FptBenchmarkMode = FptBenchmarkMode.CLASSIC,
+                       solonPairId: String? = null): String = synchronized(storageLock) {
+        require(solonMode != FptBenchmarkMode.AB)
+        require(solonPairId == null || (solonMode in setOf(FptBenchmarkMode.OFF, FptBenchmarkMode.ON)
+            && UUID.fromString(solonPairId).toString() == solonPairId))
         val scope = scope(userId, organizationId)
         val id = UUID.randomUUID().toString()
         val order = ids(scope).count { it !in LEGACY_IDS } + 1
@@ -150,7 +161,8 @@ class NativeFptBenchmark(
             JSONObject().put("created_at", Instant.now().toString())
                 .put("apk_version", apkVersion)
                 .put("creation_order", order)
-                .put("questions_sha256", questionsHash),
+                .put("questions_sha256", questionsHash)
+                .put("solon_mode", solonMode.name).put("solon_pair_id", solonPairId ?: JSONObject.NULL),
         )
         id
     }
@@ -168,6 +180,36 @@ class NativeFptBenchmark(
 
     private fun JSONObject.text(key: String): String? =
         (opt(key) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun manifestMode(manifest: JSONObject?): FptBenchmarkMode =
+        (manifest?.text("solon_mode")?.let { FptBenchmarkMode.valueOf(it) } ?: FptBenchmarkMode.CLASSIC)
+            .also { require(it != FptBenchmarkMode.AB) }
+
+    private fun campaignMode(scope: String, id: String): FptBenchmarkMode =
+        if (id in LEGACY_IDS) FptBenchmarkMode.CLASSIC else manifestMode(readManifest(scope, id))
+
+    private fun solonTelemetry(row: JSONObject): JSONObject? {
+        val raw = row.optJSONObject("solon_benchmark") ?: return null
+        val mode = runCatching { FptBenchmarkMode.valueOf(raw.optString("mode")) }.getOrNull() ?: return null
+        val status = raw.optString("status")
+        if (!mode.acceptsStatus(status)) return null
+        val result = JSONObject().put("mode", mode.name).put("status", status)
+        val candidates = raw.opt("candidates")
+        if (candidates is Int && candidates in 0..8) result.put("candidates", candidates)
+        val elapsed = raw.opt("elapsed_ms")
+        if (elapsed is Int && elapsed in 0..70_000 || elapsed is Long && elapsed in 0L..70_000L)
+            result.put("elapsed_ms", elapsed)
+        if (status == "RANKING_ACCEPTED" &&
+            (result.optInt("candidates", -1) < 2 || !result.has("elapsed_ms"))) return null
+        return result
+    }
+
+    private fun requireMode(row: JSONObject, mode: FptBenchmarkMode) {
+        if (mode != FptBenchmarkMode.CLASSIC)
+            require(solonTelemetry(row)?.optString("mode") == mode.name) {
+                "Le serveur n'a pas confirmé le mode Solon de cette campagne."
+            }
+    }
 
     private fun embeddingDiagnostics(row: JSONObject): JSONObject? {
         val raw = row.optJSONObject("embedding_diagnostics") ?: return null
@@ -215,6 +257,7 @@ class NativeFptBenchmark(
                 it in setOf("HYBRID_REQUESTED", "LEXICAL_FALLBACK")
             } ?: "NOT_RECORDED")
             .put("embedding_diagnostics", embeddingDiagnostics(response))
+            .put("solon_benchmark", solonTelemetry(response))
             .put("elapsed_ms", elapsedMs).put("request_id", response.optString("request_id"))
             .put("collected_at", collectedAt ?: JSONObject.NULL)
             .put("apk_version", version ?: JSONObject.NULL)
@@ -232,6 +275,7 @@ class NativeFptBenchmark(
         return questions().mapNotNull { item ->
             val row = byId[item.id] ?: return@mapNotNull null
             require(row.getString("question") == item.question)
+            requireMode(row, campaignMode(scope, id))
             answerRecord(item, row, row.getLong("elapsed_ms"), row.text("collected_at"), row.text("apk_version"))
         }
     }
@@ -245,6 +289,7 @@ class NativeFptBenchmark(
         val scope = scope(userId, organizationId)
         requireCampaign(scope, campaignId)
         require(questionById[item.id] == item)
+        requireMode(response, campaignMode(scope, campaignId))
         if (campaignId in LEGACY_IDS) require(answers(scope, campaignId).none { it.getString("id") == item.id })
         writeNew(File(campaignDir(scope, campaignId), "answers/${item.id}.json"),
             answerRecord(item, response, elapsedMs, Instant.now().toString(), apkVersion))
@@ -290,12 +335,17 @@ class NativeFptBenchmark(
     private fun metrics(rows: List<JSONObject>, clientTimeouts: Int): FptBenchmarkMetrics {
         val latencies = rows.map { it.getLong("elapsed_ms") }.sorted()
         val deadlines = rows.mapNotNull { it.opt("deadline_exceeded") as? Boolean }
+        val solon = rows.mapNotNull { solonTelemetry(it) }
+        val acceptedTimes = solon.filter { it.optString("status") == "RANKING_ACCEPTED" }
+            .map { it.getLong("elapsed_ms") }
         return FptBenchmarkMetrics(
             rows.size, latencies.takeIf { it.isNotEmpty() }?.average()?.roundToLong(),
             percentile(latencies, 0.5), percentile(latencies, 0.95),
             rows.count { it.optString("verification_status") == "NON_VERIFIE" },
             deadlines.size, deadlines.count { it }, clientTimeouts,
             rows.groupingBy { it.text("retrieval_mode") ?: "UNREPORTED" }.eachCount().toSortedMap(),
+            solon.groupingBy { it.getString("status") }.eachCount().toSortedMap(),
+            acceptedTimes.takeIf { it.isNotEmpty() }?.average()?.roundToLong(),
         )
     }
 
@@ -309,6 +359,7 @@ class NativeFptBenchmark(
             rows.mapNotNull { it.text("revision") }.distinct(),
             rows.mapNotNull { it.text("answer_model") }.distinct(),
             metrics(rows, incidents.size),
+            manifestMode(manifest), manifest?.text("solon_pair_id"),
         )
     }
 
@@ -346,6 +397,7 @@ class NativeFptBenchmark(
             .put("imported", campaign.imported)
             .put("questions_sha256", questionsHash)
             .put("questions_total", TOTAL).put("responses_collected", rows.size)
+            .put("solon_mode", campaign.solonMode.name).put("solon_pair_id", campaign.solonPairId ?: JSONObject.NULL)
             .put("apk_versions", JSONArray(campaign.apkVersions))
             .put("backend_revisions", JSONArray(campaign.revisions))
             .put("answer_models", JSONArray(campaign.models))
@@ -362,6 +414,7 @@ class NativeFptBenchmark(
         require(report.optString("benchmark") == BENCHMARK && report.optString("schema_version") == "1.0")
         require(report.optInt("questions_total") == TOTAL)
         require(report.text("questions_sha256") in setOf(null, questionsHash))
+        val mode = manifestMode(report)
         val rows = report.getJSONArray("responses")
         require(rows.length() in 1..TOTAL && rows.length() == report.getInt("responses_collected"))
         val seen = mutableSetOf<String>()
@@ -369,6 +422,7 @@ class NativeFptBenchmark(
             val row = rows.getJSONObject(index)
             val item = requireNotNull(questionById[row.getString("id")])
             require(seen.add(item.id) && row.getString("question") == item.question)
+            requireMode(row, mode)
             answerRecord(item, row, row.getLong("elapsed_ms"), row.text("collected_at"), row.text("apk_version"))
         }
         val incidents = report.optJSONArray("client_timeouts") ?: JSONArray()
@@ -392,7 +446,8 @@ class NativeFptBenchmark(
                         .put("apk_version", event.text("apk_version") ?: JSONObject.NULL))
             }
             writeNew(File(staging, "campaign.json"), JSONObject()
-                .put("created_at", startedAt.toString()).put("questions_sha256", questionsHash).put("imported", true))
+                .put("created_at", startedAt.toString()).put("questions_sha256", questionsHash).put("imported", true)
+                .put("solon_mode", mode.name))
             check(staging.renameTo(campaignDir(scope, id))) { "Impossible d'archiver la campagne importée." }
             return id
         } finally {

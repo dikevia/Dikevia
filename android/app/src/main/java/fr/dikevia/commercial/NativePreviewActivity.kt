@@ -24,6 +24,7 @@ import fr.dikevia.commercial.core.api.DikeviaConversation
 import fr.dikevia.commercial.core.auth.Auth0NativeAuth
 import fr.dikevia.commercial.core.benchmark.NativeFptBenchmark
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
+import fr.dikevia.commercial.core.benchmark.FptBenchmarkMode
 import fr.dikevia.commercial.core.api.DikeviaApiException
 import fr.dikevia.commercial.feature.home.NativeHomeScreen
 import fr.dikevia.commercial.feature.home.JurisChatMessage
@@ -317,6 +318,7 @@ class NativePreviewActivity : FragmentActivity() {
                 onCreateZip = ::createAttachmentZip,
                 benchmarkProgress = benchmarkProgress,
                 onStartBenchmark = { startBenchmark() },
+                onStartSolonBenchmark = { startBenchmarkRun(requestedMode = it) },
                 onResumeBenchmark = ::startBenchmark,
                 onStopBenchmark = ::stopBenchmark,
                 onExportBenchmark = ::exportBenchmark,
@@ -769,6 +771,10 @@ class NativePreviewActivity : FragmentActivity() {
     }
 
     private fun startBenchmark(resumeCampaignId: String? = null) {
+        startBenchmarkRun(resumeCampaignId, FptBenchmarkMode.OFF)
+    }
+
+    private fun startBenchmarkRun(resumeCampaignId: String? = null, requestedMode: FptBenchmarkMode) {
         if (BuildConfig.FLAVOR == "admin" || !benchmarkProgress.available ||
             benchmarkProgress.running || sending || preparingInstance
         ) return
@@ -798,6 +804,7 @@ class NativePreviewActivity : FragmentActivity() {
         io.execute {
             var outcome = "Benchmark interrompu. Les réponses recueillies sont conservées."
             var completed = 0
+            var pairForComparison: Pair<String, String>? = null
             try {
                 val verifiedUser = api.verifiedFounderBenchmarkUser(
                     session.accessToken, session.idToken, organizationId
@@ -807,19 +814,33 @@ class NativePreviewActivity : FragmentActivity() {
                 }
                 if (!sameSession() || stopRequested.get()) return@execute
                 val allCases = benchmarkStore.questions()
-                val finished = resumeCampaignId?.let { existing ->
-                    benchmarkStore.readAnswers(userId, organizationId, existing)
-                        .map { it.getString("id") }.toMutableSet()
-                } ?: mutableSetOf()
-                completed = finished.size
+                val existing = resumeCampaignId?.let { id ->
+                    val history = benchmarkStore.history(userId, organizationId)
+                    val selected = history.single { it.id == id }
+                    val pairId = selected.solonPairId
+                    if (pairId == null) listOf(selected) else history.filter { it.solonPairId == pairId }
+                }.orEmpty()
+                val modes = if (existing.isEmpty()) requestedMode.campaignModes() else existing.map { it.solonMode }
+                require(modes.distinct().size == modes.size)
+                val existingRows = existing.associate { it.solonMode to
+                    benchmarkStore.readAnswers(userId, organizationId, it.id) }
+                val finishedByMode = modes.associateWith { mode ->
+                    existingRows[mode].orEmpty().map { it.getString("id") }.toMutableSet()
+                }
+                val previousRevisions = existingRows.filterKeys { it != FptBenchmarkMode.CLASSIC }
+                    .values.flatten().map { it.optString("revision") }.distinct()
+                require(previousRevisions.size <= 1 && previousRevisions.all { it.matches(Regex("[a-f0-9]{40}")) })
+                var expectedRevision = previousRevisions.singleOrNull()
+                val total = allCases.size * modes.size
+                completed = finishedByMode.values.sumOf { it.size }
                 val initialCount = completed
                 runOnUiThread {
                     if (sameSession()) benchmarkProgress = benchmarkProgress.copy(
-                        completed = initialCount,
+                        completed = initialCount, total = total,
                         message = "Autotest local MiniLM en cours… Le premier chargement peut prendre jusqu’à 3 minutes.",
                     )
                 }
-                if (completed < allCases.size) {
+                if (completed < total) {
                     val probe = benchmarkRuntime.benchmarkPreflight()
                     if (stopRequested.get() || !sameSession()) return@execute
                     if (probe.vector == null) {
@@ -835,8 +856,19 @@ class NativePreviewActivity : FragmentActivity() {
                         return@execute
                     }
                 }
-                val campaignId = resumeCampaignId ?: benchmarkStore.createCampaign(userId, organizationId)
-                for (case in allCases) {
+                val pairId = if (modes.size == 2) java.util.UUID.randomUUID().toString() else null
+                val campaignIds = if (existing.isEmpty()) modes.associateWith { mode ->
+                    benchmarkStore.createCampaign(userId, organizationId, mode, pairId)
+                } else existing.associate { it.solonMode to it.id }
+                if (campaignIds.keys == setOf(FptBenchmarkMode.OFF, FptBenchmarkMode.ON)) {
+                    pairForComparison = campaignIds.getValue(FptBenchmarkMode.OFF) to campaignIds.getValue(FptBenchmarkMode.ON)
+                }
+                val tasks = allCases.flatMapIndexed { index, case ->
+                    FptBenchmarkMode.ordered(modes, index).map { mode -> case to mode }
+                }
+                for ((case, mode) in tasks) {
+                    val campaignId = campaignIds.getValue(mode)
+                    val finished = finishedByMode.getValue(mode)
                     if (stopRequested.get() || !sameSession()) {
                         outcome = "Arrêt demandé. Reprise possible sur les questions restantes."
                         break
@@ -846,7 +878,7 @@ class NativePreviewActivity : FragmentActivity() {
                     runOnUiThread {
                         if (sameSession()) benchmarkProgress = benchmarkProgress.copy(
                             completed = progress,
-                            message = "Juris répond à ${case.id} (${progress + 1}/100)…"
+                            message = "Juris répond à ${case.id} · ${mode.name} (${progress + 1}/$total)…"
                         )
                     }
                     val started = SystemClock.elapsedRealtime()
@@ -866,7 +898,7 @@ class NativePreviewActivity : FragmentActivity() {
                     val response = try {
                         api.askBenchmark(
                             session.accessToken, session.idToken, organizationId,
-                            case.question, queryEmbedding = benchmarkEmbedding
+                            case.question, queryEmbedding = benchmarkEmbedding, solonMode = mode
                         )
                     } catch (error: Exception) {
                         if (sameSession() && (error is SocketTimeoutException ||
@@ -875,6 +907,19 @@ class NativePreviewActivity : FragmentActivity() {
                             userId, organizationId, campaignId, case, SystemClock.elapsedRealtime() - started
                         )
                         throw error
+                    }
+                    if (mode != FptBenchmarkMode.CLASSIC) {
+                        val revision = response.optString("revision")
+                        if (!revision.matches(Regex("[a-f0-9]{40}")) ||
+                            (expectedRevision != null && revision != expectedRevision)) {
+                            outcome = "Révision serveur différente ou inconnue. Lancez une nouvelle campagne pour une comparaison valide."
+                            break
+                        }
+                        expectedRevision = revision
+                        if (response.optJSONObject("solon_benchmark")?.optString("mode") != mode.name) {
+                            outcome = "Mode Solon non confirmé par le serveur. Campagne interrompue."
+                            break
+                        }
                     }
                     // Preserve the actual retrieval path used in the test:
                     // a benchmark must not silently count lexical fallback as
@@ -892,12 +937,12 @@ class NativePreviewActivity : FragmentActivity() {
                         SystemClock.elapsedRealtime() - started
                     )
                     finished.add(case.id)
-                    completed = finished.size
+                    completed = finishedByMode.values.sumOf { it.size }
                     val savedCount = completed
                     runOnUiThread {
                         if (sameSession()) benchmarkProgress = benchmarkProgress.copy(
                             completed = savedCount,
-                            message = "${case.id} enregistrée. ${100 - savedCount} questions restantes."
+                            message = "${case.id} · ${mode.name} enregistrée. ${total - savedCount} réponses restantes."
                         )
                     }
                     // Every benchmark request starts a fresh, dedicated
@@ -915,13 +960,18 @@ class NativePreviewActivity : FragmentActivity() {
                             )
                         }
                     }
+                    if (mode == FptBenchmarkMode.ON &&
+                        response.optJSONObject("solon_benchmark")?.optString("status") == "WORKER_OFFLINE") {
+                        outcome = "Worker Solon hors ligne. Réponse conservée ; relancez Termux puis reprenez."
+                        break
+                    }
                     // Pace calls even if a future API version returns instantly.
-                    if (completed < allCases.size && !stopRequested.get()) {
+                    if (completed < total && !stopRequested.get()) {
                         Thread.sleep(2_000)
                     }
                 }
-                if (completed == allCases.size) {
-                    outcome = "100 réponses recueillies. Exportez-les pour leur validation juridique."
+                if (completed == total) {
+                    outcome = "$total réponses recueillies. Exportez-les pour leur validation juridique."
                 }
             } catch (error: DikeviaApiException) {
                 outcome = when (error.statusCode) {
@@ -939,6 +989,9 @@ class NativePreviewActivity : FragmentActivity() {
                 outcome = "Erreur de collecte : aucun score juridique n'est calculé. Reprise possible."
             } finally {
                 val history = if (sameSession()) runCatching { benchmarkStore.history(userId, organizationId) }.getOrNull() else null
+                val comparison = if (sameSession()) pairForComparison?.let { (off, on) ->
+                    runCatching { benchmarkStore.compare(userId, organizationId, off, on) }.getOrNull()
+                } else null
                 val finalMessage = outcome
                 val finalCompleted = completed
                 runOnUiThread {
@@ -947,6 +1000,7 @@ class NativePreviewActivity : FragmentActivity() {
                         completed = finalCompleted,
                         message = finalMessage,
                         campaigns = history ?: benchmarkProgress.campaigns,
+                        comparison = comparison,
                     )
                 }
             }

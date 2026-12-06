@@ -160,4 +160,40 @@ class NativeFptBenchmarkTest {
         assertThrows(IllegalArgumentException::class.java) { target.importReport(user, otherOrg, altered) }
         assertEquals(1, target.history(user, otherOrg).size)
     }
+
+    @Test fun solonCampaignsPreserveModeAndMeasuredOutcome() {
+        val store = store()
+        val pair = java.util.UUID.randomUUID().toString()
+        val off = store.createCampaign(user, org, FptBenchmarkMode.OFF, pair)
+        val on = store.createCampaign(user, org, FptBenchmarkMode.ON, pair)
+        val case = store.questions().first()
+        val disabled = payload().put("solon_benchmark", JSONObject().put("mode", "OFF").put("status", "DISABLED"))
+        val accepted = payload().put("solon_benchmark", JSONObject().put("mode", "ON")
+            .put("status", "RANKING_ACCEPTED").put("candidates", 7).put("elapsed_ms", 7591).put("private", "NEVER_EXPORT"))
+        assertThrows(IllegalArgumentException::class.java) {
+            store.record(user, org, on, case, disabled, 20_000)
+        }
+        store.record(user, org, off, case, disabled, 40_000)
+        store.record(user, org, on, case, accepted, 52_000)
+        val resumed = store.history(user, org).associateBy { it.id }
+        assertEquals(FptBenchmarkMode.ON, resumed.getValue(on).solonMode)
+        assertEquals(pair, resumed.getValue(on).solonPairId)
+        assertEquals(mapOf("RANKING_ACCEPTED" to 1), resumed.getValue(on).metrics.solonStatuses)
+        assertEquals(7591L, resumed.getValue(on).metrics.solonAverageMs)
+        assertEquals(1, store.compare(user, org, off, on).pairedQuestions)
+        val report = JSONObject(store.export(user, org, on).decodeToString())
+        assertFalse(report.toString().contains("NEVER_EXPORT"))
+        val imported = store.importReport(user, otherOrg, report)
+        val importedCampaign = store.history(user, otherOrg).single { it.id == imported }
+        assertEquals(FptBenchmarkMode.ON, importedCampaign.solonMode)
+        assertNull(importedCampaign.solonPairId)
+    }
+
+    @Test fun solonArmOrderAlternatesAndClassicIsUnchanged() {
+        assertEquals("SOLON ON: Question ?", FptBenchmarkMode.ON.requestQuestion("Question ?"))
+        assertEquals("Question ?", FptBenchmarkMode.CLASSIC.requestQuestion("Question ?"))
+        val modes = FptBenchmarkMode.AB.campaignModes()
+        assertEquals(listOf(FptBenchmarkMode.OFF, FptBenchmarkMode.ON), FptBenchmarkMode.ordered(modes, 0))
+        assertEquals(listOf(FptBenchmarkMode.ON, FptBenchmarkMode.OFF), FptBenchmarkMode.ordered(modes, 1))
+    }
 }

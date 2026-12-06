@@ -13,9 +13,9 @@ JAVA = APP / "src" / "main" / "java" / "fr" / "dikevia" / "commercial"
 def test_native_benchmark_can_start_a_new_campaign_after_100_answers():
     screen = (JAVA / "feature" / "home" / "NativeHomeScreen.kt").read_text(encoding="utf-8")
     activity = (JAVA / "NativePreviewActivity.kt").read_text(encoding="utf-8")
-    assert '"Lancer un nouveau benchmark"' in screen
+    assert '"Sans Solon · 100 questions"' in screen
     assert '"Reprendre le benchmark"' in screen
-    assert 'benchmarkStore.createCampaign(userId, organizationId)' in activity
+    assert 'benchmarkStore.createCampaign(userId, organizationId, mode, pairId)' in activity
     assert "benchmarkStore.compare(userId, organizationId," in activity
 
 
@@ -86,7 +86,7 @@ def test_native_benchmark_founder_menu_is_visible_even_without_optional_billing_
     assert 'billing.has("billing_enabled")' in client
     assert 'billing.optBoolean("founder_entitlement", false)' in client
     assert "showBenchmark = authenticated," in screen
-    assert "campaign.metrics.responses < benchmarkProgress.total" in screen
+    assert "campaign.metrics.responses < NativeFptBenchmark.TOTAL" in screen
     assert "benchmarkProgress.available &&" in screen
     assert "Accès fondateur non confirmé" in screen
 
@@ -127,3 +127,16 @@ def test_native_benchmark_sends_same_embedding_as_normal_chat_and_exports_mode()
     assert 'mapOf("legacy-v1" to 1, "legacy-v2" to 2)' in store
     assert '"benchmark_retrieval_mode"' in store
     assert '"NOT_RECORDED"' in store
+
+
+def test_native_solon_mode_is_explicit_and_saved_per_campaign():
+    activity = (JAVA / "NativePreviewActivity.kt").read_text(encoding="utf-8")
+    store = (JAVA / "core/benchmark/NativeFptBenchmark.kt").read_text(encoding="utf-8")
+    client = (JAVA / "core/api/DikeviaApiClient.kt").read_text(encoding="utf-8")
+    screen = (JAVA / "feature/home/NativeHomeScreen.kt").read_text(encoding="utf-8")
+    assert 'solonMode.requestQuestion(question)' in client
+    assert 'FptBenchmarkMode.ordered(modes, index)' in activity
+    assert 'expectedRevision != null && revision != expectedRevision' in activity
+    assert 'requireMode(response, campaignMode(scope, campaignId))' in store
+    assert '"solon_benchmark", solonTelemetry(response)' in store
+    assert 'FptBenchmarkMode.AB' in screen

@@ -1,6 +1,7 @@
 package fr.dikevia.commercial.core.api
 
 import fr.dikevia.commercial.BuildConfig
+import fr.dikevia.commercial.core.benchmark.FptBenchmarkMode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -261,11 +262,12 @@ class DikeviaApiClient {
         idToken: String,
         organizationId: String,
         question: String,
-        queryEmbedding: List<Float>? = null
+        queryEmbedding: List<Float>? = null,
+        solonMode: FptBenchmarkMode = FptBenchmarkMode.CLASSIC,
     ): JSONObject {
         require(question.isNotBlank())
         val payload = JSONObject()
-            .put("question", question)
+            .put("question", solonMode.requestQuestion(question))
             .put("employer", "NATIONAL")
             .put("public_service", "FPT")
             .put("confirm_local_document_ai_transfer", false)

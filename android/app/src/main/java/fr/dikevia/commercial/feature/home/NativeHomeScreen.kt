@@ -81,6 +81,8 @@ import fr.dikevia.commercial.core.api.DikeviaInstanceSession
 import fr.dikevia.commercial.core.api.DikeviaConversation
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkMetrics
+import fr.dikevia.commercial.core.benchmark.FptBenchmarkMode
+import fr.dikevia.commercial.core.benchmark.NativeFptBenchmark
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -450,6 +452,7 @@ fun NativeHomeScreen(
     onCreateZip: (List<JurisChatAttachment>) -> Unit,
     benchmarkProgress: FptBenchmarkProgress,
     onStartBenchmark: () -> Unit,
+    onStartSolonBenchmark: (FptBenchmarkMode) -> Unit,
     onResumeBenchmark: (String) -> Unit,
     onStopBenchmark: () -> Unit,
     onExportBenchmark: (String) -> Unit,
@@ -1227,6 +1230,9 @@ fun NativeHomeScreen(
     if (benchmarkPanelOpen && !administrationEdition && authenticated) {
         var referenceId by remember(selectedOrganizationId) { mutableStateOf<String?>(null) }
         var candidateId by remember(selectedOrganizationId) { mutableStateOf<String?>(null) }
+        LaunchedEffect(benchmarkProgress.comparison) {
+            benchmarkProgress.comparison?.let { referenceId = it.referenceId; candidateId = it.candidateId }
+        }
         AlertDialog(
             onDismissRequest = { benchmarkPanelOpen = false },
             title = { Text("Benchmark juridique FPT", color = Navy) },
@@ -1235,7 +1241,7 @@ fun NativeHomeScreen(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Chaque campagne utilise les mêmes 100 questions et le quota Juris du compte.", color = Navy)
+                    Text("Chaque campagne utilise les mêmes 100 questions et le quota Juris du compte. A/B collecte 200 réponses. Démarrez le worker Termux avant Solon ON ou A/B.", color = Navy)
                     if (benchmarkProgress.running) {
                         androidx.compose.material3.LinearProgressIndicator(
                             progress = { benchmarkProgress.completed.toFloat() / benchmarkProgress.total },
@@ -1251,7 +1257,13 @@ fun NativeHomeScreen(
                     }
                     if (benchmarkProgress.available && !benchmarkProgress.running) {
                         Button(onClick = onStartBenchmark, modifier = Modifier.fillMaxWidth()) {
-                            Text("Lancer un nouveau benchmark")
+                            Text("Sans Solon · 100 questions")
+                        }
+                        Button(onClick = { onStartSolonBenchmark(FptBenchmarkMode.ON) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Avec Solon · 100 questions")
+                        }
+                        Button(onClick = { onStartSolonBenchmark(FptBenchmarkMode.AB) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Comparaison A/B · 200 réponses")
                         }
                         TextButton(onClick = onImportBenchmark) { Text("Importer une campagne JSON") }
                         if (benchmarkProgress.campaigns.isNotEmpty()) {
@@ -1264,12 +1276,13 @@ fun NativeHomeScreen(
                                         DateTimeFormatter.ofPattern("d MMM yyyy 'à' HH:mm", Locale.FRANCE)
                                     )
                                     val state = buildList {
-                                        add(if (campaign.metrics.responses == benchmarkProgress.total) "Terminée" else "À reprendre")
+                                        add(if (campaign.metrics.responses == NativeFptBenchmark.TOTAL) "Terminée" else "À reprendre")
                                         if (campaign.archived) add("Archivée")
                                         if (campaign.imported) add("Importée")
                                     }
                                     Text("$date · " + state.joinToString(" · "), color = Navy, fontWeight = FontWeight.SemiBold)
-                                    Text("${campaign.metrics.responses}/${benchmarkProgress.total} réponses", style = MaterialTheme.typography.bodySmall)
+                                    Text("Mode Solon · " + campaign.solonMode.name, style = MaterialTheme.typography.bodySmall)
+                                    Text("${campaign.metrics.responses}/${NativeFptBenchmark.TOTAL} réponses", style = MaterialTheme.typography.bodySmall)
                                     Text("Backend · " + campaign.revisions.joinToString { it.take(12) }.ifBlank { "Non renseigné" },
                                         style = MaterialTheme.typography.bodySmall)
                                     Text("Version APK · " + campaign.apkVersions.joinToString().ifBlank { "Non renseignée" },
@@ -1280,7 +1293,7 @@ fun NativeHomeScreen(
                                     TextButton(onClick = { onExportBenchmark(campaign.id) }) {
                                         Text("Exporter le JSON")
                                     }
-                                    if (campaign.metrics.responses < benchmarkProgress.total) {
+                                    if (campaign.metrics.responses < NativeFptBenchmark.TOTAL) {
                                         TextButton(onClick = { onResumeBenchmark(campaign.id) }) {
                                             Text("Reprendre le benchmark")
                                         }
@@ -1523,6 +1536,11 @@ private fun BenchmarkMetricsSummary(metrics: FptBenchmarkMetrics) {
     Text("Latence moyenne ${seconds(metrics.averageMs)} · médiane ${seconds(metrics.medianMs)} · p95 ${seconds(metrics.p95Ms)}", style = style)
     Text("${metrics.abstentions} abstention(s) · ${metrics.clientTimeouts} délai(s) réseau", style = style)
     Text("Délais serveur · ${metrics.serverTimeouts}/${metrics.knownServerTimeouts} mesurés", style = style)
+    if (metrics.solonStatuses.isNotEmpty()) {
+        val accepted = metrics.solonStatuses["RANKING_ACCEPTED"] ?: 0
+        Text("Solon · $accepted/${metrics.responses} classements acceptés · moyenne ${seconds(metrics.solonAverageMs)}", style = style)
+        Text(metrics.solonStatuses.entries.joinToString(" · ") { "${it.key}: ${it.value}" }, style = style)
+    }
     if (metrics.retrievalModes.isNotEmpty()) {
         val modes = metrics.retrievalModes.entries.joinToString(" · ") { (mode, count) ->
             val label = when (mode) {
