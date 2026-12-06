@@ -1017,3 +1017,25 @@ def test_multiline_current_turn_can_resume_after_background():
     assert qualify_legal_question(question, current_turn=question)["aspects_demandes"] == [
         "DEFINITION", "DEMARCHE",
     ]
+
+
+@pytest.mark.parametrize("proclamation", [
+    "Les résultats du CST ont été proclamés le 10 décembre 2026.",
+    "Les résultats du CST ont été proclamés.",
+])
+def test_union_election_challenge_keeps_all_explicit_aspects(proclamation):
+    question = (
+        f"{proclamation} Notre liste relève un écart entre les chiffres annoncés et le procès-verbal. "
+        "Comment contester la validité des opérations ?\n"
+        "Quel est le délai et à qui adresser la contestation ?\n"
+        "Quelles pièces devrions-nous réunir ?"
+    )
+    result = qualify_legal_question(question, current_turn=question)
+    assert set(result["aspects_demandes"]) == {"DELAI", "PREUVE", "DEMARCHE", "RECOURS"}
+    assert "UNION_RIGHTS" in result["topics"]
+
+
+def test_nlu_does_not_turn_a_reference_to_case_documents_into_a_request_for_evidence():
+    question = "Les pièces du dossier ont été envoyées. Comment contester la sanction ?"
+    result = qualify_legal_question(question, current_turn=question)
+    assert result["aspects_demandes"] == ["RECOURS"]

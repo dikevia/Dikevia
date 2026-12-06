@@ -179,8 +179,8 @@ def _requested_answer_facets(question: str) -> list[str]:
             ("DROIT_OU_OBLIGATION", r"\b(?:ai je le droit|est ce (?:legal|licite|autorise|permis)|dois je|peut (?:il|elle|on)|peuvent (?:ils|elles)|puis je|oblig(?:e|ee|ation)|(?:a|ont|avez|as|avons) (?:t |il |elle |ils |elles |vous |tu |nous ){0,2}le droit|(?:est|sont) (?:il |elle |ils |elles )?(?:en droit|autorise(?:e|es|s)?|legal(?:e|es|s)?)|(?:quelles?|quels?) conditions (?:faut il|dois je|pour|d attribution|d obtention|d eligibilite))\b"),
             ("MONTANT_OU_CALCUL", r"\b(?:combien (?:d euros|de points)|montant|calcul\w*|decompt\w*)\b"),
             ("DELAI", r"\b(?:delais?|jusqu a quand|combien de temps|prescri\w*|sous combien de jours)\b"),
-            ("PREUVE", r"\b(?:preuves?|prouv\w*|justificatifs?|comment justifier|quoi garder|que dois je conserver)\b"),
-            ("DEMARCHE", r"\b(?:comment (?:l |la |le |les |en )?(?:obtenir|demander|faire|declarer|signal\w*|proceder|beneficier)|demarches?|a qui (?:ecrire|m adresser)|(?:quelles?|quels?) (?:formalites|etapes) (?:faut il|dois je|pour|a suivre))\b"),
+            ("PREUVE", r"\b(?:preuves?|prouv\w*|justificatifs?|comment justifier|quoi garder|que dois je conserver|quelles pieces (?:faut il |(?:dois je|doit on|devrais je|devrions nous|devons nous) )?(?:reunir|joindre|fournir|rassembler|conserver))\b"),
+            ("DEMARCHE", r"\b(?:comment (?:l |la |le |les |en )?(?:obtenir|demander|faire|declarer|signal\w*|proceder|beneficier)|demarches?|a qui (?:ecrire|m adresser|s adresser|adresser|transmettre|envoyer|remettre)|(?:quelles?|quels?) (?:formalites|etapes) (?:faut il|dois je|pour|a suivre))\b"),
             ("RECOURS", r"\b(?:recours|contest\w*|saisir|faire appel|comment (?:me|se|nous) defendre|(?:que|qu est ce que) (?:puis je|peux je|je peux|faire) (?:faire )?(?:contre|face a)|comment (?:faire annuler|faire revoir|reagir a))\b"),
         )
         if re.search(pattern, text)

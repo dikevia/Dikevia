@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     # available RAM/CPU have been validated on the target runtime.
     juris_short_citation_ids_enabled: bool = False
     juris_article_links_enabled: bool = False
+    juris_legal_playbooks_enabled: bool = False
+    juris_semantic_routing_enabled: bool = False
+    juris_solon_probe_enabled: bool = False
+    juris_solon_queue_probe_enabled: bool = False
+    juris_solon_rag_benchmark_enabled: bool = False
+    juris_solon_probe_token: str = ""
     legal_cross_encoder_enabled: bool = False
     legal_cross_encoder_onnx_path: str = ""
     legal_cross_encoder_tokenizer_path: str = ""

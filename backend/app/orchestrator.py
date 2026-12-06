@@ -101,10 +101,20 @@ def _unconfirmed_answer_facets(aspects: list[str], claims: list[dict]) -> list[s
     correctly. A missing match must never invalidate a supported proposition.
     Exclude quotes, source titles and user conditions from the coverage scan.
     """
-    text = " ".join(
-        _fold(str(claim.get("text") or ""))
-        for claim in claims if isinstance(claim, dict)
-    )
+    # The evidence validator prepends the exact structured condition to
+    # claim text. Its vocabulary alone does not answer a requested facet.
+    parts = []
+    for claim in claims:
+        if not isinstance(claim, dict):
+            continue
+        proposition = " ".join(str(claim.get("text") or "").split())
+        condition = claim.get("condition")
+        if isinstance(condition, str) and condition.strip():
+            prefix = "Si " + " ".join(condition.split()) + ", "
+            if proposition.startswith(prefix):
+                proposition = proposition[len(prefix):]
+        parts.append(_fold(proposition))
+    text = " ".join(parts)
     patterns = {
         "DELAI": r"\b(?:\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|trente) (?:jours?|semaines?|mois|ans?|annees?|heures?)\b|\b(?:sans delai|des reception|a compter de|point de depart|prescription quadriennale)\b",
         "MONTANT_OU_CALCUL": r"\b\d+(?:[.,]\d+)?\s*(?:euros?|points?|pour cent|fois)\b|\b(?:taux|plafond|coefficient|majoration|multipli\w*|calcul\w*)\b",
@@ -415,10 +425,12 @@ def _linked_cgfp_queries(rows, axes, target, searched):
                     or not _source_relevant_for_target(axes, record, target)):
                 continue
             excerpt = str(record.get("excerpt") or "")[:2500]
-            # Bare references cannot be attributed where another code is named.
+            # In mixed-code passages only individually attributed CGFP links
+            # are safe discovery hints; do not infer ownership of bare links.
+            pattern = r"\barticle\s+([LRD])\.?\s*(\d{3}-\d+(?:-\d+)*)\b"
             if re.search(r"\bcode\b", excerpt, re.I):
-                continue
-            for match in re.finditer(r"\barticle\s+([LRD])\.?\s*(\d{3}-\d+(?:-\d+)*)\b", excerpt, re.I):
+                pattern += r"\s+du\s+code général de la fonction publique\b"
+            for match in re.finditer(pattern, excerpt, re.I):
                 query = f"{prefix}{match[1].upper()}{match[2]}"
                 if query not in seen:
                     queries.append(query)
@@ -907,6 +919,15 @@ def _build_versant_fallback_research(
     if public_service == "FPT":
         queries = build_official_search_queries(question)
         axes = build_official_research_axes(question)
+        if settings.juris_semantic_routing_enabled and len(queries) < 5:
+            # One optional discovery query; never replace original queries or
+            # create mandatory coverage axes from an inferred legal concept.
+            from .legal_semantic_routing import semantic_research_hint
+            hint = semantic_research_hint(_fold(question))
+            if hint:
+                candidate = f"fonction publique territoriale {hint}"
+                if candidate not in queries:
+                    queries = [*queries, candidate]
         if settings.juris_article_links_enabled and len(queries) < 5:
             # Optional discovery only: retain all original searches and coverage
             # axes. A missing procedural source must not cause an abstention.
@@ -2571,6 +2592,7 @@ class LegalOrchestrator:
         private_bip_cards: list[dict] | None = None,
     ) -> AskResponse:
         pipeline_started_at = time.perf_counter()
+        pipeline_work_limit = JURIS_PIPELINE_WORK_BUDGET_SECONDS
         stage_started_at = pipeline_started_at
 
         def mark_stage(phase: str) -> None:
@@ -2606,7 +2628,7 @@ class LegalOrchestrator:
 
         def remaining_stage_budget(cap: float) -> float:
             return min(cap, max(
-                0.0, JURIS_PIPELINE_WORK_BUDGET_SECONDS -
+                0.0, pipeline_work_limit -
                 (time.perf_counter() - pipeline_started_at),
             ))
 
@@ -4724,6 +4746,49 @@ class LegalOrchestrator:
                         limit=12,
                         exact_ids=exact_ids,
                     )
+                    # Controlled founder benchmark only, after coverage-aware evidence selection.
+                    # Never send arbitrary questions or tenant documents to a handset.
+                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access:
+                        from .solon_budget import benchmark_budget, benchmark_work_limit
+                        from .solon_rag_benchmark import QUESTIONS, benchmark_queue, rerank_public_benchmark
+                        isolated = (
+                            request.employer == "NATIONAL"
+                            and request.public_service == "FPT"
+                            and not history
+                            and not current_period_provided
+                            and contextual_question == current_question
+                            and not request.collectivity_id
+                            and not request.local_document_ids
+                            and not request.confirm_local_document_ai_transfer
+                            and not additional_local_sources
+                            and not personal_sources
+                        )
+                        # Use up to three seconds of the outer safety margin only
+                        # for an isolated, allowlisted benchmark with a live worker.
+                        eligible = isolated and current_question in QUESTIONS and len(ai_sources) >= 2
+                        pipeline_work_limit = benchmark_work_limit(
+                            base=JURIS_PIPELINE_WORK_BUDGET_SECONDS,
+                            deadline=CHAT_REQUEST_DEADLINE_SECONDS,
+                            eligible=eligible,
+                            online=eligible and benchmark_queue.online(),
+                        )
+                        original_ai_sources = ai_sources
+                        ai_sources = await rerank_public_benchmark(
+                            ai_sources,
+                            question=current_question,
+                            enabled=True,
+                            founder=founder_cross_encoder_access,
+                            isolated=isolated,
+                            lookup=get_cgfp_article,
+                            budget_seconds=benchmark_budget(
+                                elapsed=time.perf_counter() - pipeline_started_at,
+                                work_limit=pipeline_work_limit,
+                                generation=JURIS_AI_GENERATION_TIMEOUT_SECONDS,
+                                entailment=JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS,
+                            ),
+                        )
+                        logger.info("JURIS_SOLON_BENCHMARK request_id=%s applied=%s",
+                                    request_id, ai_sources is not original_ai_sources)
                     if ai_sources:
                         _log_documentary_stage(request_id, "generation_selected", ai_sources)
                         ai_stage = "answer_generation"

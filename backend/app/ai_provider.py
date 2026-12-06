@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 from .config import settings
 from .legal_qualification import RECENT_USER_CONTEXT_LIMIT
+from .legal_playbooks import legal_playbook_guidance
 from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
 from .ai_privacy import redact_direct_identifiers, redact_provider_payload
 from .legal_assurance import ARTICLE_NUMBER_PATTERN, CODE_ARTICLE_CITATION_RE, prepare_claim_sources
@@ -1241,6 +1242,14 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 "Explique le renvoi ou le lien qui ressort des textes. Une analogie ou un guide ne suffit pas à établir ce lien. "
                 "Pour répondre clairement, expose d'abord les propositions utiles à la décision, puis les exceptions et démarches démontrées."
                 + (_decision_reasoning_guidance(context) if settings.juris_article_links_enabled else "")
+                + (legal_playbook_guidance(
+                    context,
+                    has_case_law=any(
+                        s.get("source_type") in {"LEGIFRANCE_CETAT_SEARCH", "LEGIFRANCE_CETAT_FULL_TEXT"}
+                        or s.get("document_kind") == "ADMIN_CASELAW"
+                        for s in sources
+                    ),
+                ) if settings.juris_legal_playbooks_enabled else "")
             )},
             {"role": "user", "content": json.dumps(redact_provider_payload({
                 "question_actuelle": redact_direct_identifiers(question), "employeur": employer, "date_de_reference_pour_la_recherche": facts_date,

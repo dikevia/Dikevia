@@ -417,6 +417,17 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 app.mount("/static", StaticFiles(directory=str(FRONTEND)), name="static")
 app.include_router(personal_documents_router, dependencies=[Depends(require_syndicate_subscription)])
 app.include_router(oidc_sessions_router)
+# Explicit one-shot synthetic probe only; never used by chat or the corpus.
+if settings.juris_solon_probe_enabled:
+    from .solon_probe import build_solon_probe_router
+    app.include_router(build_solon_probe_router(settings.juris_solon_probe_token))
+# Queue transport remains synthetic and separately opt-in.
+if settings.juris_solon_queue_probe_enabled:
+    from .solon_queue_probe import build_queue_probe_router
+    app.include_router(build_queue_probe_router(settings.juris_solon_probe_token))
+if settings.juris_solon_rag_benchmark_enabled:
+    from .solon_rag_benchmark import build_benchmark_router
+    app.include_router(build_benchmark_router(settings.juris_solon_probe_token))
 
 
 @app.get("/auth-config.js", include_in_schema=False)

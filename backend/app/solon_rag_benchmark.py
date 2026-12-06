@@ -1,0 +1,152 @@
+"""Founder-only public benchmark adapter; never transmit raw chat or tenant text."""
+import hmac
+import json
+import re
+import time
+
+from fastapi import APIRouter, HTTPException, Request
+
+from .solon_queue import SolonQueue, preserve_evidence_order
+from .solon_diagnostics import Reason, emit, gate
+from .solon_fpt50 import FPT50_QUESTIONS
+
+QUESTIONS = (
+    "Quels sont les droits en matière de congés annuels ?",
+    "Quelles sont les règles du temps partiel dans la fonction publique territoriale ?",
+    "Qu'est-ce que la protection fonctionnelle ?",
+    "Quelles sont les garanties en matière disciplinaire ?",
+) + FPT50_QUESTIONS
+_PUBLIC_TYPES = {"CGFP_SNAPSHOT", "LEGIFRANCE_API", "LEGIFRANCE_LEGI"}
+
+
+class BenchmarkQueue(SolonQueue):
+    def __init__(self):
+        super().__init__()
+        self.last_poll = float("-inf")
+
+    def claim(self):
+        self.last_poll = time.monotonic()
+        return super().claim()
+
+    def online(self):
+        return time.monotonic() - self.last_poll <= 2.5
+
+
+benchmark_queue = BenchmarkQueue()
+
+
+def _canonical_passage(source, lookup):
+    if not isinstance(source, dict) or source.get("source_type") not in _PUBLIC_TYPES:
+        return None
+    integrity = source.get("citation_integrity")
+    if not isinstance(integrity, dict) or integrity.get("valid") is not True:
+        return None
+    ref = source.get("article")
+    if not isinstance(ref, str):
+        return None
+    ref = re.sub(r"^Article\s+", "", ref.strip(), flags=re.I)
+    ref = re.sub(r"[.\s]", "", ref).upper()
+    if not re.fullmatch(r"[LDR]\d+(?:-\d+)*", ref):
+        return None
+    canonical = lookup(ref)
+    if not isinstance(canonical, dict) or canonical.get("source_id") != "FR-CGFP-2026-10-31":
+        return None
+    text = canonical.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    public = " ".join(text.split())
+    # Match the selected evidence against an independently loaded public snapshot.
+    # Only the matching substring from the snapshot itself may leave Render.
+    for key in ("analysis_excerpt", "excerpt", "text"):
+        raw = source.get(key)
+        if not isinstance(raw, str):
+            continue
+        candidate = " ".join(raw.strip().strip("…").split())
+        if not candidate or (len(candidate) < 80 and candidate != public):
+            continue
+        index = public.find(candidate)
+        if index >= 0:
+            return public[index:index + min(len(candidate), 1200)]
+    return None
+
+
+async def rerank_public_benchmark(sources, *, question, enabled, founder, isolated, lookup,
+                                  budget_seconds, queue=benchmark_queue):
+    started = time.monotonic()
+    def report(reason, candidates=0):
+        emit(reason, candidates=candidates, elapsed_ms=round((time.monotonic() - started) * 1000))
+    reason = gate(enabled=enabled, founder=founder, isolated=isolated,
+                  budget_seconds=budget_seconds, allowed_question=True, online=True)
+    if reason is not None:
+        report(reason)
+        return sources
+    # Use the constant, not the incoming string, and never accept free-form text.
+    canonical_question = next((q for q in QUESTIONS if question == q), None)
+    if canonical_question is None:
+        report(Reason.QUESTION_NOT_ALLOWED)
+        return sources
+    if not queue.online():
+        report(Reason.WORKER_OFFLINE)
+        return sources
+    try:
+        indices, passages = [], []
+        for i, source in enumerate(sources):
+            passage = _canonical_passage(source, lookup)
+            if passage is not None:
+                indices.append(i)
+                passages.append(passage)
+            if len(indices) == 8:
+                break
+        if len(indices) < 2:
+            report(Reason.INSUFFICIENT_CANDIDATES, len(indices))
+            return sources
+        ranking = await queue.rank(canonical_question, tuple(passages), budget_seconds)
+        result = preserve_evidence_order(sources, tuple(indices), ranking)
+        report(Reason.RANKING_UNAVAILABLE if result is sources else Reason.RANKING_ACCEPTED, len(indices))
+        return result
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        report(Reason.ADAPTER_ERROR)
+        return sources
+
+
+def build_benchmark_router(token, *, queue=benchmark_queue):
+    if not re.fullmatch(r"[a-f0-9]{64}", token):
+        raise ValueError("Invalid benchmark token")
+    router = APIRouter(prefix="/api/v1/internal/solon-rag-benchmark", include_in_schema=False)
+
+    def authorize(request):
+        values = request.headers.getlist("authorization")
+        if len(values) != 1 or not hmac.compare_digest(
+            values[0].encode("utf-8"), ("Bearer " + token).encode("ascii")
+        ):
+            raise HTTPException(401, "Unauthorized")
+
+    @router.get("/claim")
+    async def claim(request: Request):
+        authorize(request)
+        job = queue.claim()
+        return {"job": None if job is None else {
+            "id": job.id, "query": job.query, "passages": job.passages,
+        }}
+
+    @router.post("/complete")
+    async def complete(request: Request):
+        authorize(request)
+        body = bytearray()
+        async for part in request.stream():
+            if len(body) + len(part) > 4096:
+                raise HTTPException(413, "Payload too large")
+            body.extend(part)
+        try:
+            data = json.loads(body)
+            if not isinstance(data, dict) or set(data) != {"id", "ranking"}:
+                raise ValueError()
+            if not isinstance(data["id"], str) or not re.fullmatch(r"[a-f0-9]{32}", data["id"]):
+                raise ValueError()
+        except (ValueError, TypeError, UnicodeError):
+            raise HTTPException(400, "Invalid result") from None
+        if not queue.complete(data["id"], data["ranking"]):
+            raise HTTPException(409, "No valid active job")
+        return {"accepted": True}
+
+    return router

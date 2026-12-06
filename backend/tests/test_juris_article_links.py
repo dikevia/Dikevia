@@ -116,3 +116,41 @@ def test_advisory_completeness_recognizes_supported_claim_text_only():
 def test_advisory_completeness_does_not_infer_legality_from_keywords():
     assert juris._unconfirmed_answer_facets(["DROIT_OU_OBLIGATION", "DEFINITION"], []) == []
     assert juris._unconfirmed_answer_facets(["PREUVE", "PREUVE"], [{"text": "La règle générale est applicable."}]) == ["PREUVE"]
+
+
+def test_link_expansion_mixed_codes_requires_explicit_cgfp_attribution(monkeypatch):
+    prefix = "Code général de la fonction publique — article "
+    monkeypatch.setattr(juris, "_source_relevant_for_target", lambda *args: True)
+    monkeypatch.setattr(juris, "is_verified_stored_normative_version", lambda row: row.get("verified"))
+    for excerpt, expected in [
+        ("Article L. 533-1 du code général de la fonction publique et article L123-1 du code du travail.", ["L533-1"]),
+        ("Article L123-1 et article L533-1 du code du travail.", []),
+        ("Article R822-1 du code général de la fonction publique. Article L123-1 du code du travail.", ["R822-1"]),
+        ("Article L123-1 du code du travail. Article L533-1.", []),
+    ]:
+        source = dict(title=prefix+"L532-5", verified=True, excerpt=excerpt)
+        assert juris._linked_cgfp_queries([[source]], ["garanties"], "FPT", []) == [
+            prefix+article for article in expected
+        ]
+
+
+def test_advisory_completeness_excludes_structured_condition():
+    condition = "vous avez déposé un recours gracieux depuis deux mois"
+    claims = [{"condition": condition,
+               "text": f"Si {condition}, la décision reste applicable."}]
+    original = [dict(claim) for claim in claims]
+    assert juris._unconfirmed_answer_facets(["RECOURS", "DELAI", "DEMARCHE"], claims) == ["RECOURS", "DELAI", "DEMARCHE"]
+    assert claims == original
+
+
+def test_advisory_completeness_retains_actual_conditional_conclusion():
+    condition = "vous avez reçu une décision"
+    claims = [{"condition": condition,
+               "text": f"Si {condition}, un recours gracieux peut être adressé à l'autorité compétente."}]
+    assert juris._unconfirmed_answer_facets(["RECOURS", "DEMARCHE", "DELAI"], claims) == ["DELAI"]
+
+
+def test_advisory_completeness_does_not_strip_unmatched_prefix():
+    claims = [{"condition": "vous êtes titulaire",
+               "text": "Un recours gracieux peut être adressé à l'autorité compétente."}]
+    assert juris._unconfirmed_answer_facets(["RECOURS", "DEMARCHE"], claims) == []
