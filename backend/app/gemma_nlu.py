@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import time
+from collections import OrderedDict
 
 from .public_model_query import project_terms, public_query_from_terms
 
@@ -38,6 +39,8 @@ HINTS = {
 }
 LABELS = frozenset(HINTS) | {"UNCLASSIFIED"}
 MAX_SECONDS = 15.0
+CACHE_MAX_ENTRIES = 128
+CACHE_TTL_SECONDS = 900.0
 
 
 def canonical_question(text):
@@ -67,6 +70,7 @@ class GemmaQueue:
         self.leased = False
         self.last_poll = float("-inf")
         self.last_v2_poll = float("-inf")
+        self._public_cache = OrderedDict()
 
     async def classify(self, question, timeout):
         if question not in QUESTIONS:
@@ -76,7 +80,21 @@ class GemmaQueue:
     async def classify_public_query(self, question, timeout):
         terms = project_terms(question)
         public_query_from_terms(terms)
-        return await self._classify({"terms": list(terms)}, timeout)
+        # Cache only public vocabulary and validated labels, not raw questions.
+        cached = self._public_cache.get(terms)
+        if cached is not None:
+            expires, label = cached
+            if expires > time.monotonic():
+                self._public_cache.move_to_end(terms)
+                return "CACHE_HIT", label
+            del self._public_cache[terms]
+        status, label = await self._classify({"terms": list(terms)}, timeout)
+        if status == "CLASSIFIED" and label in LABELS:
+            self._public_cache[terms] = (time.monotonic() + CACHE_TTL_SECONDS, label)
+            self._public_cache.move_to_end(terms)
+            while len(self._public_cache) > CACHE_MAX_ENTRIES:
+                self._public_cache.popitem(last=False)
+        return status, label
 
     async def _classify(self, payload, timeout):
         if not 0 < timeout <= MAX_SECONDS:
