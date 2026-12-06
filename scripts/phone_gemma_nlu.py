@@ -179,19 +179,27 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def payload(question):
+def payload(question, *, plan=False):
     if question not in {q for q, _ in CASES}:
         parts = question.split(" ; ")
         if not parts or parts[0] != PUBLIC_PREFIX or public_query_from_terms(parts[1:]) != question:
             raise ValueError("Public legal vocabulary only")
+    instruction = (
+        "Analyse les axes de recherche en droit de la fonction publique territoriale française. "
+        "Choisis de un à trois codes pertinents, dans l'ordre de priorité, séparés par |. "
+        "Ne choisis que les axes explicitement présents. UNCLASSIFIED seul si aucun. "
+        "N'ajoute aucune explication, citation, conseil ni code absent de la liste : "
+        if plan else
+        "Classification en droit de la fonction publique territoriale française. Choisis uniquement un code de la liste, sans explication ni conseil : "
+    )
     return {
         "messages": [
-            {"role": "system", "content": "Classification en droit de la fonction publique territoriale française. Choisis uniquement un code de la liste, sans explication ni conseil : " + "; ".join(f"{k}: {v}" for k, v in LABELS.items())},
+            {"role": "system", "content": instruction + "; ".join(f"{k}: {v}" for k, v in LABELS.items())},
             {"role": "user", "content": re.sub(r"\bCST\b", "comité social territorial (CST)", question)},
         ],
         "chat_template_kwargs": {"enable_thinking": False},
         "temperature": 0,
-        "max_tokens": 24,
+        "max_tokens": 64 if plan else 24,
         "stream": False,
     }
 
@@ -206,13 +214,27 @@ def parse(result):
     return content.strip()
 
 
-def classify(question, timeout=20):
-    req = Request(URL, data=json.dumps(payload(question)).encode(), headers={"Content-Type": "application/json"})
+def parse_plan(result):
+    choice = result["choices"][0]
+    content = choice["message"]["content"]
+    if choice.get("finish_reason") != "stop" or not isinstance(content, str):
+        raise ValueError("Incomplete plan")
+    labels = [label.strip() for label in content.split("|")]
+    if (not 1 <= len(labels) <= 3 or len(set(labels)) != len(labels)
+            or any(label not in LABELS for label in labels)
+            or ("UNCLASSIFIED" in labels and len(labels) != 1)):
+        raise ValueError("Invalid plan")
+    return labels
+
+
+def classify(question, timeout=20, *, plan=False):
+    req = Request(URL, data=json.dumps(payload(question, plan=plan)).encode(), headers={"Content-Type": "application/json"})
     with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=timeout) as response:
         raw = response.read(32769)
     if len(raw) > 32768:
         raise ValueError("Response too large")
-    return parse(json.loads(raw))
+    result = json.loads(raw)
+    return parse_plan(result) if plan else parse(result)
 
 
 def smoke():
@@ -233,7 +255,7 @@ def remote_call(token, endpoint, data=None, timeout=3):
     if endpoint not in ("claim", "complete"):
         raise ValueError("Invalid endpoint")
     raw = json.dumps(data).encode() if data is not None else None
-    suffix = "?protocol=2" if endpoint == "claim" else ""
+    suffix = "?protocol=2&plan=true" if endpoint == "claim" else ""
     req = Request(REMOTE + "/" + endpoint + suffix, data=raw, headers={
         "Authorization": "Bearer " + token, "Content-Type": "application/json",
     })
@@ -245,11 +267,13 @@ def remote_call(token, endpoint, data=None, timeout=3):
 
 
 def question_for_job(job):
-    if not isinstance(job, dict) or set(job) not in ({"id", "case"}, {"id", "terms"}):
+    if not isinstance(job, dict) or set(job) not in ({"id", "case"}, {"id", "terms"}, {"id", "terms", "plan"}):
         raise ValueError("Invalid job")
     if not isinstance(job["id"], str) or not re.fullmatch(r"[a-f0-9]{32}", job["id"]):
         raise ValueError("Invalid job ID")
     if "terms" in job:
+        if "plan" in job and job["plan"] is not True:
+            raise ValueError("Invalid plan flag")
         return public_query_from_terms(job["terms"])
     if type(job["case"]) is not int or not 0 <= job["case"] < len(CASES):
         raise ValueError("Invalid case")
@@ -286,13 +310,18 @@ def run_worker(seconds):
         if job is None:
             time.sleep(min(2, 0.4 * 2 ** failures, max(0, deadline - time.monotonic())))
             continue
-        question = question_for_job(job)
+        try:
+            question = question_for_job(job)
+        except (ValueError, KeyError, TypeError):
+            print("GEMMA_INVALID_JOB", flush=True)
+            continue
+        plan = job.get("plan") is True
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
         started = time.monotonic()
         try:
-            label = classify(question, timeout=min(12, remaining))
+            label = classify(question, timeout=min(12, remaining), plan=plan)
         except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
             print("GEMMA_LOCAL_ERROR", type(exc).__name__, flush=True)
             continue
@@ -301,7 +330,8 @@ def run_worker(seconds):
         if remaining <= 0:
             break
         try:
-            result = remote_call(token, "complete", {"id": job["id"], "label": label}, timeout=min(2, remaining))
+            response = {"id": job["id"], "labels" if plan else "label": label}
+            result = remote_call(token, "complete", response, timeout=min(2, remaining))
         except (OSError, ValueError):
             print("GEMMA_RESULT_UNCONFIRMED", flush=True)
             continue
