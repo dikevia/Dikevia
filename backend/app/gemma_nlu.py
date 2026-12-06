@@ -6,6 +6,8 @@ import re
 import secrets
 import time
 
+from .public_model_query import project_terms, public_query_from_terms
+
 from fastapi import APIRouter, HTTPException, Request
 
 QUESTIONS = (
@@ -23,6 +25,16 @@ HINTS = {
     "DISCIPLINE": "fonction publique territoriale procédure disciplinaire garanties agent public",
     "UNION_RIGHTS": "fonction publique territoriale droit syndical comité social territorial formation spécialisée",
     "HARASSMENT_AND_PROTECTION": "fonction publique territoriale protection fonctionnelle harcèlement agent public",
+    "REMUNERATION": "fonction publique territoriale rémunération régime indemnitaire traitement NBI IFSE",
+    "LEAVE": "fonction publique territoriale congés absences compte épargne temps",
+    "CAREER": "fonction publique territoriale carrière avancement mobilité promotion mutation",
+    "EMPLOYMENT": "fonction publique territoriale recrutement contrat licenciement titularisation",
+    "HEALTH_AND_SAFETY": "fonction publique territoriale santé sécurité accident maladie reclassement",
+    "RETIREMENT": "fonction publique territoriale retraite pension",
+    "TRAINING": "fonction publique territoriale formation professionnelle CPF",
+    "TELEWORK": "fonction publique territoriale télétravail",
+    "ETHICS": "fonction publique territoriale déontologie obligations cumul activités",
+    "RECOURSE": "fonction publique territoriale recours administratif contentieux délais",
 }
 LABELS = frozenset(HINTS) | {"UNCLASSIFIED"}
 MAX_SECONDS = 15.0
@@ -54,17 +66,27 @@ class GemmaQueue:
         self.future = None
         self.leased = False
         self.last_poll = float("-inf")
+        self.last_v2_poll = float("-inf")
 
     async def classify(self, question, timeout):
         if question not in QUESTIONS:
             return "QUESTION_NOT_ALLOWED", None
+        return await self._classify({"case": QUESTIONS.index(question)}, timeout)
+
+    async def classify_public_query(self, question, timeout):
+        terms = project_terms(question)
+        public_query_from_terms(terms)
+        return await self._classify({"terms": list(terms)}, timeout)
+
+    async def _classify(self, payload, timeout):
         if not 0 < timeout <= MAX_SECONDS:
             return "NO_BUDGET", None
-        if time.monotonic() - self.last_poll > 2.5:
+        last_poll = self.last_v2_poll if "terms" in payload else self.last_poll
+        if time.monotonic() - last_poll > 2.5:
             return "WORKER_OFFLINE", None
         if self.job is not None:
             return "BUSY", None
-        self.job = {"id": secrets.token_hex(16), "case": QUESTIONS.index(question)}
+        self.job = {"id": secrets.token_hex(16), **payload}
         self.future = asyncio.get_running_loop().create_future()
         self.leased = False
         try:
@@ -75,9 +97,13 @@ class GemmaQueue:
         finally:
             self.job, self.future, self.leased = None, None, False
 
-    def claim(self):
+    def claim(self, protocol=1):
         self.last_poll = time.monotonic()
+        if protocol == 2:
+            self.last_v2_poll = self.last_poll
         if self.job is None or self.leased or self.future.done():
+            return None
+        if "terms" in self.job and protocol != 2:
             return None
         self.leased = True
         return dict(self.job)
@@ -106,9 +132,9 @@ def build_gemma_router(token, *, queue=gemma_queue):
             raise HTTPException(401, "Unauthorized")
 
     @router.get("/claim")
-    async def claim(request: Request):
+    async def claim(request: Request, protocol: int = 1):
         authorize(request)
-        return {"job": queue.claim()}
+        return {"job": queue.claim(protocol)}
 
     @router.post("/complete")
     async def complete(request: Request):
