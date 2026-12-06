@@ -602,7 +602,10 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
     # slots on multiple articles covering the same part of a complex question.
     selected = _bound_generation_sources(selected, axes, limit=3)
     cards = _documentary_source_cards(selected)
-    by_id = {source.get("source_id"): source for source in selected}
+    by_id = {}
+    for source in selected:
+        # Match the first retained record, as the display deduplication does.
+        by_id.setdefault(source.get("source_id"), source)
     for card in cards:
         passage = by_id.get(card.get("source_id"), {}).get("excerpt")
         if isinstance(passage, str) and passage:
