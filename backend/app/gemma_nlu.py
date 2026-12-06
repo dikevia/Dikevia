@@ -63,6 +63,59 @@ def advisory_query(context, label):
     return HINTS.get(label)
 
 
+# Map the worker's broad labels to the server's more granular legal topics.
+# An automatic hint must be supported by words actually present in the
+# question's public projection; generic labels are not legal conclusions.
+_AUTOMATIC_TERMS = {
+    "WORKING_TIME": "temps de travail|temps partiel|temps partiel therapeutique|temps non complet|heures supplementaires|heures sup|ihts|astreinte|annualisation|repos compensateur|travail de nuit|travail le dimanche",
+    "DISCIPLINE": "sanction|discipline|conseil de discipline|avertissement|blame|revocation|exclusion temporaire|dossier individuel|rapport hierarchique",
+    "UNION_RIGHTS": "syndicat|droit syndical|cst|cap|ccp|formation specialisee|credit d heures|decharge syndicale|autorisation speciale d absence|asa|greve",
+    "HARASSMENT_AND_PROTECTION": "harcelement|agression|protection fonctionnelle|discrimination",
+    "REMUNERATION": "remuneration|traitement indiciaire|regime indemnitaire|rifseep|ifse|nbi|qpv|prime|indemnite",
+    "LEAVE": "conges annuels|conge annuel|conge parental|conge maternite|conge paternite|compte epargne temps|cet|autorisation speciale d absence",
+    "CAREER": "avancement|promotion interne|entretien professionnel|mobilite|mutation|detachement|disponibilite",
+    "EMPLOYMENT": "recrutement|fin de contrat|renouvellement|non renouvellement|periode d essai|titularisation|licenciement|insuffisance professionnelle|radiation des cadres|demission|cdd|cdi",
+    "HEALTH_AND_SAFETY": "accident de service|maladie professionnelle|citis|conge maladie|clm|cld|cmo|inaptitude|reclassement|handicap|rqth|amenagement du poste|medecine preventive|droit de retrait|charge de travail|sous effectif|risques professionnels|risques psychosociaux|sante et securite|temps partiel therapeutique",
+    "RETIREMENT": "retraite|pension",
+    "TRAINING": "formation professionnelle|cpf|droit a la formation",
+    "TELEWORK": "teletravail",
+    "ETHICS": "deontologie|cumul d activites|obligation de reserve|secret professionnel|lanceur d alerte",
+    "RECOURSE": "recours|contestation|delai|prescription|preuve|motivation|procedure|jurisprudence",
+}
+_AUTOMATIC_TOPICS = {
+    "DISCIPLINE": {"DISCIPLINE", "REPORT_HIERARCHICAL_CONTESTATION"},
+    "CAREER": {"CAREER_AND_PROMOTION", "AVAILABILITY"},
+    "EMPLOYMENT": {"CONTRACTUAL_EMPLOYMENT", "TERMINATION_OF_TITULAR"},
+    "HEALTH_AND_SAFETY": {"SICK_LEAVE_AND_SERVICE_INJURY", "STAFFING_AND_WORK_CONDITIONS", "WORKPLACE_INCIDENT_AND_AGENT_PROTECTION", "DISABILITY_WORKPLACE_ADJUSTMENT"},
+    "HARASSMENT_AND_PROTECTION": {"HARASSMENT_AND_PROTECTION", "WORKPLACE_INCIDENT_AND_AGENT_PROTECTION"},
+    "TRAINING": {"PROFESSIONAL_TRAINING"},
+}
+_AUTOMATIC_FACETS = frozenset({"recours", "contestation", "delai", "prescription", "preuve", "motivation", "procedure", "eligibilite", "conditions", "refus", "calcul"})
+_AUTOMATIC_STATUS = frozenset({"fonctionnaire", "stagiaire", "contractuel", "cdd", "cdi"})
+
+
+def automatic_advisory_query(context, label, question):
+    """Build a narrow optional search axis, not a generic label expansion."""
+    if context.get("explicit_self_versant_mismatch") or label not in _AUTOMATIC_TERMS:
+        return None
+    topics = set(context.get("topics") or ())
+    primary = context.get("topic")
+    if primary and primary != "UNCLASSIFIED":
+        topics.add(primary)
+    compatible = _AUTOMATIC_TOPICS.get(label, {label})
+    # A procedural facet may complement an established substantive topic.
+    if topics and not (topics & compatible) and label != "RECOURSE":
+        return None
+    terms = project_terms(question)
+    anchors = frozenset(_AUTOMATIC_TERMS[label].split("|"))
+    if not any(term in anchors for term in terms):
+        return None
+    selected = tuple(term for term in terms if term in anchors or term in _AUTOMATIC_FACETS or term in _AUTOMATIC_STATUS)
+    # Keep the more specific vocabulary and never introduce an unrelated legal
+    # mechanism (e.g. IHTS into an ordinary part-time question).
+    return public_query_from_terms(selected)
+
+
 class GemmaQueue:
     def __init__(self):
         self.job = None
