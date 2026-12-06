@@ -1417,3 +1417,57 @@ async def test_parallel_searches_reuse_the_same_piste_payload_only_within_the_tu
     with connector.public_consultation_scope("second"):
         await connector._request("POST", "/search", json_body=payload)
     assert sum(path.endswith("/search") for path in paths) == 3
+
+
+@pytest.mark.asyncio
+async def test_graph_exact_id_requires_identity_and_date_search(monkeypatch):
+    connector = LegifranceConnector()
+    calls = []
+
+    async def request(method, path, *, json_body):
+        calls.append((path, json_body))
+        if path == "/consult/getArticle":
+            return {"article": {"id": ARTICLE_ID, "num": "L. 123-4",
+                    "nomCode": "Code général de la fonction publique",
+                    "dateDebut": "2025-01-01", "etat": "VIGUEUR",
+                    "texte": "Texte officiel de test."}}
+        assert path == "/search"
+        assert json_body["fond"] == "CODE_DATE"
+        assert json_body["recherche"]["filtres"][1]["singleDate"] == connector._date_epoch_ms(date(2026, 12, 6))
+        return {"results": [{"id": ARTICLE_ID}, {"id": "LEGIARTI000000000001"}]}
+
+    monkeypatch.setattr(connector, "_request", request)
+    with connector.public_consultation_scope("graph-test"):
+        result = await connector.search_code_articles(ARTICLE_ID, date(2026, 12, 6))
+    assert [item["source_id"] for item in result] == [ARTICLE_ID]
+    assert [path for path, _ in calls] == ["/consult/getArticle", "/search"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("detail", [
+    {"article": {"id": "LEGIARTI000000000001", "num": "L123-4", "nomCode": "CGFP"}},
+    {"article": {"id": ARTICLE_ID, "num": "5", "texte": "Article réglementaire"}},
+])
+async def test_graph_exact_id_rejects_missing_or_mismatched_metadata(monkeypatch, detail):
+    connector = LegifranceConnector()
+
+    async def request(method, path, *, json_body):
+        assert path == "/consult/getArticle"
+        return detail
+
+    monkeypatch.setattr(connector, "_request", request)
+    assert await connector.search_code_articles(ARTICLE_ID, date(2026, 12, 6)) == []
+
+
+@pytest.mark.asyncio
+async def test_graph_exact_id_not_returned_for_requested_date(monkeypatch):
+    connector = LegifranceConnector()
+
+    async def request(method, path, *, json_body):
+        if path == "/consult/getArticle":
+            assert json_body["id"] == ARTICLE_ID
+            return {"article": {"id": ARTICLE_ID, "num": "L123-4", "nomCode": "CGFP"}}
+        return {"results": [{"id": "LEGIARTI000000000001"}]}
+
+    monkeypatch.setattr(connector, "_request", request)
+    assert await connector.search_code_articles(ARTICLE_ID, date(2026, 12, 6)) == []
