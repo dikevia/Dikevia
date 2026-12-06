@@ -4,7 +4,7 @@ from fastapi import FastAPI
 import httpx
 import pytest
 
-from app.solon_fpt50 import FPT50_QUESTIONS
+from app.solon_fpt100 import FPT100_QUESTIONS
 from app.solon_rag_benchmark import BenchmarkQueue, QUESTIONS, build_benchmark_router, rerank_public_benchmark
 
 TOKEN = 'a' * 64
@@ -84,13 +84,13 @@ async def test_timeout_keeps_exact_list():
 
 
 def test_scope():
-    assert len(QUESTIONS) == len(set(QUESTIONS)) == 54
-    assert len(FPT50_QUESTIONS) == 50
-    assert QUESTIONS[4:] == FPT50_QUESTIONS
+    assert len(QUESTIONS) == len(set(QUESTIONS)) == 104
+    assert len(FPT100_QUESTIONS) == 100
+    assert QUESTIONS[4:] == FPT100_QUESTIONS
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('question', FPT50_QUESTIONS)
+@pytest.mark.parametrize('question', FPT100_QUESTIONS)
 async def test_exact_public_question_roundtrip(question):
     queue = BenchmarkQueue()
     queue.claim()
@@ -105,7 +105,7 @@ async def test_exact_public_question_roundtrip(question):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('question', FPT50_QUESTIONS)
+@pytest.mark.parametrize('question', FPT100_QUESTIONS)
 async def test_private_suffix_rejected(question):
     queue = BenchmarkQueue()
     queue.claim()
@@ -125,3 +125,30 @@ async def test_explicit_long_budget_roundtrip():
     assert job is not None
     assert q.complete(job.id, [{'index': 0, 'score': .1}, {'index': 1, 'score': .8}])
     assert await task == original[::-1]
+
+
+def test_fpt100_matches_native_fixture():
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    fixture = json.loads((root / "android/app/src/main/assets/fpt_questions_100.json").read_text(encoding="utf-8"))
+    assert FPT100_QUESTIONS == tuple(item["question"] for item in fixture["cases"])
+
+
+@pytest.mark.asyncio
+async def test_reports_actual_ranking_outcome():
+    q = BenchmarkQueue()
+    q.claim()
+    diagnostics = {"mode": "ON"}
+    original = sources()
+    task = asyncio.create_task(rerank_public_benchmark(original, **params(q, diagnostics=diagnostics)))
+    await asyncio.sleep(0)
+    job = q.claim()
+    assert job is not None
+    assert q.complete(job.id, [{'index': 0, 'score': .1}, {'index': 1, 'score': .8}])
+    assert await task == original[::-1]
+    assert diagnostics["mode"] == "ON"
+    assert diagnostics["status"] == "RANKING_ACCEPTED"
+    assert diagnostics["candidates"] == 2
+    assert diagnostics["elapsed_ms"] >= 0

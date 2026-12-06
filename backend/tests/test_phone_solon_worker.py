@@ -52,3 +52,14 @@ def test_bounded_retries():
 @pytest.mark.parametrize('status,expected', [(401, False), (403, False), (429, False), (503, True)])
 def test_http_retry_classification(status, expected):
     assert transient(HTTPError('url', status, 'error', {}, None)) is expected
+
+
+def test_long_campaign_duration():
+    from argparse import ArgumentTypeError
+    from phone_solon_rag_benchmark import duration_seconds
+
+    for value in ("30", "180", "7200", "14400"):
+        assert duration_seconds(value) == int(value)
+    for value in ("29", "14401", "-1", "abc"):
+        with pytest.raises(ArgumentTypeError):
+            duration_seconds(value)

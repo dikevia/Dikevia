@@ -2504,6 +2504,9 @@ class LegalOrchestrator:
         completed_index_modes: set[str] = set()
         observed_answer_models: list[str] = []
         private_bip_cards: list[dict] = []
+        solon_metrics = None
+        if solon_benchmark_mode in ("ON", "OFF") and founder_cross_encoder_access and settings.juris_solon_rag_benchmark_enabled:
+            solon_metrics = {"mode": solon_benchmark_mode, "status": "DISABLED" if solon_benchmark_mode == "OFF" else "NOT_ATTEMPTED"}
 
         def retrieval_mode():
             if "HYBRID" in completed_index_modes:
@@ -2527,7 +2530,7 @@ class LegalOrchestrator:
                     completed_index_modes=completed_index_modes,
                     observed_answer_models=observed_answer_models,
                     private_bip_cards=private_bip_cards,
-                    **({"solon_benchmark_mode": solon_benchmark_mode} if solon_benchmark_mode else {}),
+                    **({"solon_benchmark_mode": solon_benchmark_mode, "solon_metrics": solon_metrics} if solon_benchmark_mode else {}),
                 ),
                 timeout=request_deadline,
             )
@@ -2540,6 +2543,7 @@ class LegalOrchestrator:
             )
             result.retrieval_mode = retrieval_mode()
             result.answer_model = next(iter(observed_answer_models), None)
+            result.solon_benchmark = solon_metrics
             return result
         except asyncio.TimeoutError:
             outcome = "TIMEOUT"
@@ -2555,6 +2559,7 @@ class LegalOrchestrator:
                 retrieval_mode=retrieval_mode(),
                 answer_model=next(iter(observed_answer_models), None),
                 deadline_exceeded=True,
+                solon_benchmark=solon_metrics,
                 answer=(
                     "La recherche juridique a dépassé le délai maximal de traitement. "
                     "Je préfère ne pas produire de conclusion incomplète ou insuffisamment vérifiée. "
@@ -2595,6 +2600,7 @@ class LegalOrchestrator:
         observed_answer_models: list[str] | None = None,
         private_bip_cards: list[dict] | None = None,
         solon_benchmark_mode: str | None = None,
+        solon_metrics: dict | None = None,
     ) -> AskResponse:
         pipeline_started_at = time.perf_counter()
         pipeline_work_limit = JURIS_PIPELINE_WORK_BUDGET_SECONDS
@@ -4753,7 +4759,7 @@ class LegalOrchestrator:
                     # Never send arbitrary questions or tenant documents to a handset.
                     if solon_benchmark_mode == "OFF":
                         logger.warning("JURIS_SOLON_BENCHMARK request_id=%s mode=OFF", request_id)
-                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access and solon_benchmark_mode != "OFF":
+                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access and solon_benchmark_mode == "ON":
                         from .solon_budget import benchmark_budget, benchmark_work_limit
                         from .solon_rag_benchmark import QUESTIONS, benchmark_queue, rerank_public_benchmark
                         from .solon_public_evidence import isolation_failures
@@ -4805,6 +4811,7 @@ class LegalOrchestrator:
                                 entailment=JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS,
                                 cap=cap,
                             ),
+                            diagnostics=solon_metrics,
                         )
                         logger.info("JURIS_SOLON_BENCHMARK request_id=%s applied=%s",
                                     request_id, ai_sources is not original_ai_sources)

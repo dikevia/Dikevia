@@ -94,6 +94,8 @@ class AskResponse(BaseModel):
     retrieval_mode: Literal["NOT_RUN", "LEXICAL", "LEXICAL_FALLBACK", "HYBRID"] = "NOT_RUN"
     # A turn, generation or mandatory verification deadline prevented a legal answer.
     deadline_exceeded: bool = False
+    # Public benchmark telemetry only; never includes source text or identifiers.
+    solon_benchmark: dict | None = None
     clarification_question: str | None = None
     sources: list[dict] = Field(default_factory=list)
     missing_information: list[str] = Field(default_factory=list)

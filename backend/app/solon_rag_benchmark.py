@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from .solon_queue import SolonQueue, preserve_evidence_order
 from .solon_diagnostics import Reason, emit, gate
-from .solon_fpt50 import FPT50_QUESTIONS
+from .solon_fpt100 import FPT100_QUESTIONS
 from .solon_budget import EXPLICIT_SOLON_MAX_SECONDS
 from .legal_corpus import is_verified_stored_normative_version
 from .solon_public_evidence import stored_public_passage
@@ -18,7 +18,7 @@ QUESTIONS = (
     "Quelles sont les règles du temps partiel dans la fonction publique territoriale ?",
     "Qu'est-ce que la protection fonctionnelle ?",
     "Quelles sont les garanties en matière disciplinaire ?",
-) + FPT50_QUESTIONS
+) + FPT100_QUESTIONS
 _PUBLIC_TYPES = {"CGFP_SNAPSHOT", "LEGIFRANCE_API", "LEGIFRANCE_LEGI"}
 
 
@@ -79,10 +79,13 @@ def _canonical_passage(source, lookup):
 
 
 async def rerank_public_benchmark(sources, *, question, enabled, founder, isolated, lookup,
-                                  budget_seconds, queue=benchmark_queue):
+                                  budget_seconds, queue=benchmark_queue, diagnostics=None):
     started = time.monotonic()
     def report(reason, candidates=0):
-        emit(reason, candidates=candidates, elapsed_ms=round((time.monotonic() - started) * 1000))
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        emit(reason, candidates=candidates, elapsed_ms=elapsed_ms)
+        if diagnostics is not None:
+            diagnostics.update(status=reason.value, candidates=candidates, elapsed_ms=elapsed_ms)
     reason = gate(enabled=enabled, founder=founder, isolated=isolated,
                   budget_seconds=budget_seconds, allowed_question=True, online=True,
                   max_timeout=queue.max_timeout)

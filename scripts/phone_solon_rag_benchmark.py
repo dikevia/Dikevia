@@ -69,9 +69,19 @@ def work(remote, local, seconds, *, request=call, clock=time.monotonic, sleep=ti
     return count
 
 
+def duration_seconds(value):
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError("Durée entière requise.") from None
+    if not 30 <= seconds <= 14400:
+        raise argparse.ArgumentTypeError("Durée comprise entre 30 et 14400 secondes.")
+    return seconds
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--seconds', type=int, choices=range(30, 181), default=120, metavar='30-180')
+    parser.add_argument('--seconds', type=duration_seconds, default=120, metavar='30-14400')
     args = parser.parse_args()
     remote = (ROOT / '.render-probe-token').read_text().strip()
     local = (ROOT / '.solon-token').read_text().strip()
