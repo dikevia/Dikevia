@@ -29,3 +29,39 @@ def test_no_scope_inference_or_therapeutic_conflation():
     assert not aspects(question_intent="PERSONAL_CASE")
     assert not aspects(followup=True)
     assert framework_queries(["one"], ()) == ["one"]
+
+
+
+def test_broad_syndicate_and_instance_frameworks_are_distinct():
+    cases = (
+        ("Comment fonctionne le CST ?", "compétences et consultations du CST", "comité social territorial"),
+        ("Quel est le rôle de la formation spécialisée du CST ?", "attributions en santé et sécurité", "formation spécialisée"),
+        ("Quelles sont les règles de la procédure disciplinaire en FPT ?", "sanctions et statut de l'agent", "sanctions disciplinaires"),
+        ("Comment fonctionne la CAP ?", "compétences de la CAP", "commission administrative paritaire"),
+        ("Quel est le rôle de la CCP ?", "compétences de la CCP", "commission consultative paritaire"),
+        ("Quels sont les droits syndicaux en FPT ?", "exercice et garanties du droit syndical", "droit syndical"),
+    )
+    for question, label, query_part in cases:
+        selected = aspects(question)
+        assert len(selected) == 3
+        assert selected[0][0] == label
+        assert query_part in selected[0][1]
+        assert len(framework_queries([question], selected)) == 4
+
+
+def test_compound_or_narrow_questions_keep_existing_search_plan():
+    for q in (
+        "Quelles sont les règles du temps partiel et de la NBI ?",
+        "Comment fonctionne le CST et la CAP ?",
+        "Quelles sont les règles de la procédure disciplinaire des stagiaires ?",
+        "Quel est le rôle du CST dans le cadre d'une réorganisation ?",
+        "Comment fonctionne le temps partiel de droit ?",
+    ):
+        assert not aspects(q)
+
+
+def test_generic_part_time_framework_does_not_inject_overtime():
+    result = framework_queries([QUESTION], aspects())
+    assert len(result) == 4
+    assert result[0] == QUESTION
+    assert all("IHTS" not in q and "heures supplémentaires" not in q for q in result)

@@ -2900,6 +2900,12 @@ class LegalOrchestrator:
             current_question, public_service=request.public_service,
             question_intent=question_intent, followup=is_followup,
         ) if settings.juris_legal_graph_enabled else ()
+        if coverage_aspects:
+            # A whole-question match establishes one broad framework, not three
+            # independent mandatory questions. In particular, legacy part-time
+            # expansion must not turn a generic request into an IHTS question.
+            fallback_queries = framework_queries([current_question], coverage_aspects)
+            fallback_axes = [current_question]
         research_plan = None
         planning_started_at = time.perf_counter()
         deterministic_first = _prefer_deterministic_research(
@@ -2986,7 +2992,9 @@ class LegalOrchestrator:
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
         if coverage_aspects:
-            research_queries = framework_queries(research_queries, coverage_aspects)
+            # Keep the user's actual question first, not an AI reformulation
+            # that could reintroduce a different legal mechanism.
+            research_queries = framework_queries([current_question], coverage_aspects)
             legal_context["framework_coverage_aspects"] = [label for label, _ in coverage_aspects]
             logger.info("JURIS_FRAMEWORK_COVERAGE request_id=%s aspects=%d",
                         request_id, len(coverage_aspects))
