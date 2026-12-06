@@ -2648,7 +2648,7 @@ def _automatic_public_model_mode(request, *, founder, history, allow_local_docum
 
 
 class LegalOrchestrator:
-    async def ask(self, request: AskRequest, organization_id: str, conn=None, conversation_history: list[dict] | None = None, allow_local_documents: bool = False, personal_user_id: str | None = None, founder_cross_encoder_access: bool = False, additional_local_sources: list[dict] | None = None, solon_benchmark_mode: str | None = None) -> AskResponse:
+    async def ask(self, request: AskRequest, organization_id: str, conn=None, conversation_history: list[dict] | None = None, allow_local_documents: bool = False, personal_user_id: str | None = None, founder_cross_encoder_access: bool = False, additional_local_sources: list[dict] | None = None, solon_benchmark_mode: str | None = None, personal_phone_models: bool = False) -> AskResponse:
         # Bound the complete synchronous chat turn, not only individual Gemini
         # calls. Cancellation propagates to awaited retrieval/provider tasks.
         request_id = str(uuid4())
@@ -2708,6 +2708,7 @@ class LegalOrchestrator:
                     completed_index_modes=completed_index_modes,
                     observed_answer_models=observed_answer_models,
                     private_bip_cards=private_bip_cards,
+                    **({"personal_phone_models": True} if personal_phone_models else {}),
                     **({"solon_benchmark_mode": solon_benchmark_mode, "solon_metrics": solon_metrics} if solon_benchmark_mode else {}),
                 ),
                 timeout=request_deadline,
@@ -2779,7 +2780,21 @@ class LegalOrchestrator:
         private_bip_cards: list[dict] | None = None,
         solon_benchmark_mode: str | None = None,
         solon_metrics: dict | None = None,
+        personal_phone_models: bool = False,
     ) -> AskResponse:
+        # The HTTP layer additionally checks the exact authenticated OIDC grant.
+        # Do not export inherited history, document content or long/truncated text.
+        personal_phone_models = bool(
+            personal_phone_models and settings.juris_personal_phone_models_enabled
+            and settings.juris_personal_phone_user_id
+            and str(personal_user_id) == settings.juris_personal_phone_user_id
+            and founder_cross_encoder_access and solon_benchmark_mode == "AUTO"
+            and request.public_service == "FPT" and not allow_local_documents
+            and not additional_local_sources and not request.local_document_ids
+            and not request.confirm_local_document_ai_transfer
+            and 1 <= len(request.question.strip()) <= 500
+            and "PIÈCES JOINTES TRANSMISES" not in request.question.upper()
+        )
         pipeline_started_at = time.perf_counter()
         pipeline_work_limit = JURIS_PIPELINE_WORK_BUDGET_SECONDS
         stage_started_at = pipeline_started_at
@@ -3000,11 +3015,11 @@ class LegalOrchestrator:
             )
         async def gemma_advice():
             gemma_hint = None
-            # Automatic requests send only the fixed legal vocabulary projection.
-            # Existing deterministic qualification stays authoritative.
+            # Public automatic requests retain vocabulary projection. The personal
+            # path uses the raw current turn only; hints are not legal evidence.
             if (solon_benchmark_mode in ("GEMMA", "COMBINED", "AUTO") and settings.juris_gemma_nlu_benchmark_enabled
                     and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")):
-                from .gemma_nlu import MAX_SECONDS, advisory_query, automatic_advisory_queries, gemma_queue
+                from .gemma_nlu import HINTS, MAX_SECONDS, advisory_query, automatic_advisory_queries, gemma_queue
                 from .solon_explicit import public_scope_allowed
                 started = time.perf_counter()
                 status, label = "NOT_ISOLATED", None
@@ -3014,14 +3029,28 @@ class LegalOrchestrator:
                          and personal_user_id is None and contextual_question == current_question)):
                     try:
                         if solon_benchmark_mode == "AUTO":
-                            status, labels = await gemma_queue.plan_public_query(
-                                contextual_question, optional_ai_budget(
-                                    min(MAX_SECONDS, 3.0) if (career_decision_dispute_axes(contextual_question)
-                                        or added_duties_compensation_axes(contextual_question))
-                                    else MAX_SECONDS))
+                            if personal_phone_models and not is_followup:
+                                status, labels = await gemma_queue.plan_personal_query(
+                                    request.question, optional_ai_budget(MAX_SECONDS))
+                                if status == "WORKER_OFFLINE":
+                                    # Compatible with the previous phone worker.
+                                    status, labels = await gemma_queue.plan_public_query(
+                                        contextual_question, optional_ai_budget(MAX_SECONDS))
+                                    gemma_hint = automatic_advisory_queries(
+                                        legal_context, labels, contextual_question)
+                                else:
+                                    gemma_hint = tuple(HINTS[x] for x in labels if x in HINTS)
+                                    if solon_metrics is not None:
+                                        solon_metrics["gemma_input"] = "PERSONAL_CURRENT_TURN"
+                            else:
+                                status, labels = await gemma_queue.plan_public_query(
+                                    contextual_question, optional_ai_budget(
+                                        min(MAX_SECONDS, 3.0) if (career_decision_dispute_axes(contextual_question)
+                                            or added_duties_compensation_axes(contextual_question))
+                                        else MAX_SECONDS))
+                                gemma_hint = automatic_advisory_queries(
+                                    legal_context, labels, contextual_question)
                             label = "|".join(labels) if labels else None
-                            gemma_hint = automatic_advisory_queries(
-                                legal_context, labels, contextual_question)
                         else:
                             status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
                             if label is not None:
@@ -5166,8 +5195,8 @@ class LegalOrchestrator:
                             no_additional_sources=not additional_local_sources,
                             no_personal_sources=not personal_sources and not private_bip_cards,
                         )
-                        # Automatic mode never exports chat text or private evidence;
-                        # the adapter projects the query and independently validates public passages.
+                        # Personal mode exports only the authorized current question.
+                        # All passages are still independently validated public evidence.
                         isolated = request.public_service == "FPT" if solon_benchmark_mode == "AUTO" else not failures
                         if failures and solon_benchmark_mode != "AUTO":
                             logger.warning(
@@ -5180,12 +5209,14 @@ class LegalOrchestrator:
                         original_ai_sources = candidate_sources
                         ranked_sources = await rerank_public_benchmark(
                             candidate_sources,
-                            question=contextual_question if solon_benchmark_mode == "AUTO" else current_question,
+                            question=request.question if personal_phone_models and not is_followup else (
+                                contextual_question if solon_benchmark_mode == "AUTO" else current_question),
                             enabled=True,
                             founder=founder_cross_encoder_access or solon_benchmark_mode == "AUTO",
                             isolated=isolated,
                             lookup=get_cgfp_article,
                             automatic=solon_benchmark_mode == "AUTO",
+                            **({"personal_question": True} if personal_phone_models and not is_followup else {}),
                             budget_seconds=benchmark_budget(
                                 elapsed=time.perf_counter() - pipeline_started_at,
                                 work_limit=pipeline_work_limit,
