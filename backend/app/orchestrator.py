@@ -3498,6 +3498,13 @@ class LegalOrchestrator:
 
                 async def fetch_article(query, requested_date):
                     try:
+                        if career_dispute and query == career_dispute[1]:
+                            # CODE_DATE defaults to CGFP. L242-1 here is CRPA,
+                            # so use the named code, never a CGFP number match.
+                            return await search_within_budget(
+                                legifrance.search_code_articles, "article L242-1", requested_date,
+                                code_name="Code des relations entre le public et l'administration",
+                            )
                         return await search_within_budget(legifrance.search_code_articles, query, requested_date)
                     except Exception as exc:
                         return exc
