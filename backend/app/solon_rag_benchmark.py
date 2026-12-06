@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from .solon_queue import SolonQueue, preserve_evidence_order
 from .solon_diagnostics import Reason, emit, gate
 from .solon_fpt100 import FPT100_QUESTIONS
+from .gemma_nlu import QUESTIONS as GEMMA_QUESTIONS
 from .solon_budget import EXPLICIT_SOLON_MAX_SECONDS
 from .legal_corpus import is_verified_stored_normative_version
 from .solon_public_evidence import stored_public_passage
@@ -19,6 +20,8 @@ QUESTIONS = (
     "Qu'est-ce que la protection fonctionnelle ?",
     "Quelles sont les garanties en matière disciplinaire ?",
 ) + FPT100_QUESTIONS
+# Keep the existing FPT100 order and add only exact, already-public Gemma fixtures.
+QUESTIONS = tuple(dict.fromkeys((*QUESTIONS, *GEMMA_QUESTIONS)))
 _PUBLIC_TYPES = {"CGFP_SNAPSHOT", "LEGIFRANCE_API", "LEGIFRANCE_LEGI"}
 
 
