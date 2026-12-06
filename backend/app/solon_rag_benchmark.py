@@ -6,7 +6,7 @@ import json
 import re
 import time
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from .solon_queue import SolonQueue, preserve_evidence_order
 from .solon_diagnostics import Reason, emit, gate
@@ -179,8 +179,9 @@ def build_benchmark_router(token, *, queue=benchmark_queue):
             raise HTTPException(401, "Unauthorized")
 
     @router.get("/claim")
-    async def claim(request: Request):
+    async def claim(request: Request, response: Response):
         authorize(request)
+        response.headers["Cache-Control"] = "no-store"
         job = queue.claim()
         return {"job": None if job is None else {
             "id": job.id, "query": job.query, "passages": job.passages,
