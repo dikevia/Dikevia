@@ -4741,6 +4741,33 @@ class LegalOrchestrator:
                         limit=12,
                         exact_ids=exact_ids,
                     )
+                    # Controlled founder benchmark only, after coverage-aware evidence selection.
+                    # Never send arbitrary questions or tenant documents to a handset.
+                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access:
+                        from .solon_rag_benchmark import rerank_public_benchmark
+                        original_ai_sources = ai_sources
+                        ai_sources = await rerank_public_benchmark(
+                            ai_sources,
+                            question=current_question,
+                            enabled=True,
+                            founder=founder_cross_encoder_access,
+                            isolated=(
+                                request.employer == "NATIONAL"
+                                and request.public_service == "FPT"
+                                and not history
+                                and not current_period_provided
+                                and contextual_question == current_question
+                                and not request.collectivity_id
+                                and not request.local_document_ids
+                                and not request.confirm_local_document_ai_transfer
+                                and not additional_local_sources
+                                and not personal_sources
+                            ),
+                            lookup=get_cgfp_article,
+                            budget_seconds=optional_ai_budget(3.0),
+                        )
+                        logger.info("JURIS_SOLON_BENCHMARK request_id=%s applied=%s",
+                                    request_id, ai_sources is not original_ai_sources)
                     if ai_sources:
                         _log_documentary_stage(request_id, "generation_selected", ai_sources)
                         ai_stage = "answer_generation"

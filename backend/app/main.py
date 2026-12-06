@@ -425,6 +425,9 @@ if settings.juris_solon_probe_enabled:
 if settings.juris_solon_queue_probe_enabled:
     from .solon_queue_probe import build_queue_probe_router
     app.include_router(build_queue_probe_router(settings.juris_solon_probe_token))
+if settings.juris_solon_rag_benchmark_enabled:
+    from .solon_rag_benchmark import build_benchmark_router
+    app.include_router(build_benchmark_router(settings.juris_solon_probe_token))
 
 
 @app.get("/auth-config.js", include_in_schema=False)
