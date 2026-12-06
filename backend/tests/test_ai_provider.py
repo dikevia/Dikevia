@@ -2923,3 +2923,12 @@ async def test_entailment_preferred_model_is_allowlisted_and_can_fail_over(
         )
     assert response.status_code == 200
     assert calls == expected
+
+
+def test_entailment_distinguishes_graph_discovery_from_proof_and_material_restrictions():
+    from app.ai_provider import ENTAILMENT_SYSTEM_PROMPT
+
+    assert "restriction déterminante" in ENTAILMENT_SYSTEM_PROMPT
+    assert "prémisses antérieures désignées et leurs citations" in ENTAILMENT_SYSTEM_PROMPT
+    assert "les prémisses ne remplacent jamais une preuve manquante" in ENTAILMENT_SYSTEM_PROMPT
+    assert "Un renvoi dans le graphe ne prouve ni le contenu ni l'applicabilité" in ENTAILMENT_SYSTEM_PROMPT
