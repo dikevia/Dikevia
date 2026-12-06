@@ -7,6 +7,7 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 
 from .solon_queue import SolonQueue, preserve_evidence_order
+from .solon_diagnostics import Reason, emit, gate
 
 QUESTIONS = (
     "Quels sont les droits en matière de congés annuels ?",
@@ -70,11 +71,21 @@ def _canonical_passage(source, lookup):
 
 async def rerank_public_benchmark(sources, *, question, enabled, founder, isolated, lookup,
                                   budget_seconds, queue=benchmark_queue):
-    if not enabled or not founder or not isolated or not 0 < budget_seconds <= 3:
+    started = time.monotonic()
+    def report(reason, candidates=0):
+        emit(reason, candidates=candidates, elapsed_ms=round((time.monotonic() - started) * 1000))
+    reason = gate(enabled=enabled, founder=founder, isolated=isolated,
+                  budget_seconds=budget_seconds, allowed_question=True, online=True)
+    if reason is not None:
+        report(reason)
         return sources
     # Use the constant, not the incoming string, and never accept free-form text.
     canonical_question = next((q for q in QUESTIONS if question == q), None)
-    if canonical_question is None or not queue.online():
+    if canonical_question is None:
+        report(Reason.QUESTION_NOT_ALLOWED)
+        return sources
+    if not queue.online():
+        report(Reason.WORKER_OFFLINE)
         return sources
     try:
         indices, passages = [], []
@@ -86,10 +97,14 @@ async def rerank_public_benchmark(sources, *, question, enabled, founder, isolat
             if len(indices) == 8:
                 break
         if len(indices) < 2:
+            report(Reason.INSUFFICIENT_CANDIDATES, len(indices))
             return sources
         ranking = await queue.rank(canonical_question, tuple(passages), budget_seconds)
-        return preserve_evidence_order(sources, tuple(indices), ranking)
+        result = preserve_evidence_order(sources, tuple(indices), ranking)
+        report(Reason.RANKING_UNAVAILABLE if result is sources else Reason.RANKING_ACCEPTED, len(indices))
+        return result
     except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        report(Reason.ADAPTER_ERROR)
         return sources
 
 
