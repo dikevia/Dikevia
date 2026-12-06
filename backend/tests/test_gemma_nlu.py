@@ -140,3 +140,28 @@ def test_dynamic_worker_rejects_raw_or_noncanonical_terms():
         question_for_job({"id": "a" * 32, "terms": ["Alice Exemple"]})
     with pytest.raises(ValueError):
         payload("fonction publique territoriale ; texte privé")
+
+
+def test_public_projection_handles_spoken_french_and_dotted_acronyms():
+    from app.public_model_query import project_terms
+
+    terms = project_terms("Alice Exemple : accident du travail, mi-temps thérapeutique, N.B.I., rapport de mon chef")
+    assert {"accident de service", "temps partiel therapeutique", "nbi", "rapport hierarchique"} <= set(terms)
+    assert all("alice" not in term and "exemple" not in term for term in terms)
+
+
+@pytest.mark.asyncio
+async def test_public_label_cache_reuses_only_validated_projection_and_expires():
+    q = GemmaQueue()
+    q.claim(protocol=2)
+    task = asyncio.create_task(q.classify_public_query("Alice demande une NBI", 0.5))
+    await asyncio.sleep(0)
+    job = q.claim(protocol=2)
+    assert q.complete(job["id"], "REMUNERATION")
+    assert await task == ("CLASSIFIED", "REMUNERATION")
+    q.last_v2_poll = float("-inf")
+    assert await q.classify_public_query("Bob demande une NBI", 0.5) == ("CACHE_HIT", "REMUNERATION")
+    assert await q.classify_public_query("Bob demande des congés annuels", 0.5) == ("WORKER_OFFLINE", None)
+    for key, (_, label) in list(q._public_cache.items()):
+        q._public_cache[key] = (float("-inf"), label)
+    assert await q.classify_public_query("Bob demande une NBI", 0.5) == ("WORKER_OFFLINE", None)
