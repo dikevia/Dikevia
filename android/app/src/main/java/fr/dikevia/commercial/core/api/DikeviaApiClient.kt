@@ -478,9 +478,16 @@ class DikeviaApiClient {
         try {
             connection.requestMethod = method
             connection.connectTimeout = 15_000
-            // Chat has a 65 s server-side deadline; leave a small transport
-            // margin while keeping long-running document uploads unchanged.
-            connection.readTimeout = if (path == "/api/v1/chat/ask") 75_000 else 120_000
+            // Only explicit public experimental requests get the longer transport margin.
+            // Authorization and exact fixture checks remain server-side.
+            val question = body?.optString("question").orEmpty()
+            val experimental = listOf("SOLON ON: ", "SOLON OFF: ", "GEMMA ON: ", "JURIS IA ON: ")
+                .any { question.startsWith(it) }
+            connection.readTimeout = when {
+                path == "/api/v1/chat/ask" && experimental -> 135_000
+                path == "/api/v1/chat/ask" -> 75_000
+                else -> 120_000
+            }
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Authorization", "Bearer $accessToken")
             connection.setRequestProperty("X-OIDC-ID-Token", idToken)
