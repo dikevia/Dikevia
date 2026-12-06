@@ -2950,7 +2950,7 @@ class LegalOrchestrator:
             # Existing deterministic qualification stays authoritative.
             if (solon_benchmark_mode in ("GEMMA", "COMBINED", "AUTO") and settings.juris_gemma_nlu_benchmark_enabled
                     and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")):
-                from .gemma_nlu import MAX_SECONDS, advisory_query, automatic_advisory_query, gemma_queue
+                from .gemma_nlu import MAX_SECONDS, advisory_query, automatic_advisory_queries, gemma_queue
                 from .solon_explicit import public_scope_allowed
                 started = time.perf_counter()
                 status, label = "NOT_ISOLATED", None
@@ -2960,15 +2960,15 @@ class LegalOrchestrator:
                          and personal_user_id is None and contextual_question == current_question)):
                     try:
                         if solon_benchmark_mode == "AUTO":
-                            status, label = await gemma_queue.classify_public_query(
+                            status, labels = await gemma_queue.plan_public_query(
                                 contextual_question, optional_ai_budget(MAX_SECONDS))
+                            label = "|".join(labels) if labels else None
+                            gemma_hint = automatic_advisory_queries(
+                                legal_context, labels, contextual_question)
                         else:
                             status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
-                        if label is not None:
-                            gemma_hint = (
-                                automatic_advisory_query(legal_context, label, contextual_question)
-                                if solon_benchmark_mode == "AUTO" else advisory_query(legal_context, label)
-                            )
+                            if label is not None:
+                                gemma_hint = advisory_query(legal_context, label)
                     except (OSError, ValueError, TypeError, RuntimeError):
                         status, label, gemma_hint = "ADAPTER_ERROR", None, None
                 if solon_metrics is not None:
@@ -3135,11 +3135,13 @@ class LegalOrchestrator:
             legal_context["framework_coverage_aspects"] = [label for label, _ in coverage_aspects]
             logger.info("JURIS_FRAMEWORK_COVERAGE request_id=%s aspects=%d",
                         request_id, len(coverage_aspects))
-        if gemma_hint is not None and len(research_queries) < 5:
-            extended = unique_research_queries([*research_queries, gemma_hint])[:5]
+        if gemma_hint and len(research_queries) < 5:
+            hints = (gemma_hint,) if isinstance(gemma_hint, str) else gemma_hint
+            extended = unique_research_queries([*research_queries, *hints])[:5]
             hint_added = len(extended) > len(research_queries)
             if solon_metrics is not None:
                 solon_metrics["gemma_hint_added"] = hint_added
+                solon_metrics["gemma_hints_added"] = len(extended) - len(research_queries)
             logger.warning("JURIS_GEMMA_HINT request_id=%s added=%s", request_id, hint_added)
             research_queries = extended
         if partial_axes is not None:
