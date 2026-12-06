@@ -22,7 +22,7 @@ from .solon_budget import benchmark_request_deadline, EXPLICIT_SOLON_MAX_SECONDS
 from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
-from .legal_reference_graph import build_reference_graph, graph_queries, second_hop_queries
+from .legal_reference_graph import build_reference_graph, graph_queries, second_hop_queries, stored_reference_queries
 from .legal_coverage import framework_aspects, framework_queries, reserve_framework_sources, framework_evidence_labels
 from .evidence_text import normalize_evidence_text
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
@@ -3570,6 +3570,39 @@ class LegalOrchestrator:
                     stored_by_query, research_axes or research_queries, request.public_service,
                     initial_document_queries,
                 )
+                if (settings.juris_persistent_graph_enabled and conn is not None
+                        and not stored_search_failed and not period_start and not period_end
+                        and getattr(conn, "supports_parallel_corpus_reads", False) is True):
+                    # Only the existing transaction-isolated runtime adapter:
+                    # an absent migration cannot poison a caller's raw transaction.
+                    graph_budget = min(0.5,
+                        JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - (time.perf_counter() - index_start),
+                        remaining_stage_budget(0.5),
+                    )
+                    if graph_budget > 0.1:
+                        candidates = (
+                            item for batch in stored_by_query for item in batch
+                            if isinstance(item, dict) and not _is_private_test_source(item)
+                            and _citation_is_valid(item)
+                            and _source_relevant_for_target(
+                                research_axes or research_queries, item, request.public_service,
+                            )
+                        )
+                        try:
+                            persistent_local, persistent_code, persistent_regulatory = await asyncio.wait_for(
+                                stored_reference_queries(conn, candidates,
+                                    searched=(*initial_document_queries, *graph_local, *graph_code, *graph_regulatory)),
+                                timeout=graph_budget,
+                            )
+                        except Exception as exc:
+                            logger.warning("JURIS_PERSISTENT_GRAPH_FALLBACK request_id=%s error_type=%s",
+                                           request_id, type(exc).__name__)
+                        else:
+                            graph_local = list(dict.fromkeys([*graph_local, *persistent_local]))[:3]
+                            graph_code = list(dict.fromkeys([*graph_code, *persistent_code]))[:3]
+                            graph_regulatory = list(dict.fromkeys([*graph_regulatory, *persistent_regulatory]))[:3]
+                            logger.warning("JURIS_PERSISTENT_GRAPH request_id=%s local=%d code=%d regulatory=%d",
+                                           request_id, len(persistent_local), len(persistent_code), len(persistent_regulatory))
                 logger.info("JURIS_LEGAL_GRAPH request_id=%s local=%d code=%d regulatory=%d",
                             request_id, len(graph_local), len(graph_code), len(graph_regulatory))
             if (settings.juris_article_links_enabled or settings.juris_legal_graph_enabled) and not stored_search_failed and not period_start and not period_end:

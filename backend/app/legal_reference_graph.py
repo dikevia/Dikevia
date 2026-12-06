@@ -231,3 +231,59 @@ def version_citation_keys(source):
                 if len(result) >= 128:
                     return tuple(result)
     return tuple(result)
+
+
+
+async def stored_reference_queries(conn, sources, *, searched=(), limit=2):
+    """Read-only optional discovery for relevant retrieved versions.
+
+    Only rows visible through the existing tenant-scoped adapter and the
+    graph's RLS policy are used. Missing migrations or timeouts are handled by
+    the caller. Never treat a stored edge as evidence of applicability.
+    """
+    import uuid
+
+    origins = {}
+    for source in sources:
+        if len(origins) >= 12:
+            break
+        if _safe_passage(source) is None:
+            continue
+        try:
+            identifier = uuid.UUID(str(source.get("version_id")))
+        except (ValueError, TypeError, AttributeError):
+            continue
+        digest = str(source.get("text_sha256") or "").strip()
+        if re.fullmatch(r"[a-f0-9]{64}", digest):
+            origins[identifier] = (digest, source["source_id"])
+    if not origins:
+        return [], [], []
+    rows = await conn.fetch("""
+        SELECT c.origin_version_id, c.origin_text_sha256, c.target_kind, c.target_key
+        FROM legal_version_citations c
+        JOIN unnest($1::uuid[], $2::text[]) WITH ORDINALITY
+            AS requested(version_id, digest, rank)
+          ON c.origin_version_id=requested.version_id
+         AND c.origin_text_sha256=requested.digest
+        ORDER BY requested.rank, c.target_kind, c.target_key
+        LIMIT 48
+    """, list(origins), [digest for digest, _ in origins.values()])
+    edges = []
+    for row in rows:
+        origin = origins.get(row["origin_version_id"])
+        if not origin or str(row["origin_text_sha256"]).strip() != origin[0]:
+            continue
+        kind, key = row["target_kind"], row["target_key"]
+        if not isinstance(key, str):
+            continue
+        if kind == "CGFP_ARTICLE" and re.fullmatch(r"[LRD]\d{3,4}-\d+(?:-\d+)*[A-Z]?", key):
+            query = "article " + key
+            edges.append(ReferenceEdge(origin[1], kind, key,
+                "Code général de la fonction publique — " + query, query, None))
+        elif kind == "REGULATORY_ARTICLE" and re.fullmatch(
+            r"(?:décret|loi|ordonnance|arrêté) " + _NUM + r" article " + _ART, key
+        ):
+            edges.append(ReferenceEdge(origin[1], kind, key, key, None, key))
+        elif kind == "OFFICIAL_ARTICLE_ID" and _OFFICIAL_ID.fullmatch(key):
+            edges.append(ReferenceEdge(origin[1], kind, key, key, None, None))
+    return graph_queries(edges, searched=searched, limit=limit)
