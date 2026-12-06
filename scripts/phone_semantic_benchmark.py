@@ -146,6 +146,13 @@ def main():
         report["reference_v1"] = evaluate(load_reference(args.reference), scorer)
     report["memory_after_kib"] = meminfo()
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    for group in ("role_contrasts", "reference_v1"):
+        if group in report:
+            result = report[group]
+            print(group, "passed", result["passed"], "/", result["count"],
+                  "completed", result["completed"], "median_ms", result["median_rank_ms"], flush=True)
+    print("MEMORY_BEFORE_KIB", before, flush=True)
+    print("MEMORY_AFTER_KIB", report["memory_after_kib"], flush=True)
     print("REPORT_WRITTEN", args.output.name, flush=True)
 
 
