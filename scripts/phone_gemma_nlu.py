@@ -139,7 +139,7 @@ def run_worker(seconds):
             break
         started = time.monotonic()
         try:
-            label = classify(question, timeout=min(5, remaining))
+            label = classify(question, timeout=min(12, remaining))
         except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
             print("GEMMA_LOCAL_ERROR", type(exc).__name__, flush=True)
             continue
