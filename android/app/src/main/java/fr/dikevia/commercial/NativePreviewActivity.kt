@@ -1184,6 +1184,35 @@ class NativePreviewActivity : FragmentActivity() {
         return output.toByteArray()
     }
 
+    private var lastLocalModelLaunch = -60_000L
+
+    override fun onResume() {
+        super.onResume()
+        if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "standard") return
+        // Never request broad Termux access silently. The model-host owner
+        // explicitly grants the permission in Android app settings.
+        if (checkSelfPermission("com.termux.permission.RUN_COMMAND") !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLocalModelLaunch < 30_000L) return
+        lastLocalModelLaunch = now
+        // Fixed local command only: no user text, server data or credentials.
+        val command = android.content.Intent("com.termux.RUN_COMMAND").apply {
+            setClassName("com.termux", "com.termux.app.RunCommandService")
+            putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/proot-distro")
+            putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf(
+                "login", "debian", "--", "bash", "-lc",
+                "cd ~/juris-engine && exec .venv-solon/bin/python phone_models_supervisor.py"
+            ))
+            putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+            putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+        }
+        runCatching { startService(command) }.onFailure {
+            // Local model startup must never prevent access to the legal app.
+            android.util.Log.w("DikeviaLocalModels", "Termux launch unavailable")
+        }
+    }
+
     override fun onDestroy() {
         benchmarkStopFlag.set(true)
         textToSpeech?.stop()
