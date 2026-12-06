@@ -1,4 +1,4 @@
-"""Founder-only public benchmark adapter; never transmit raw chat or tenant text."""
+"""Public evidence ranking; full question only on explicit personal founder path."""
 import hmac
 import hashlib
 from collections import OrderedDict
@@ -105,7 +105,8 @@ def _canonical_passage(source, lookup):
 
 
 async def rerank_public_benchmark(sources, *, question, enabled, founder, isolated, lookup,
-                                  budget_seconds, queue=benchmark_queue, diagnostics=None, automatic=False):
+                                  budget_seconds, queue=benchmark_queue, diagnostics=None, automatic=False,
+                                  personal_question=False):
     started = time.monotonic()
     def report(reason, candidates=0):
         elapsed_ms = round((time.monotonic() - started) * 1000)
@@ -118,9 +119,14 @@ async def rerank_public_benchmark(sources, *, question, enabled, founder, isolat
     if reason is not None:
         report(reason)
         return sources
-    # Automatic requests transmit only fixed legal vocabulary, never raw chat.
-    # Explicit benchmarks retain their exact public fixture protocol.
-    canonical_question = project_query(question) if automatic else next((q for q in QUESTIONS if question == q), None)
+    # Only the explicitly authorized personal path uses the raw current turn.
+    # Public automatic requests retain their vocabulary projection.
+    if personal_question and automatic and founder and isinstance(question, str) and 1 <= len(question.strip()) <= 500:
+        canonical_question = question
+    elif personal_question:
+        canonical_question = None
+    else:
+        canonical_question = project_query(question) if automatic else next((q for q in QUESTIONS if question == q), None)
     if canonical_question is None:
         report(Reason.QUESTION_NOT_ALLOWED)
         return sources
@@ -140,7 +146,7 @@ async def rerank_public_benchmark(sources, *, question, enabled, founder, isolat
             report(Reason.INSUFFICIENT_CANDIDATES, len(indices))
             return sources
         public_passages = tuple(passages)
-        key, ranking = queue.cached_rank(canonical_question, public_passages) if automatic else (None, None)
+        key, ranking = queue.cached_rank(canonical_question, public_passages) if automatic and not personal_question else (None, None)
         cache_hit = ranking is not None
         if not cache_hit:
             if not queue.online():
@@ -148,7 +154,7 @@ async def rerank_public_benchmark(sources, *, question, enabled, founder, isolat
                 return sources
             ranking = await queue.rank(canonical_question, public_passages, budget_seconds)
         result = preserve_evidence_order(sources, tuple(indices), ranking)
-        if automatic and not cache_hit and result is not sources:
+        if automatic and not personal_question and not cache_hit and result is not sources:
             queue.remember_rank(key, ranking)
         report(Reason.RANKING_UNAVAILABLE if result is sources else Reason.RANKING_ACCEPTED, len(indices))
         if diagnostics is not None:
