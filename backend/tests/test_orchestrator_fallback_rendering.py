@@ -61,3 +61,15 @@ def test_orchestrator_source_metadata_guard_rejects_non_mapping_values():
     }
     assert _source_metadata({"raw_metadata": "not-json"}) == {}
     assert _source_metadata({"raw_metadata": ["not", "a", "mapping"]}) == {}
+
+
+def test_definition_shortcut_does_not_hide_an_independent_requested_deadline():
+    from app.legal_qualification import qualify_legal_question
+    from app.orchestrator import _is_simple_definition_question
+
+    definition = "C’est quoi la NBI QPV ?"
+    combined = definition + "\nQuel délai ?"
+    facets = qualify_legal_question(combined, current_turn=combined)["aspects_demandes"]
+    assert facets == ["DEFINITION", "DELAI"]
+    assert _is_simple_definition_question(definition, requested_facets=["DEFINITION"])
+    assert not _is_simple_definition_question(combined, requested_facets=facets)
