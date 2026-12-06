@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     juris_gemma_nlu_benchmark_enabled: bool = False
     # Opt-in: full current-turn text only for the sole OIDC-bound founder.
     juris_personal_phone_models_enabled: bool = False
+    juris_personal_phone_user_id: str = ""
     juris_solon_probe_token: str = ""
     legal_cross_encoder_enabled: bool = False
     legal_cross_encoder_onnx_path: str = ""
