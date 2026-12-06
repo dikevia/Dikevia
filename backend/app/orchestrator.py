@@ -5034,27 +5034,6 @@ class LegalOrchestrator:
                                 budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
                             )
                     _log_documentary_stage(request_id, "generation_reranked", base_ai_sources)
-                    personal_context_sources = [
-                        source for source in personal_sources
-                        if allow_local_documents
-                        and source.get("transfer_status") == "TRANSMITTED_FOR_THIS_REQUEST"
-                    ]
-                    # Personal files can supply local factual context only. They
-                    # remain explicitly ineligible as legal claim evidence.
-                    ai_sources = _bound_generation_sources(
-                        base_ai_sources + personal_context_sources if base_ai_sources else [],
-                        research_axes,
-                        limit=12,
-                        exact_ids=exact_ids,
-                        coverage_aspects=coverage_aspects,
-                    )
-                    if coverage_aspects:
-                        selected_aspects = set().union(*(
-                            framework_evidence_labels(s, coverage_aspects) for s in ai_sources
-                            if _can_ground_claim(s)
-                        ))
-                        logger.warning("JURIS_FRAMEWORK_EVIDENCE request_id=%s selected=%d planned=%d",
-                                       request_id, len(selected_aspects), len(coverage_aspects))
                     # Extend synthesis budget only after normal retrieval and relevance.
                     # Identical ceiling for all four experimental arms, even on worker failure.
                     benchmark_enabled = (
@@ -5071,15 +5050,16 @@ class LegalOrchestrator:
                         mode=solon_benchmark_mode, founder=founder_cross_encoder_access,
                         enabled=benchmark_enabled,
                     )
-                    # Public-only founder worker, after coverage-aware evidence selection.
-                    # Never send arbitrary questions or tenant documents to a handset.
+                    # Only independently verified public text and a bounded legal vocabulary can leave Render.
                     if solon_benchmark_mode == "OFF":
                         logger.warning("JURIS_SOLON_BENCHMARK request_id=%s mode=OFF", request_id)
-                    if (settings.juris_solon_rag_benchmark_enabled
+                    async def apply_solon(candidate_sources):
+                        if not (settings.juris_solon_rag_benchmark_enabled
                             and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")
                             and solon_benchmark_mode in ("ON", "COMBINED", "AUTO")):
+                            return candidate_sources
                         from .solon_budget import benchmark_budget
-                        from .solon_rag_benchmark import QUESTIONS, benchmark_queue, rerank_public_benchmark
+                        from .solon_rag_benchmark import rerank_public_benchmark
                         from .solon_public_evidence import isolation_failures
                         failures = isolation_failures(
                             national=request.employer == "NATIONAL",
@@ -5104,9 +5084,9 @@ class LegalOrchestrator:
                         # Experimental ranking has its own cap; preserve generation,
                         # entailment and finalization reserves under the extended deadline.
                         cap = EXPLICIT_SOLON_MAX_SECONDS
-                        original_ai_sources = ai_sources
-                        ai_sources = await rerank_public_benchmark(
-                            ai_sources,
+                        original_ai_sources = candidate_sources
+                        ranked_sources = await rerank_public_benchmark(
+                            candidate_sources,
                             question=contextual_question if solon_benchmark_mode == "AUTO" else current_question,
                             enabled=True,
                             founder=founder_cross_encoder_access or solon_benchmark_mode == "AUTO",
@@ -5123,8 +5103,39 @@ class LegalOrchestrator:
                             diagnostics=solon_metrics,
                         )
                         logger.warning("JURIS_SOLON_RESULT request_id=%s applied=%s status=%s",
-                                       request_id, ai_sources is not original_ai_sources,
+                                       request_id, ranked_sources is not original_ai_sources,
                                        (solon_metrics or {}).get("status", "UNKNOWN"))
+                        return ranked_sources
+                    # Let automatic Solon ranking influence which admissible documents
+                    # are selected, not only their order after the input limit.
+                    # Exact citations, mandatory axes, framework coverage and personal
+                    # context are still reserved by the unchanged selection function.
+                    if solon_benchmark_mode == "AUTO":
+                        base_ai_sources = await apply_solon(base_ai_sources)
+                    personal_context_sources = [
+                        source for source in personal_sources
+                        if allow_local_documents
+                        and source.get("transfer_status") == "TRANSMITTED_FOR_THIS_REQUEST"
+                    ]
+                    # Personal files can supply local factual context only. They
+                    # remain explicitly ineligible as legal claim evidence.
+                    ai_sources = _bound_generation_sources(
+                        base_ai_sources + personal_context_sources if base_ai_sources else [],
+                        research_axes,
+                        limit=12,
+                        exact_ids=exact_ids,
+                        coverage_aspects=coverage_aspects,
+                    )
+                    if coverage_aspects:
+                        selected_aspects = set().union(*(
+                            framework_evidence_labels(s, coverage_aspects) for s in ai_sources
+                            if _can_ground_claim(s)
+                        ))
+                        logger.warning("JURIS_FRAMEWORK_EVIDENCE request_id=%s selected=%d planned=%d",
+                                       request_id, len(selected_aspects), len(coverage_aspects))
+                    # Preserve the established explicit benchmark comparison path.
+                    if solon_benchmark_mode in ("ON", "COMBINED"):
+                        ai_sources = await apply_solon(ai_sources)
                     if ai_sources:
                         _log_documentary_stage(request_id, "generation_selected", ai_sources)
                         ai_stage = "answer_generation"
