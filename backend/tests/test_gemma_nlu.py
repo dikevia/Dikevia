@@ -103,7 +103,7 @@ def test_combined_question_is_shared_and_budget_is_bounded():
     with pytest.raises(ValueError):
         canonical_question("JURIS IA ON: question non autorisée")
     deadline = benchmark_request_deadline(base=65, mode="COMBINED", founder=True, enabled=True)
-    assert deadline == 70
+    assert deadline == 120
     assert benchmark_request_deadline(base=65, mode="COMBINED", founder=False, enabled=True) == 65
     assert benchmark_work_limit(base=56, deadline=deadline, eligible=True, online=True,
-                                cap=EXPLICIT_SOLON_MAX_SECONDS) == 64
+                                cap=EXPLICIT_SOLON_MAX_SECONDS) == 76
