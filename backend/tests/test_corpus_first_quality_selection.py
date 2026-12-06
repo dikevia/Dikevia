@@ -74,3 +74,34 @@ def test_optional_framework_reserves_distinct_evidence_without_displacing_requir
     assert [s["source_id"] for s in result] == ["a", "droit", "recours"]
     assert _bound_generation_sources(all_sources, ["required"], limit=1, coverage_aspects=aspects) == [authorisation]
     assert _bound_generation_sources([authorisation, *redundant], ["required"], limit=2, coverage_aspects=aspects)[0] == authorisation
+
+
+def test_generation_reserves_complementary_implementing_norm_for_same_axis():
+    def norm(identifier, family, axis="temps partiel", **extra):
+        return dict({
+            "source_id": identifier, "document_kind": family,
+            "source_type": "LEGIFRANCE_LEGI", "content_kind": "FULL_TEXT",
+            "claim_eligible": True, "analysis_eligible": True,
+            "research_axis_relevant": True, "research_axis_matches": [axis],
+            "citation_integrity": {"valid": True},
+        }, **extra)
+
+    code = [norm(f"code-{i}", "CODE") for i in range(13)]
+    invalid = norm("invalid", "DECREE", claim_eligible=False)
+    unrelated = norm("unrelated", "DECREE", axis="discipline")
+    private = norm("private", "DECREE", private_test_only=True)
+    no_citation = norm("no-citation", "DECREE", citation_integrity={"valid": False})
+    decree = norm("decree", "DECREE")
+    selected = _bound_generation_sources(
+        code + [invalid, unrelated, private, no_citation, decree],
+        ["temps partiel"], limit=3,
+    )
+    assert [s["source_id"] for s in selected] == ["code-0", "code-1", "decree"]
+
+
+def test_generation_preserves_mandatory_axes_before_complementary_family():
+    first = {"source_id": "code", "document_kind": "CODE", "claim_eligible": True,
+             "research_axis_matches": ["a"], "citation_integrity": {"valid": True}}
+    second = {**first, "source_id": "second", "research_axis_matches": ["b"]}
+    decree = {**first, "source_id": "decree", "document_kind": "DECREE"}
+    assert _bound_generation_sources([first, second, decree], ["a", "b"], limit=2) == [first, second]
