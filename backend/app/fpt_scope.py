@@ -171,6 +171,28 @@ def classify_public_service_scope(
     if not article_ref and verified_cgfp_article and title_folded.startswith("code general de la fonction publique"):
         article_ref = _fold(str(source.get("official_number") or ""))
 
+    # These narrowly identified CRPA provisions govern administrative decisions
+    # across public employers. Do not equate any other code's L242-1 with CRPA.
+    if title_folded.startswith("code des relations entre le public et l administration") and article_ref in {
+        "l242 1", "l242 2", "l241 2",
+    }:
+        return {
+            "scope": "COMMON_PUBLIC_SERVICE",
+            "evidence": [
+                "CRPA : régime général du retrait et de l'abrogation des décisions créatrices de droits",
+                "Vérifier la nature de la décision, les exceptions et les règles spéciales avant toute conclusion individuelle",
+            ],
+            "analysis_eligible": True,
+            "claim_eligible": verified_cgfp_article,
+        }
+    if title_folded.startswith("code general de la fonction publique") and article_ref in {"l522 24", "l522 28"}:
+        return {
+            "scope": "FPT",
+            "evidence": ["CGFP : avancement de grade des fonctionnaires territoriaux ; vérifier la nature de l'acte et le statut"],
+            "analysis_eligible": target_versant == "FPT",
+            "claim_eligible": target_versant == "FPT" and verified_cgfp_article,
+        }
+
     # Implementing decrees are not interchangeable between territorial
     # functionaries and contract agents. Keep them as contextual leads when
     # status is unknown, and only allow claims for the status they govern.
