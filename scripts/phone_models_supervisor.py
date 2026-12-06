@@ -12,7 +12,7 @@ import signal
 import subprocess
 import sys
 import time
-from urllib.request import Request, ProxyHandler, build_opener
+from urllib.request import Request, ProxyHandler, HTTPRedirectHandler, build_opener
 
 ROOT = Path.home() / "juris-engine"
 GEMMA_ROOT = Path.home() / "juris-local-models" / "gemma4-e2b"
@@ -27,11 +27,16 @@ def stop(_signum, _frame):
     STOP = True
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def local_ready(port, token=None):
     try:
         headers = {"Authorization": "Bearer " + token} if token else {}
         req = Request(f"http://127.0.0.1:{port}/health", headers=headers)
-        with build_opener(ProxyHandler({})).open(req, timeout=1) as response:
+        with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=1) as response:
             return response.status == 200
     except (OSError, ValueError):
         return False
@@ -82,12 +87,13 @@ def supervise():
     configured = commands()
     try:
         solon_token = (ROOT / ".solon-token").read_text().strip()
-        remote_ready = (ROOT / ".render-probe-token").is_file()
     except OSError:
-        solon_token, remote_ready = None, False
+        solon_token = None
+    remote_ready = (ROOT / ".render-probe-token").is_file()
     children = {}
     attempted = {}
-    deadline = time.monotonic() + MAX_SESSION_SECONDS
+    started = time.monotonic()
+    deadline = started + MAX_SESSION_SECONDS
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
@@ -121,7 +127,7 @@ def supervise():
             # If one model is already running, do not reload it.
             if not gemma_ready:
                 launch("gemma", "llama-server", ("--port", "8766"))
-            if not solon_ready and (gemma_ready or not configured["gemma"]):
+            if not solon_ready and (gemma_ready or not configured["gemma"] or time.monotonic() - started >= 90):
                 launch("solon", "solon_server.py")
             if remote_ready and gemma_ready:
                 launch("gemma_worker", "phone_gemma_nlu.py", ("--worker",))
