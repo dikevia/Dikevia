@@ -1965,6 +1965,53 @@ def _bound_generation_sources(
                 chosen.add(index)
                 break
 
+    # Reserve complementary primary/implementing norms on the same research
+    # axis, only in remaining slots. A relevant decree can specify conditions
+    # absent from a code article; another code article is not a substitute.
+    # This is ordering only: never infer a legal dependency or relax admission.
+    if axes and len(chosen) < limit:
+        primary = {"CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE", "ORDONNANCE"}
+        implementing = {"DECREE", "ORDER"}
+
+        def normative_family(index):
+            source = sources[index]
+            if (
+                source.get("claim_eligible") is not True
+                or source.get("research_axis_relevant") is False
+                or source.get("analysis_eligible") is False
+                or source.get("content_kind") == "METADATA"
+                or _is_private_test_source(source)
+                or not _citation_is_valid(source)
+            ):
+                return None
+            family = classify_legal_source(source).get("source_family")
+            if family in primary:
+                return "PRIMARY"
+            if family in implementing:
+                return "IMPLEMENTING"
+            return None
+
+        families = {index: normative_family(index) for index in eligible}
+        reserved = 0
+        for axis in axes:
+            if len(chosen) >= limit or reserved >= 2:
+                break
+            present = {
+                families.get(index) for index in chosen
+                if axis in (sources[index].get("research_axis_matches") or ())
+            } - {None}
+            if len(present) != 1:
+                continue
+            missing = "IMPLEMENTING" if "PRIMARY" in present else "PRIMARY"
+            for index in eligible:
+                if (
+                    index not in chosen and families.get(index) == missing
+                    and axis in (sources[index].get("research_axis_matches") or ())
+                ):
+                    chosen.add(index)
+                    reserved += 1
+                    break
+
     for index in (*eligible, *range(len(sources))):
         if len(chosen) >= limit:
             break
