@@ -18,6 +18,7 @@ from .cross_encoder_reranker import (
     CrossEncoderUnavailable, rerank_sources_with_cross_encoder, should_run_cross_encoder,
 )
 from .cgfp import get_cgfp_article
+from .solon_budget import benchmark_request_deadline, EXPLICIT_SOLON_MAX_SECONDS, SOLON_MAX_SECONDS
 from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
@@ -2492,6 +2493,10 @@ class LegalOrchestrator:
         # calls. Cancellation propagates to awaited retrieval/provider tasks.
         request_id = str(uuid4())
         started_at = time.perf_counter()
+        request_deadline = benchmark_request_deadline(
+            base=CHAT_REQUEST_DEADLINE_SECONDS, mode=solon_benchmark_mode,
+            founder=founder_cross_encoder_access, enabled=settings.juris_solon_rag_benchmark_enabled,
+        )
         outcome = "ERROR"
         reason = "INTERNAL_FAILURE"
         partial_sources: list[dict] = []
@@ -2524,7 +2529,7 @@ class LegalOrchestrator:
                     private_bip_cards=private_bip_cards,
                     **({"solon_benchmark_mode": solon_benchmark_mode} if solon_benchmark_mode else {}),
                 ),
-                timeout=CHAT_REQUEST_DEADLINE_SECONDS,
+                timeout=request_deadline,
             )
             if private_bip_cards:
                 result.answer += ("\n\nConsultation privée BIP — CIG Petite Couronne (fondateur uniquement, applicabilité à vérifier) :\n" + "\n".join(f"• {card['title']} : « {card['excerpt']} »" for card in private_bip_cards))
@@ -2541,7 +2546,7 @@ class LegalOrchestrator:
             reason = "TURN_DEADLINE"
             logger.warning(
                 "CHAT_REQUEST_DEADLINE_EXCEEDED request_id=%s deadline_seconds=%s",
-                request_id, CHAT_REQUEST_DEADLINE_SECONDS,
+                request_id, request_deadline,
             )
             _log_documentary_stage(request_id, "documentary_deadline", partial_sources)
             return AskResponse(
@@ -4770,14 +4775,20 @@ class LegalOrchestrator:
                                 "JURIS_SOLON_ISOLATION request_id=%s blocked=%s",
                                 request_id, ",".join(failures),
                             )
-                        # Use up to three seconds of the outer safety margin only
-                        # for an isolated, allowlisted benchmark with a live worker.
+                        # Explicit public A/B tests may use an eight-second ranking cap.
+                        # Preserve both AI reserves and the finalization margin.
                         eligible = isolated and current_question in QUESTIONS and len(ai_sources) >= 2
+                        cap = EXPLICIT_SOLON_MAX_SECONDS if solon_benchmark_mode == "ON" else SOLON_MAX_SECONDS
+                        deadline = benchmark_request_deadline(
+                            base=CHAT_REQUEST_DEADLINE_SECONDS, mode=solon_benchmark_mode,
+                            founder=founder_cross_encoder_access, enabled=settings.juris_solon_rag_benchmark_enabled,
+                        )
                         pipeline_work_limit = benchmark_work_limit(
                             base=JURIS_PIPELINE_WORK_BUDGET_SECONDS,
-                            deadline=CHAT_REQUEST_DEADLINE_SECONDS,
+                            deadline=deadline,
                             eligible=eligible,
                             online=eligible and benchmark_queue.online(),
+                            cap=cap,
                         )
                         original_ai_sources = ai_sources
                         ai_sources = await rerank_public_benchmark(
@@ -4792,6 +4803,7 @@ class LegalOrchestrator:
                                 work_limit=pipeline_work_limit,
                                 generation=JURIS_AI_GENERATION_TIMEOUT_SECONDS,
                                 entailment=JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS,
+                                cap=cap,
                             ),
                         )
                         logger.info("JURIS_SOLON_BENCHMARK request_id=%s applied=%s",

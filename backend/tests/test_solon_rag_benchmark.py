@@ -112,3 +112,16 @@ async def test_private_suffix_rejected(question):
     original = sources()
     assert await rerank_public_benchmark(original, **params(queue, question=question + ' Mon dossier privé')) is original
     assert queue.claim() is None
+
+
+@pytest.mark.asyncio
+async def test_explicit_long_budget_roundtrip():
+    q = BenchmarkQueue()
+    q.claim()
+    original = sources()
+    task = asyncio.create_task(rerank_public_benchmark(original, **params(q, budget_seconds=8)))
+    await asyncio.sleep(0)
+    job = q.claim()
+    assert job is not None
+    assert q.complete(job.id, [{'index': 0, 'score': .1}, {'index': 1, 'score': .8}])
+    assert await task == original[::-1]

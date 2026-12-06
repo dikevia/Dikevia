@@ -40,15 +40,17 @@ def work(remote, local, seconds, *, request=call, clock=time.monotonic, sleep=ti
             continue
         if clock() >= deadline:
             break
+        local_started = clock()
         try:
             result = request(LOCAL, local, data={
                 'query': job['query'], 'passages': job['passages'],
-            }, timeout=min(3, deadline - clock()))
+            }, timeout=min(7, deadline - clock()))
         except (OSError, URLError) as exc:
             if not transient(exc):
                 raise
-            print('TASK_LOCAL_ERROR', type(exc).__name__, flush=True)
+            print('TASK_LOCAL_ERROR', type(exc).__name__, round((clock() - local_started) * 1000), 'ms', flush=True)
             continue
+        print('TASK_LOCAL_OK', len(job['passages']), round((clock() - local_started) * 1000), 'ms', flush=True)
         if clock() >= deadline:
             break
         try:

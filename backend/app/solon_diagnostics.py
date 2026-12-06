@@ -14,9 +14,9 @@ class Reason(Enum):
     RANKING_ACCEPTED = 'RANKING_ACCEPTED'
     ADAPTER_ERROR = 'ADAPTER_ERROR'
 
-def gate(*, enabled, founder, isolated, budget_seconds, allowed_question, online):
+def gate(*, enabled, founder, isolated, budget_seconds, allowed_question, online, max_timeout=3.0):
     for ok, reason in ((enabled, Reason.DISABLED), (founder, Reason.NOT_ENTITLED),
-                       (isolated, Reason.NOT_ISOLATED), (0 < budget_seconds <= 3, Reason.NO_BUDGET),
+                       (isolated, Reason.NOT_ISOLATED), (0 < budget_seconds <= max_timeout, Reason.NO_BUDGET),
                        (allowed_question, Reason.QUESTION_NOT_ALLOWED), (online, Reason.WORKER_OFFLINE)):
         if not ok:
             return reason

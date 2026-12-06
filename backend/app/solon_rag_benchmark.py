@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from .solon_queue import SolonQueue, preserve_evidence_order
 from .solon_diagnostics import Reason, emit, gate
 from .solon_fpt50 import FPT50_QUESTIONS
+from .solon_budget import EXPLICIT_SOLON_MAX_SECONDS
 from .legal_corpus import is_verified_stored_normative_version
 from .solon_public_evidence import stored_public_passage
 
@@ -22,6 +23,8 @@ _PUBLIC_TYPES = {"CGFP_SNAPSHOT", "LEGIFRANCE_API", "LEGIFRANCE_LEGI"}
 
 
 class BenchmarkQueue(SolonQueue):
+    max_timeout = EXPLICIT_SOLON_MAX_SECONDS
+
     def __init__(self):
         super().__init__()
         self.last_poll = float("-inf")
@@ -81,7 +84,8 @@ async def rerank_public_benchmark(sources, *, question, enabled, founder, isolat
     def report(reason, candidates=0):
         emit(reason, candidates=candidates, elapsed_ms=round((time.monotonic() - started) * 1000))
     reason = gate(enabled=enabled, founder=founder, isolated=isolated,
-                  budget_seconds=budget_seconds, allowed_question=True, online=True)
+                  budget_seconds=budget_seconds, allowed_question=True, online=True,
+                  max_timeout=queue.max_timeout)
     if reason is not None:
         report(reason)
         return sources

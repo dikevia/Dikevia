@@ -17,13 +17,15 @@ class RankingJob:
 class SolonQueue:
     """One active job per process. Missing worker and invalid scores fail closed."""
 
+    max_timeout = 3.0
+
     def __init__(self):
         self._active = None
         self._future = None
         self._leased = False
 
     async def rank(self, query: str, passages: tuple[str, ...], timeout: float):
-        if self._active is not None or not 0 < timeout <= 3:
+        if self._active is not None or not 0 < timeout <= self.max_timeout:
             return None
         if not isinstance(query, str) or not 1 <= len(query) <= 500:
             return None
