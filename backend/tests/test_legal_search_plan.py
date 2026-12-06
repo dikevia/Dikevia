@@ -926,3 +926,41 @@ def test_therapeutic_part_time_alone_does_not_create_ordinary_sick_leave_axis():
 def test_therapeutic_part_time_with_explicit_sick_leave_preserves_distinct_axis():
     question = "Après un congé maladie ordinaire, puis-je reprendre à temps partiel thérapeutique ?"
     assert any("CGFP congé maladie ordinaire" in axis for axis in build_official_research_axes(question))
+
+
+def test_contested_grade_decision_reserves_primary_legal_axes_even_with_dated_pay_dispute():
+    from app.legal_search_plan import career_decision_dispute_axes
+    from app.orchestrator import _build_targeted_cgfp_article_queries
+
+    # Synthetic case: no founder facts, dates, grade or identifiers.
+    question = (
+        "J'ai été promue à un nouveau grade. Mon arrêté a été signé. "
+        "Depuis plusieurs mois mes bulletins de salaire restent inchangés. "
+        "Après un rappel à l'ordre, un avis défavorable a été rendu."
+    )
+    axes = career_decision_dispute_axes(question)
+    assert len(axes) == 4
+    assert "L522-28" in axes[0]
+    assert "L242-1" in axes[1] and "exceptions" in axes[1]
+    assert "L712-2" in axes[2] and "68-1250" in axes[2]
+    assert "L533-1" in axes[3]
+    assert build_official_research_axes(question) == axes
+    queries = build_official_search_queries(question)
+    assert len(queries) <= 5 and all(axis in queries for axis in axes)
+    assert _build_targeted_cgfp_article_queries(question) == [
+        "article L522-28", "article L522-24", "article L712-2", "article L533-1",
+    ]
+    assert _build_targeted_cgfp_article_queries(question, "FPH") == []
+
+
+def test_grade_decision_dispute_does_not_infer_pay_or_discipline_without_facts():
+    from app.legal_search_plan import career_decision_dispute_axes
+
+    axes = career_decision_dispute_axes(
+        "Mon arrêté d'avancement de grade a été retiré, comment le contester ?"
+    )
+    assert len(axes) == 2 and "L242-1" in axes[1]
+    assert not career_decision_dispute_axes("Comment obtenir une promotion interne ?")
+    assert not career_decision_dispute_axes("Mon employeur refuse de payer ma prime depuis un an.")
+    assert not career_decision_dispute_axes("Un avis défavorable à ma promotion a été rendu.")
+    assert not career_decision_dispute_axes("Mon chef m'a fait un rappel à l'ordre.")
