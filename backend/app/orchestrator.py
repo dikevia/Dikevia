@@ -47,6 +47,7 @@ from .legal_search_plan import (
     is_medical_council_appeal_question,
     is_working_time_balance_question,
     career_decision_dispute_axes,
+    added_duties_compensation_axes,
     select_required_research_axes,
     merge_ai_and_fallback_research_queries,
     unique_research_queries,
@@ -1047,6 +1048,8 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     if str(public_service or "").upper() != "FPT":
         return []
     folded = _fold(str(question or ""))
+    if added_duties_compensation_axes(question):
+        return ["article L714-4", "article L714-5"]
     career_dispute = career_decision_dispute_axes(question)
     if career_dispute:
         leads = ["article L522-28", "article L522-24"]
@@ -1148,6 +1151,13 @@ def _build_targeted_regulatory_queries(
     question: str, public_service: str = "FPT",
 ) -> list[str]:
     """Add exact, date-scoped implementing-text searches for the selected public-service branch."""
+    if public_service == "FPT" and added_duties_compensation_axes(question):
+        return [
+            "décret 91-875 article 2 régime indemnitaire collectivités territoriales conditions attribution",
+            "décret 2014-513 article 3 IFSE réexamen changement fonctions régime référence",
+            "décret 2002-60 articles 2 3 4 heures supplémentaires compensation",
+            PUBLIC_PAY_CLAIM_LAW_QUERY,
+        ]
     folded = " ".join(str(question or "").casefold().split())
     queries: list[str] = []
     availability = any(marker in folded for marker in (
@@ -1765,6 +1775,16 @@ def _semantic_hard_topic_exclusion(
         title = _fold(str(source.get("title") or ""))
         if str(source.get("official_number") or "") == "2004-878" or (
             title.startswith("decret") and "2004 878" in title
+        ):
+            return True
+    if str(target_versant).upper() == "FPT" and added_duties_compensation_axes(question):
+        title = _fold(str(source.get("title") or ""))
+        article = _fold(str(source.get("article") or ""))
+        number = str(source.get("official_number") or "")
+        if (
+            title.startswith("code general de la fonction publique") and re.match(r"^l822\s", article)
+            or number in {"87-602", "2004-777"} and not re.search(r"\b(?:ihts|heures supplementaires)\b", title)
+            or re.search(r"\b(?:conge(?:s)? (?:de )?maladie|temps partiel therapeutique|conseil medical)\b", title)
         ):
             return True
     question_topics = _matched_topic_families(str(question or ""))
@@ -2996,7 +3016,8 @@ class LegalOrchestrator:
                         if solon_benchmark_mode == "AUTO":
                             status, labels = await gemma_queue.plan_public_query(
                                 contextual_question, optional_ai_budget(
-                                    min(MAX_SECONDS, 3.0) if career_decision_dispute_axes(contextual_question)
+                                    min(MAX_SECONDS, 3.0) if (career_decision_dispute_axes(contextual_question)
+                                        or added_duties_compensation_axes(contextual_question))
                                     else MAX_SECONDS))
                             label = "|".join(labels) if labels else None
                             gemma_hint = automatic_advisory_queries(
@@ -3064,9 +3085,18 @@ class LegalOrchestrator:
         career_dispute = (
             career_decision_dispute_axes(contextual_question) if request.public_service == "FPT" else []
         )
-        if career_dispute:
+        duties_compensation = (
+            added_duties_compensation_axes(contextual_question) if request.public_service == "FPT" else []
+        )
+        if career_dispute or duties_compensation:
             # Preserve the specific multi-axis plan even if a generic framework matches.
             coverage_aspects = ()
+        if duties_compensation:
+            # A colleague's absence is context, not the agent's entitlement.
+            # Do not let an optional model or a generic graph reintroduce a
+            # sickness-only route, and do not infer overtime from workload.
+            fallback_queries = list(duties_compensation)
+            fallback_axes = list(duties_compensation)
         if coverage_aspects:
             # A whole-question match establishes one broad framework, not three
             # independent mandatory questions. In particular, legacy part-time
@@ -3087,7 +3117,7 @@ class LegalOrchestrator:
         primary_cooling_down = gemini_primary_in_cooldown()
 
         async def remote_research_plan():
-            if deterministic_first or primary_cooling_down:
+            if deterministic_first or primary_cooling_down or duties_compensation:
                 logger.warning(
                     "JURIS_PLANNING_SKIPPED request_id=%s reason=%s",
                     request_id, "PRIMARY_QUOTA_COOLDOWN" if primary_cooling_down else "DETERMINISTIC_PLAN",
@@ -3129,7 +3159,7 @@ class LegalOrchestrator:
         ):
             research_plan = None
             needs_clarification = False
-        if needs_clarification and career_dispute:
+        if needs_clarification and (career_dispute or duties_compensation):
             # A missing document prevents an individual conclusion, not research
             # into the conditional statutory framework.
             research_plan = None
@@ -3175,7 +3205,10 @@ class LegalOrchestrator:
             legal_context["axes_recherche_documentaire"] = research_axes
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
-        if career_dispute:
+        if duties_compensation:
+            research_queries = list(duties_compensation)
+            gemma_hint = None
+        elif career_dispute:
             # Never let a model paraphrase displace a recognized substantive
             # axis; retain at most one independent semantic lead.
             research_queries = unique_research_queries([*career_dispute, *research_queries, *fallback_queries])[:5]
