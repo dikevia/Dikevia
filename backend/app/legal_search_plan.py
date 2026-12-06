@@ -453,6 +453,29 @@ def is_medical_council_appeal_question(question: str) -> bool:
     return "conseil medical" in folded and bool(re.search(r"\b(?:contest\w*|recours|reexamen|appel)\b", folded))
 
 
+def added_duties_compensation_axes(question: str) -> list[str]:
+    """Distinguish compensation for additional duties from the absent person's leave.
+
+    These are conditional research leads, not a finding of overtime, a change
+    of IFSE group, an employer fault or a right to payment.
+    """
+    folded = _fold(str(question or ""))
+    pay = re.search(r"\b(?:compensation financiere|ded+omm?agement|indemnis\w*|indemnit\w*|prime\w*|remuner\w*|pay\w*|paie|salaire|ifse|rifseep|cia)\b", folded)
+    duties = re.search(r"\b(?:missions?|taches?|fonctions?|responsabilites?|charge de travail|surcharge de travail)\b", folded)
+    addition = re.search(r"\b(?:en plus|supplementair\w*|surcroit|surcharge|remplac\w*|cumul\w*|assum\w*|repris|reprendre|recuper\w*|confie\w*|donne\w*)\b", folded)
+    # A separate, explicit question about the agent's own illness remains a
+    # compound health case; do not silently suppress it.
+    own_health = re.search(r"\b(?:mon (?:arret|conge) maladie|je suis (?:en arret|malade)|j ai (?:ete|eu un) arret maladie|mes droits (?:en|au) conge maladie)\b", folded)
+    if not (pay and duties and addition) or own_health:
+        return []
+    return [
+        "CGFP L714-4 L714-5 FPT régime indemnitaire IFSE changement effectif fonctions responsabilités sujétions CIA délibération locale décret 91-875 décret 2014-513 référence",
+        "FPT décret 2002-60 articles 2 3 4 heures supplémentaires IHTS dépassement cycle travail sur demande chef de service compensation repos éligibilité décret 91-875",
+        "FPT agent missions supplémentaires remplacement agent absent absence de prime automatique demande réexamen indemnitaire preuve préjudice responsabilité administrative",
+        PUBLIC_PAY_CLAIM_LAW_QUERY,
+    ]
+
+
 def career_decision_dispute_axes(question: str) -> list[str]:
     """Research a contested individual grade decision, not a presumed entitlement.
 
@@ -513,6 +536,11 @@ def build_official_search_query(question: str, max_length: int = 500) -> str:
     if _ARTICLE_REFERENCE.search(current_turn) and _DIRECT_ARTICLE_LOOKUP.search(current_turn_folded):
         return original[:max_length]
 
+    duties_compensation = added_duties_compensation_axes(original)
+    if duties_compensation:
+        # Keep the original question for synthesis; search focused legal terms
+        # rather than making the absent colleague's illness a search axis.
+        return duties_compensation[0][:max_length]
     career_dispute = career_decision_dispute_axes(original)
     focused = _focused_procedure_axes(original)
     if career_dispute:
@@ -978,6 +1006,9 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
     if _ARTICLE_REFERENCE.search(current_turn) and _DIRECT_ARTICLE_LOOKUP.search(_fold(current_turn)):
         return queries
     folded = _fold(original)
+    duties_compensation = added_duties_compensation_axes(original)
+    if duties_compensation:
+        return duties_compensation[:max(1, min(max_queries, 5))]
     career_dispute = career_decision_dispute_axes(original)
     if career_dispute:
         # Keep each legally distinct axis ahead of generic payment searches.
@@ -1199,6 +1230,9 @@ def build_official_research_axes(question: str) -> list[str]:
         and _DIRECT_ARTICLE_LOOKUP.search(_fold(current_turn))
     ):
         return []
+    duties_compensation = added_duties_compensation_axes(original)
+    if duties_compensation:
+        return duties_compensation
     career_dispute = career_decision_dispute_axes(original)
     if career_dispute:
         return career_dispute
