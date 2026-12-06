@@ -138,7 +138,8 @@ def main():
     if not token:
         raise SystemExit("Local Solon token missing")
     before = meminfo()
-    scorer = lambda q, p: rank(q, p, token)
+    def scorer(q, p):
+        return rank(q, p, token)
     report = {"status": "SYNTHETIC_SEMANTIC_ONLY_NOT_LEGAL_VALIDATION",
               "service": "EXISTING_LOCAL_SOLON", "memory_before_kib": before,
               "role_contrasts": evaluate(CASES, scorer)}
