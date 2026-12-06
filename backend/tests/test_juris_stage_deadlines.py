@@ -869,3 +869,62 @@ def test_final_citation_cannot_borrow_article_from_unbound_source():
     assert orchestrator._answer_citations_grounded(
         answer, [source, unrelated], validated_claims=[dependent],
     )
+
+
+def test_documentary_fallback_preserves_longer_contiguous_passage_and_marks_truncation():
+    short = "Le texte officiel fixe les conditions de la procédure."
+    long = short + " " + ("Une condition complémentaire doit également être examinée. " * 22).strip()
+    source = {
+        "source_id": "LEGIARTI000012345678",
+        "source_type": "LEGIFRANCE_API",
+        "content_kind": "FULL_TEXT",
+        "citation_integrity": {"valid": True},
+        "analysis_eligible": True,
+        "claim_eligible": True,
+        "research_axis_relevant": True,
+        "applicability_verified_for_date": True,
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "full_text": long,
+        "analysis_excerpt": long,
+        "excerpt": short,
+    }
+    cards = orchestrator._verified_documentary_excerpts([source], "Conditions de procédure", [])
+    assert len(cards) == 1
+    assert 400 < len(cards[0]["excerpt"]) <= 900
+    assert cards[0]["excerpt"] in long
+    assert cards[0]["excerpt_truncated"] is True
+    assert cards[0]["claim_eligible"] is False
+    assert cards[0]["analysis_eligible"] is False
+    assert "analysis_excerpt" not in cards[0] and "full_text" not in cards[0]
+    fabricated = dict(source, analysis_excerpt=short + " Une règle inventée.")
+    assert orchestrator._verified_documentary_excerpts(
+        [fabricated], "Conditions de procédure", [],
+    )[0]["excerpt"] == short
+    assert orchestrator._verified_documentary_excerpts(
+        [dict(source, semantic_relevance="UNRELATED")], "Conditions de procédure", [],
+    ) == []
+
+
+def test_documentary_fallback_covers_multiple_axes_without_relaxing_admission(monkeypatch):
+    axes = ["accident de service", "protection fonctionnelle", "recours"]
+    passage = "Le texte officiel fixe les conditions de la procédure."
+    records = [{
+        "source_id": f"article-{index}",
+        "source_type": "LEGIFRANCE_API",
+        "content_kind": "FULL_TEXT",
+        "citation_integrity": {"valid": True},
+        "analysis_eligible": True,
+        "claim_eligible": True,
+        "research_axis_relevant": True,
+        "research_axis_matches": [axis],
+        "applicability_verified_for_date": True,
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "full_text": passage,
+        "excerpt": passage,
+    } for index, axis in enumerate([axes[0], axes[0], axes[0], axes[1], axes[2]])]
+    monkeypatch.setattr(orchestrator, "rerank_legal_evidence_sources",
+                        lambda sources, **kwargs: list(sources))
+    cards = orchestrator._verified_documentary_excerpts(records, "Question complexe", axes)
+    assert len(cards) == 3
+    assert {axis for card in cards for axis in card["research_axis_matches"]} == set(axes)
+    assert all(card["claim_eligible"] is False for card in cards)
