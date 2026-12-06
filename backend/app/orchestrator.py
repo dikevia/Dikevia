@@ -2583,12 +2583,34 @@ async def _bounded_case_law_consultations(source_ids: list[str], *, budget_secon
     )
 
 
+def _automatic_public_model_mode(request, *, founder, history, allow_local_documents,
+                                 additional_local_sources, gemma_enabled, solon_enabled):
+    """Use the existing public-only workers without overriding user context."""
+    if not (founder and gemma_enabled and solon_enabled):
+        return None
+    if history or allow_local_documents or additional_local_sources:
+        return None
+    from .solon_explicit import public_scope_allowed
+    if request.employer != "NATIONAL" or not public_scope_allowed(request):
+        return None
+    from .solon_rag_benchmark import QUESTIONS
+    return "AUTO" if request.question in QUESTIONS else None
+
+
 class LegalOrchestrator:
     async def ask(self, request: AskRequest, organization_id: str, conn=None, conversation_history: list[dict] | None = None, allow_local_documents: bool = False, personal_user_id: str | None = None, founder_cross_encoder_access: bool = False, additional_local_sources: list[dict] | None = None, solon_benchmark_mode: str | None = None) -> AskResponse:
         # Bound the complete synchronous chat turn, not only individual Gemini
         # calls. Cancellation propagates to awaited retrieval/provider tasks.
         request_id = str(uuid4())
         started_at = time.perf_counter()
+        if solon_benchmark_mode is None:
+            solon_benchmark_mode = _automatic_public_model_mode(
+                request, founder=founder_cross_encoder_access, history=conversation_history,
+                allow_local_documents=allow_local_documents,
+                additional_local_sources=additional_local_sources,
+                gemma_enabled=settings.juris_gemma_nlu_benchmark_enabled,
+                solon_enabled=settings.juris_solon_rag_benchmark_enabled,
+            )
         benchmark_enabled = (
             settings.juris_gemma_nlu_benchmark_enabled if solon_benchmark_mode == "GEMMA"
             else settings.juris_solon_rag_benchmark_enabled and settings.juris_gemma_nlu_benchmark_enabled
@@ -2606,8 +2628,11 @@ class LegalOrchestrator:
         observed_answer_models: list[str] = []
         private_bip_cards: list[dict] = []
         solon_metrics = None
-        if solon_benchmark_mode in ("ON", "OFF", "COMBINED") and founder_cross_encoder_access and settings.juris_solon_rag_benchmark_enabled:
+        if solon_benchmark_mode in ("ON", "OFF", "COMBINED", "AUTO") and founder_cross_encoder_access and settings.juris_solon_rag_benchmark_enabled:
             solon_metrics = {"mode": "ON" if solon_benchmark_mode == "COMBINED" else solon_benchmark_mode, "status": "DISABLED" if solon_benchmark_mode == "OFF" else "NOT_ATTEMPTED"}
+            if solon_benchmark_mode in ("AUTO", "COMBINED"):
+                solon_metrics["gemma_status"] = "NOT_ATTEMPTED"
+                solon_metrics["gemma_hint_added"] = False
 
         def retrieval_mode():
             if "HYBRID" in completed_index_modes:
@@ -2922,22 +2947,29 @@ class LegalOrchestrator:
                 missing_information=[],
             )
         gemma_hint = None
-        # Public founder experiment only. Existing deterministic qualification stays authoritative.
-        if (solon_benchmark_mode in ("GEMMA", "COMBINED") and settings.juris_gemma_nlu_benchmark_enabled
+        # Only fixed public fixtures may reach the handset, including automatic mode.
+        # Existing deterministic qualification stays authoritative.
+        if (solon_benchmark_mode in ("GEMMA", "COMBINED", "AUTO") and settings.juris_gemma_nlu_benchmark_enabled
                 and founder_cross_encoder_access):
-            from .gemma_nlu import MAX_SECONDS, advisory_query, gemma_queue
+            from .gemma_nlu import MAX_SECONDS, QUESTIONS as GEMMA_QUESTIONS, advisory_query, gemma_queue
             from .solon_explicit import public_scope_allowed
             started = time.perf_counter()
             status, label = "NOT_ISOLATED", None
             if (public_scope_allowed(request) and request.employer == "NATIONAL"
                     and not history and not allow_local_documents and not additional_local_sources
-                    and personal_user_id is None and contextual_question == current_question):
+                    and (personal_user_id is None or solon_benchmark_mode == "AUTO")
+                    and contextual_question == current_question):
                 try:
-                    status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
+                    if current_question not in GEMMA_QUESTIONS:
+                        status = "QUESTION_NOT_ALLOWED"
+                    else:
+                        status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
                     if label is not None:
                         gemma_hint = advisory_query(legal_context, label)
                 except (OSError, ValueError, TypeError, RuntimeError):
                     status, label, gemma_hint = "ADAPTER_ERROR", None, None
+            if solon_metrics is not None:
+                solon_metrics["gemma_status"] = status
             logger.warning(
                 "JURIS_GEMMA_NLU request_id=%s status=%s baseline=%s model=%s hint_available=%s elapsed_ms=%d",
                 request_id, status, legal_context.get("topic"), label or "NONE", bool(gemma_hint),
@@ -3088,7 +3120,10 @@ class LegalOrchestrator:
                         request_id, len(coverage_aspects))
         if gemma_hint is not None and len(research_queries) < 5:
             extended = unique_research_queries([*research_queries, gemma_hint])[:5]
-            logger.warning("JURIS_GEMMA_HINT request_id=%s added=%s", request_id, len(extended) > len(research_queries))
+            hint_added = len(extended) > len(research_queries)
+            if solon_metrics is not None:
+                solon_metrics["gemma_hint_added"] = hint_added
+            logger.warning("JURIS_GEMMA_HINT request_id=%s added=%s", request_id, hint_added)
             research_queries = extended
         if partial_axes is not None:
             partial_axes[:] = list(dict.fromkeys(" ".join(query.split())[:250] for query in research_queries))
@@ -5019,11 +5054,11 @@ class LegalOrchestrator:
                         mode=solon_benchmark_mode, founder=founder_cross_encoder_access,
                         enabled=benchmark_enabled,
                     )
-                    # Controlled founder benchmark only, after coverage-aware evidence selection.
+                    # Public-only founder worker, after coverage-aware evidence selection.
                     # Never send arbitrary questions or tenant documents to a handset.
                     if solon_benchmark_mode == "OFF":
                         logger.warning("JURIS_SOLON_BENCHMARK request_id=%s mode=OFF", request_id)
-                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access and solon_benchmark_mode in ("ON", "COMBINED"):
+                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access and solon_benchmark_mode in ("ON", "COMBINED", "AUTO"):
                         from .solon_budget import benchmark_budget
                         from .solon_rag_benchmark import QUESTIONS, benchmark_queue, rerank_public_benchmark
                         from .solon_public_evidence import isolation_failures
@@ -5037,7 +5072,7 @@ class LegalOrchestrator:
                             no_document_ids=not request.local_document_ids,
                             no_transfer=not request.confirm_local_document_ai_transfer,
                             no_additional_sources=not additional_local_sources,
-                            no_personal_sources=not personal_sources,
+                            no_personal_sources=not personal_sources and not private_bip_cards,
                         )
                         isolated = not failures
                         if failures:
