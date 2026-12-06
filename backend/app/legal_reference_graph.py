@@ -1,0 +1,111 @@
+"""Request-local legal reference graph: explicit links, not legal conclusions.
+
+Uses already retrieved, hash-bound national passages. No database writes,
+external model calls, raw passage exports, or automatic claim eligibility.
+"""
+from dataclasses import dataclass
+import re
+
+_MAX_SOURCES = 32
+_MAX_EDGES = 24
+_CGFP = r"(?:CGFP|code\s+général\s+de\s+la\s+fonction\s+publique)"
+_CODE_ID = r"[LRD]\.?\s*\d{3,4}-\d+(?:-\d+)*[A-Z]?"
+_KIND = r"(?:décret|decret|loi|ordonnance|arrêté|arrete)"
+_NUM = r"\d{2,4}-\d{1,5}"
+_ART = r"\d{1,4}(?:-\d{1,4})*(?:\s+(?:bis|ter|quater))?"
+_CODE_AFTER = re.compile(r"\barticles?\s+(?P<ref>" + _CODE_ID + r")\s+(?:du\s+|de\s+la\s+)?" + _CGFP + r"\b", re.I)
+_CODE_BEFORE = re.compile(r"\b" + _CGFP + r"\s*[,:\-–—]?\s*articles?\s+(?P<ref>" + _CODE_ID + r")\b", re.I)
+_REG = re.compile(r"\barticle\s+(?P<article>" + _ART + r")\s+(?:du|de\s+la|de\s+l['’])\s*(?P<kind>" + _KIND + r")\s+(?:n\s*[°ºo]\s*)?(?P<number>" + _NUM + r")\b", re.I)
+_OFFICIAL_ID = re.compile(r"\bLEGIARTI\d{12}\b", re.I)
+
+
+@dataclass(frozen=True)
+class ReferenceEdge:
+    origin: str
+    kind: str
+    target: str
+    local_query: str | None
+    code_query: str | None
+    regulatory_query: str | None
+
+
+def _safe_passage(source):
+    if not isinstance(source, dict):
+        return None
+    metadata = source.get("raw_metadata")
+    metadata = metadata if isinstance(metadata, dict) else {}
+    if any(item.get("private_test_only") not in (None, False, "false") for item in (source, metadata)):
+        return None
+    if source.get("source_type") in {"LOCAL_DOCUMENT", "PERSONAL_DOCUMENT"} or source.get("transfer_status"):
+        return None
+    if source.get("reference_role") in {"PERSONAL_CONTEXT_ONLY", "FACTUAL_CONTEXT_ONLY"}:
+        return None
+    integrity = source.get("citation_integrity")
+    if (source.get("content_kind") != "FULL_TEXT" or not isinstance(integrity, dict)
+            or integrity.get("valid") is not True or integrity.get("text_hash_verified") is not True):
+        return None
+    excerpt, full = source.get("excerpt"), source.get("full_text")
+    origin = source.get("source_id")
+    if not isinstance(origin, str) or not origin or not isinstance(excerpt, str) or not isinstance(full, str):
+        return None
+    excerpt = excerpt.strip()[:2500]
+    if not excerpt or excerpt not in full:
+        return None
+    return origin, excerpt
+
+
+def _extract(origin, passage):
+    for pattern in (_CODE_AFTER, _CODE_BEFORE):
+        for match in pattern.finditer(passage):
+            ref = re.sub(r"[.\s]", "", match["ref"]).upper()
+            query = "article " + ref
+            yield ReferenceEdge(origin, "CGFP_ARTICLE", ref,
+                                "Code général de la fonction publique — " + query, query, None)
+    for match in _REG.finditer(passage):
+        kind = match["kind"].lower().replace("decret", "décret").replace("arrete", "arrêté")
+        article = " ".join(match["article"].lower().split())
+        target = f"{kind} {match['number']} article {article}"
+        yield ReferenceEdge(origin, "REGULATORY_ARTICLE", target, target, None, target)
+    for match in _OFFICIAL_ID.finditer(passage):
+        ref = match[0].upper()
+        if ref != origin.upper():
+            yield ReferenceEdge(origin, "OFFICIAL_ARTICLE_ID", ref, ref, None, None)
+
+
+def build_reference_graph(sources):
+    """Preserve origin/target identities and bound exploration, including cycles."""
+    edges, seen = [], set()
+    for index, source in enumerate(sources):
+        if index >= _MAX_SOURCES:
+            break
+        safe = _safe_passage(source)
+        if safe is None:
+            continue
+        origin, passage = safe
+        for edge in _extract(origin, passage):
+            key = (edge.origin, edge.kind, edge.target)
+            if key in seen:
+                continue
+            seen.add(key)
+            edges.append(edge)
+            if len(edges) >= _MAX_EDGES:
+                return tuple(edges)
+    return tuple(edges)
+
+
+def graph_queries(edges, *, searched=(), limit=2):
+    """Separate bounded endpoint queries; never emit the originating prose."""
+    blocked = {str(q).casefold().strip() for q in searched}
+    limit = min(3, max(0, int(limit)))
+
+    def collect(attr):
+        result, seen = [], set(blocked)
+        for edge in edges:
+            value = getattr(edge, attr)
+            if not value or value.casefold() in seen:
+                continue
+            seen.add(value.casefold())
+            result.append(value)
+        return result[:limit]
+
+    return collect("local_query"), collect("code_query"), collect("regulatory_query")

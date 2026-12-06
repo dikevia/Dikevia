@@ -22,6 +22,7 @@ from .solon_budget import benchmark_request_deadline, EXPLICIT_SOLON_MAX_SECONDS
 from .cgfp_relevance import search_cgfp
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
+from .legal_reference_graph import build_reference_graph, graph_queries
 from .evidence_text import normalize_evidence_text
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
@@ -437,6 +438,17 @@ def _linked_cgfp_queries(rows, axes, target, searched):
                     if len(queries) == 2:
                         return queries
     return queries
+
+
+def _legal_graph_queries(rows, axes, target, searched=()):
+    """Build only from relevant national corpus results; existing RLS is unchanged."""
+    candidates = (
+        item for batch in rows for item in batch
+        if isinstance(item, dict) and not _is_private_test_source(item)
+        and _citation_is_valid(item) and _source_relevant_for_target(axes, item, target)
+    )
+    edges = build_reference_graph(candidates)
+    return graph_queries(edges, searched=searched)
 
 
 def _corpus_reference_leads(rows, axes, target, private_cards=()):
@@ -3530,12 +3542,22 @@ class LegalOrchestrator:
             snapshot_task = group.create_task(search_cgfp_index())
             index_start = time.perf_counter()
             stored_search_failed = await bounded_initial_index_search()
-            if settings.juris_article_links_enabled and not stored_search_failed and not period_start and not period_end:
+            graph_local, graph_code, graph_regulatory = [], [], []
+            if settings.juris_legal_graph_enabled:
+                graph_local, graph_code, graph_regulatory = _legal_graph_queries(
+                    stored_by_query, research_axes or research_queries, request.public_service,
+                    initial_document_queries,
+                )
+                logger.info("JURIS_LEGAL_GRAPH request_id=%s local=%d code=%d regulatory=%d",
+                            request_id, len(graph_local), len(graph_code), len(graph_regulatory))
+            if (settings.juris_article_links_enabled or settings.juris_legal_graph_enabled) and not stored_search_failed and not period_start and not period_end:
                 spare = min(1.0, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - (time.perf_counter() - index_start),
                             remaining_stage_budget(1.0))
                 if spare > 0.3:
-                    links = _linked_cgfp_queries(stored_by_query, research_queries, request.public_service,
-                                                 initial_document_queries)
+                    previous_links = _linked_cgfp_queries(
+                        stored_by_query, research_queries, request.public_service, initial_document_queries,
+                    ) if settings.juris_article_links_enabled else []
+                    links = list(dict.fromkeys([*graph_local, *previous_links]))[:2]
                     if links:
                         try:
                             await asyncio.wait_for(search_indexed_documents(
@@ -3552,11 +3574,15 @@ class LegalOrchestrator:
                 stored_by_query, research_axes or research_queries, request.public_service,
                 private_cards=private_bip_cards or (),
             )
+            # Precise article edges supplement, never replace, the old discovery leads.
+            bip_article_leads = list(dict.fromkeys([*graph_code, *bip_article_leads]))
+            bip_regulatory_leads = list(dict.fromkeys([*graph_regulatory, *bip_regulatory_leads]))
             logger.info("JURIS_CORPUS_REFERENCE_LEADS request_id=%s articles=%d instruments=%d", request_id, len(bip_article_leads), len(bip_regulatory_leads))
             # Private PDF content must never enter planning, synthesis or claim validation.
             stored_by_query[:] = [[item for item in batch if not _is_private_test_source(item)] for batch in stored_by_query]
             skip_live = (
                 not stored_search_failed
+                and not graph_code
                 and not _uncovered_regulatory_leads(stored_by_query, bip_regulatory_leads, request.public_service)
                 and parsed_date is None
                 and not period_start and not period_end

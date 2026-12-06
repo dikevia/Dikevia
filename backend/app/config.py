@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     # available RAM/CPU have been validated on the target runtime.
     juris_short_citation_ids_enabled: bool = False
     juris_article_links_enabled: bool = False
+    juris_legal_graph_enabled: bool = False
     juris_legal_playbooks_enabled: bool = False
     juris_semantic_routing_enabled: bool = False
     juris_solon_probe_enabled: bool = False
