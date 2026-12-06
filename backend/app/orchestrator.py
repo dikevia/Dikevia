@@ -2487,7 +2487,7 @@ async def _bounded_case_law_consultations(source_ids: list[str], *, budget_secon
 
 
 class LegalOrchestrator:
-    async def ask(self, request: AskRequest, organization_id: str, conn=None, conversation_history: list[dict] | None = None, allow_local_documents: bool = False, personal_user_id: str | None = None, founder_cross_encoder_access: bool = False, additional_local_sources: list[dict] | None = None) -> AskResponse:
+    async def ask(self, request: AskRequest, organization_id: str, conn=None, conversation_history: list[dict] | None = None, allow_local_documents: bool = False, personal_user_id: str | None = None, founder_cross_encoder_access: bool = False, additional_local_sources: list[dict] | None = None, solon_benchmark_mode: str | None = None) -> AskResponse:
         # Bound the complete synchronous chat turn, not only individual Gemini
         # calls. Cancellation propagates to awaited retrieval/provider tasks.
         request_id = str(uuid4())
@@ -2522,6 +2522,7 @@ class LegalOrchestrator:
                     completed_index_modes=completed_index_modes,
                     observed_answer_models=observed_answer_models,
                     private_bip_cards=private_bip_cards,
+                    **({"solon_benchmark_mode": solon_benchmark_mode} if solon_benchmark_mode else {}),
                 ),
                 timeout=CHAT_REQUEST_DEADLINE_SECONDS,
             )
@@ -2588,6 +2589,7 @@ class LegalOrchestrator:
         completed_index_modes: set[str] | None = None,
         observed_answer_models: list[str] | None = None,
         private_bip_cards: list[dict] | None = None,
+        solon_benchmark_mode: str | None = None,
     ) -> AskResponse:
         pipeline_started_at = time.perf_counter()
         pipeline_work_limit = JURIS_PIPELINE_WORK_BUDGET_SECONDS
@@ -4744,7 +4746,9 @@ class LegalOrchestrator:
                     )
                     # Controlled founder benchmark only, after coverage-aware evidence selection.
                     # Never send arbitrary questions or tenant documents to a handset.
-                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access:
+                    if solon_benchmark_mode == "OFF":
+                        logger.warning("JURIS_SOLON_BENCHMARK request_id=%s mode=OFF", request_id)
+                    if settings.juris_solon_rag_benchmark_enabled and founder_cross_encoder_access and solon_benchmark_mode != "OFF":
                         from .solon_budget import benchmark_budget, benchmark_work_limit
                         from .solon_rag_benchmark import QUESTIONS, benchmark_queue, rerank_public_benchmark
                         from .solon_public_evidence import isolation_failures

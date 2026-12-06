@@ -1805,6 +1805,19 @@ async def _has_private_cig_founder_access(conn, user_id, issuer, subject) -> boo
 
 @app.post("/api/v1/chat/ask",response_model=AskResponse)
 async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity)):
+    benchmark_mode = None
+    benchmark_question = payload.question
+    if payload.question.startswith(("SOLON ON: ", "SOLON OFF: ")):
+        from .solon_explicit import parse_benchmark, public_scope_allowed
+        if not settings.juris_solon_rag_benchmark_enabled:
+            raise HTTPException(403, "Benchmark public désactivé.")
+        from .solon_rag_benchmark import QUESTIONS
+        try:
+            benchmark_mode, benchmark_question = parse_benchmark(payload.question, QUESTIONS)
+        except ValueError:
+            raise HTTPException(422, "Question hors benchmark public.") from None
+        if not public_scope_allowed(payload):
+            raise HTTPException(422, "Le benchmark exige une nouvelle conversation FPT sans documents ni période de faits.")
     pool = get_pool()
     # Resolve the saved employer context only inside the authenticated tenant.
     # An explicitly supplied collectivity must belong to this same organization.
@@ -1818,9 +1831,9 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                 ctx.organization_id, ctx.user_id,
             )
             selected_collectivity_id = payload.collectivity_id
-            selected_employer = payload.employer
+            selected_employer = "NATIONAL" if benchmark_mode else payload.employer
             selected_public_service = payload.public_service
-            if profile and payload.employer == "NATIONAL":
+            if profile and payload.employer == "NATIONAL" and benchmark_mode is None:
                 selected_employer = profile["employer_name"]
                 selected_public_service = profile["public_service"]
                 if selected_collectivity_id is None:
@@ -1872,6 +1885,10 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                 )""",
                 ctx.user_id, ctx.principal.email, ctx.principal.email_verified,
             )
+            if benchmark_mode is not None:
+                if not founder:
+                    raise HTTPException(403, "Benchmark public réservé au fondateur.")
+                payload = payload.model_copy(update={"question": benchmark_question})
             # Private third-party PDF access is stricter than free-email entitlement:
             # match the exact authenticated Auth0 issuer + subject, not an email.
             private_cig_founder_access = await _has_private_cig_founder_access(
@@ -1920,7 +1937,7 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
 
     # No connection or transaction is held while the orchestrator plans or calls providers.
     scoped_reader = _TenantScopedReadConnection(
-        pool, ctx, include_private_cig=bool(private_cig_founder_access),
+        pool, ctx, include_private_cig=bool(private_cig_founder_access) and benchmark_mode is None,
     )
     explicit_session_sources = []
     if payload.local_document_ids:
@@ -1942,9 +1959,10 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                 payload.confirm_local_document_ai_transfer
                 and settings.ai_local_documents_in_chat_enabled
             ),
-            personal_user_id=ctx.user_id,
+            personal_user_id=ctx.user_id if benchmark_mode is None else None,
             founder_cross_encoder_access=bool(founder),
             additional_local_sources=explicit_session_sources,
+            **({"solon_benchmark_mode": benchmark_mode} if benchmark_mode else {}),
         )
     except Exception as exc:
         failure = _chat_orchestration_failure(conversation_id)

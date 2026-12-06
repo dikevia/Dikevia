@@ -1,33 +1,66 @@
 #!/usr/bin/env python3
-"""Finite worker for the founder public-CGFP benchmark only."""
+"""Finite worker for the founder public legal benchmark only."""
 import argparse
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from phone_solon_queue_probe import ROOT, LOCAL, call
 
 REMOTE = 'https://dikevia-vector-beta-staging.onrender.com/api/v1/internal/solon-rag-benchmark'
 
 
-def work(remote, local, seconds):
-    deadline = time.monotonic() + seconds
-    count = 0
-    while time.monotonic() < deadline:
-        job = call(REMOTE + '/claim', remote, timeout=3)['job']
-        if job is None:
-            time.sleep(.8)
-            continue
-        result = call(LOCAL, local, data={
-            'query': job['query'], 'passages': job['passages'],
-        }, timeout=3)
+def transient(exc):
+    if isinstance(exc, HTTPError):
+        return exc.code in (408, 500, 502, 503, 504)
+    return isinstance(exc, (OSError, URLError))
+
+
+def work(remote, local, seconds, *, request=call, clock=time.monotonic, sleep=time.sleep):
+    deadline = clock() + seconds
+    count = failures = 0
+    connected = False
+    while clock() < deadline:
         try:
-            call(REMOTE + '/complete', remote, data={
-                'id': job['id'], 'ranking': result['ranking'],
-            }, timeout=3)
-        except HTTPError as exc:
-            if exc.code != 409:
+            job = request(REMOTE + '/claim', remote, timeout=min(8, deadline - clock()))['job']
+        except (OSError, URLError) as exc:
+            if not transient(exc):
                 raise
-            print('TASK_EXPIRED', flush=True)
+            failures += 1
+            print('CLAIM_RETRY', failures, type(exc).__name__, flush=True)
+            if failures >= 5:
+                raise
+            sleep(min(4, .5 * 2 ** (failures - 1), max(0, deadline - clock())))
+            continue
+        failures = 0
+        if not connected:
+            print('WORKER_CONNECTED', flush=True)
+            connected = True
+        if job is None:
+            sleep(min(.4, max(0, deadline - clock())))
+            continue
+        if clock() >= deadline:
+            break
+        try:
+            result = request(LOCAL, local, data={
+                'query': job['query'], 'passages': job['passages'],
+            }, timeout=min(3, deadline - clock()))
+        except (OSError, URLError) as exc:
+            if not transient(exc):
+                raise
+            print('TASK_LOCAL_ERROR', type(exc).__name__, flush=True)
+            continue
+        if clock() >= deadline:
+            break
+        try:
+            request(REMOTE + '/complete', remote, data={
+                'id': job['id'], 'ranking': result['ranking'],
+            }, timeout=min(3, deadline - clock()))
+        except HTTPError as exc:
+            if exc.code != 409 and not transient(exc):
+                raise
+            print('TASK_EXPIRED' if exc.code == 409 else 'TASK_RESULT_UNCONFIRMED', flush=True)
+        except (OSError, URLError) as exc:
+            print('TASK_RESULT_UNCONFIRMED', type(exc).__name__, flush=True)
         else:
             count += 1
             print('TASK_COMPLETED', count, flush=True)
