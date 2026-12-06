@@ -551,6 +551,13 @@ def qualify_legal_question(
         candidate for candidate, markers in _TOPIC_MARKERS
         if any(_matches_topic_marker(folded, marker) for marker in markers)
     ]
+    if str(public_service or "FPT").upper() == "FPT":
+        from .legal_search_plan import added_duties_compensation_axes
+        if added_duties_compensation_axes(question):
+            matched_topics = ["REMUNERATION", *(
+                candidate for candidate in matched_topics
+                if candidate not in {"REMUNERATION", "SICK_LEAVE_AND_SERVICE_INJURY"}
+            )]
     topic = matched_topics[0] if matched_topics else "UNCLASSIFIED"
 
     # Status describes the user's own situation, not a third party or a
