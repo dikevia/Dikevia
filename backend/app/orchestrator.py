@@ -2950,7 +2950,7 @@ class LegalOrchestrator:
             # Existing deterministic qualification stays authoritative.
             if (solon_benchmark_mode in ("GEMMA", "COMBINED", "AUTO") and settings.juris_gemma_nlu_benchmark_enabled
                     and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")):
-                from .gemma_nlu import MAX_SECONDS, advisory_query, gemma_queue, HINTS
+                from .gemma_nlu import MAX_SECONDS, advisory_query, automatic_advisory_query, gemma_queue
                 from .solon_explicit import public_scope_allowed
                 started = time.perf_counter()
                 status, label = "NOT_ISOLATED", None
@@ -2965,10 +2965,10 @@ class LegalOrchestrator:
                         else:
                             status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
                         if label is not None:
-                            gemma_hint = advisory_query(legal_context, label)
-                            if (solon_benchmark_mode == "AUTO" and gemma_hint is None
-                                    and label in (legal_context.get("topics") or [])):
-                                gemma_hint = HINTS.get(label)
+                            gemma_hint = (
+                                automatic_advisory_query(legal_context, label, contextual_question)
+                                if solon_benchmark_mode == "AUTO" else advisory_query(legal_context, label)
+                            )
                     except (OSError, ValueError, TypeError, RuntimeError):
                         status, label, gemma_hint = "ADAPTER_ERROR", None, None
                 if solon_metrics is not None:
