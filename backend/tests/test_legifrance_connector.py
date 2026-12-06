@@ -1471,3 +1471,46 @@ async def test_graph_exact_id_not_returned_for_requested_date(monkeypatch):
 
     monkeypatch.setattr(connector, "_request", request)
     assert await connector.search_code_articles(ARTICLE_ID, date(2026, 12, 6)) == []
+
+
+@pytest.mark.asyncio
+async def test_quota_reads_coalesce_only_within_turn(monkeypatch):
+    connector = LegifranceConnector()
+    calls = []
+
+    async def restore():
+        calls.append(True)
+        await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(connector, "_restore_search_quota", restore)
+    with connector.public_consultation_scope("first"):
+        await asyncio.gather(*(connector._refresh_search_quota_for_turn() for _ in range(8)))
+        assert len(calls) == 1
+        state = connector._consultations.get()
+        state.quota_checked_at -= 2
+        await connector._refresh_search_quota_for_turn()
+        assert len(calls) == 2
+
+    with connector.public_consultation_scope("second"):
+        await connector._refresh_search_quota_for_turn()
+        assert len(calls) == 3
+
+    await connector._refresh_search_quota_for_turn()
+    assert len(calls) == 4
+
+
+@pytest.mark.asyncio
+async def test_coalesced_quota_refresh_preserves_active_cooldown(monkeypatch):
+    import time
+    connector = LegifranceConnector()
+    calls = []
+
+    async def restore():
+        calls.append(True)
+        connector._search_quota_until = time.monotonic() + 60
+
+    monkeypatch.setattr(connector, "_restore_search_quota", restore)
+    with connector.public_consultation_scope("first"):
+        await asyncio.gather(*(connector._refresh_search_quota_for_turn() for _ in range(4)))
+        assert len(calls) == 1
+        assert connector._search_quota_until > time.monotonic()
