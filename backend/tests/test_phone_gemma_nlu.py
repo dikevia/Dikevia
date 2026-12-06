@@ -25,3 +25,15 @@ def test_public_only():
         assert label in LABELS
         assert payload(question)['max_tokens'] == 24
         assert payload(question)['chat_template_kwargs'] == {'enable_thinking': False}
+
+
+def test_worker_duration_matches_solon_benchmark_limit():
+    import argparse
+    from phone_gemma_nlu import duration_seconds
+
+    assert duration_seconds("30") == 30
+    assert duration_seconds("3600") == 3600
+    assert duration_seconds("14400") == 14400
+    for value in ("29", "14401", "invalid"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            duration_seconds(value)
