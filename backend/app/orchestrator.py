@@ -559,7 +559,7 @@ def _verified_documentary_candidates(sources: list[dict], *, request_id: str | N
             or source.get("analysis_eligible") is not True
             or source.get("claim_eligible") is not True
             or source.get("research_axis_relevant") is not True
-            or source.get("semantic_relevance") in {"IRRELEVANT", "BLOCKED_BY_TOPIC_GUARD"}
+            or source.get("semantic_relevance") in {"IRRELEVANT", "UNRELATED", "BLOCKED_BY_TOPIC_GUARD"}
             or not (
                 is_verified_stored_normative_version(source)
                 or source.get("applicability_verified_for_date") is True
@@ -580,7 +580,13 @@ def _verified_documentary_candidates(sources: list[dict], *, request_id: str | N
                                       _verified_source_exclusion_reason(source) or "documentary_applicability_unproven")
             continue
         passage = " ".join(str(source.get("excerpt") or "").split())
+        analysis_passage = " ".join(str(source.get("analysis_excerpt") or "").split())
         full_text = " ".join(str(source.get("full_text") or source.get("text") or "").split())
+        # Preserve a longer literal extract when it contains the already
+        # selected passage; never promote an AI paraphrase or unrelated text.
+        if (len(passage) >= 30 and passage in full_text
+                and passage in analysis_passage and analysis_passage in full_text):
+            passage = analysis_passage
         if len(passage) >= 30 and passage in full_text:
             candidates.append({**source, "excerpt": passage, "semantic_relevance": "DIRECT"})
         elif request_id:
@@ -592,7 +598,23 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
     selected = rerank_legal_evidence_sources(
         _verified_documentary_candidates(sources), question=question, research_axes=axes,
     )
-    return _documentary_source_cards(selected)
+    # Preserve independent research axes before spending the three display
+    # slots on multiple articles covering the same part of a complex question.
+    selected = _bound_generation_sources(selected, axes, limit=3)
+    cards = _documentary_source_cards(selected)
+    by_id = {source.get("source_id"): source for source in selected}
+    for card in cards:
+        passage = by_id.get(card.get("source_id"), {}).get("excerpt")
+        if isinstance(passage, str) and passage:
+            # Unlike a generic discovery lead, this passage has already passed
+            # literal matching and version checks. Keep more of its context.
+            bounded = passage[:900]
+            if len(passage) > 900 and " " in bounded:
+                bounded = bounded.rsplit(" ", 1)[0]
+            card["excerpt"] = bounded
+            if len(bounded) < len(passage):
+                card["excerpt_truncated"] = True
+    return cards
 
 
 def _exact_documentary_sources(
@@ -5629,7 +5651,8 @@ class LegalOrchestrator:
                         lines.append("  Piste complémentaire — portée et version à vérifier.")
                     if source["excerpt"]:
                         lines.append("  Extrait documentaire (applicabilité à vérifier) : « "
-                                     + source["excerpt"] + " »")
+                                     + source["excerpt"] + " »"
+                                     + (" (passage tronqué ; consulter le texte complet)" if source.get("excerpt_truncated") else ""))
             else:
                 lines.append("Aucune source documentaire pertinente n'a été conservée pour cette recherche.")
             lines.append(
