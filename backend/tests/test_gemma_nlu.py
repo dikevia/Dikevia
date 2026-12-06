@@ -95,8 +95,13 @@ def test_combined_question_is_shared_and_budget_is_bounded():
     assert canonical_question("JURIS IA ON: " + COMBINED_QUESTION) == COMBINED_QUESTION
     with pytest.raises(ValueError):
         canonical_question("JURIS IA ON: " + COMBINED_QUESTION + " privé")
+    for question in QUESTIONS:
+        assert question in SOLON_QUESTIONS
+        assert canonical_question("JURIS IA ON: " + question) == question
+        with pytest.raises(ValueError):
+            canonical_question("JURIS IA ON: " + question + " Mon dossier privé")
     with pytest.raises(ValueError):
-        canonical_question("JURIS IA ON: " + QUESTIONS[0])
+        canonical_question("JURIS IA ON: question non autorisée")
     deadline = benchmark_request_deadline(base=65, mode="COMBINED", founder=True, enabled=True)
     assert deadline == 70
     assert benchmark_request_deadline(base=65, mode="COMBINED", founder=False, enabled=True) == 65
