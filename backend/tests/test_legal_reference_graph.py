@@ -113,3 +113,19 @@ def test_official_id_reserves_one_live_lookup_within_existing_budget():
     assert graph_queries(edges, searched=["LEGIARTI000000000001"])[1] == [
         "article L612-1", "article L612-2"
     ]
+
+
+def test_trusted_snapshot_discovers_internal_references_without_certifying_law():
+    text = ("Voir l'article D. 124-24 et les articles L. 132-9-5, L. 231-1. "
+            "Les articles L. 123-1 et L. 123-2 du code du travail. "
+            "Les articles D. 132-34 à D. 132-40. "
+            "Voir l'article D. 124-25.")
+    item = source(text, source_type="CGFP_SNAPSHOT", source_key="CGFP_SNAPSHOT",
+                  raw_metadata={"owner_trust_status": "TRUSTED_BY_PROJECT_OWNER",
+                                "article": "D124-25"})
+    assert {edge.target for edge in build_reference_graph([item])} == {
+        "D124-24", "L132-9-5", "L231-1",
+    }
+    assert not build_reference_graph([{**item, "source_key": "OTHER"}])
+    assert not build_reference_graph([{**item, "raw_metadata": {"article": "D124-25"}}])
+    assert not build_reference_graph([{**item, "private_test_only": True}])
