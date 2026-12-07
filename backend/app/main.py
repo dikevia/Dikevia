@@ -1422,7 +1422,10 @@ async def build_legal_dossier(conversation_id: str, ctx: TenantContext = Depends
         ORDER BY created_at,id""", conversation_uuid, ctx.organization_id, ctx.user_id)
     if not messages:
         raise HTTPException(409, "Ajoutez au moins un échange avant de constituer un dossier.")
-    content = build_dossier_content(dict(conversation), [dict(row) for row in messages])
+    content = build_dossier_content(
+        dict(conversation), [dict(row) for row in messages],
+        structured_review=settings.juris_structured_dossier_review_enabled,
+    )
     row = await ctx.conn.fetchrow("""INSERT INTO legal_dossiers(organization_id,conversation_id,user_id,content)
         VALUES($1::uuid,$2::uuid,$3::uuid,$4::jsonb)
         ON CONFLICT(conversation_id) DO NOTHING
