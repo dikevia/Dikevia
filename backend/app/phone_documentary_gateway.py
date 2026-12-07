@@ -44,13 +44,17 @@ class DocumentaryGateway:
         }
         self._transport = transport
 
-    async def _read(self, path, params=None):
+    async def _read(self, path, params=None, *, candidate=None):
         try:
             async with httpx.AsyncClient(
                 base_url=ORIGIN, headers=self._headers, timeout=httpx.Timeout(15.0),
                 follow_redirects=False, trust_env=False, transport=self._transport,
             ) as client:
-                async with client.stream("GET", path, params=params) as response:
+                method = "POST" if candidate is not None else "GET"
+                if candidate is not None and path != "/api/v1/internal/phone-hybrid/verify":
+                    raise ValueError("Invalid verification route")
+                options = {"json": candidate} if candidate is not None else {}
+                async with client.stream(method, path, params=params, **options) as response:
                     if response.status_code in (401, 403):
                         raise GatewayUnavailable("AUTHORIZATION_REQUIRED")
                     if response.status_code == 429:
@@ -104,3 +108,19 @@ class DocumentaryGateway:
             raise GatewayUnavailable("INVALID_DECISION_RESPONSE")
         return {"status": "DISCOVERY_ONLY", "requested_id": decision_id,
                 "decision": result["decision"]}
+
+    async def verify_public_pilot(self, *, number, version_id, claim):
+        """One public frozen-case verification; never a general Gemini proxy."""
+        if number != "2105121" or version_id != "d07a8323-d71f-4277-99ea-4b032ff6f334":
+            raise ValueError("Unknown frozen case")
+        if (not isinstance(claim, str) or not 12 <= len(claim.strip()) <= 500
+                or "\n" in claim or "\r" in claim):
+            raise ValueError("Invalid public candidate")
+        result = await self._read("/api/v1/internal/phone-hybrid/verify", candidate={
+            "number": number, "version_id": version_id, "claim": claim.strip(),
+        })
+        if (result.get("status") not in {"EVIDENCE_REJECTED", "VERIFIER_UNAVAILABLE",
+                "MODEL_SUPPORT_REVIEW_REQUIRED", "ENTAILMENT_NOT_VALIDATED"}
+                or result.get("legal_review") != "PENDING"):
+            raise GatewayUnavailable("INVALID_VERIFICATION_RESPONSE")
+        return {"status": result["status"], "legal_review": "PENDING"}
