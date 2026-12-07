@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URI
+import java.net.Proxy
 import java.net.UnknownHostException
 
 data class DikeviaOrganization(
@@ -51,14 +52,23 @@ data class DikeviaAnswer(
 
 /**
  * Thin Android client for the existing authenticated Dikévia API.
- * Access and ID tokens are sent only over HTTPS and are never logged or persisted here.
+ * Remote requests require HTTPS. The explicitly selected standard phone beta uses
+ * only the same-device loopback API, with redirects and proxies disabled.
  */
 class DikeviaApiClient {
-    private val baseUrl: String = URI(BuildConfig.APP_URL).let { uri ->
-        require(uri.scheme == "https" && !uri.host.isNullOrBlank()) {
+    private val phoneHost = BuildConfig.DEBUG && BuildConfig.FLAVOR == "standard" && BuildConfig.PHONE_LOCAL_BACKEND
+    private val baseUrl: String = if (phoneHost) "http://127.0.0.1:18000" else URI(BuildConfig.APP_URL).let { uri ->
+        require(uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null) {
             "L'URL API Dikévia doit être une origine HTTPS valide."
         }
         "${uri.scheme}://${uri.host}"
+    }
+
+    private fun connect(path: String): HttpURLConnection {
+        require(path.startsWith("/") && !path.startsWith("//"))
+        val url = URL(baseUrl + path)
+        return (if (phoneHost) url.openConnection(Proxy.NO_PROXY) else url.openConnection())
+            .let { it as HttpURLConnection }.apply { instanceFollowRedirects = false }
     }
 
     fun listChatConversations(accessToken: String, idToken: String, organizationId: String): List<DikeviaConversation> {
@@ -376,7 +386,7 @@ class DikeviaApiClient {
         val boundary = "DikeviaBoundary" + java.util.UUID.randomUUID().toString().replace("-", "")
         val isZip = safeName.endsWith(".zip", ignoreCase = true)
         val endpoint = if (isZip) "/api/v1/personal-documents/import-zip" else "/api/v1/personal-documents"
-        val connection = URL(baseUrl + endpoint).openConnection() as HttpURLConnection
+        val connection = connect(endpoint)
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 15_000
@@ -474,7 +484,7 @@ class DikeviaApiClient {
         require(accessToken.isNotBlank() && idToken.isNotBlank()) {
             "La session Auth0 ne contient pas les deux jetons requis."
         }
-        val connection = URL(baseUrl + path).openConnection() as HttpURLConnection
+        val connection = connect(path)
         try {
             connection.requestMethod = method
             connection.connectTimeout = 15_000
