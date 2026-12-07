@@ -571,7 +571,7 @@ def _recover_documentary_passage(source: dict) -> tuple[str, bool]:
             # boundaries when the complete article fits the display budget.
             # No inference of article numbers or boundaries from prose.
             headings = list(re.finditer(
-                r"(?im)^[ \\t]*Article[ \\t]+\\d+(?:-\\d+)*[A-Z]*[ \\t]*$", raw_full,
+                r"(?im)^[ \t]*Article[ \t]+\d+(?:-\d+)*[A-Z]*[ \t]*$", raw_full,
             ))
             articles = [
                 " ".join(raw_full[h.start():n.start()].split())
@@ -585,7 +585,7 @@ def _recover_documentary_passage(source: dict) -> tuple[str, bool]:
     if (
         integrity.get("text_hash_verified") is True
         and source.get("source_type") in {"LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "SERVICE_PUBLIC_PART", "OTHER_OFFICIAL"}
-        and "\\n\\n" in raw_excerpt
+        and "\n\n" in raw_excerpt
     ):
         # Neon may concatenate two ranked, overlapping/non-adjacent chunks
         # with a blank line. Reconstruct the existing chunk boundaries from
@@ -594,7 +594,7 @@ def _recover_documentary_passage(source: dict) -> tuple[str, bool]:
         chunks = split_text(raw_full)
         known = set(chunks)
         for chunk in chunks:
-            prefix = chunk + "\\n\\n"
+            prefix = chunk + "\n\n"
             if raw_excerpt.startswith(prefix) and raw_excerpt[len(prefix):] in known:
                 literal = " ".join(chunk.split())
                 if len(literal) >= 30 and literal in full:
