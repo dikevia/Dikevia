@@ -47,10 +47,16 @@ def extract_case_facts(question: str) -> dict:
         own = bool(re.search(r"\b(?:mes|mon|je)\b", fold(quote)))
         negations.append({"kind": "NO_OVERTIME_DECLARED", "evidence_quote": quote,
                           "subject": "REQUESTER" if own else "UNKNOWN", "period": None})
-    third_parties = [{"kind": "THIRD_PARTY_ABSENCE", "role": m.group("role"),
-                      "state": m.group("state"), "evidence_quote": m.group(0),
-                      "subject": "THIRD_PARTY", "period": None}
-                     for m in _THIRD_ABSENCE.finditer(raw)]
+    third_parties = []
+    for match in _THIRD_ABSENCE.finditer(raw):
+        # A duration directly attached to the third party's absence is not a
+        # period of overtime, nor a date of the requester's own facts.
+        period = re.search(r"\bdepuis\s+\d+\s+(?:jours?|semaines?|mois|ans?)\b", match.group(0), re.IGNORECASE)
+        third_parties.append({
+            "kind": "THIRD_PARTY_ABSENCE", "role": match.group("role"),
+            "state": match.group("state"), "evidence_quote": match.group(0),
+            "subject": "THIRD_PARTY", "period": period.group(0) if period else None,
+        })
     own_absence = [{"kind": "REQUESTER_ABSENCE", "evidence_quote": m.group(0),
                     "subject": "REQUESTER", "period": None}
                    for m in _OWN_ABSENCE.finditer(raw)]
