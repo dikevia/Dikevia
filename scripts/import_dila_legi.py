@@ -122,12 +122,28 @@ def context_instrument_number(attributes: bytes) -> str | None:
     return None
 
 
-def is_prioritized_xml(xml: bytes) -> bool:
+def _preview_prefix_matches(number: str, prefix: int) -> bool:
+    """Match the article's own numbering, not any reference in its body."""
+    normalized = re.sub(r"[.\s]", "", number).upper()
+    return bool(re.fullmatch(rf"[LRD]{prefix}\d{{2,}}-\d+(?:-\d+)*", normalized))
+
+
+def is_prioritized_xml(xml: bytes, *, cgfp_preview_prefix: int | None = None) -> bool:
     context = CONTEXT_TEXT_PATTERN.search(xml)
     if context is None:
         return False
     attributes = context[1]
     cid = CONTEXT_CID_PATTERN.search(attributes)
+    if cgfp_preview_prefix is not None:
+        if cgfp_preview_prefix not in range(1, 9):
+            raise ValueError("Préfixe CGFP invalide.")
+        if not cid or cid[1] != b"LEGITEXT000044416551":
+            return False
+        if not re.search(rb'\bnature="CODE"', attributes):
+            return False
+        spec = re.search(rb"<META_ARTICLE\b[^>]*>(.*?)</META_ARTICLE>", xml, re.S)
+        number = re.search(rb"<NUM>\s*([^<]+?)\s*</NUM>", spec[1]) if spec else None
+        return bool(number and _preview_prefix_matches(number[1].decode("utf-8"), cgfp_preview_prefix))
     if cid and cid[1].decode("ascii") in INSTRUMENT_IDS:
         # A known identifier with a contradictory number is not rescued
         # by a different manifest entry.
@@ -140,7 +156,7 @@ def is_prioritized_xml(xml: bytes) -> bool:
     )
 
 
-def update_selection(stream, archive_name: str, selection: dict) -> str:
+def update_selection(stream, archive_name: str, selection: dict, *, cgfp_preview_prefix: int | None = None) -> str:
     """Match article identifiers and apply official removals before replacements."""
     reader = DigestReader(stream)
     removed = set()
@@ -164,7 +180,7 @@ def update_selection(stream, archive_name: str, selection: dict) -> str:
                 raise ValueError("Article LEGI hors limite.")
             xml = archive.extractfile(member).read()
             key = member_key(member.name)
-            if is_prioritized_xml(xml):
+            if is_prioritized_xml(xml, cgfp_preview_prefix=cgfp_preview_prefix):
                 added[key] = (member.name, archive_name, xml)
                 if len(added) + len(selection) > MAX_RECORDS * 2:
                     raise ValueError("Sélection d'articles LEGI hors limite.")
@@ -188,13 +204,20 @@ def canonical_xml_digest(xml: bytes) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | None = None) -> list[dict]:
+def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | None = None,
+                 cgfp_preview_prefix: int | None = None) -> list[dict]:
     records = {}
     canonical_hashes = {}
     rejected = conflicts if conflicts is not None else set()
     for member, archive, xml in selection.values():
         article = article_record(xml, member, archive, checked_on)
-        if article is None or not is_prioritized_xml(xml):
+        if article is None or not is_prioritized_xml(xml, cgfp_preview_prefix=cgfp_preview_prefix):
+            continue
+        if cgfp_preview_prefix is not None and (
+            article.get("document_kind") != "CODE"
+            or article["raw_metadata"].get("instrument_id") != "LEGITEXT000044416551"
+            or not _preview_prefix_matches(article["raw_metadata"].get("article", ""), cgfp_preview_prefix)
+        ):
             continue
         context = CONTEXT_TEXT_PATTERN.search(xml)
         if context is not None:
@@ -226,22 +249,25 @@ def make_records(selection: dict, checked_on: date, *, conflicts: set[str] | Non
     return list(records.values())
 
 
-def checkpoint_policy() -> str:
+def checkpoint_policy(*, cgfp_preview_prefix: int | None = None) -> str:
     """Bind the resume state to the exact selection policy and importer format."""
-    return hashlib.sha256(json.dumps({
+    policy = {
         "format": 5, "numbers": sorted(NUMBERS), "instrument_ids": INSTRUMENT_IDS,
         "cgfp": CGFP.decode(),
         "cgfp_pattern": CGFP_ARTICLE_PATTERN.pattern.decode(),
         "leave_order": LEAVE_ORDER,
-    }, sort_keys=True).encode()).hexdigest()
+    }
+    if cgfp_preview_prefix is not None:
+        policy["cgfp_preview_prefix"] = cgfp_preview_prefix
+    return hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
 
 
-def load_checkpoint(path: Path, chain: list[str]):
+def load_checkpoint(path: Path, chain: list[str], *, cgfp_preview_prefix: int | None = None):
     """Resume only a complete prefix of the current official archive chain."""
     if not path.exists():
         return {}, {}, 0
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("policy") != checkpoint_policy():
+    if data.get("policy") != checkpoint_policy(cgfp_preview_prefix=cgfp_preview_prefix):
         return {}, {}, 0
     archives = data["archives"]
     names = list(archives)
@@ -257,15 +283,15 @@ def load_checkpoint(path: Path, chain: list[str]):
         xml = base64.b64decode(encoded, validate=True)
         if (archive not in archives or key != member_key(member)
                 or len(xml) > 4_000_000 or hashlib.sha256(xml).hexdigest() != digest
-                or not is_prioritized_xml(xml)):
+                or not is_prioritized_xml(xml, cgfp_preview_prefix=cgfp_preview_prefix)):
             raise ValueError("Point de reprise LEGI incohérent.")
         selection[key] = (member, archive, xml)
     return selection, archives, len(names)
 
 
-def save_checkpoint(path: Path, selection: dict, archives: dict) -> None:
+def save_checkpoint(path: Path, selection: dict, archives: dict, *, cgfp_preview_prefix: int | None = None) -> None:
     """Write atomically; an interrupted run must not advance the archive prefix."""
-    data = {"policy": checkpoint_policy(), "archives": archives, "selection": {
+    data = {"policy": checkpoint_policy(cgfp_preview_prefix=cgfp_preview_prefix), "archives": archives, "selection": {
         key: [member, archive, base64.b64encode(xml).decode("ascii"),
               hashlib.sha256(xml).hexdigest()]
         for key, (member, archive, xml) in selection.items()
@@ -346,24 +372,31 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path, help="Trusted local XML resume file; omit for full rebuild.")
     parser.add_argument("--apply", action="store_true", help="Write via the dedicated ingest role.")
     parser.add_argument("--embed", action="store_true", help="Build MiniLM vectors locally before applying.")
+    parser.add_argument("--cgfp-preview-prefix", type=int, choices=range(1, 9),
+                        help="Read-only CGFP selection by article prefix; never applies to Neon.")
     args = parser.parse_args()
+    if args.cgfp_preview_prefix is not None and (args.apply or args.embed):
+        parser.error("Le mode prévisualisation CGFP interdit --apply et --embed.")
     today = datetime.now(timezone.utc).date()
     with urlopen(ARCHIVE_BASE, timeout=30) as stream:
         index = stream.read(1024 * 1024).decode()
         if stream.geturl() != ARCHIVE_BASE:
             raise ValueError("Index LEGI redirigé vers un autre emplacement.")
     chain = archive_chain(index, today)
-    selection, provenance, resume_at = load_checkpoint(args.checkpoint, chain) if args.checkpoint else ({}, {}, 0)
+    selection, provenance, resume_at = (
+        load_checkpoint(args.checkpoint, chain, cgfp_preview_prefix=args.cgfp_preview_prefix)
+        if args.checkpoint else ({}, {}, 0)
+    )
     for name in chain[resume_at:]:
         url = ARCHIVE_BASE + name
         with urlopen(url, timeout=90) as stream:
             if stream.geturl() != url:
                 raise ValueError("Archive LEGI redirigée vers un autre emplacement.")
-            provenance[name] = update_selection(stream, name, selection)
+            provenance[name] = update_selection(stream, name, selection, cgfp_preview_prefix=args.cgfp_preview_prefix)
         if args.checkpoint:
-            save_checkpoint(args.checkpoint, selection, provenance)
+            save_checkpoint(args.checkpoint, selection, provenance, cgfp_preview_prefix=args.cgfp_preview_prefix)
     conflicts: set[str] = set()
-    records = make_records(selection, today, conflicts=conflicts)
+    records = make_records(selection, today, conflicts=conflicts, cgfp_preview_prefix=args.cgfp_preview_prefix)
     for record in records:
         payload = record["raw_version_payload"]
         payload["archive_sha256"] = provenance[payload["archive_url"].removeprefix(ARCHIVE_BASE)]
@@ -374,11 +407,14 @@ def main() -> None:
             vectors = build_vectors(records, TextEmbedding(model_name=MODEL_NAME).embed)
         asyncio.run(apply_records(records, os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", ""), vectors))
     args.out.write_text(json.dumps({"archives": provenance, "articles": records,
+                                   "cgfp_preview_prefix": args.cgfp_preview_prefix,
                                    "conflicting_version_ids": sorted(conflicts)}, default=str, ensure_ascii=False))
     numbered_instruments = {row["official_number"] for row in records if row["document_kind"] != "CODE"}
     print(json.dumps({"articles": len(records), "instruments": len({r["raw_metadata"]["instrument_id"] for r in records}),
                       "kinds": Counter(row["document_kind"] for row in records),
-                      "missing_manifest_numbers": sorted(NUMBERS - numbered_instruments),
+                      "cgfp_preview_prefix": args.cgfp_preview_prefix,
+                      "missing_manifest_numbers": (sorted(NUMBERS - numbered_instruments)
+                                                   if args.cgfp_preview_prefix is None else []),
                       "conflicting_versions": len(conflicts)}, ensure_ascii=False))
 
 
