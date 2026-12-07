@@ -3,7 +3,7 @@
 import re
 import unicodedata
 
-from .legal_corpus import is_verified_stored_normative_version
+from .legal_corpus import is_verified_stored_normative_text, is_verified_stored_normative_version
 
 
 _ARTICLE_REFERENCE = re.compile(r"\b([LRD])\.?\s*(\d+(?:-\d+)*)\b", re.IGNORECASE)
@@ -70,3 +70,44 @@ def missing_direct_article_reference(question: str, sources: list[dict]) -> str 
         if candidate:
             verified_refs.add(candidate)
     return next((reference for reference in requested_refs if reference not in verified_refs), None)
+
+
+def exact_temporal_cgfp_candidates(question: str, sources: list[dict], missing_reference: str) -> list[dict]:
+    """Permit only documentary consultation of an explicitly identified CGFP article.
+
+    A single explicit reference is required: do not infer which code an article
+    belongs to in a compound or ambiguous request. Temporal and relevance
+    screening plus literal passage recovery remain the caller's responsibility.
+    """
+    folded = _fold(question)
+    refs = {
+        (match.group(1) + match.group(2)).upper()
+        for match in _ARTICLE_REFERENCE.finditer(folded)
+    }
+    if refs != {missing_reference} or not _DIRECT_LOOKUP_INTENT.search(folded):
+        return []
+    # Bind the requested identifier directly to the name of the code, not
+    # merely to a CGFP mention elsewhere in the question.
+    if not re.search(
+        r"\barticle\s+[lrd]\.?\s*\d+(?:-\d+)*\s+(?:du\s+|dans\s+le\s+)"
+        r"(?:cgfp|code\s+general\s+de\s+la\s+fonction\s+publique)\b", folded,
+    ):
+        return []
+    candidates = []
+    for source in sources if isinstance(sources, (list, tuple)) else ():
+        if not isinstance(source, dict):
+            continue
+        article = str(source.get("article") or "").strip()
+        match = _ARTICLE_REFERENCE.fullmatch(article)
+        if not match or (match.group(1) + match.group(2)).upper() != missing_reference:
+            continue
+        if (
+            source.get("source_type") == "LEGIFRANCE_LEGI"
+            and source.get("document_kind") == "CODE"
+            and _fold(source.get("title")).startswith("code general de la fonction publique")
+            and source.get("temporal_status") == "TEMPORAL_SCOPE_INCOMPLETE"
+            and source.get("version_status") in {"IN_FORCE", "UNKNOWN"}
+            and is_verified_stored_normative_text(source)
+        ):
+            candidates.append(source)
+    return candidates
