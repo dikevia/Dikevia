@@ -2653,7 +2653,7 @@ def _automatic_public_model_mode(request, *, founder, history, allow_local_docum
 
 
 class LegalOrchestrator:
-    async def ask(self, request: AskRequest, organization_id: str, conn=None, conversation_history: list[dict] | None = None, allow_local_documents: bool = False, personal_user_id: str | None = None, founder_cross_encoder_access: bool = False, additional_local_sources: list[dict] | None = None, solon_benchmark_mode: str | None = None, personal_phone_models: bool = False) -> AskResponse:
+    async def ask(self, request: AskRequest, organization_id: str, conn=None, conversation_history: list[dict] | None = None, allow_local_documents: bool = False, personal_user_id: str | None = None, founder_cross_encoder_access: bool = False, additional_local_sources: list[dict] | None = None, solon_benchmark_mode: str | None = None, personal_phone_models: bool = False, founder_semantic_mode: bool = False) -> AskResponse:
         # Bound the complete synchronous chat turn, not only individual Gemini
         # calls. Cancellation propagates to awaited retrieval/provider tasks.
         request_id = str(uuid4())
@@ -2716,6 +2716,7 @@ class LegalOrchestrator:
                     observed_answer_models=observed_answer_models,
                     private_bip_cards=private_bip_cards,
                     **({"personal_phone_models": True} if personal_phone_models else {}),
+                    **({"founder_semantic_mode": True} if founder_semantic_mode else {}),
                     **({"solon_benchmark_mode": solon_benchmark_mode, "solon_metrics": solon_metrics} if solon_benchmark_mode else {}),
                 ),
                 timeout=request_deadline,
@@ -2788,6 +2789,7 @@ class LegalOrchestrator:
         solon_benchmark_mode: str | None = None,
         solon_metrics: dict | None = None,
         personal_phone_models: bool = False,
+        founder_semantic_mode: bool = False,
     ) -> AskResponse:
         # The HTTP layer additionally checks the exact authenticated OIDC grant.
         # Do not export inherited history, document content or long/truncated text.
@@ -2803,7 +2805,16 @@ class LegalOrchestrator:
             and "PIÈCES JOINTES TRANSMISES" not in request.question.upper()
         )
         from .semantic_first import semantic_research_queries
-        semantic_first = personal_phone_models
+        # Semantic retrieval is independent of permission to export a raw turn
+        # to a phone model. Long questions and consented documents retain their
+        # established privacy rules, without forcing a lexical research plan.
+        semantic_first = bool(
+            founder_semantic_mode and settings.juris_personal_phone_models_enabled
+            and settings.juris_personal_phone_user_id
+            and str(personal_user_id) == settings.juris_personal_phone_user_id
+            and founder_cross_encoder_access and request.public_service == "FPT"
+            and solon_benchmark_mode in (None, "AUTO")
+        )
         semantic_plan_active = False
         pipeline_started_at = time.perf_counter()
         pipeline_work_limit = JURIS_PIPELINE_WORK_BUDGET_SECONDS
@@ -3977,7 +3988,8 @@ class LegalOrchestrator:
             # Private PDF content must never enter planning, synthesis or claim validation.
             stored_by_query[:] = [[item for item in batch if not _is_private_test_source(item)] for batch in stored_by_query]
             skip_live = (
-                not stored_search_failed
+                not semantic_plan_active
+                and not stored_search_failed
                 and not graph_code
                 and not _uncovered_regulatory_leads(stored_by_query, bip_regulatory_leads, request.public_service)
                 and parsed_date is None
@@ -4216,7 +4228,7 @@ class LegalOrchestrator:
                     result["scope_evidence"] = scope["evidence"]
                     result["analysis_eligible"] = scope["analysis_eligible"]
                     result["claim_eligible"] = scope.get("claim_eligible", scope["analysis_eligible"])
-                    if not scope["analysis_eligible"] or not _source_relevant_for_target(research_queries, result, request.public_service):
+                    if not scope["analysis_eligible"] or (not semantic_plan_active and not _source_relevant_for_target(research_queries, result, request.public_service)):
                         logger.info(
                             "Décision CETAT écartée du dossier IA : périmètre ou thème non confirmé (source=%s, scope=%s)",
                             result.get("source_id"), scope["scope"],
@@ -4672,7 +4684,7 @@ class LegalOrchestrator:
                 }
                 # Relevance must be checked against the actual article text,
                 # not only the short discovery-index excerpt.
-                if not _source_relevant_for_target(
+                if not semantic_plan_active and not _source_relevant_for_target(
                     research_queries, candidate, request.public_service,
                 ):
                     continue
