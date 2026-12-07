@@ -19,6 +19,12 @@ on:
         options:
           - dry-run
           - apply-staging
+          - cgfp-preview
+      cgfp_prefix:
+        description: "Préfixe de numérotation CGFP (prévisualisation seule)"
+        type: choice
+        default: '7'
+        options: ['1', '2', '3', '4', '5', '6', '7', '8']
 
 permissions:
   contents: read
@@ -49,6 +55,11 @@ jobs:
       - name: Inspect official archive chain without database writes
         if: github.event_name == 'push' || inputs.mode == 'dry-run'
         run: python scripts/import_dila_legi.py --out "${RUNNER_TEMP}/legi-records.json"
+      - name: Preview CGFP official XML coverage without database access
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'cgfp-preview'
+        env:
+          CGFP_PREVIEW_PREFIX: ${{ inputs.cgfp_prefix }}
+        run: python scripts/import_dila_legi.py --out "${RUNNER_TEMP}/legi-records.json" --cgfp-preview-prefix "$CGFP_PREVIEW_PREFIX"
       - name: Import and vectorize via dedicated staging ingest role
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'apply-staging')
         env:
@@ -67,7 +78,9 @@ jobs:
           articles = report["articles"]
           print(json.dumps({
               "versions": len(articles),
-              "instruments": Counter(r.get("official_number") for r in articles),
+              "instruments": Counter(r["raw_metadata"].get("instrument_id") if report.get("cgfp_preview_prefix") is not None else r.get("official_number") for r in articles),
+              "cgfp_preview_prefix": report.get("cgfp_preview_prefix"),
+              "distinct_article_numbers": len({r["raw_metadata"].get("article") for r in articles}),
               "conflicting_versions": len(report["conflicting_version_ids"]),
               "archives": len(report["archives"]),
           }, ensure_ascii=False))
