@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Finite founder handset worker; Qwen only, no automatic model eviction.
 
-Uses a separately configured token file (mode 0600) and the existing model.
+Uses the backend-generated Debian token (mode 0600) and the existing model.
 No downloads, database credentials, question logging or public listener.
 """
 import argparse
@@ -10,14 +10,13 @@ import os
 from pathlib import Path
 import re
 import secrets
-import stat
+import subprocess
 import time
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from phone_qwen_collaboration import MODEL, server, chat
 
 REMOTE = "http://127.0.0.1:18000/api/v1/internal/qwen-observation"
-TOKEN_FILE = Path.home() / ".qwen-observation-token"
 PORT = 8767
 
 
@@ -27,9 +26,17 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def token_from_file():
-    if TOKEN_FILE.is_symlink() or stat.S_IMODE(TOKEN_FILE.stat().st_mode) != 0o600:
-        raise ValueError("TOKEN_FILE_MUST_BE_PRIVATE_0600")
-    token = TOKEN_FILE.read_text().strip()
+    # Read the backend-generated local token via a private subprocess pipe.
+    # It never appears in argv, terminal output or a remote request.
+    reader = ("from pathlib import Path; import stat; "
+              "p=Path.home()/\x27.dikevia/local-qwen-token\x27; "
+              "assert not p.is_symlink() and p.is_file() and stat.S_IMODE(p.stat().st_mode)==0o600; "
+              "print(p.read_text().strip())")
+    result = subprocess.run(["proot-distro", "login", "debian", "--", "python3", "-c", reader],
+                            capture_output=True, text=True, timeout=15)
+    if result.returncode:
+        raise ValueError("LOCAL_QWEN_TOKEN_UNAVAILABLE")
+    token = result.stdout.strip()
     if not re.fullmatch(r"[a-f0-9]{64}", token):
         raise ValueError("INVALID_REMOTE_TOKEN")
     return token
@@ -99,7 +106,7 @@ def run(seconds):
                "--port", str(PORT), "--api-key", local, "-t", "2", "-c", "1024",
                "-np", "1", "-b", "32", "-ub", "32", "-ngl", "0",
                "--no-warmup", "--reasoning", "off"]
-    with server(command, PORT, local, 2600, "qwen_observation"):
+    with server(command, PORT, local, 2600, "qwen_observation", private=True):
         deadline = time.monotonic() + seconds
         failures = 0
         print("QWEN_OBSERVATION_READY", flush=True)
