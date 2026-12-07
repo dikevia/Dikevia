@@ -107,6 +107,43 @@ def score_rankings(
     return by_method
 
 
+def source_mix_metrics(results: list[dict], top_k: int) -> dict:
+    """Describe retrieval composition, not relevance or legal applicability."""
+    from collections import Counter
+
+    report = {}
+    for method in dict.fromkeys(result["method"] for result in results):
+        entries = [result for result in results if result["method"] == method]
+        occurrences = Counter()
+        queries = Counter()
+        unique_sources = set()
+        for result in entries:
+            families = set()
+            for hit in result["top_hits"][:top_k]:
+                kind, identifier = _source_identity(hit)
+                # OTHER_OFFICIAL is not inherently jurisprudence. Only the
+                # existing official administrative XML identity is counted here.
+                family = ("JUSTICE_ADMIN_OPEN_DATA"
+                          if kind == "OTHER_OFFICIAL" and identifier.startswith("OPEN_DATA_JA_")
+                          else kind)
+                occurrences[family] += 1
+                families.add(family)
+                unique_sources.add((family, kind, identifier))
+            queries.update(families)
+        report[method] = {
+            "total_queries": len(entries),
+            "total_ranked_occurrences": sum(occurrences.values()),
+            "by_family": {
+                family: {
+                    "ranked_occurrences": occurrences[family],
+                    "queries_with_family": queries[family],
+                    "distinct_source_ids": sum(item[0] == family for item in unique_sources),
+                } for family in sorted(occurrences)
+            },
+        }
+    return report
+
+
 async def _vector_hits(conn, vector: list[float], as_of: date, top_k: int) -> list:
     vector_literal = "[" + ",".join(f"{value:.8f}" for value in vector) + "]"
     return await conn.fetch(
@@ -275,6 +312,7 @@ async def main(
             "database_transaction": "READ ONLY",
             "coverage": coverage,
             "relevance_metrics": score_rankings(results, judgments, top_k),
+            "source_mix_metrics": source_mix_metrics(results, top_k),
             "human_judgments_provided": bool(judgments),
             "results": results,
             "family_title_probes": family_probes,
