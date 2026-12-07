@@ -2079,6 +2079,7 @@ async def apply_semantic_source_relevance(
     usage_events: list[dict] | None = None,
     remaining_budget: float | None = None,
     exact_ids: frozenset[str] = frozenset(),
+    semantic_priority: bool = False,
 ) -> None:
     """Apply Gemini relevance verdicts while preserving lexical fallback on provider failure."""
     for source in sources:
@@ -2088,7 +2089,7 @@ async def apply_semantic_source_relevance(
             source["research_axis_relevant"] = _source_relevant_for_target(
                 research_axes, source, target_versant,
             )
-        if _semantic_hard_topic_exclusion(question, source, target_versant=target_versant):
+        if not semantic_priority and _semantic_hard_topic_exclusion(question, source, target_versant=target_versant):
             source["research_axis_relevant"] = False
             source["semantic_relevance"] = "BLOCKED_BY_TOPIC_GUARD"
     timeout = JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS
@@ -2125,6 +2126,10 @@ async def apply_semantic_source_relevance(
             if source.get("source_id") in exact_ids:
                 continue
             verdict = semantic_verdicts.get(source.get("source_id"))
+            if semantic_priority:
+                from .semantic_first import semantic_relevance_priority
+                semantic_relevance_priority(source, verdict)
+                continue
             if verdict in {"DIRECT", "CONTEXTUAL"}:
                 if _semantic_hard_topic_exclusion(
                     question, source, target_versant=target_versant,
@@ -2795,6 +2800,9 @@ class LegalOrchestrator:
             and 1 <= len(request.question.strip()) <= 500
             and "PIÈCES JOINTES TRANSMISES" not in request.question.upper()
         )
+        from .semantic_first import semantic_research_queries
+        semantic_first = personal_phone_models
+        semantic_plan_active = False
         pipeline_started_at = time.perf_counter()
         pipeline_work_limit = JURIS_PIPELINE_WORK_BUDGET_SECONDS
         stage_started_at = pipeline_started_at
@@ -3146,7 +3154,7 @@ class LegalOrchestrator:
         primary_cooling_down = gemini_primary_in_cooldown()
 
         async def remote_research_plan():
-            if deterministic_first or primary_cooling_down or duties_compensation:
+            if primary_cooling_down or (not semantic_first and (deterministic_first or duties_compensation)):
                 logger.warning(
                     "JURIS_PLANNING_SKIPPED request_id=%s reason=%s",
                     request_id, "PRIMARY_QUOTA_COOLDOWN" if primary_cooling_down else "DETERMINISTIC_PLAN",
@@ -3205,6 +3213,11 @@ class LegalOrchestrator:
                 missing_information=[],
                 ai_usage_events=ai_usage_events,
             )
+        semantic_queries = semantic_research_queries(research_plan) if semantic_first else []
+        semantic_plan_active = bool(semantic_queries)
+        if semantic_first:
+            logger.info("JURIS_SEMANTIC_FIRST request_id=%s mode=%s", request_id,
+                        "MODEL_PLAN" if semantic_plan_active else "DEGRADED_LEGACY_FALLBACK")
         # Required deterministic axes exist whether AI planning succeeds or
         # falls back. The semantic relevance pass later needs the same baseline
         # in both paths.
@@ -3213,7 +3226,18 @@ class LegalOrchestrator:
             research_queries = merge_ai_and_fallback_research_queries(
                 research_plan.queries, fallback_queries, fallback_axes, max_queries=5,
             )
-            legal_context["strategie_recherche"] = "PLANIFIEE_PAR_IA_AVANT_CONSULTATION"
+            if semantic_plan_active:
+                # Model-discovered mechanisms guide retrieval without forcing every
+                # search lead to become a mandatory legal claim.
+                research_queries = list(semantic_queries)
+                research_axes = []
+                fallback_axes = []
+                coverage_aspects = ()
+                gemma_hint = None
+                legal_context["axes_semantiques_indicatifs"] = list(semantic_queries)
+                legal_context["strategie_recherche"] = "SEMANTIQUE_PRIORITAIRE_FONDATEUR"
+            else:
+                legal_context["strategie_recherche"] = "PLANIFIEE_PAR_IA_AVANT_CONSULTATION"
             legal_context["axes_recherche_documentaire"] = research_axes
             legal_context["clarification_recherche"] = research_plan.clarification_needed
             legal_context["faits_extraits_de_la_question"] = [
@@ -3234,10 +3258,10 @@ class LegalOrchestrator:
             legal_context["axes_recherche_documentaire"] = research_axes
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
-        if duties_compensation:
+        if not semantic_plan_active and duties_compensation:
             research_queries = list(duties_compensation)
             gemma_hint = None
-        elif career_dispute:
+        elif not semantic_plan_active and career_dispute:
             # Never let a model paraphrase displace a recognized substantive
             # axis; retain at most one independent semantic lead.
             research_queries = unique_research_queries([*career_dispute, *research_queries, *fallback_queries])[:5]
@@ -3288,9 +3312,9 @@ class LegalOrchestrator:
             cgfp_discovery_queries = refinement_queries
             if cgfp_discovery_queries is None:
                 cgfp_discovery_queries = list(dict.fromkeys([
-                    *_build_targeted_cgfp_article_queries(
+                    *([] if semantic_plan_active else _build_targeted_cgfp_article_queries(
                         contextual_question, request.public_service,
-                    ),
+                    )),
                     *research_queries,
                 ]))[:12]
             results_by_query = await _bounded_cgfp_discovery(
@@ -3523,7 +3547,7 @@ class LegalOrchestrator:
             # additional budget for up to three exact CGFP article lookups.
             # Exact article calls are essential when lexical discovery identifies
             # a provision whose title/body does not repeat the user's wording.
-            targeted_cgfp_articles = _build_targeted_cgfp_article_queries(
+            targeted_cgfp_articles = [] if semantic_plan_active else _build_targeted_cgfp_article_queries(
                 contextual_question, request.public_service,
             )
             # Keep one exact graph identity within the existing query cap.
@@ -3546,11 +3570,11 @@ class LegalOrchestrator:
             # query budgets and preserve the applicable FPT implementing texts.
             exact_rule_queries = [
                 f"{'loi' if lead[1] == '68-1250' else 'décret'} n° {lead[1]} article {lead[2]} {lead[0]}"
-                for lead in documentary_rule_leads(contextual_question, request.public_service)
+                for lead in ([] if semantic_plan_active else documentary_rule_leads(contextual_question, request.public_service))
             ][:3]
             regulatory_queries = list(dict.fromkeys([
                 *exact_rule_queries,
-                *_build_targeted_regulatory_queries(contextual_question, request.public_service),
+                *([] if semantic_plan_active else _build_targeted_regulatory_queries(contextual_question, request.public_service)),
                 *bip_regulatory_leads,
                 *research_queries,
             ]))
@@ -4373,7 +4397,7 @@ class LegalOrchestrator:
                 )
 
         mark_stage("personal_documents")
-        documentary_leads = documentary_rule_leads(contextual_question, request.public_service)
+        documentary_leads = [] if semantic_plan_active else documentary_rule_leads(contextual_question, request.public_service)
         permanent_sources: list[dict] = []
         permanent_issue = None
         if conn is not None:
@@ -4712,7 +4736,7 @@ class LegalOrchestrator:
                 else code_research_queries if source_type == "LEGIFRANCE_API"
                 else research_queries
             )
-            if not fallback_axes:
+            if not fallback_axes and not semantic_plan_active:
                 # Use the resolved user wording for validated short follow-ups.
                 # Model-generated query expansions remain discovery hints.
                 source["research_axis_relevant"] = (
@@ -4771,7 +4795,7 @@ class LegalOrchestrator:
         semantic_budget = (
             optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)
             if not gemini_primary_in_cooldown()
-            and (not statutory_sources or not set(research_axes).issubset(covered_axes))
+            and (semantic_plan_active or not statutory_sources or not set(research_axes).issubset(covered_axes))
             else 0.0
         )
         await apply_semantic_source_relevance(
@@ -4783,6 +4807,7 @@ class LegalOrchestrator:
             usage_events=ai_usage_events,
             remaining_budget=semantic_budget,
             exact_ids=exact_ids,
+            **({"semantic_priority": True} if semantic_plan_active else {}),
         )
 
         mark_stage("semantic_relevance")
@@ -5653,7 +5678,7 @@ class LegalOrchestrator:
             )
 
         literal_answer = None
-        if not ai_answer and not period_start and not period_end:
+        if not ai_answer and not period_start and not period_end and not semantic_plan_active:
             literal_answer = _literal_documentary_answer(
                 documentary_pool, contextual_question, request.public_service, requested_date=parsed_date or effective_date,
             )
