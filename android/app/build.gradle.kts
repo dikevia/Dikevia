@@ -115,12 +115,15 @@ android {
             versionNameSuffix = "-beta"
             // Beta APKs launch the actual Jetpack Compose implementation for native testing.
             buildConfigField("boolean", "ENABLE_NATIVE_PREVIEW", "true")
+            val phoneHost = providers.gradleProperty("dikeviaPhoneHost").orNull == "true"
+            buildConfigField("boolean", "PHONE_LOCAL_BACKEND", phoneHost.toString())
         }
         release {
             isMinifyEnabled = false
             // Keep the release launcher unchanged until native feature parity and device
             // acceptance tests are complete.
             buildConfigField("boolean", "ENABLE_NATIVE_PREVIEW", "false")
+            buildConfigField("boolean", "PHONE_LOCAL_BACKEND", "false")
         }
     }
 
