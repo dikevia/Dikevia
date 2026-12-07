@@ -1,7 +1,8 @@
 """Faithful dossier assembly from an authenticated user's legal conversation."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+import re
 from typing import Any
 
 EMPLOYER_LABELS = {
@@ -24,7 +25,102 @@ def _metadata(value: Any) -> dict:
     return {}
 
 
-def build_dossier_content(conversation: dict, messages: list[dict]) -> dict:
+def _review_fields(messages: list[dict]) -> tuple[str, str]:
+    """Build a bounded review ledger from the same owner-scoped messages.
+
+    Inspired by Claude for Legal chronology/claim charts and LQ.AI provenance.
+    This is a citation inventory, not evidence validation or a legal strategy.
+    The facts date is user-declared; the message timestamp is not an event date.
+    """
+    chronology = []
+    ledger = [
+        "REGISTRE DE RELECTURE — brouillon, liens déclarés dans les échanges, non revérifiés.",
+        "Aucune pièce n'est incorporée automatiquement. Vérifier les passages et rattacher les pièces utiles.",
+    ]
+    user_index = 0
+    assistant_index = 0
+    for message in messages:
+        meta = _metadata(message.get("metadata"))
+        text = str(message.get("content") or "").strip()
+        if not text:
+            continue
+        if message.get("role") == "user":
+            user_index += 1
+            raw_date = str(meta.get("facts_date") or "")
+            declared = "non précisée"
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date):
+                try:
+                    declared = date.fromisoformat(raw_date).isoformat()
+                except ValueError:
+                    pass
+            stamp = str(message.get("created_at") or "non renseigné")
+            chronology.append(
+                f"Échange {user_index} — date des faits déclarée : {declared} ; "
+                f"date du message (pas celle des faits) : {stamp}.\n"
+                f"Éléments rapportés, non constatés : {text}"
+            )
+        elif message.get("role") == "assistant":
+            assistant_index += 1
+            status = meta.get("verification_status")
+            if status not in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"}:
+                status = "NON_VERIFIE"
+            ledger.append(
+                f"Analyse {assistant_index} / dernier échange utilisateur {user_index or 'non identifié'} "
+                f"— statut enregistré : {status}."
+            )
+            # Resolve only against the sources saved with THIS response.
+            # Do not silently substitute a reference from another turn.
+            saved = meta.get("sources")
+            by_id = {}
+            for source in saved if isinstance(saved, list) else []:
+                if isinstance(source, dict) and isinstance(source.get("source_id"), str):
+                    by_id.setdefault(source["source_id"], []).append(source)
+            cited = list(dict.fromkeys(re.findall(r"\[source:([A-Za-z0-9._:-]{1,200})\]", text)))
+            if not cited:
+                ledger.append("  Aucun marqueur de citation explicite repéré dans cette analyse.")
+            for identifier in cited:
+                candidates = by_id.get(identifier, [])
+                if not candidates:
+                    ledger.append(f"  {identifier} — référence absente des sources de cette analyse ; à retrouver.")
+                elif len(candidates) != 1:
+                    ledger.append(f"  {identifier} — plusieurs enregistrements ; identité à désambiguïser.")
+                else:
+                    source = candidates[0]
+                    version = source.get("source_version_id")
+                    version_label = (
+                        version if isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", version)
+                        else "non renseignée"
+                    )
+                    temporal = source.get("temporal_status")
+                    temporal_label = (
+                        temporal if isinstance(temporal, str) and re.fullmatch(r"[A-Z_]{1,80}", temporal)
+                        else "non renseigné"
+                    )
+                    ledger.append(
+                        f"  {identifier} — référence retrouvée dans les métadonnées ; version : {version_label} ; "
+                        f"statut temporel enregistré : {temporal_label}. Appui de l'argument à vérifier."
+                    )
+            missing = meta.get("missing_information")
+            for item in missing if isinstance(missing, list) else []:
+                if isinstance(item, str) and item.strip():
+                    ledger.append("  À vérifier : " + item.strip())
+    # Existing editable fields have strict size budgets. Never cut a citation
+    # or a user's reported fact mid-sentence to fit them.
+    chronology_text = "\n\n".join(chronology)
+    if len(chronology_text) > 20_000:
+        chronology_text = ""
+    selected = []
+    used = 0
+    for line in ledger:
+        if used + len(line) + 1 > 9_750:
+            selected.append("Registre incomplet : limite de taille atteinte. Consulter les échanges conservés.")
+            break
+        selected.append(line)
+        used += len(line) + 1
+    return chronology_text, "\n".join(selected)
+
+
+def build_dossier_content(conversation: dict, messages: list[dict], *, structured_review: bool = False) -> dict:
     """Build a structured draft; do not invent or silently synthesize legal facts."""
     facts, analyses, questions, sources, missing = [], [], [], [], []
     seen_sources = set()
@@ -63,7 +159,7 @@ def build_dossier_content(conversation: dict, messages: list[dict]) -> dict:
     employer = next((EMPLOYER_LABELS.get(x, x) for x in reversed(employers)), "Non précisé")
     facts_dates = list(dict.fromkeys(dates))
     title = str(conversation.get("title") or "Dossier juridique").strip()[:160]
-    return {
+    content = {
         "schema_version": 1,
         "status": "BROUILLON_A_VALIDER",
         "title": title,
@@ -84,6 +180,12 @@ def build_dossier_content(conversation: dict, messages: list[dict]) -> dict:
         "conversation_message_count": len(messages),
         "warning": "Document de travail constitué à partir des échanges. Il ne vaut ni validation juridique ni constatation des faits. Les réponses antérieures ne remplacent pas les sources officielles. Vérifier chaque référence et compléter les pièces manquantes.",
     }
+    if structured_review:
+        chronology, ledger = _review_fields(messages)
+        if chronology:
+            content["chronology"] = chronology
+        content["documents_and_evidence"] = ledger
+    return content
 
 
 def validate_dossier_content(content: Any) -> dict:
