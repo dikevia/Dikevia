@@ -983,3 +983,56 @@ def test_documentary_context_lead_does_not_promote_unknown_legal_effect():
         {"excerpt": "Passage inventé qui ne figure dans aucun document."},
     ):
         assert not orchestrator._documentary_context_leads([{**source, **changes}])
+
+
+@pytest.mark.asyncio
+async def test_simple_pipeline_keeps_persistent_graph_after_partial_neon_failure(monkeypatch):
+    from app.ai_provider import LegalResearchPlan
+    from app.schemas import AskRequest
+
+    class ScopedReader:
+        supports_parallel_corpus_reads = True
+
+    first = {"source_id": "permanent-first"}
+    searches = []
+    origins = []
+
+    async def plan(**kwargs):
+        return LegalResearchPlan(
+            queries=["prime de mobilité territoriale", "indemnité de changement de résidence"],
+            legal_issues=[],
+        )
+
+    async def search(conn, query, *args, **kwargs):
+        searches.append(query)
+        if len(searches) == 1:
+            return [first]
+        raise asyncio.TimeoutError()
+
+    async def graph(conn, candidates, **kwargs):
+        origins.extend(candidates)
+        return [], [], []
+
+    monkeypatch.setattr(orchestrator, "plan_legal_research", plan)
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", search)
+    monkeypatch.setattr(orchestrator, "select_multi_source_chunks", lambda *a, **k: [])
+    monkeypatch.setattr(orchestrator, "_legal_graph_queries", lambda *a, **k: ([], [], []))
+    monkeypatch.setattr(orchestrator, "_citation_is_valid", lambda source: True)
+    monkeypatch.setattr(orchestrator, "_source_relevant_for_target", lambda *a, **k: True)
+    monkeypatch.setattr(orchestrator, "stored_reference_queries", graph)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(orchestrator.settings, "juris_simple_pipeline_enabled", True)
+    monkeypatch.setattr(orchestrator.settings, "juris_legal_graph_enabled", True)
+    monkeypatch.setattr(orchestrator.settings, "juris_persistent_graph_enabled", True)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: False))
+
+    response = await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Quelles primes existent quand on change de résidence administrative ?"),
+        "00000000-0000-0000-0000-000000000001",
+        conn=ScopedReader(),
+    )
+
+    assert len(searches) >= 2
+    assert origins == [first]
+    assert response.verification_status == "NON_VERIFIE"
+    assert response.retrieval_mode == "LEXICAL"
