@@ -3996,14 +3996,20 @@ class LegalOrchestrator:
                     stored_by_query, research_axes or research_queries, request.public_service,
                     initial_document_queries,
                 )
-                if (settings.juris_persistent_graph_enabled and not settings.juris_simple_pipeline_enabled and conn is not None
-                        and not stored_search_failed and not period_start and not period_end
+                if (settings.juris_persistent_graph_enabled and conn is not None
+                        and any(stored_by_query) and not period_start and not period_end
                         and getattr(conn, "supports_parallel_corpus_reads", False) is True):
-                    # Only the existing transaction-isolated runtime adapter:
-                    # an absent migration cannot poison a caller's raw transaction.
-                    graph_budget = min(0.5,
-                        JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - (time.perf_counter() - index_start),
-                        remaining_stage_budget(0.5),
+                    # The persistent graph is an indexed, read-only discovery step.
+                    # Retain completed batches even when another lookup timed out.
+                    # Give the simple path a separate small transport allowance:
+                    # the original Neon deadline may already have expired.
+                    # Never consume the remaining synthesis/validation reserve.
+                    graph_budget = (
+                        optional_ai_budget(1.0) if settings.juris_simple_pipeline_enabled
+                        else min(0.5,
+                            JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - (time.perf_counter() - index_start),
+                            remaining_stage_budget(0.5),
+                        )
                     )
                     if graph_budget > 0.1:
                         candidates = (
