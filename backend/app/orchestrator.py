@@ -32,7 +32,7 @@ from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import (
     search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id,
-    is_verified_stored_normative_version, split_text,
+    is_verified_stored_normative_version, is_verified_stored_normative_text, split_text,
 )
 from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
@@ -482,7 +482,12 @@ def _is_public_documentary_source(source: dict) -> bool:
     if _is_private_test_source(source) or source.get("content_kind") == "METADATA":
         return False
     source_type = source.get("source_type")
-    if is_verified_stored_normative_version(source) or source_type in {
+    if (
+        is_verified_stored_normative_version(source)
+        or (source.get("temporal_status") == "TEMPORAL_SCOPE_INCOMPLETE"
+            and source.get("version_status") in {"IN_FORCE", "UNKNOWN"}
+            and is_verified_stored_normative_text(source))
+    ) or source_type in {
         "LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT", "CGFP_SNAPSHOT",
     }:
         return True
@@ -755,6 +760,35 @@ def _documentary_context_leads(
         chosen.append(card)
         remaining.difference_update(card.get("research_axis_matches") or ())
     return chosen
+
+
+def _temporal_documentary_cards(
+    sources: list[dict], axes: list[str], *, limit: int = 3,
+    covered_ids=(), covered_axes=(),
+) -> list[dict]:
+    """Retain authentic relevant normative passages when only the date is unconfirmed.
+
+    Never convert these cards to claim evidence or assert applicability.
+    The existing scope, topic, integrity and literal-passage checks still apply.
+    """
+    candidates = [
+        source for source in sources
+        if source.get("source_type") in {"LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "LEGIFRANCE_API"}
+        and source.get("document_kind") in {"CODE", "LAW", "ORDONNANCE", "DECREE", "ORDER"}
+        and source.get("temporal_status") == "TEMPORAL_SCOPE_INCOMPLETE"
+        and source.get("version_status") in {"IN_FORCE", "UNKNOWN"}
+        and source.get("analysis_eligible") is True
+        and source.get("official_source") is True
+    ]
+    cards = _documentary_context_leads(
+        candidates, limit=limit, axes=axes, covered_ids=covered_ids, covered_axes=covered_axes,
+    )
+    for card in cards:
+        card["temporal_explanation"] = (
+            "Texte officiel consulté ; son applicabilité à la date recherchée "
+            "reste à confirmer. Ce passage ne constitue pas une conclusion juridique."
+        )
+    return cards
 
 
 def _exact_documentary_sources(
@@ -5148,6 +5182,27 @@ class LegalOrchestrator:
                 missing.insert(0, temporal_issue)
             if (not found or not found.get("results")) and not cgfp_issue:
                 missing.insert(0, "L'index CGFP a été interrogé mais aucun article pertinent n'a été retrouvé.")
+            temporal_cards = _temporal_documentary_cards(sources, research_axes)
+            if temporal_cards:
+                _log_documentary_stage(request_id, "documentary_temporal_reserve", temporal_cards)
+                lines = [
+                    "La version applicable à la date recherchée n'a pas pu être confirmée. "
+                    "Voici les passages officiels pertinents disponibles, sous réserve d'applicabilité :"
+                ]
+                for card in temporal_cards:
+                    title = " ".join(str(card.get("title") or "Source juridique").split())[:250]
+                    lines.append(f"• {title} : « {card['excerpt']} »"
+                                 + (" (passage tronqué ; consulter le texte complet)" if card.get("excerpt_truncated") else ""))
+                lines.append("Ces citations documentaires ne constituent pas une conclusion juridique sur votre situation.")
+                return AskResponse(
+                    request_id=request_id,
+                    verification_status="NON_VERIFIE",
+                    diagnostic_reason="NO_ADMISSIBLE_SOURCE",
+                    answer="\n".join(lines) + _approved_local_documentary_section(sources),
+                    sources=_merge_approved_local_cards(temporal_cards, _approved_local_documentary_cards(sources)),
+                    missing_information=missing,
+                    clarification_question=None,
+                )
             return AskResponse(
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
@@ -5959,13 +6014,20 @@ class LegalOrchestrator:
             # Source integrity and literal text still matter when the provider
             # is unavailable. Preserve contextual quotations independently of
             # the narrower date-certified normative pool, without promoting claims.
-            contextual_leads = (
+            covered_axes = {
+                axis for card in excerpts
+                for axis in (card.get("research_axis_matches") or ())
+            }
+            temporal_leads = _temporal_documentary_cards(
+                [*ai_sources, *sources], research_axes, limit=3 - len(fallback_sources),
+                covered_ids=fallback_ids, covered_axes=covered_axes,
+            )
+            contextual_leads = temporal_leads + (
                 _documentary_context_leads(
-                    [*ai_sources, *sources], limit=3 - len(fallback_sources),
-                    axes=research_axes, covered_ids=fallback_ids,
-                    covered_axes={
-                        axis for card in excerpts
-                        for axis in (card.get("research_axis_matches") or ())
+                    [*ai_sources, *sources], limit=3 - len(fallback_sources) - len(temporal_leads),
+                    axes=research_axes, covered_ids=fallback_ids | {card.get("source_id") for card in temporal_leads},
+                    covered_axes=covered_axes | {
+                        axis for card in temporal_leads for axis in (card.get("research_axis_matches") or ())
                     },
                 )
                 if technical_failure and settings.juris_simple_pipeline_enabled else []
