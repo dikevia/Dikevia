@@ -61,7 +61,7 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
             )
         elif message.get("role") == "assistant":
             assistant_index += 1
-            status = meta.get("verification_status")
+            status = meta.get("legal_verification_status", meta.get("verification_status"))
             if not isinstance(status, str) or status not in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"}:
                 status = "NON_VERIFIE"
             ledger.append(
@@ -100,6 +100,35 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                         f"  {identifier} — référence retrouvée dans les métadonnées ; version : {version_label} ; "
                         f"statut temporel enregistré : {temporal_label}. Appui de l'argument à vérifier."
                     )
+            # The internal index refers to the original stored answer, not the
+            # stripped display string or a previous turn. Never infer objections.
+            raw_answer = str(message.get("content") or "")
+            links = meta.get("claim_review_links")
+            if status in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL"} and isinstance(links, list):
+                for link in links[:12]:
+                    if not isinstance(link, dict):
+                        continue
+                    start, end = link.get("start"), link.get("end")
+                    ids = link.get("source_ids")
+                    if (
+                        type(start) is not int or type(end) is not int
+                        or not 0 <= start < end <= len(raw_answer) or end - start > 2400
+                        or not isinstance(ids, list) or not 1 <= len(ids) <= 12
+                        or not all(isinstance(ref, str) and len(by_id.get(ref, [])) == 1 for ref in ids)
+                    ):
+                        continue
+                    proposition = raw_answer[start:end]
+                    markers = re.findall(r"\[source:([A-Za-z0-9._:-]{1,200})\]", proposition)
+                    if markers != ids or len(set(ids)) != len(ids):
+                        continue
+                    ledger.append("  Proposition issue de la réponse : " + proposition)
+                    ledger.append("    Références de cette réponse : " + ", ".join(ids))
+                    ledger.append(
+                        "    Passage affiché associé à la proposition principale : "
+                        + ("oui, selon l'index enregistré." if link.get("displayed_excerpt_matches_quote") is True
+                           else "non confirmé ; retrouver le passage exact.")
+                    )
+                    ledger.append("    Faits à établir et objections éventuelles : à instruire, aucune conclusion nouvelle.")
             missing = meta.get("missing_information")
             for item in missing if isinstance(missing, list) else []:
                 if isinstance(item, str) and item.strip():
