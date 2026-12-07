@@ -1045,6 +1045,7 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
         "Ne réponds pas à la question et ne donne aucune règle de droit. Analyse les faits et décompose le problème en questions juridiques à documenter. "
         "Interprète le sens global de la question, y compris les formulations familières, indirectes, imprécises ou comportant des fautes. "
         "Identifie les mécanismes juridiques plausibles à partir des faits, même si aucun terme juridique ne figure dans la question. "
+        "Distingue les faits affirmés, niés, hypothétiques, incertains et ceux qui concernent un tiers. Une condition explicitement absente ne doit pas devenir un mécanisme principal de recherche ; un éventuel régime alternatif doit être recherché uniquement s’il répond réellement à la demande. Ne transforme pas une durée de situation en demande de prescription, ni un événement concernant un tiers en droit personnel de l’utilisateur. "
         "Les indices déterministes sont des suggestions non exhaustives : ne limite jamais la recherche aux thèmes qu’ils reconnaissent. "
         "Si plusieurs statuts ou qualifications restent possibles, recherche les régimes plausibles séparément sans présumer lequel s’applique. "
         "Ne demande une clarification préalable que si aucune recherche utile et sûre ne peut être engagée sans cette information. "
