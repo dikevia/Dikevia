@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Optional, manually granted on the model host only. Not in release/admin. -->
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+    <application android:networkSecurityConfig="@xml/phone_beta_network_security" />
     <queries>
         <package android:name="com.termux" />
     </queries>
