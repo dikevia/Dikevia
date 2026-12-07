@@ -257,11 +257,13 @@ def smoke():
     return 0 if correct == len(CASES) else 1
 
 
-def remote_call(token, endpoint, data=None, timeout=3):
+def remote_call(token, endpoint, data=None, timeout=3, *, ready=True):
     if endpoint not in ("claim", "complete"):
         raise ValueError("Invalid endpoint")
     raw = json.dumps(data).encode() if data is not None else None
     suffix = "?protocol=3&plan=true" if endpoint == "claim" else ""
+    if endpoint == "claim" and not ready:
+        suffix += "&ready=false"
     req = Request(REMOTE + "/" + endpoint + suffix, data=raw, headers={
         "Authorization": "Bearer " + token, "Content-Type": "application/json",
     })
