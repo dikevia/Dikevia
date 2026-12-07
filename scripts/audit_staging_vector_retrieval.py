@@ -107,6 +107,52 @@ def score_rankings(
     return by_method
 
 
+def explicit_guidance_title_scope(hit: dict) -> str | None:
+    """Observe exclusive Service-Public title markers, not legal applicability."""
+    import re
+    import unicodedata
+
+    if hit.get("source_type") != "SERVICE_PUBLIC_PART":
+        return None
+    title = unicodedata.normalize("NFKD", str(hit.get("title") or "").casefold())
+    title = "".join(char for char in title if not unicodedata.combining(char))
+    title = re.sub(r"[^a-z0-9]+", " ", title).strip()
+    markers = {
+        "FPT": ("fonction publique territoriale",),
+        "FPE": ("fonction publique d etat", "fonction publique de l etat"),
+        "FPH": ("fonction publique hospitaliere",),
+    }
+    scopes = {scope for scope, phrases in markers.items()
+              if any(re.search(r"\b" + phrase + r"\b", title) for phrase in phrases)}
+    return next(iter(scopes)) if len(scopes) == 1 else None
+
+
+def guidance_scope_metrics(results: list[dict], top_k: int, target: str = "FPT") -> dict:
+    """Count explicitly different branch titles independently of relevance."""
+    if target not in {"FPT", "FPE", "FPH"}:
+        raise ValueError("Invalid target public-service branch.")
+    report = {}
+    for method in dict.fromkeys(result["method"] for result in results):
+        entries = [result for result in results if result["method"] == method]
+        occurrences = 0
+        affected_queries = 0
+        leading_conflicts = 0
+        for result in entries:
+            hits = result["top_hits"][:top_k]
+            flags = [explicit_guidance_title_scope(hit) not in {None, target} for hit in hits]
+            occurrences += sum(flags)
+            affected_queries += int(any(flags))
+            leading_conflicts += int(bool(flags) and flags[0])
+        report[method] = {
+            "target": target,
+            "total_queries": len(entries),
+            "different_branch_title_occurrences": occurrences,
+            "queries_with_different_branch_title": affected_queries,
+            "queries_with_different_branch_title_at_rank_1": leading_conflicts,
+        }
+    return report
+
+
 def source_mix_metrics(results: list[dict], top_k: int) -> dict:
     """Describe retrieval composition, not relevance or legal applicability."""
     from collections import Counter
@@ -313,6 +359,7 @@ async def main(
             "coverage": coverage,
             "relevance_metrics": score_rankings(results, judgments, top_k),
             "source_mix_metrics": source_mix_metrics(results, top_k),
+            "guidance_title_scope_metrics": guidance_scope_metrics(results, top_k),
             "human_judgments_provided": bool(judgments),
             "results": results,
             "family_title_probes": family_probes,
