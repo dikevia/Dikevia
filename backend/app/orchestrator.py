@@ -5996,9 +5996,10 @@ class LegalOrchestrator:
                 documentary_pool, contextual_question, request.public_service, requested_date=parsed_date or effective_date,
             )
         mechanism_guidance = ""
-        if (not ai_answer and not is_followup and not current_period_provided and not inherited_period_used
+        if (settings.juris_mechanism_cards_enabled and not ai_answer and not is_followup
+                and not current_period_provided and not inherited_period_used
                 and parsed_date is None and not period_start and not period_end
-                and not additional_local_sources and not request.local_document_ids
+                and not additional_local_sources and not getattr(request, "local_document_ids", None)
                 and current_question == contextual_question
                 and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()):
             mechanism_guidance = _mechanism_guidance(request, documentary_pool, effective_date=effective_date)
