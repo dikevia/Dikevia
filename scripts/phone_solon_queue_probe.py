@@ -5,7 +5,7 @@ import concurrent.futures
 import json
 from pathlib import Path
 import time
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parent
 REMOTE = 'https://dikevia-vector-beta-staging.onrender.com/api/v1/internal/solon-queue-probe'
@@ -22,7 +22,7 @@ def call(url, token, *, post=False, data=None, timeout=5):
     request = Request(url, data=raw, headers={
         'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json',
     })
-    with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+    with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=timeout) as response:
         raw = response.read(32769)
         if len(raw) > 32768:
             raise ValueError('Response too large')
