@@ -84,6 +84,7 @@ CHAT_SOURCE_METADATA_FIELDS = frozenset({
     "page_start",
     "page_end",
     "citation_integrity",
+    "evidence_anchor",
     "collectivity",
     "local_document_type",
     "validation_status",
