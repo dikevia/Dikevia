@@ -39,7 +39,7 @@ from .local_corpus import search_local_documents, local_document_temporal_status
 from .personal_documents import search_personal_document_hits
 from .article_lookup import exact_temporal_cgfp_candidates, missing_direct_article_reference
 from .case_facts import extract_case_facts, institutional_scope_candidate, semantic_plan_should_degrade
-from .documentary_fallback import render_documentary_evidence
+from .documentary_fallback import render_documentary_evidence, render_defense_documentary_support
 from .mechanism_cards import load_cards, match_validated_cards, render_card_guidance
 from .legal_search_plan import (
     PUBLIC_PAY_CLAIM_LAW_QUERY,
@@ -3334,6 +3334,10 @@ class LegalOrchestrator:
                 sources=[],
                 missing_information=[],
             )
+        defense_documentary_support = (
+            render_defense_documentary_support(legal_context, current_question=current_question)
+            if settings.juris_structured_documentary_fallback_enabled else ""
+        )
         async def gemma_advice():
             gemma_hint = None
             # Public automatic requests retain vocabulary projection. The personal
@@ -5368,7 +5372,7 @@ class LegalOrchestrator:
                     request_id=request_id,
                     verification_status="NON_VERIFIE",
                     diagnostic_reason="NO_ADMISSIBLE_SOURCE",
-                    answer="\n".join(lines) + _approved_local_documentary_section(sources),
+                    answer="\n".join(lines) + defense_documentary_support + _approved_local_documentary_section(sources),
                     sources=_merge_approved_local_cards(temporal_cards, _approved_local_documentary_cards(sources)),
                     missing_information=missing,
                     clarification_question=None,
@@ -5379,7 +5383,7 @@ class LegalOrchestrator:
                 diagnostic_reason="NO_ADMISSIBLE_SOURCE",
                 answer=(
                     "Les textes officiels récupérés ne permettent pas de répondre avec certitude sur ce point précis. Aucune conclusion juridique n'est formulée."
-                    + _approved_local_documentary_section(sources)
+                    + defense_documentary_support + _approved_local_documentary_section(sources)
                 ),
                 sources=_merge_approved_local_cards(
                     _documentary_source_cards(sources, limit=len(sources)),
@@ -6131,7 +6135,7 @@ class LegalOrchestrator:
                 diagnostic_reason="VERIFIED_LITERAL_DOCUMENTARY",
                 deadline_exceeded=deadline_exceeded,
                 answer=answer + _practical_evidence_note(legal_context.get("aspects_demandes", []), literal_sources)
-                + mechanism_guidance + _approved_local_documentary_section(sources),
+                + mechanism_guidance + defense_documentary_support + _approved_local_documentary_section(sources),
                 sources=_merge_approved_local_cards(literal_sources, local_cards),
                 missing_information=missing,
                 ai_usage=ai_usage,
@@ -6263,7 +6267,7 @@ class LegalOrchestrator:
             )
             mechanism_guidance = (_mechanism_guidance(request, excerpts, effective_date=effective_date)
                                   if mechanism_guidance_allowed else "")
-            answer = "\n".join(lines) + mechanism_guidance
+            answer = "\n".join(lines) + mechanism_guidance + defense_documentary_support
             clarification_question = clarification_for_hierarchical_report(contextual_question)
             if clarification_question:
                 answer = clarification_question
