@@ -5261,6 +5261,20 @@ class LegalOrchestrator:
                     if solon_benchmark_mode in ("ON", "COMBINED"):
                         ai_sources = await apply_solon(ai_sources)
                     if ai_sources:
+                        # Founder-only observation: no change to the existing answer or evidence.
+                        if (settings.juris_qwen_observation_enabled and personal_phone_models
+                                and not history and not is_followup
+                                and request.employer == "NATIONAL" and not request.collectivity_id
+                                and not personal_sources and not private_bip_cards
+                                and contextual_question == current_question):
+                            from .qwen_observation import observe
+                            qwen_status = await observe(
+                                question=current_question, sources=ai_sources, axes=research_axes,
+                                facts_period=temporal_context, enabled=True, authorized=True,
+                                budget_seconds=optional_ai_budget(28.0),
+                            )
+                            logger.warning("JURIS_QWEN_OBSERVATION request_id=%s status=%s",
+                                           request_id, qwen_status)
                         _log_documentary_stage(request_id, "generation_selected", ai_sources)
                         ai_stage = "answer_generation"
                         answer_started_at = time.perf_counter()
