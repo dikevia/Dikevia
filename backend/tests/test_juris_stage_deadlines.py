@@ -1036,3 +1036,42 @@ async def test_simple_pipeline_keeps_persistent_graph_after_partial_neon_failure
     assert origins == [first]
     assert response.verification_status == "NON_VERIFIE"
     assert response.retrieval_mode == "LEXICAL"
+
+
+def test_documentary_recovery_expands_grounded_passage_to_complete_article():
+    article = ("Article 4\nLe versement dépend de la condition prévue.\n"
+               "Toutefois, une exception est expressément prévue.")
+    text = "Article 3\nUne autre disposition.\n\n" + article + "\n\nArticle 5\nDisposition suivante."
+    source = {
+        "source_type": "LEGIFRANCE_LODA",
+        "full_text": text,
+        "excerpt": "Le versement dépend de la condition prévue.",
+    }
+    passage, incomplete = orchestrator._recover_documentary_passage(source)
+    assert passage == " ".join(article.split())
+    assert incomplete is False
+    assert "exception" in passage
+    assert "Disposition suivante" not in passage
+
+
+def test_documentary_recovery_retains_first_ranked_hash_verified_chunk():
+    from app.legal_corpus import split_text
+    text = "\n".join(f"Paragraphe juridique numéro {i} : " + "condition et exception. " * 12 for i in range(60))
+    chunks = split_text(text)
+    assert len(chunks) >= 3
+    source = {
+        "source_type": "LEGIFRANCE_LEGI",
+        "full_text": text,
+        "excerpt": chunks[-1] + "\n\n" + chunks[0],
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+    }
+    passage, incomplete = orchestrator._recover_documentary_passage(source)
+    assert passage == " ".join(chunks[-1].split())
+    assert incomplete is True
+    assert passage in " ".join(text.split())
+    assert orchestrator._recover_documentary_passage({
+        **source, "citation_integrity": {"text_hash_verified": False}
+    }) == ("", False)
+    assert orchestrator._recover_documentary_passage({
+        **source, "excerpt": chunks[-1] + "\n\nPassage entièrement inventé."
+    }) == ("", False)
