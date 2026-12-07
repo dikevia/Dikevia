@@ -6,7 +6,6 @@ No generic proxy, credential persistence, redirects or automatic retries.
 """
 import asyncio
 import re
-from contextlib import asynccontextmanager
 from uuid import UUID
 
 import httpx
@@ -146,17 +145,8 @@ async def forward(request, path, client):
 
 
 def create_app(transport=None):
-    @asynccontextmanager
-    async def lifespan(app):
-        async with httpx.AsyncClient(
-            base_url=ORIGIN, timeout=httpx.Timeout(65, connect=8),
-            follow_redirects=False, trust_env=False, transport=transport,
-        ) as client:
-            app.state.client = client
-            yield
-
     app = FastAPI(title="Dikévia — passerelle locale transitoire",
-                  docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+                  docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
 
     @app.get("/health")
@@ -167,7 +157,12 @@ def create_app(transport=None):
 
     @app.api_route("/api/v1/{tail:path}", methods=["GET", "POST", "PUT", "DELETE"])
     async def api(tail: str, request: Request):
-        return await forward(request, "/api/v1/" + tail, request.app.state.client)
+        # Per-request session prevents sharing upstream cookies or auth state.
+        async with httpx.AsyncClient(
+            base_url=ORIGIN, timeout=httpx.Timeout(65, connect=8),
+            follow_redirects=False, trust_env=False, transport=transport,
+        ) as client:
+            return await forward(request, "/api/v1/" + tail, client)
 
     return app
 
