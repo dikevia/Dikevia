@@ -734,7 +734,8 @@ def _documentary_context_leads(
         bounded = passage[:900]
         if len(passage) > 900 and " " in bounded:
             bounded = bounded.rsplit(" ", 1)[0]
-        card.update(excerpt=bounded, excerpt_truncated=bool(recovered or len(bounded) < len(passage)),
+        card.update(excerpt=bounded,
+                    excerpt_truncated=bool(source.get("excerpt_truncated") or recovered or len(bounded) < len(passage)),
                     reference_role="DOCUMENTARY_LEAD_ONLY", analysis_eligible=False, claim_eligible=False)
         cards.append(card)
         seen.add(source["source_id"])
