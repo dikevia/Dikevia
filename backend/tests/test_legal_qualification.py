@@ -1039,3 +1039,28 @@ def test_nlu_does_not_turn_a_reference_to_case_documents_into_a_request_for_evid
     question = "Les pièces du dossier ont été envoyées. Comment contester la sanction ?"
     result = qualify_legal_question(question, current_turn=question)
     assert result["aspects_demandes"] == ["RECOURS"]
+
+
+@pytest.mark.parametrize("status", ["contractuel", "stagiaire", "titulaire"])
+def test_third_party_occupational_status_is_not_personal(status):
+    from app.legal_qualification import build_legal_conversation_state, build_contextual_research_context
+
+    question = f"Mon collègue travaille en tant que {status}. Quels sont ses droits ?"
+    assert qualify_legal_question(question)["agent_status"] == "NOT_SPECIFIED"
+    assert build_legal_conversation_state(question)["agent_status_declare"] is None
+    context = build_contextual_research_context("Et dans ce cas ?", [question])
+    assert "Contexte de statut déclaré précédemment" not in context.question
+
+
+@pytest.mark.parametrize(("status", "expected"), [
+    ("contractuel", "CONTRACTUEL_EXPLICIT"),
+    ("stagiaire", "STAGIAIRE_EXPLICIT"),
+    ("titulaire", "TITULAIRE_EXPLICIT"),
+])
+def test_first_person_occupational_status_remains_available(status, expected):
+    from app.legal_qualification import build_legal_conversation_state
+
+    question = f"Je travaille en tant que {status}. Quels sont mes droits ?"
+    assert qualify_legal_question(question)["agent_status"] == expected
+    assert build_legal_conversation_state(question)["agent_status_declare"] is not None
+    assert qualify_legal_question(f"En tant que {status}, puis-je contester cette décision ?")["agent_status"] == expected
