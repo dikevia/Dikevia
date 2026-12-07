@@ -908,12 +908,9 @@ async def search_legal_corpus(
         ) candidates
         GROUP BY chunk_id,version_id,ordinal
       ), ranked AS (
-        SELECT d.id document_id,v.id version_id,d.source_type,d.source_id,d.source_key,
-          sr.authority_level source_authority_level,sr.verification_status source_registry_status,
-          sr.license_name source_license_name,sr.full_text_ingestion_allowed source_full_text_ingestion_allowed,
-          d.title,d.document_kind,
-          d.official_number,d.jurisdiction,d.official_url,d.signature_date,d.publication_date,d.status document_status,
-          d.source_status,d.raw_metadata,d.first_seen_at,v.source_version_id,v.version_key,v.valid_from,v.valid_to,v.version_status,v.raw_payload,v.full_text,v.text_sha256,
+        -- Keep ranking rows narrow. Full text and provenance payload are
+        -- loaded only for the final bounded set, not every candidate passage.
+        SELECT d.id document_id,v.id version_id,d.document_kind,d.publication_date,
           c.anchor,c.content content_chunk,c.content_kind,c.ordinal,candidate_scores.rank,
           CASE
             WHEN d.source_type IN ('LEGIFRANCE_LEGI','LEGIFRANCE_LODA','LEGIFRANCE_JORF','OTHER_OFFICIAL')
@@ -933,7 +930,6 @@ async def search_legal_corpus(
         JOIN legal_chunks c ON c.id=candidate_scores.chunk_id
         JOIN legal_document_versions v ON v.id=c.version_id
         JOIN legal_documents d ON d.id=v.document_id
-        LEFT JOIN legal_source_registry sr ON sr.source_key=d.source_key
       ), selected_chunks AS (
         -- Keep only passages selected by lexical/vector relevance. Never append
         -- the document's final chunk: it is often unrelated to the user's question.
@@ -958,17 +954,28 @@ async def search_legal_corpus(
         ) selected_passages
         GROUP BY version_id
       ), document_metadata AS (
-        SELECT DISTINCT ON (version_id) document_id,version_id,source_type,source_id,source_key,
-          source_authority_level,source_registry_status,source_license_name,source_full_text_ingestion_allowed,
-          title,document_kind,official_number,jurisdiction,official_url,signature_date,publication_date,document_status,
-          source_status,raw_metadata,first_seen_at,source_version_id,version_key,valid_from,valid_to,version_status,raw_payload,full_text,text_sha256,
+        SELECT DISTINCT ON (version_id) document_id,version_id,publication_date,
           anchor,content_kind
         FROM ranked ORDER BY version_id,rank DESC,ordinal
+      ), final_candidates AS MATERIALIZED (
+        SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
+          selected_chunks.page_start,selected_chunks.page_end,selected_chunks.page_numbers
+        FROM document_metadata metadata JOIN selected_chunks USING(version_id)
+        ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
       )
-      SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
-        selected_chunks.page_start,selected_chunks.page_end,selected_chunks.page_numbers
-      FROM document_metadata metadata JOIN selected_chunks USING(version_id)
-      ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
+      SELECT fc.document_id,fc.version_id,d.source_type,d.source_id,d.source_key,
+        sr.authority_level source_authority_level,sr.verification_status source_registry_status,
+        sr.license_name source_license_name,sr.full_text_ingestion_allowed source_full_text_ingestion_allowed,
+        d.title,d.document_kind,d.official_number,d.jurisdiction,d.official_url,
+        d.signature_date,d.publication_date,d.status document_status,
+        d.source_status,d.raw_metadata,d.first_seen_at,v.source_version_id,v.version_key,
+        v.valid_from,v.valid_to,v.version_status,v.raw_payload,v.full_text,v.text_sha256,
+        fc.anchor,fc.content_kind,fc.content,fc.rank,fc.page_start,fc.page_end,fc.page_numbers
+      FROM final_candidates fc
+      JOIN legal_document_versions v ON v.id=fc.version_id
+      JOIN legal_documents d ON d.id=fc.document_id
+      LEFT JOIN legal_source_registry sr ON sr.source_key=d.source_key
+      ORDER BY fc.rank DESC,fc.publication_date DESC NULLS LAST
     """, normalize_administrative_acronyms(query.strip()), expansion_expression, limit, vector_literal,
         requested_date, spelling_term, title_expression, normative_date, exact_cgfp_title_only, semantic_only)
     result = _decode_legal_search_rows(rows, requested_date, normative_date, vector_literal=vector_literal)
