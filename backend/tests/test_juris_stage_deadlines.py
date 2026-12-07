@@ -1075,3 +1075,30 @@ def test_documentary_recovery_retains_first_ranked_hash_verified_chunk():
     assert orchestrator._recover_documentary_passage({
         **source, "excerpt": chunks[-1] + "\n\nPassage entièrement inventé."
     }) == ("", False)
+
+
+def test_documentary_context_leads_fill_uncovered_axes_without_duplicate_sources():
+    passage = "Le texte officiel contient une disposition relative à la procédure."
+    def record(identifier, axis, **extra):
+        return {
+            "source_id": identifier, "source_type": "LEGIFRANCE_LODA",
+            "content_kind": "FULL_TEXT", "citation_integrity": {"valid": True},
+            "research_axis_relevant": True, "analysis_eligible": True,
+            "claim_eligible": True, "version_status": "IN_FORCE",
+            "research_axis_matches": [axis], "full_text": passage, "excerpt": passage,
+            **extra,
+        }
+    first = record("article-1", "rémunération")
+    second = record("article-2", "rémunération")
+    third = record("article-3", "conditions")
+    fourth = record("article-4", "recours")
+    records = [first, first, second, third, fourth]
+    cards = orchestrator._documentary_context_leads(
+        records, axes=["rémunération", "conditions", "recours"], limit=2,
+        covered_ids={"article-1"}, covered_axes={"rémunération"},
+    )
+    assert [card["source_id"] for card in cards] == ["article-3", "article-4"]
+    assert all(card["claim_eligible"] is False for card in cards)
+    assert all(card["reference_role"] == "DOCUMENTARY_LEAD_ONLY" for card in cards)
+    assert len(orchestrator._documentary_context_leads([first, first])) == 1
+    assert orchestrator._documentary_context_leads(records, limit=0) == []
