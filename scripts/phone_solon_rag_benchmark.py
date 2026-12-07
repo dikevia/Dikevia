@@ -85,9 +85,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seconds', type=duration_seconds, default=120, metavar='30-14400')
     args = parser.parse_args()
-    token_path = ROOT / '.render-probe-token' if not LOCAL_BACKEND else ROOT.home() / '.dikevia/local-model-token'
+    from pathlib import Path
+    worker_home = Path(os.environ.get('DIKEVIA_PHONE_WORKER_HOME', str(ROOT)))
+    token_path = worker_home / '.render-probe-token' if not LOCAL_BACKEND else ROOT.home() / '.dikevia/local-model-token'
     remote = token_path.read_text().strip()
-    local_path = ROOT.home() / 'juris-engine/.solon-token' if LOCAL_BACKEND else ROOT / '.solon-token'
+    local_path = ROOT.home() / 'juris-engine/.solon-token' if LOCAL_BACKEND else worker_home / '.solon-token'
     local = local_path.read_text().strip()
     print('PUBLIC_BENCHMARK_WORKER_STARTED', flush=True)
     try:
