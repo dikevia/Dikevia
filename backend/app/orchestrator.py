@@ -3531,13 +3531,20 @@ class LegalOrchestrator:
 
             async def run_indexed_job(index, query, use_vector):
                 nonlocal any_failed
+                queued_at = time.perf_counter()
                 exact_legi_id = not use_vector and bool(re.fullmatch(r"LEGIARTI\d{12}", query, re.I))
                 async with gate:
+                    job_started_at = time.perf_counter()
+                    job_kind = "HYBRID" if use_vector else "EXACT" if exact_legi_id or re.fullmatch(
+                        r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*", query,
+                    ) else "LEXICAL"
                     if asyncio.get_running_loop().time() >= retrieval_deadline:
                         if exact_legi_id:
                             logger.warning("JURIS_EXACT_ARTICLE_LOOKUP request_id=%s article=%s outcome=INDEX_BUDGET_EXPIRED",
                                            request_id, query)
                         any_failed = True
+                        logger.warning("JURIS_NEON_QUERY request_id=%s index=%d kind=%s status=QUEUE_EXPIRED queue_ms=%d",
+                                       request_id, index, job_kind, round((job_started_at - queued_at) * 1000))
                         return
                     try:
                         if use_vector:
@@ -3585,12 +3592,19 @@ class LegalOrchestrator:
                             "Recherche Neon indisponible (request_id=%s vector=%s error_type=%s)",
                             request_id, use_vector, type(exc).__name__,
                         )
+                        logger.warning("JURIS_NEON_QUERY request_id=%s index=%d kind=%s status=%s queue_ms=%d elapsed_ms=%d",
+                                       request_id, index, job_kind, type(exc).__name__,
+                                       round((job_started_at - queued_at) * 1000),
+                                       round((time.perf_counter() - job_started_at) * 1000))
                         any_failed = True
                         return
                     if not isinstance(result, list):
                         any_failed = True
                         return
                     results_by_query[offset + index] = result
+                    logger.warning("JURIS_NEON_QUERY request_id=%s index=%d kind=%s status=COMPLETE queue_ms=%d elapsed_ms=%d hits=%d",
+                                   request_id, index, job_kind, round((job_started_at - queued_at) * 1000),
+                                   round((time.perf_counter() - job_started_at) * 1000), len(result))
                     if exact_legi_id:
                         logger.warning("JURIS_EXACT_ARTICLE_LOOKUP request_id=%s article=%s outcome=%s",
                                        request_id, query, "HIT" if result else "NOT_FOUND")
