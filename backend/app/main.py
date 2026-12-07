@@ -1920,6 +1920,13 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
             )
             # The founder table uses self-only RLS, so a runtime count cannot
             # establish global uniqueness. Pin the exact internal user instead.
+            founder_semantic_mode = bool(
+                settings.juris_personal_phone_models_enabled
+                and settings.juris_personal_phone_user_id
+                and str(ctx.user_id) == settings.juris_personal_phone_user_id
+                and private_cig_founder_access
+                and benchmark_mode is None and payload.public_service == "FPT"
+            )
             personal_phone_models = bool(
                 settings.juris_personal_phone_models_enabled
                 and settings.juris_personal_phone_user_id
@@ -1999,6 +2006,7 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
             founder_cross_encoder_access=bool(founder),
             additional_local_sources=explicit_session_sources,
             **({"personal_phone_models": True} if personal_phone_models else {}),
+            **({"founder_semantic_mode": True} if founder_semantic_mode else {}),
             **({"solon_benchmark_mode": benchmark_mode} if benchmark_mode else {}),
         )
     except Exception as exc:
