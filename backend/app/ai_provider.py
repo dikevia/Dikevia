@@ -20,7 +20,7 @@ from typing import Any
 import httpx
 from .config import settings
 from .legal_qualification import RECENT_USER_CONTEXT_LIMIT
-from .legal_playbooks import legal_playbook_guidance
+from .legal_playbooks import legal_playbook_guidance, defense_strategy_guidance
 from .legal_coverage import framework_aspects, coverage_guidance
 from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
 from .ai_privacy import redact_direct_identifiers, redact_provider_payload
@@ -1075,6 +1075,8 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
         "Extrais aussi les faits explicitement énoncés, sans déduction : chaque entrée extracted_facts contient fact (formulation concise) et evidence_quote (copie exacte d'un passage de la question). N'invente aucune durée, date, statut, fonction, événement ou causalité. Si aucun fait distinct ne peut être isolé, retourne un tableau vide. " +
         "Réponds exclusivement en JSON : queries (3 à 5 requêtes lors de la première passe, ou un tableau vide si une clarification est indispensable ou si les résultats fournis couvrent déjà le besoin), legal_issues (1 à 8 sous-questions courtes), extracted_facts (0 à 12 faits avec preuve textuelle), clarification_needed (question ou null)."
     )
+    if settings.juris_legal_playbooks_enabled:
+        system += defense_strategy_guidance(context, planning=True)
     user_payload = {
         "question": redact_direct_identifiers(str(question or ""))[:5000],
         "employer": str(employer or "")[:120],
@@ -1261,6 +1263,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                         for s in sources
                     ),
                 ) if settings.juris_legal_playbooks_enabled else "")
+                + (defense_strategy_guidance(context) if settings.juris_legal_playbooks_enabled else "")
             )},
             {"role": "user", "content": json.dumps(redact_provider_payload({
                 "question_actuelle": redact_direct_identifiers(question), "employeur": employer, "date_de_reference_pour_la_recherche": facts_date,
