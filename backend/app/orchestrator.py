@@ -24,7 +24,7 @@ from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, clas
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .legal_reference_graph import build_reference_graph, graph_queries, second_hop_queries, stored_reference_queries
 from .legal_coverage import framework_aspects, framework_queries, reserve_framework_sources, framework_evidence_labels
-from .evidence_text import normalize_evidence_text
+from .evidence_text import normalize_evidence_text, locate_literal_evidence
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
 from .ai_provider import AIAnalysisRefusedNoClaimEvidence
@@ -517,6 +517,49 @@ def _is_public_documentary_source(source: dict) -> bool:
             and source.get("document_kind") == "ADMIN_CASELAW"
         )
     return False
+
+
+def _annotate_public_evidence_anchors(sources: list[dict], supporting_quotes: dict[str, str]) -> dict[str, int]:
+    """Optional observation on displayed, already-validated public evidence.
+
+    Never affects admissibility, answer status or citations. Only the exact
+    displayed excerpt can acquire offsets, and only in its own stored version.
+    No private texts, model calls, database access or raw-text telemetry.
+    """
+    counts: Counter[str] = Counter()
+    identities = Counter(source.get("source_id") for source in sources)
+    for source in sources:
+        identifier = source.get("source_id")
+        if not isinstance(identifier, str) or identifier not in supporting_quotes:
+            continue
+        if identities[identifier] != 1:
+            counts["AMBIGUOUS_SOURCE"] += 1
+            continue
+        if (
+            _is_private_test_source(source)
+            or source.get("source_key") not in {"DILA_LEGI_OPEN_DATA", "JUSTICE_ADMIN_OPEN_DATA"}
+            or not _is_public_documentary_source(source)
+            or not _citation_is_valid(source)
+            or (source.get("citation_integrity") or {}).get("text_hash_verified") is not True
+            or source.get("content_kind") != "FULL_TEXT"
+            or not source.get("version_id")
+        ):
+            continue
+        quote = supporting_quotes[identifier]
+        if source.get("excerpt") != quote:
+            counts["DISPLAYED_QUOTE_DIFFERENT"] += 1
+            continue
+        result = locate_literal_evidence(
+            source.get("full_text"), quote, expected_sha256=source.get("text_sha256"),
+        )
+        counts[result["status"]] += 1
+        if result["status"] == "LITERAL_ANCHOR":
+            source["evidence_anchor"] = {
+                **result,
+                "scope": "DISPLAYED_EXCERPT_IN_STORED_TEXT",
+                "version_id": str(source["version_id"]),
+            }
+    return dict(counts)
 
 
 def _documentary_excerpt(source: dict) -> str | None:
@@ -6196,6 +6239,9 @@ class LegalOrchestrator:
                     full_text = " ".join(str(source.get("full_text") or source.get("text") or "").split())
                     if quote in full_text:
                         source["excerpt"] = quote
+            if settings.juris_public_evidence_anchors_enabled:
+                anchor_counts = _annotate_public_evidence_anchors(sources, supporting_quotes)
+                logger.info("JURIS_PUBLIC_EVIDENCE_ANCHORS counts=%s", json.dumps(anchor_counts, sort_keys=True))
             _log_documentary_stage(request_id, "cited", sources)
         else:
             sources = fallback_sources
