@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import secrets
+import re
 import socket
 import stat
 import subprocess
@@ -138,6 +140,31 @@ def prepare(root):
                     "-r", str(root / "backend/requirements.txt")], check=True)
 
 
+def local_tokens():
+    folder = HOME / ".dikevia"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    if folder.is_symlink() or stat.S_IMODE(folder.stat().st_mode) & 0o077:
+        raise RuntimeError("PRIVATE_CONFIG_DIRECTORY_REQUIRED")
+    result = {}
+    for key, name in (("JURIS_SOLON_PROBE_TOKEN", "local-model-token"),
+                      ("JURIS_QWEN_OBSERVATION_TOKEN", "local-qwen-token")):
+        path = folder / name
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, "w") as handle:
+                handle.write(secrets.token_hex(32) + "\n")
+        if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode) != 0o600:
+            raise RuntimeError("PRIVATE_MODEL_TOKEN_REQUIRED")
+        value = path.read_text().strip()
+        if not re.fullmatch(r"[a-f0-9]{64}", value):
+            raise RuntimeError("INVALID_MODEL_TOKEN")
+        result[key] = value
+    return result
+
+
 def serve(root, env_path):
     result = check(root, env_path)
     if not (result["backend_present"] and result["frontend_present"]
@@ -152,6 +179,20 @@ def serve(root, env_path):
     env = dict(os.environ)
     env.update(PYTHONPATH=str(root / "backend"), DEBUG="false",
                CIG_PRIVATE_TEST_INGEST_ON_STARTUP="0", STARTUP_EXTERNAL_DIAGNOSTICS_ENABLED="false")
+    if os.environ.get("DIKEVIA_LOCAL_MODELS") == "1":
+        # Separate local worker tokens; never reuse cloud probe credentials.
+        env.update(local_tokens())
+        env.update(JURIS_GEMMA_NLU_BENCHMARK_ENABLED="true",
+                   JURIS_SOLON_RAG_BENCHMARK_ENABLED="true",
+                   JURIS_QWEN_OBSERVATION_ENABLED="true",
+                   JURIS_SOLON_PROBE_ENABLED="false",
+                   JURIS_SOLON_QUEUE_PROBE_ENABLED="false")
+    else:
+        env.update(JURIS_GEMMA_NLU_BENCHMARK_ENABLED="false",
+                   JURIS_SOLON_RAG_BENCHMARK_ENABLED="false",
+                   JURIS_QWEN_OBSERVATION_ENABLED="false",
+                   JURIS_SOLON_PROBE_ENABLED="false",
+                   JURIS_SOLON_QUEUE_PROBE_ENABLED="false")
     print(f"LOCAL_BACKEND_START http://127.0.0.1:{PORT}", flush=True)
     os.chdir(root)
     os.execve(str(python), [str(python), "-m", "uvicorn", "app.main:app",
@@ -166,6 +207,7 @@ def main():
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--prepare", action="store_true")
     mode.add_argument("--serve", action="store_true")
+    parser.add_argument("--models", action="store_true", help="Enable only local model routes")
     parser.add_argument("--repo", type=Path)
     parser.add_argument("--env", type=Path)
     args = parser.parse_args()
@@ -174,6 +216,7 @@ def main():
     if args.prepare:
         prepare(root)
     elif args.serve:
+        os.environ["DIKEVIA_LOCAL_MODELS"] = "1" if args.models else "0"
         serve(root, private_env(root, args.env))
     else:
         check(root, private_env(root, args.env))
