@@ -2045,6 +2045,7 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                 str(conversation_id), ctx.user_id, result.answer,
                 json.dumps({"verification_status": legacy_status,
                     "legal_verification_status": result.verification_status,
+                    **({"claim_review_links": result.claim_review_links} if result.claim_review_links else {}),
                     "contains_local_documents": any(
                         (source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}
                      or source.get("private_test_only") is True
