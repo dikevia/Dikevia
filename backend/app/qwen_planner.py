@@ -9,6 +9,7 @@ import time
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from .ai_provider import LegalResearchPlan
+from .ai_privacy import redact_direct_identifiers
 from .legal_search_plan import unique_research_queries
 
 MAX_SECONDS = 24.0
@@ -20,7 +21,7 @@ def parse_queries(value):
     if any(not isinstance(q, str) or not 8 <= len(q.strip()) <= 180
            or any(ord(c) < 32 for c in q) for q in value):
         return None
-    return unique_research_queries(value) or None
+    return unique_research_queries([redact_direct_identifiers(q) for q in value]) or None
 
 
 class PlannerQueue:
