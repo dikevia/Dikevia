@@ -60,3 +60,56 @@ def test_locate_literal_evidence_typography_is_not_a_raw_offset():
     }
     assert locate_literal_evidence(full, quote, expected_sha256="a" * 64)["status"] == "HASH_MISMATCH"
     assert locate_literal_evidence(full, "", expected_sha256=digest)["status"] == "INVALID_INPUT"
+
+
+def test_public_evidence_anchor_is_display_only_and_excludes_private_or_unbound_sources():
+    import hashlib
+    from app.orchestrator import _annotate_public_evidence_anchors
+
+    quote = "L’agent ne peut pas bénéficier de cette mesure."
+    text = "Préambule. " + quote
+    base = {
+        "source_id": "synthetic-public",
+        "source_key": "JUSTICE_ADMIN_OPEN_DATA",
+        "source_type": "OTHER_OFFICIAL",
+        "source_status": "OFFICIAL_XML_IMPORTED",
+        "source_registry_status": "VERIFIED",
+        "source_license_name": "Licence Ouverte 2.0",
+        "source_full_text_ingestion_allowed": True,
+        "document_kind": "ADMIN_CASELAW",
+        "content_kind": "FULL_TEXT",
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+        "version_id": "synthetic-version",
+        "full_text": text,
+        "text_sha256": hashlib.sha256(text.encode()).hexdigest(),
+        "excerpt": quote,
+    }
+    source = dict(base)
+    assert _annotate_public_evidence_anchors([source], {source["source_id"]: quote}) == {"LITERAL_ANCHOR": 1}
+    anchor = source.pop("evidence_anchor")
+    assert source == base
+    assert anchor["scope"] == "DISPLAYED_EXCERPT_IN_STORED_TEXT"
+    assert anchor["version_id"] == base["version_id"]
+    assert text[anchor["spans"][0]["start"]:anchor["spans"][0]["end"]] == quote
+    assert "full_text" not in anchor and "quote" not in anchor
+
+    for changes in (
+        {"raw_metadata": {"private_test_only": True}},
+        {"private_test_only": True},
+        {"source_key": "LOCAL"},
+        {"source_registry_status": "PENDING"},
+        {"citation_integrity": {"valid": False, "text_hash_verified": True}},
+        {"version_id": None},
+        {"text_sha256": "0" * 64},
+        {"excerpt": "Autre passage."},
+    ):
+        candidate = {**base, **changes}
+        before = dict(candidate)
+        _annotate_public_evidence_anchors([candidate], {candidate["source_id"]: quote})
+        assert candidate == before
+    duplicates = [dict(base), dict(base)]
+    assert _annotate_public_evidence_anchors(duplicates, {base["source_id"]: quote}) == {"AMBIGUOUS_SOURCE": 2}
+    assert duplicates == [base, base]
+    candidate = dict(base)
+    assert _annotate_public_evidence_anchors([candidate], {}) == {}
+    assert candidate == base
