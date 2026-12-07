@@ -70,7 +70,7 @@ def run(seconds):
                "--port", "8767", "--api-key", local, "-t", "2", "-c", "1024",
                "-np", "1", "-b", "32", "-ub", "32", "-ngl", "0",
                "--no-warmup", "--reasoning", "off"]
-    with server(command, 8767, local, 2600, "qwen_planner", private=True):
+    with server(command, 8767, local, 2600, "qwen_planner", private=True, coexist=True):
         deadline = time.monotonic() + seconds
         connected = False
         failures = 0

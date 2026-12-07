@@ -47,9 +47,12 @@ def available(port):
         return sock.connect_ex(("127.0.0.1", port)) != 0
 
 
-def guard(minimum):
-    if not all(available(p) for p in PORTS):
-        raise RuntimeError("EXISTING_LOCAL_MODEL_OR_PORT_BUSY")
+def guard(minimum, *, target_port=None):
+    if target_port is None:
+        if not all(available(p) for p in PORTS):
+            raise RuntimeError("EXISTING_LOCAL_MODEL_OR_PORT_BUSY")
+    elif target_port not in PORTS or not available(target_port):
+        raise RuntimeError("TARGET_MODEL_PORT_BUSY_OR_INVALID")
     current = mem()
     print("MEM_AVAILABLE_MIB", current, "MIN", minimum, file=sys.stderr, flush=True)
     if current < minimum:
@@ -70,8 +73,8 @@ def call(port, endpoint, token=None, body=None, timeout=3):
 
 
 @contextmanager
-def server(command, port, token, minimum, name, *, private=False):
-    guard(minimum)
+def server(command, port, token, minimum, name, *, private=False, coexist=False):
+    guard(minimum, target_port=port if coexist else None)
     log_path = Path(os.devnull) if private else Path.home() / ("qwen_collab_" + name + ".log")
     with log_path.open("w") as log:
         proc = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
