@@ -91,7 +91,7 @@ class NativeFptBenchmark(
         const val ASSET_NAME = "fpt_questions_100.json"
         private const val BENCHMARK = "FPT_Juridique_100_Questions"
         private val LEGACY_IDS = mapOf("legacy-v1" to 1, "legacy-v2" to 2)
-        private val RETRIEVAL_MODES = setOf("HYBRID", "LEXICAL", "LEXICAL_FALLBACK", "NOT_RUN")
+        private val RETRIEVAL_MODES = setOf("HYBRID", "LEXICAL", "LEXICAL_FALLBACK", "NOT_RUN", "SEMANTIC_VECTOR")
         private val STATUSES = setOf("VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE")
         private val storageLock = Any()
     }
