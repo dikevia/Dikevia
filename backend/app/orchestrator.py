@@ -562,6 +562,54 @@ def _annotate_public_evidence_anchors(sources: list[dict], supporting_quotes: di
     return dict(counts)
 
 
+def _public_claim_review_links(answer: str, claims: list[dict], sources: list[dict]) -> list[dict]:
+    """Record only exact locations of final rendered propositions and public refs.
+
+    The stored answer already contains the proposition. Do not copy its text,
+    quotes, user facts or private pieces into this supplementary metadata.
+    This is a review index, not a new verification or a legal strategy.
+    """
+    by_id = {}
+    for source in sources:
+        identifier = source.get("source_id")
+        if isinstance(identifier, str):
+            by_id.setdefault(identifier, []).append(source)
+    rows = []
+    for claim in claims[:12]:
+        identifiers = [claim["source_id"], *claim.get("premise_source_ids", ())]
+        if not identifiers or len(identifiers) != len(set(identifiers)):
+            continue
+        records = []
+        for identifier in identifiers:
+            candidates = by_id.get(identifier, [])
+            if len(candidates) != 1:
+                break
+            source = candidates[0]
+            if (
+                _is_private_test_source(source)
+                or source.get("source_key") not in {"DILA_LEGI_OPEN_DATA", "JUSTICE_ADMIN_OPEN_DATA"}
+                or not _is_public_documentary_source(source)
+                or not _citation_is_valid(source)
+                or source.get("claim_eligible") is False
+                or not source.get("version_id")
+                or (source.get("citation_integrity") or {}).get("text_hash_verified") is not True
+            ):
+                break
+            records.append(source)
+        if len(records) != len(identifiers):
+            continue
+        rendered, _ = _render_integrated_claims([claim])
+        start = answer.find(rendered) if rendered else -1
+        if start < 0 or answer.find(rendered, start + 1) >= 0:
+            continue
+        rows.append({
+            "start": start, "end": start + len(rendered),
+            "source_ids": identifiers,
+            "displayed_excerpt_matches_quote": records[0].get("excerpt") == claim.get("quote"),
+        })
+    return rows
+
+
 def _documentary_excerpt(source: dict) -> str | None:
     excerpt = source.get("excerpt")
     if (
@@ -6247,6 +6295,10 @@ class LegalOrchestrator:
             sources = fallback_sources
             _log_documentary_stage(request_id, "documentary_fallback", sources)
 
+        review_links = (
+            _public_claim_review_links(answer, final_validated_claims, sources)
+            if ai_answer and settings.juris_structured_dossier_review_enabled else []
+        )
         sources = _merge_approved_local_cards(sources, approved_local_cards)
 
         # Keep full texts server-side for checks/analysis, but return only bounded
@@ -6268,4 +6320,5 @@ class LegalOrchestrator:
             answer=answer, sources=sources, missing_information=missing, ai_usage=ai_usage,
             ai_usage_events=ai_usage_events,
             clarification_question=clarification_question if not ai_answer else None,
+            claim_review_links=review_links,
         )
