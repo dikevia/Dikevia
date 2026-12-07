@@ -57,7 +57,7 @@ _CONTEXTUAL_SCOPE_MODIFIER = re.compile(
 _EXPLICIT_STATUS_DECLARATION = re.compile(
     r"\b(?:je\s+ne\s+suis\s+(?:plus|pas|jamais)\s+(?:(?:un|une|agent(?:e)?)\s+)?(?:contractuel(?:le)?s?|stagiaires?|titulaires?|fonctionnaires?)|"
     r"(?:je\s+viens\s+d['’]être|j['’]ai\s+été|je\s+suis)\s+(?:(?:un|une|agent(?:e)?)\s+)?titularisé(?:e|s|es)?|"
-    r"(?:je\s+suis|je\s+travaille\s+comme|en\s+tant\s+que|mon\s+statut\s+est)\s+"
+    r"(?:je\s+suis|je\s+travaille\s+(?:comme|en\s+tant\s+que)|mon\s+statut\s+est)\s+"
     r"(?:(?:un|une)\s+)?(?:(?:agent|agente|fonctionnaire)\s+)?"
     r"(?:contractuel(?:le)?s?|stagiaires?|titulaires?|fonctionnaires?)\b)",
     re.IGNORECASE,
@@ -642,7 +642,7 @@ def qualify_legal_question(
     if negative_status != "contractuel" and ((
         short_status_reply and re.search(r"contractuel", current_folded)
     ) or re.search(
-        r"\b(?:je suis|je travaille comme|en tant qu|en tant que|mon statut est)\s+"
+        r"\b(?:je suis|je travaille (?:comme|en tant qu|en tant que)|mon statut est|^en tant qu(?:e)?)\s+"
         r"(?:(?:un|une)\s+)?(?:(?:agent|agente)\s+)?contractuel(?:le)?s?\b",
         current_folded,
     )):
@@ -650,7 +650,7 @@ def qualify_legal_question(
     elif negative_status != "stagiaire" and ((
         short_status_reply and "stagiaire" in current_folded
     ) or re.search(
-        r"\b(?:je suis|je travaille comme|en tant qu|en tant que|mon statut est)\s+"
+        r"\b(?:je suis|je travaille (?:comme|en tant qu|en tant que)|mon statut est|^en tant qu(?:e)?)\s+"
         r"(?:(?:un|une)\s+)?(?:fonctionnaire\s+)?stagiaire\b",
         current_folded,
     )):
@@ -660,7 +660,7 @@ def qualify_legal_question(
             r"\b(?:je viens d etre|j ai ete|je suis) (?:agent )?titularise(?:e|s|es)?\b",
             current_folded,
         ) or (short_status_reply and "titulaire" in current_folded) or re.search(
-        r"\b(?:je suis|je travaille comme|en tant qu|en tant que|mon statut est)\s+"
+        r"\b(?:je suis|je travaille (?:comme|en tant qu|en tant que)|mon statut est|^en tant qu(?:e)?)\s+"
         r"(?:(?:un|une)\s+)?(?:(?:agent|fonctionnaire)\s+)?titulaire\b",
         current_folded,
     )):
