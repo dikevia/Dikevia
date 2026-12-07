@@ -32,7 +32,7 @@ from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import (
     search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id,
-    is_verified_stored_normative_version,
+    is_verified_stored_normative_version, split_text,
 )
 from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
@@ -558,13 +558,47 @@ def _recover_documentary_passage(source: dict) -> tuple[str, bool]:
     match the consulted full text. A single recovered fragment is incomplete
     documentary context, not a new validated legal claim.
     """
-    full = " ".join(str(source.get("full_text") or source.get("text") or "").split())
-    passage = " ".join(str(source.get("excerpt") or "").split())
+    raw_full = str(source.get("full_text") or source.get("text") or "")
+    full = " ".join(raw_full.split())
+    raw_excerpt = str(source.get("excerpt") or "")
+    passage = " ".join(raw_excerpt.split())
     analysis = " ".join(str(source.get("analysis_excerpt") or "").split())
     if len(passage) >= 30 and passage in full:
         if passage in analysis and analysis in full:
-            return analysis, False
+            passage = analysis
+        if source.get("source_type") == "LEGIFRANCE_LODA":
+            # Expand a unique, already grounded passage to its actual article
+            # boundaries when the complete article fits the display budget.
+            # No inference of article numbers or boundaries from prose.
+            headings = list(re.finditer(
+                r"(?im)^[ \\t]*Article[ \\t]+\\d+(?:-\\d+)*[A-Z]*[ \\t]*$", raw_full,
+            ))
+            articles = [
+                " ".join(raw_full[h.start():n.start()].split())
+                for h, n in zip(headings, headings[1:])
+            ]
+            matches = [article for article in articles if passage in article]
+            if len(matches) == 1 and len(matches[0]) <= 900:
+                return matches[0], False
         return passage, False
+    integrity = source.get("citation_integrity") or {}
+    if (
+        integrity.get("text_hash_verified") is True
+        and source.get("source_type") in {"LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "SERVICE_PUBLIC_PART", "OTHER_OFFICIAL"}
+        and "\\n\\n" in raw_excerpt
+    ):
+        # Neon may concatenate two ranked, overlapping/non-adjacent chunks
+        # with a blank line. Reconstruct the existing chunk boundaries from
+        # the hash-checked version and match the actual stored selection.
+        # Keep the first ranked chunk only, never glue separate rules together.
+        chunks = split_text(raw_full)
+        known = set(chunks)
+        for chunk in chunks:
+            prefix = chunk + "\\n\\n"
+            if raw_excerpt.startswith(prefix) and raw_excerpt[len(prefix):] in known:
+                literal = " ".join(chunk.split())
+                if len(literal) >= 30 and literal in full:
+                    return literal, True
     if source.get("source_type") != "LEGIFRANCE_LODA" or " … " not in passage:
         return "", False
     fragments = [part.strip() for part in passage.split(" … ")]
