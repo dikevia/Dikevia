@@ -1102,3 +1102,9 @@ def test_documentary_context_leads_fill_uncovered_axes_without_duplicate_sources
     assert all(card["reference_role"] == "DOCUMENTARY_LEAD_ONLY" for card in cards)
     assert len(orchestrator._documentary_context_leads([first, first])) == 1
     assert orchestrator._documentary_context_leads(records, limit=0) == []
+    truncated = orchestrator._documentary_context_leads([{**first, "excerpt_truncated": True}])
+    assert len(truncated) == 1
+    assert truncated[0]["excerpt_truncated"] is True
+    assert truncated[0]["excerpt"] == passage
+    assert truncated[0]["claim_eligible"] is False
+    assert orchestrator._documentary_context_leads([first])[0]["excerpt_truncated"] is False
