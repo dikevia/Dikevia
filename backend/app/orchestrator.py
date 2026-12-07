@@ -2660,7 +2660,14 @@ class LegalOrchestrator:
         # calls. Cancellation propagates to awaited retrieval/provider tasks.
         request_id = str(uuid4())
         started_at = time.perf_counter()
-        if solon_benchmark_mode is None:
+        if settings.juris_simple_pipeline_enabled and solon_benchmark_mode in (None, "AUTO"):
+            # Keep explicit, authorized benchmark arms available. Ordinary chat
+            # must not depend on the handset or bypass the hybrid corpus search.
+            solon_benchmark_mode = None
+            personal_phone_models = False
+            founder_semantic_mode = False
+            logger.info("JURIS_PIPELINE request_id=%s mode=GROUNDED_HYBRID", request_id)
+        elif solon_benchmark_mode is None:
             solon_benchmark_mode = _automatic_public_model_mode(
                 request, founder=founder_cross_encoder_access, history=conversation_history,
                 allow_local_documents=allow_local_documents,
@@ -3898,7 +3905,7 @@ class LegalOrchestrator:
                     stored_by_query, research_axes or research_queries, request.public_service,
                     initial_document_queries,
                 )
-                if (settings.juris_persistent_graph_enabled and conn is not None
+                if (settings.juris_persistent_graph_enabled and not settings.juris_simple_pipeline_enabled and conn is not None
                         and not stored_search_failed and not period_start and not period_end
                         and getattr(conn, "supports_parallel_corpus_reads", False) is True):
                     # Only the existing transaction-isolated runtime adapter:
