@@ -37,3 +37,38 @@ def test_segment_ranking_deduplicates_source_and_limits_result_slots():
                                  (("DECREE", "two"), [0.8, 0.6])], 2)
     assert [hit["source_id"] for hit in hits] == ["one", "two"]
     assert hits[0]["cosine_similarity"] == 1.0
+
+
+def test_adviser_metrics_do_not_score_unvalidated_or_incomplete_reviews(monkeypatch):
+    checks = dict.fromkeys(benchmark.ADVISER_CHECKS, True)
+    checks["context_continuity"] = "NOT_APPLICABLE"
+    reviews = {case_id: {"reviewer": "Synthetic fixture", "adviser_checks": dict(checks)}
+               for case_id in benchmark.HOLDOUT_IDS}
+    result = benchmark.adviser_quality_summary({}, reviews, reviewed=100)
+    assert not result["complete"]
+    assert result["dimensions"] is None
+    monkeypatch.setattr(benchmark, "holdout_oracle_complete", lambda dataset: True)
+    assert benchmark.adviser_quality_summary({}, reviews, reviewed=99)["dimensions"] is None
+    reviews["HOLDOUT-001"]["adviser_checks"]["context_continuity"] = True
+    assert benchmark.adviser_quality_summary({}, reviews, reviewed=100)["dimensions"] is None
+    reviews["HOLDOUT-001"]["adviser_checks"]["context_continuity"] = "NOT_APPLICABLE"
+    reviews["HOLDOUT-001"]["adviser_checks"]["natural_dialogue"] = "NOT_APPLICABLE"
+    assert benchmark.adviser_quality_summary({}, reviews, reviewed=100)["dimensions"] is None
+
+
+def test_adviser_metrics_report_denominators_without_treating_na_as_pass(monkeypatch):
+    monkeypatch.setattr(benchmark, "holdout_oracle_complete", lambda dataset: True)
+    checks = dict.fromkeys(benchmark.ADVISER_CHECKS, True)
+    checks["context_continuity"] = "NOT_APPLICABLE"
+    reviews = {case_id: {"reviewer": "Synthetic fixture", "adviser_checks": dict(checks)}
+               for case_id in benchmark.HOLDOUT_IDS}
+    reviews["HOLDOUT-001"]["adviser_checks"]["relevant_counterargument"] = "NOT_APPLICABLE"
+    reviews["HOLDOUT-002"]["adviser_checks"]["relevant_counterargument"] = False
+    result = benchmark.adviser_quality_summary({}, reviews, reviewed=100)
+    assert result["complete"]
+    assert result["dimensions"]["relevant_counterargument"] == {
+        "applicable": 99, "passed": 98, "pass_rate": 98 / 99, "not_applicable": 1,
+    }
+    assert result["dimensions"]["context_continuity"] == {
+        "applicable": 0, "passed": 0, "pass_rate": None, "not_applicable": 100,
+    }
