@@ -38,6 +38,8 @@ from .legal_assurance import assess_source_set, classify_legal_source, rerank_le
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .personal_documents import search_personal_document_hits
 from .article_lookup import missing_direct_article_reference
+from .case_facts import extract_case_facts, institutional_scope_candidate, semantic_plan_should_degrade
+from .documentary_fallback import render_documentary_evidence
 from .legal_search_plan import (
     PUBLIC_PAY_CLAIM_LAW_QUERY,
     build_official_search_queries,
@@ -56,7 +58,7 @@ from .legal_search_plan import (
 )
 from .legal_qualification import (
     qualify_legal_question, build_contextual_research_context,
-    build_legal_conversation_state, CONVERSATION_HISTORY_MESSAGE_LIMIT,
+    build_legal_conversation_state, CONVERSATION_HISTORY_MESSAGE_LIMIT, _current_turn_request_text,
 )
 
 
@@ -841,7 +843,10 @@ def _literal_documentary_answer(sources: list[dict], question: str, public_servi
             cards.append(card)
             used_leads.append(lead)
             kind = "loi" if lead[1] == "68-1250" else "décret"
-            lines.append(f"\n• {lead[0].capitalize()} — {kind} n° {lead[1]}, article {lead[2]} : « {passage} » [source:{source['source_id']}]")
+            if settings.juris_structured_documentary_fallback_enabled:
+                lines.append("\n" + lead[0].capitalize() + "\n" + render_documentary_evidence(card, verified_version=True))
+            else:
+                lines.append(f"\n• {lead[0].capitalize()} — {kind} n° {lead[1]}, article {lead[2]} : « {passage} » [source:{source['source_id']}]")
             break
     if not cards:
         return None
@@ -3178,6 +3183,8 @@ class LegalOrchestrator:
             current_turn=current_question,
         )
         legal_context["versant_fonction_publique"] = request.public_service
+        if settings.juris_structured_case_facts_enabled and "PIÈCES JOINTES TRANSMISES" not in current_question.upper():
+            legal_context["faits_declares"] = extract_case_facts(_current_turn_request_text(current_question))
         legal_context["contexte_conversationnel_juridique"] = conversation_state
         requested_facets = legal_context.get("aspects_demandes", [])
         if _is_simple_definition_question(contextual_question, requested_facets=requested_facets):
@@ -3418,7 +3425,16 @@ class LegalOrchestrator:
             )
         semantic_queries = semantic_research_queries(research_plan) if semantic_first else []
         semantic_plan_active = semantic_first
-        if semantic_first:
+        if semantic_plan_should_degrade(
+            semantic_first=semantic_first,
+            enabled=settings.juris_semantic_degrades_to_deterministic,
+            has_model_queries=bool(semantic_queries),
+            has_deterministic_axes=bool(duties_compensation or career_dispute),
+        ):
+            semantic_plan_active = False
+            logger.warning("JURIS_SEMANTIC_DEGRADED request_id=%s reason=%s", request_id,
+                           "NO_MODEL_PLAN" if not semantic_queries else "DETERMINISTIC_AXES_PRESENT")
+        if semantic_plan_active:
             logger.info("JURIS_SEMANTIC_FIRST request_id=%s mode=%s", request_id,
                         "MODEL_PLAN" if semantic_queries else "ORIGINAL_QUERY_FALLBACK")
             if not semantic_queries:
@@ -3607,7 +3623,8 @@ class LegalOrchestrator:
             # For the founder semantic path, use the handset embedding alone
             # for the initial Neon candidate retrieval. Exact graph/source
             # identity consultations remain available in later passes.
-            vector_only = bool(semantic_plan_active and vector_requested)
+            vector_only = bool(semantic_plan_active and vector_requested
+                               and not settings.juris_hybrid_with_semantic_plan)
             jobs = ([(request.question.strip()[:500], True)] if vector_requested else []) + [
                 (query, False) for query in ([] if vector_only else queries)
             ]
@@ -5046,6 +5063,18 @@ class LegalOrchestrator:
         )
 
         mark_stage("semantic_relevance")
+        if settings.juris_institutional_scope_observation_enabled:
+            # Observation only: do not modify source records, rankings or eligibility.
+            # Only public, authenticated normative references; never text in telemetry.
+            observed = [
+                source for source in sources
+                if _is_public_documentary_source(source) and _citation_is_valid(source)
+                and source.get("source_type") in {"LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_LEGI"}
+                and institutional_scope_candidate(current_question, " ".join(
+                    str(source.get(key) or "") for key in ("title", "excerpt", "text")
+                ))
+            ]
+            _log_documentary_stage(request_id, "institutional_scope_observation", observed)
         # A direct request for the text/content of a numbered CGFP article is an
         # exact-reference lookup. If that article was not independently retrieved,
         # do not let lexical CGFP hits, unrelated decrees or CETAT metadata create
@@ -5190,6 +5219,9 @@ class LegalOrchestrator:
                     "Voici les passages officiels pertinents disponibles, sous réserve d'applicabilité :"
                 ]
                 for card in temporal_cards:
+                    if settings.juris_structured_documentary_fallback_enabled:
+                        lines.append(render_documentary_evidence(card))
+                        continue
                     title = " ".join(str(card.get("title") or "Source juridique").split())[:250]
                     lines.append(f"• {title} : « {card['excerpt']} »"
                                  + (" (passage tronqué ; consulter le texte complet)" if card.get("excerpt_truncated") else ""))
@@ -5934,7 +5966,8 @@ class LegalOrchestrator:
             )
 
         literal_answer = None
-        if not ai_answer and not period_start and not period_end and not semantic_plan_active:
+        if (not ai_answer and not period_start and not period_end
+                and (not semantic_plan_active or settings.juris_structured_documentary_fallback_enabled)):
             literal_answer = _literal_documentary_answer(
                 documentary_pool, contextual_question, request.public_service, requested_date=parsed_date or effective_date,
             )
@@ -6057,7 +6090,11 @@ class LegalOrchestrator:
                     "\nExtraits des versions officielles consultées :" if excerpts else
                     "\nSources retrouvées (pistes documentaires, non validées comme fondement d’une réponse) :"
                 )
+                verified_ids = {card.get("source_id") for card in excerpts}
                 for source in fallback_sources:
+                    if settings.juris_structured_documentary_fallback_enabled:
+                        lines.append(render_documentary_evidence(source, verified_version=source.get("source_id") in verified_ids))
+                        continue
                     title = " ".join(str(source.get("title") or "Source juridique").split())[:250]
                     reference = source.get("article") or source.get("official_number")
                     if reference and str(reference) not in title:
