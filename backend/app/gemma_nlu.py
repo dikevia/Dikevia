@@ -149,6 +149,7 @@ class GemmaQueue:
         self.last_plan_poll = float("-inf")
         self.last_personal_poll = float("-inf")
         self._public_cache = OrderedDict()
+        self.ready = True
 
     async def classify(self, question, timeout):
         if question not in QUESTIONS:
@@ -214,6 +215,8 @@ class GemmaQueue:
         )
         if time.monotonic() - last_poll > 2.5:
             return "WORKER_OFFLINE", None
+        if not self.ready:
+            return "WORKER_NOT_READY", None
         if self.job is not None:
             return "BUSY", None
         self.job = {"id": secrets.token_hex(16), **payload}
@@ -228,15 +231,16 @@ class GemmaQueue:
         finally:
             self.job, self.future, self.leased = None, None, False
 
-    def claim(self, protocol=1, plan=False):
+    def claim(self, protocol=1, plan=False, *, ready=True):
         self.last_poll = time.monotonic()
+        self.ready = ready
         if protocol in (2, 3):
             self.last_v2_poll = self.last_poll
             if plan:
                 self.last_plan_poll = self.last_poll
             if protocol == 3 and plan:
                 self.last_personal_poll = self.last_poll
-        if self.job is None or self.leased or self.future.done():
+        if not ready or self.job is None or self.leased or self.future.done():
             return None
         if "question" in self.job and protocol != 3:
             return None
@@ -276,10 +280,10 @@ def build_gemma_router(token, *, queue=gemma_queue):
             raise HTTPException(401, "Unauthorized")
 
     @router.get("/claim")
-    async def claim(request: Request, response: Response, protocol: int = 1, plan: bool = False):
+    async def claim(request: Request, response: Response, protocol: int = 1, plan: bool = False, ready: bool = True):
         authorize(request)
         response.headers["Cache-Control"] = "no-store"
-        return {"job": queue.claim(protocol, plan=plan)}
+        return {"job": queue.claim(protocol, plan=plan, ready=ready)}
 
     @router.post("/complete")
     async def complete(request: Request):
