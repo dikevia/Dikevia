@@ -284,3 +284,58 @@ def test_manifest_recovers_exact_instrument_with_missing_number(monkeypatch, cid
     unrelated = candidate.replace(cid.encode(), b"LEGITEXT000000000001").replace(
         b"<LIEN_ART ", b'<LIEN_ART cid="' + cid.encode() + b'" ', 1)
     assert not is_prioritized_xml(unrelated)
+
+
+def test_cgfp_preview_is_scoped_to_own_article_and_instrument(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import is_prioritized_xml, make_records
+
+    candidate = (xml().replace(b"<NUM>1</NUM>", b"<NUM>L. 712-1</NUM>")
+                 .replace(b'cid="LEGITEXT000000000001" nature="DECRET" num="88-145"',
+                          b'cid="LEGITEXT000044416551" nature="CODE"')
+                 .replace("<TITRE_TXT>Décret n° 88-145 concernant les agents contractuels territoriaux</TITRE_TXT>".encode(), b"<TITRE_TXT>CGFP</TITRE_TXT>"))
+    assert is_prioritized_xml(candidate, cgfp_preview_prefix=7)
+    assert not is_prioritized_xml(candidate, cgfp_preview_prefix=5)
+    assert not is_prioritized_xml(candidate)
+    assert not is_prioritized_xml(xml(), cgfp_preview_prefix=7)
+    wrong_code = candidate.replace(b'cid="LEGITEXT000044416551"', b'cid="LEGITEXT000000000001"')
+    assert not is_prioritized_xml(wrong_code, cgfp_preview_prefix=7)
+    cross_reference = candidate.replace(b"<NUM>L. 712-1</NUM>", b"<NUM>L. 512-1</NUM>")
+    cross_reference = cross_reference.replace(b"<LIENS>", b"<LIENS><LIEN num=\"L712-1\"/>")
+    assert not is_prioritized_xml(cross_reference, cgfp_preview_prefix=7)
+    rows = make_records({"selected": (MEMBER, ARCHIVE, candidate)}, CHECKED_ON, cgfp_preview_prefix=7)
+    assert len(rows) == 1
+    assert rows[0]["raw_metadata"]["instrument_id"] == "LEGITEXT000044416551"
+
+
+def test_cgfp_preview_checkpoint_cannot_reenter_regular_import(monkeypatch, tmp_path):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from import_dila_legi import checkpoint_policy, load_checkpoint, save_checkpoint
+
+    assert len({checkpoint_policy(), checkpoint_policy(cgfp_preview_prefix=5),
+                checkpoint_policy(cgfp_preview_prefix=7)}) == 3
+    path = tmp_path / "preview.json"
+    save_checkpoint(path, {}, {ARCHIVE: "a" * 64}, cgfp_preview_prefix=7)
+    assert load_checkpoint(path, [ARCHIVE]) == ({}, {}, 0)
+    assert load_checkpoint(path, [ARCHIVE], cgfp_preview_prefix=5) == ({}, {}, 0)
+    assert load_checkpoint(path, [ARCHIVE], cgfp_preview_prefix=7) == ({}, {ARCHIVE: "a" * 64}, 1)
+
+
+@pytest.mark.parametrize("forbidden_flag", ["--apply", "--embed"])
+def test_cgfp_preview_refuses_database_or_embedding_actions_before_network(monkeypatch, tmp_path, forbidden_flag):
+    import sys
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    import import_dila_legi
+
+    def unexpected_network(*args, **kwargs):
+        pytest.fail("The rejected command must not access the network.")
+
+    monkeypatch.setattr(import_dila_legi, "urlopen", unexpected_network)
+    monkeypatch.setattr(sys, "argv", ["import_dila_legi.py", "--out", str(tmp_path / "out.json"),
+                                      "--cgfp-preview-prefix", "7", forbidden_flag])
+    with pytest.raises(SystemExit) as exc:
+        import_dila_legi.main()
+    assert exc.value.code == 2
