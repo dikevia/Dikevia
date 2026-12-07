@@ -5,6 +5,7 @@ negations and legal references remain intact.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 
@@ -100,3 +101,52 @@ def build_legal_evidence_text(
     )
     return primary + marker + supplement
 
+
+
+def locate_literal_evidence(full_text: str, quote: str, *, expected_sha256: str) -> dict:
+    """Locate a continuous quotation in one immutable extracted-text version.
+
+    Offsets are Python Unicode code-point offsets (start inclusive, end exclusive),
+    not PDF byte offsets or page coordinates. No legal inference, no source
+    authorization, and no new normalization policy. A typographic-only match
+    deliberately has no offsets until the original passage is reselected.
+    """
+    if (
+        not isinstance(full_text, str) or not 1 <= len(full_text) <= 1_000_000
+        or not isinstance(quote, str) or not 12 <= len(quote) <= 2_000
+        or len(quote.strip()) < 12
+        or not isinstance(expected_sha256, str)
+        or not re.fullmatch(r"[a-fA-F0-9]{64}", expected_sha256)
+    ):
+        return {"status": "INVALID_INPUT", "spans": []}
+    try:
+        actual = hashlib.sha256(full_text.encode("utf-8")).hexdigest()
+    except UnicodeEncodeError:
+        return {"status": "INVALID_INPUT", "spans": []}
+    if actual != expected_sha256.lower():
+        return {"status": "HASH_MISMATCH", "spans": []}
+    # Search for at most two occurrences, including overlapping ones. Never
+    # choose a convenient occurrence when a quotation is repeated.
+    start = full_text.find(quote)
+    if start >= 0:
+        second = full_text.find(quote, start + 1)
+        if second >= 0:
+            return {"status": "AMBIGUOUS_LITERAL", "spans": []}
+        # A second typographically equivalent occurrence is still ambiguous.
+        normalized_quote = normalize_evidence_text(quote)
+        normalized_full = normalize_evidence_text(full_text)
+        position = normalized_full.find(normalized_quote) if normalized_quote else -1
+        if position < 0:
+            return {"status": "NORMALIZATION_BOUNDARY_UNCERTAIN", "spans": []}
+        if normalized_full.find(normalized_quote, position + 1) >= 0:
+            return {"status": "AMBIGUOUS_NORMALIZED", "spans": []}
+        return {
+            "status": "LITERAL_ANCHOR",
+            "spans": [{"start": start, "end": start + len(quote)}],
+            "text_sha256": actual,
+            "offset_unit": "UNICODE_CODE_POINT",
+        }
+    normalized_quote = normalize_evidence_text(quote)
+    if normalized_quote and normalized_quote in normalize_evidence_text(full_text):
+        return {"status": "NORMALIZED_ONLY_RESELECT", "spans": []}
+    return {"status": "NOT_FOUND", "spans": []}
