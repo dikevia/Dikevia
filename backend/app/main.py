@@ -431,6 +431,9 @@ if settings.juris_solon_rag_benchmark_enabled:
 if settings.juris_gemma_nlu_benchmark_enabled:
     from .gemma_nlu import build_gemma_router
     app.include_router(build_gemma_router(settings.juris_solon_probe_token))
+if settings.juris_personal_phone_models_enabled and settings.juris_solon_probe_token:
+    from .qwen_planner import build_router as build_qwen_planner_router
+    app.include_router(build_qwen_planner_router(settings.juris_solon_probe_token))
 if settings.juris_qwen_observation_enabled:
     from .qwen_observation import build_router as build_qwen_observation_router
     app.include_router(build_qwen_observation_router(settings.juris_qwen_observation_token))
