@@ -97,22 +97,26 @@ def run(seconds):
     print("ROUTER_MODELS", router_models(key), flush=True)
     deadline = time.monotonic() + seconds
     connected = set()
+    previous_ready = None
     handlers = (("QWEN", qwen.remote, handle_qwen),
                 ("GEMMA", gemma.remote_call, handle_gemma))
     while time.monotonic() + 25 < deadline:
-        # Keep a conservative preflight before accepting work. Do not start
-        # additional runtimes or disable Android's memory protection.
-        if available_mib() < 2250:
-            time.sleep(2)
-            continue
+        # Report availability even when memory is insufficient, without leasing work.
         for name, claim, handle in handlers:
-            if available_mib() < 2250:
-                break
+            memory = available_mib()
+            ready = memory >= 2250
+            if ready != previous_ready:
+                print("ROUTER_MEMORY", "READY" if ready else "PAUSED_LOW_RAM", memory, "Mio", flush=True)
+                previous_ready = ready
             try:
-                job = claim(remote_key, "claim")["job"]
+                job = claim(remote_key, "claim", ready=ready)["job"]
                 if name not in connected:
                     print(name + "_ROUTER_WORKER_CONNECTED", flush=True)
                     connected.add(name)
+                if job is not None and not ready:
+                    # A legacy server may ignore the readiness parameter. Fail closed.
+                    print(name + "_ROUTER_LEASE_WHILE_PAUSED", flush=True)
+                    continue
                 if job is not None:
                     start = time.monotonic()
                     result = handle(job, key, remote_key)
