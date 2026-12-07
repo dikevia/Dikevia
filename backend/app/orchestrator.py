@@ -5995,16 +5995,18 @@ class LegalOrchestrator:
             literal_answer = _literal_documentary_answer(
                 documentary_pool, contextual_question, request.public_service, requested_date=parsed_date or effective_date,
             )
-        mechanism_guidance = ""
-        if (settings.juris_mechanism_cards_enabled and not ai_answer and not is_followup
-                and not current_period_provided and not inherited_period_used
-                and parsed_date is None and not period_start and not period_end
-                and not additional_local_sources and not getattr(request, "local_document_ids", None)
-                and current_question == contextual_question
-                and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()):
-            mechanism_guidance = _mechanism_guidance(request, documentary_pool, effective_date=effective_date)
+        mechanism_guidance_allowed = (
+            settings.juris_mechanism_cards_enabled and not ai_answer and not is_followup
+            and not current_period_provided and not inherited_period_used
+            and parsed_date is None and not period_start and not period_end
+            and not additional_local_sources and not getattr(request, "local_document_ids", None)
+            and current_question == contextual_question
+            and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()
+        )
         if literal_answer:
             answer, literal_sources = literal_answer
+            mechanism_guidance = (_mechanism_guidance(request, literal_sources, effective_date=effective_date)
+                                  if mechanism_guidance_allowed else "")
             logger.warning("JURIS_LITERAL_DOCUMENTARY_ANSWER request_id=%s original_reason=%s articles=%d",
                            request_id, diagnostic_reason, len(literal_sources))
             _log_documentary_stage(request_id, "documentary_cited", literal_sources)
@@ -6145,6 +6147,8 @@ class LegalOrchestrator:
                 "qui vous intéresse ; les sources doivent ensuite être vérifiées au regard de leur version, "
                 "de leur champ d'application et, si nécessaire, des règles locales."
             )
+            mechanism_guidance = (_mechanism_guidance(request, excerpts, effective_date=effective_date)
+                                  if mechanism_guidance_allowed else "")
             answer = "\n".join(lines) + mechanism_guidance
             clarification_question = clarification_for_hierarchical_report(contextual_question)
             if clarification_question:
