@@ -929,3 +929,57 @@ def test_documentary_fallback_covers_multiple_axes_without_relaxing_admission(mo
     assert len(cards) == 3
     assert {axis for card in cards for axis in card["research_axis_matches"]} == set(axes)
     assert all(card["claim_eligible"] is False for card in cards)
+
+
+def test_documentary_recovery_preserves_literal_continuous_text_with_gap():
+    first = "Le texte prévoit une première condition applicable."
+    gap = " Toutefois, une exception doit être examinée. "
+    last = "La seconde condition est également prévue par le texte."
+    source = {
+        "source_id": "LEGITEXT000005632103_V20261207",
+        "source_type": "LEGIFRANCE_LODA",
+        "citation_integrity": {"valid": True,
+                               "verification_scope": "PISTE_LODA_DATE_CONSULT_ID_AND_FULL_TEXT"},
+        "analysis_eligible": True, "claim_eligible": True, "research_axis_relevant": True,
+        "requested_effective_date": "2026-12-07", "version_status": "IN_FORCE",
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "full_text": first + gap + last, "excerpt": first + " … " + last,
+    }
+    cards = orchestrator._verified_documentary_excerpts([source], "Conditions", [])
+    assert len(cards) == 1
+    assert cards[0]["excerpt"] == source["full_text"]
+    assert cards[0]["excerpt_truncated"] is True
+    assert cards[0]["claim_eligible"] is False
+    assert not orchestrator._verified_documentary_candidates([
+        {**source, "excerpt": first + " … Une disposition inventée."}
+    ])
+    assert not orchestrator._verified_documentary_candidates([
+        {**source, "version_status": "UNKNOWN"}
+    ])
+
+
+def test_documentary_context_lead_does_not_promote_unknown_legal_effect():
+    passage = "Le texte officiel contient une disposition relative à la procédure."
+    source = {
+        "source_id": "LEGITEXT000000000001_V20261207",
+        "source_type": "LEGIFRANCE_LODA", "content_kind": "FULL_TEXT",
+        "citation_integrity": {"valid": True},
+        "research_axis_relevant": True, "analysis_eligible": True,
+        "claim_eligible": False, "version_status": "UNKNOWN",
+        "full_text": passage, "excerpt": passage,
+    }
+    cards = orchestrator._documentary_context_leads([source])
+    assert len(cards) == 1
+    assert cards[0]["excerpt"] == passage
+    assert cards[0]["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
+    assert cards[0]["claim_eligible"] is False
+    assert cards[0]["analysis_eligible"] is False
+    assert "full_text" not in cards[0]
+    assert not orchestrator._verified_documentary_candidates([source])
+    for changes in (
+        {"private_test_only": True}, {"research_axis_relevant": False},
+        {"analysis_eligible": False}, {"citation_integrity": {"valid": False}},
+        {"version_status": "REPEALED"}, {"semantic_relevance": "UNRELATED"},
+        {"excerpt": "Passage inventé qui ne figure dans aucun document."},
+    ):
+        assert not orchestrator._documentary_context_leads([{**source, **changes}])
