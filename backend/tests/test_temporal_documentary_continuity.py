@@ -6,6 +6,7 @@ from app.legal_corpus import (
     is_verified_stored_normative_version,
 )
 from app.orchestrator import _temporal_documentary_cards
+from app.article_lookup import exact_temporal_cgfp_candidates, missing_direct_article_reference
 
 PASSAGE = "Texte synthétique de test contenant une disposition à consulter sans en déduire une application individuelle."
 
@@ -91,3 +92,55 @@ def test_temporal_cards_respect_budget_and_already_covered_references():
     assert _temporal_documentary_cards([record], [], limit=0) == []
     assert _temporal_documentary_cards([record], [], covered_ids={record["source_id"]}) == []
     assert len(_temporal_documentary_cards([record, record], [])) == 1
+
+
+DIRECT_QUESTION = "Que prévoit l'article L. 123-4 du CGFP ?"
+
+
+def exact_cgfp(**overrides):
+    record = source(document_kind="CODE", article="L123-4",
+                    title="Code général de la fonction publique — article L123-4")
+    record.update(overrides)
+    return record
+
+
+def test_exact_temporal_lookup_remains_unverified_but_can_show_literal_passage():
+    record = exact_cgfp()
+    missing = missing_direct_article_reference(DIRECT_QUESTION, [record])
+    assert missing == "L123-4"
+    cards = _temporal_documentary_cards(
+        exact_temporal_cgfp_candidates(DIRECT_QUESTION, [record], missing), [],
+    )
+    assert len(cards) == 1
+    assert cards[0]["excerpt"] == PASSAGE
+    assert cards[0]["claim_eligible"] is False
+    assert cards[0]["analysis_eligible"] is False
+    assert cards[0]["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
+
+
+@pytest.mark.parametrize("changes", [
+    {"article": "L123-40"},
+    {"article": "L123-4 et L124-1"},
+    {"title": "Code du travail — article L123-4"},
+    {"document_kind": "DECREE"},
+    {"source_type": "CGFP_SNAPSHOT"},
+    {"version_status": "REPEALED"},
+    {"temporal_status": "NOT_YET_EFFECTIVE"},
+    {"private_test_only": True},
+    {"citation_integrity": {"valid": False}},
+    {"excerpt": "Passage inventé absent du texte authentifié."},
+    {"research_axis_relevant": False},
+])
+def test_exact_temporal_lookup_preserves_identity_and_documentary_guards(changes):
+    candidates = exact_temporal_cgfp_candidates(DIRECT_QUESTION, [exact_cgfp(**changes)], "L123-4")
+    assert _temporal_documentary_cards(candidates, []) == []
+
+
+@pytest.mark.parametrize("question", [
+    "Que prévoit l'article L123-4 du code du travail ?",
+    "Que prévoit l'article L123-4 du CGFP et l'article L124-1 ?",
+    "Mon employeur enfreint l'article L123-4 du CGFP : quel recours ?",
+    "Que prévoit l'article L123-4 ?",
+])
+def test_no_temporal_exact_lookup_when_code_or_intent_is_ambiguous(question):
+    assert exact_temporal_cgfp_candidates(question, [exact_cgfp()], "L123-4") == []
