@@ -39,7 +39,10 @@ def render_documentary_evidence(source: dict, *, verified_version: bool = False)
     integrity = source.get("citation_integrity") or {}
     established = bool(verified_version and isinstance(excerpt, str) and excerpt.strip()
                        and isinstance(integrity, dict) and integrity.get("valid") is True
-                       and source.get("temporal_status") != "TEMPORAL_SCOPE_INCOMPLETE")
+                       and bool(requested or valid_from)
+                       and source.get("version_status") not in {"REPEALED", "NOT_IN_FORCE", "ABROGATED"}
+                       and source.get("temporal_status") in {"IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE",
+                                                            "VERSION_RETRIEVED_AT_REQUESTED_DATE"})
     label = "ÉTABLI — passage et version contrôlés" if established else "À VÉRIFIER — portée ou version non établie"
     lines = [f"• [{label}] {title}"]
     lines.append("  " + (" ; ".join(dates) if dates else "Date de version non confirmée."))
