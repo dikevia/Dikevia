@@ -87,7 +87,8 @@ def main():
     args = parser.parse_args()
     token_path = ROOT / '.render-probe-token' if not LOCAL_BACKEND else ROOT.home() / '.dikevia/local-model-token'
     remote = token_path.read_text().strip()
-    local = (ROOT / '.solon-token').read_text().strip()
+    local_path = ROOT.home() / 'juris-engine/.solon-token' if LOCAL_BACKEND else ROOT / '.solon-token'
+    local = local_path.read_text().strip()
     print('PUBLIC_BENCHMARK_WORKER_STARTED', flush=True)
     try:
         count = work(remote, local, args.seconds)
