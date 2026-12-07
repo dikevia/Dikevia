@@ -6,7 +6,6 @@ Does not deploy Render, modify Neon schema, import documents, or reveal secrets.
 --serve uses a private, already configured environment and one loopback worker.
 """
 import argparse
-import importlib.util
 import json
 import os
 from pathlib import Path
