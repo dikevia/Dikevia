@@ -2692,6 +2692,8 @@ class LegalOrchestrator:
                 solon_metrics["gemma_hint_added"] = False
 
         def retrieval_mode():
+            if "SEMANTIC_VECTOR" in completed_index_modes:
+                return "SEMANTIC_VECTOR"
             if "HYBRID" in completed_index_modes:
                 return "HYBRID"
             if "LEXICAL" in completed_index_modes:
@@ -3196,7 +3198,7 @@ class LegalOrchestrator:
         ):
             research_plan = None
             needs_clarification = False
-        if needs_clarification and (career_dispute or duties_compensation):
+        if needs_clarification and (career_dispute or duties_compensation or semantic_first):
             # A missing document prevents an individual conclusion, not research
             # into the conditional statutory framework.
             research_plan = None
@@ -3214,10 +3216,12 @@ class LegalOrchestrator:
                 ai_usage_events=ai_usage_events,
             )
         semantic_queries = semantic_research_queries(research_plan) if semantic_first else []
-        semantic_plan_active = bool(semantic_queries)
+        semantic_plan_active = semantic_first
         if semantic_first:
             logger.info("JURIS_SEMANTIC_FIRST request_id=%s mode=%s", request_id,
-                        "MODEL_PLAN" if semantic_plan_active else "DEGRADED_LEGACY_FALLBACK")
+                        "MODEL_PLAN" if semantic_queries else "ORIGINAL_QUERY_FALLBACK")
+            if not semantic_queries:
+                semantic_queries = unique_research_queries([current_question])
         # Required deterministic axes exist whether AI planning succeeds or
         # falls back. The semantic relevance pass later needs the same baseline
         # in both paths.
@@ -3226,18 +3230,7 @@ class LegalOrchestrator:
             research_queries = merge_ai_and_fallback_research_queries(
                 research_plan.queries, fallback_queries, fallback_axes, max_queries=5,
             )
-            if semantic_plan_active:
-                # Model-discovered mechanisms guide retrieval without forcing every
-                # search lead to become a mandatory legal claim.
-                research_queries = list(semantic_queries)
-                research_axes = []
-                fallback_axes = []
-                coverage_aspects = ()
-                gemma_hint = None
-                legal_context["axes_semantiques_indicatifs"] = list(semantic_queries)
-                legal_context["strategie_recherche"] = "SEMANTIQUE_PRIORITAIRE_FONDATEUR"
-            else:
-                legal_context["strategie_recherche"] = "PLANIFIEE_PAR_IA_AVANT_CONSULTATION"
+            legal_context["strategie_recherche"] = "PLANIFIEE_PAR_IA_AVANT_CONSULTATION"
             legal_context["axes_recherche_documentaire"] = research_axes
             legal_context["clarification_recherche"] = research_plan.clarification_needed
             legal_context["faits_extraits_de_la_question"] = [
@@ -3256,6 +3249,17 @@ class LegalOrchestrator:
                 else "SECOURS_DETERMINISTE_MODELE_INDISPONIBLE"
             )
             legal_context["axes_recherche_documentaire"] = research_axes
+        if semantic_plan_active:
+            # Search leads are not mandatory legal claims. In degraded mode use
+            # the original question, not a preselected list of legal mechanisms.
+            research_queries = list(semantic_queries)
+            research_axes = []
+            fallback_axes = []
+            coverage_aspects = ()
+            gemma_hint = None
+            legal_context["axes_recherche_documentaire"] = []
+            legal_context["axes_semantiques_indicatifs"] = list(semantic_queries)
+            legal_context["strategie_recherche"] = "SEMANTIQUE_PRIORITAIRE_FONDATEUR"
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
         if not semantic_plan_active and duties_compensation:
@@ -3396,8 +3400,12 @@ class LegalOrchestrator:
                 return await asyncio.wait_for(search_legal_corpus(*args, **kwargs), timeout=remaining)
             # Keep stable axis order and save each finished batch immediately,
             # even if a sibling lookup expires. A raw connection stays sequential.
+            # For the founder semantic path, use the handset embedding alone
+            # for the initial Neon candidate retrieval. Exact graph/source
+            # identity consultations remain available in later passes.
+            vector_only = bool(semantic_plan_active and vector_requested)
             jobs = ([(request.question.strip()[:500], True)] if vector_requested else []) + [
-                (query, False) for query in queries
+                (query, False) for query in ([] if vector_only else queries)
             ]
             offset = len(results_by_query)
             results_by_query.extend([] for _ in jobs)
@@ -3423,8 +3431,9 @@ class LegalOrchestrator:
                                 conn, query, effective_date,
                                 limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
                                 query_embedding=request.query_embedding,
+                                **({"semantic_only": True} if vector_only else {}),
                                 stage_cap=(JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS * (0.6 if concurrency == 2 else 0.4)
-                                           if queries else None),
+                                           if queries and not vector_only else None),
                             )
                         else:
                             exact_cgfp_title = bool(re.fullmatch(
@@ -3473,7 +3482,7 @@ class LegalOrchestrator:
                                        request_id, query, "HIT" if result else "NOT_FOUND")
                     completed[index] = True
                     if completed_index_modes is not None:
-                        completed_index_modes.add("HYBRID" if use_vector else "LEXICAL")
+                        completed_index_modes.add("SEMANTIC_VECTOR" if use_vector and vector_only else "HYBRID" if use_vector else "LEXICAL")
 
             if concurrency == 1:
                 for index, (query, use_vector) in enumerate(jobs):
@@ -3821,9 +3830,10 @@ class LegalOrchestrator:
         # Search Neon before deciding whether a live consultation is needed.
         # A local timeout preserves completed batches and leaves PISTE eligible.
         initial_document_queries = list(research_queries)
-        initial_document_queries = _indexed_research_queries(
-            contextual_question, request.public_service, initial_document_queries,
-        )
+        if not semantic_plan_active:
+            initial_document_queries = _indexed_research_queries(
+                contextual_question, request.public_service, initial_document_queries,
+            )
         stored_by_query: list[list[dict]] = []
 
         async def bounded_initial_index_search():
