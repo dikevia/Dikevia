@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 EXPECTED_IDS = [f"FPT-{i:03d}" for i in range(1, 101)]
+HOLDOUT_IDS = [f"HOLDOUT-{i:03d}" for i in range(1, 101)]
+EXPLOITABLE_CHECKS = ("mechanism", "applicable_source", "no_material_error", "calibration", "practical_step")
 REQUIRED_QUESTION_FIELDS = {
     "id", "category_id", "category", "action_type", "estimated_credits", "question", "expected_criteria"
 }
@@ -136,7 +138,13 @@ def validate_dataset(path: str) -> list[dict]:
         pilot_ids = data.get("case_ids")
         if "case_ids" in data and not isinstance(pilot_ids, list):
             raise ValueError("Manifeste invalide : case_ids doit être une liste.")
-        if isinstance(pilot_ids, list):
+        holdout = data.get("evaluation_profile") == "JURIS_HOLDOUT_V1"
+        if holdout:
+            if data.get("case_count") != 100 or pilot_ids != HOLDOUT_IDS:
+                raise ValueError("Le holdout exige les 100 identifiants HOLDOUT fixés.")
+            if [q.get("id") for q in raw_questions] != HOLDOUT_IDS:
+                raise ValueError("Le holdout doit conserver l’ordre des 100 cas.")
+        elif isinstance(pilot_ids, list):
             if (
                 len(pilot_ids) != 15
                 or any(not isinstance(item, str) or item not in EXPECTED_IDS for item in pilot_ids)
@@ -266,7 +274,75 @@ def prepare_review(dataset_path: str, responses_path: str, output_path: str) -> 
             "sources_officielles_de_controle": [],
             "date_controle": None,
         })
+    if dataset.get("evaluation_profile") == "JURIS_HOLDOUT_V1":
+        for item in review:
+            item.update(reviewer=None, exploitable_checks={key: None for key in EXPLOITABLE_CHECKS},
+                        assertions_present=None, abstention=None)
     Path(output_path).write_text(json.dumps(review, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def holdout_oracle_complete(dataset: dict) -> bool:
+    """A manifest flag alone cannot certify an independent legal oracle."""
+    if dataset.get("release_gate", {}).get("gold_answers") != "HUMAN_VALIDATED":
+        return False
+    cases = dataset.get("cases") or []
+    if len(cases) != len(HOLDOUT_IDS):
+        return False
+    for case in cases:
+        if case.get("gold_answer_status") != "HUMAN_VALIDATED":
+            return False
+        reviewer = case.get("oracle_reviewed_by")
+        mechanisms = case.get("expected_mechanisms")
+        refs = case.get("candidate_sources")
+        if not isinstance(reviewer, str) or not reviewer.strip():
+            return False
+        if not isinstance(mechanisms, list) or not mechanisms or not all(isinstance(m, str) and m.strip() for m in mechanisms):
+            return False
+        if not isinstance(refs, list) or not refs:
+            return False
+        for ref in refs:
+            if not isinstance(ref, dict) or not all(
+                isinstance(ref.get(key), str) and ref[key].strip()
+                for key in ("source_type", "source_id", "source_version_id", "applicable_as_of")
+            ):
+                return False
+            from datetime import date
+            try:
+                date.fromisoformat(ref["applicable_as_of"])
+            except ValueError:
+                return False
+    return True
+
+
+def holdout_quality_summary(dataset: dict, reviews: dict[str, dict], *, reviewed: int) -> dict:
+    oracle_ready = holdout_oracle_complete(dataset)
+    eligible = []
+    for case_id in HOLDOUT_IDS:
+        review = reviews.get(case_id) or {}
+        checks = review.get("exploitable_checks")
+        if (not isinstance(checks, dict) or any(type(checks.get(key)) is not bool for key in EXPLOITABLE_CHECKS)
+                or not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip()
+                or type(review.get("assertions_present")) is not bool
+                or review.get("abstention") not in {"NONE", "JUSTIFIED", "UNJUSTIFIED"}):
+            continue
+        eligible.append(review)
+    complete = oracle_ready and reviewed == len(HOLDOUT_IDS) and len(eligible) == len(HOLDOUT_IDS)
+    result = {"oracle_ready": oracle_ready, "reviewed_exploitability": len(eligible),
+              "exploitable_rate": None, "reliability_given_assertions": None,
+              "assertion_coverage": None, "abstentions": None}
+    if not complete:
+        return result
+    assertive = [r for r in eligible if r["assertions_present"]]
+    result.update(
+        exploitable_rate=sum(all(r["exploitable_checks"][key] for key in EXPLOITABLE_CHECKS) for r in eligible) / len(eligible),
+        reliability_given_assertions=(
+            sum(all(r["exploitable_checks"][key] for key in ("mechanism", "applicable_source", "no_material_error"))
+                for r in assertive) / len(assertive) if assertive else None
+        ),
+        assertion_coverage=len(assertive) / len(eligible),
+        abstentions={label: sum(r["abstention"] == label for r in eligible) for label in ("NONE", "JUSTIFIED", "UNJUSTIFIED")},
+    )
+    return result
 
 
 def score(dataset_path: str, responses_path: str, reviews_path: str, output_path: str) -> dict:
@@ -351,6 +427,8 @@ def score(dataset_path: str, responses_path: str, reviews_path: str, output_path
         gold_answers_validated = all(
             q.get("gold_answer_status") == "HUMAN_VALIDATED" for q in questions
         )
+    if dataset.get("evaluation_profile") == "JURIS_HOLDOUT_V1":
+        gold_answers_validated = holdout_oracle_complete(dataset)
     result = {
         "benchmark": "Dikévia — benchmark FPT",
         "status": "COMPLET" if reviewed == len(expected_ids) and gold_answers_validated else "INCOMPLET",
@@ -411,6 +489,11 @@ def score(dataset_path: str, responses_path: str, reviews_path: str, output_path
             ),
             "checks": checks,
         }
+    if dataset.get("evaluation_profile") == "JURIS_HOLDOUT_V1":
+        result["holdout_quality"] = holdout_quality_summary(dataset, review_by_id, reviewed=reviewed)
+        if result["holdout_quality"]["exploitable_rate"] is None:
+            result["status"] = "INCOMPLET"
+            result["release_gate"]["status"] = "INCOMPLETE"
     Path(output_path).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return result
 
