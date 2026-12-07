@@ -292,7 +292,7 @@ def question_for_job(job):
 
 
 def run_worker(seconds):
-    token_path = Path.home() / ".dikevia/local-model-token" if LOCAL_BACKEND else Path(__file__).resolve().parent / ".render-probe-token"
+    token_path = Path.home() / ".dikevia/local-model-token" if LOCAL_BACKEND else Path(os.environ.get("DIKEVIA_PHONE_WORKER_HOME", str(Path(__file__).resolve().parent))) / ".render-probe-token"
     token = token_path.read_text().strip()
     if not re.fullmatch(r"[a-f0-9]{64}", token):
         raise ValueError("Invalid token format")
