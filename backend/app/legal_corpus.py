@@ -722,7 +722,7 @@ def select_multi_source_chunks(results_by_query: list[list[dict]], limit: int = 
 async def search_legal_corpus(
     conn, query: str, requested_date: date, limit: int = 12,
     query_embedding: list[float] | None = None,
-    *, normative_date: date | None = None,
+    *, normative_date: date | None = None, semantic_only: bool = False,
 ) -> list[dict]:
     if not isinstance(query, str) or len(query.strip()) < 2 or len(query) > 500:
         raise ValueError("La recherche documentaire doit contenir entre 2 et 500 caractères.")
@@ -738,6 +738,8 @@ async def search_legal_corpus(
             raise ValueError("Le vecteur de requête ne peut pas être nul.")
         vector_literal = "[" + ",".join(f"{float(value) / norm:.8f}" for value in query_embedding) + "]"
 
+    if semantic_only and vector_literal is None:
+        raise ValueError("La recherche vectorielle seule exige un vecteur de requête.")
     exact_article = vector_literal is None and re.fullmatch(r"LEGIARTI\d{12}", query.strip(), re.I)
     if exact_article:
         # Official identifiers already determine the document. Use the existing
@@ -840,6 +842,7 @@ async def search_legal_corpus(
         LEFT JOIN exact_documents exact ON exact.id=d.id
         CROSS JOIN search_terms st
         WHERE c.content_kind='FULL_TEXT'
+          AND NOT $10::boolean
           AND (NOT $9::boolean OR exact.id IS NOT NULL)
           AND (exact.id IS NOT NULL OR st.topic_anchor_query IS NULL
                OR c.search_vector @@ st.topic_anchor_query)
@@ -967,8 +970,13 @@ async def search_legal_corpus(
       FROM document_metadata metadata JOIN selected_chunks USING(version_id)
       ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
     """, normalize_administrative_acronyms(query.strip()), expansion_expression, limit, vector_literal,
-        requested_date, spelling_term, title_expression, normative_date, exact_cgfp_title_only)
-    return _decode_legal_search_rows(rows, requested_date, normative_date, vector_literal=vector_literal)
+        requested_date, spelling_term, title_expression, normative_date, exact_cgfp_title_only, semantic_only)
+    result = _decode_legal_search_rows(rows, requested_date, normative_date, vector_literal=vector_literal)
+    if semantic_only:
+        for item in result:
+            item["retrieval_mode"] = "SEMANTIC_VECTOR"
+            item["retrieval_scope"] = "VECTOR_SELECTED_PASSAGES"
+    return result
 
 
 def _decode_legal_search_rows(
