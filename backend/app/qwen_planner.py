@@ -27,11 +27,17 @@ def parse_queries(value):
 class PlannerQueue:
     def __init__(self):
         self.last_poll = float("-inf")
+        self.ready = True
         self.job = self.future = None
         self.leased = False
 
+    def availability(self):
+        if time.monotonic() - self.last_poll > 2.5:
+            return "WORKER_OFFLINE"
+        return "READY" if self.ready else "WORKER_NOT_READY"
+
     def online(self):
-        return time.monotonic() - self.last_poll <= 2.5
+        return self.availability() == "READY"
 
     async def plan(self, question, timeout):
         if (not self.online() or self.job is not None or not 1 <= timeout <= MAX_SECONDS
@@ -49,8 +55,11 @@ class PlannerQueue:
             self.job = self.future = None
             self.leased = False
 
-    def claim(self):
+    def claim(self, *, ready=True):
         self.last_poll = time.monotonic()
+        self.ready = ready
+        if not ready:
+            return None
         if self.job is None or self.leased or self.future.done():
             return None
         self.leased = True
@@ -80,10 +89,10 @@ def build_router(token, *, worker=queue):
             raise HTTPException(401, "Unauthorized")
 
     @router.get("/claim")
-    async def claim(request: Request, response: Response):
+    async def claim(request: Request, response: Response, ready: bool = True):
         auth(request)
         response.headers["Cache-Control"] = "no-store"
-        return {"job": worker.claim()}
+        return {"job": worker.claim(ready=ready)}
 
     @router.post("/complete")
     async def complete(request: Request):
