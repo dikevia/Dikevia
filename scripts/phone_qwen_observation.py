@@ -16,7 +16,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 from phone_qwen_collaboration import MODEL, server, chat
 
-REMOTE = "https://dikevia-vector-beta-staging.onrender.com/api/v1/internal/qwen-observation"
+REMOTE = "http://127.0.0.1:18000/api/v1/internal/qwen-observation"
 TOKEN_FILE = Path.home() / ".qwen-observation-token"
 PORT = 8767
 
