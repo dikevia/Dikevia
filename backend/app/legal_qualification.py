@@ -179,12 +179,44 @@ def _requested_answer_facets(question: str) -> list[str]:
             ("DROIT_OU_OBLIGATION", r"\b(?:ai je le droit|est ce (?:legal|licite|autorise|permis)|dois je|peut (?:il|elle|on)|peuvent (?:ils|elles)|puis je|oblig(?:e|ee|ation)|(?:a|ont|avez|as|avons) (?:t |il |elle |ils |elles |vous |tu |nous ){0,2}le droit|(?:est|sont) (?:il |elle |ils |elles )?(?:en droit|autorise(?:e|es|s)?|legal(?:e|es|s)?)|(?:quelles?|quels?) conditions (?:faut il|dois je|pour|d attribution|d obtention|d eligibilite))\b"),
             ("MONTANT_OU_CALCUL", r"\b(?:combien (?:d euros|de points)|montant|calcul\w*|decompt\w*)\b"),
             ("DELAI", r"\b(?:delais?|jusqu a quand|combien de temps|prescri\w*|sous combien de jours)\b"),
-            ("PREUVE", r"\b(?:preuves?|prouv\w*|justificatifs?|comment justifier|quoi garder|que dois je conserver)\b"),
-            ("DEMARCHE", r"\b(?:comment (?:l |la |le |les |en )?(?:obtenir|demander|faire|declarer|signal\w*|proceder|beneficier)|demarches?|a qui (?:ecrire|m adresser)|(?:quelles?|quels?) (?:formalites|etapes) (?:faut il|dois je|pour|a suivre))\b"),
+            ("PREUVE", r"\b(?:preuves?|prouv\w*|justificatifs?|comment justifier|quoi garder|que dois je conserver|quelles pieces (?:faut il |(?:dois je|doit on|devrais je|devrions nous|devons nous) )?(?:reunir|joindre|fournir|rassembler|conserver))\b"),
+            ("DEMARCHE", r"\b(?:comment (?:l |la |le |les |en )?(?:obtenir|demander|faire|declarer|signal\w*|proceder|beneficier)|demarches?|a qui (?:ecrire|m adresser|s adresser|adresser|transmettre|envoyer|remettre)|(?:quelles?|quels?) (?:formalites|etapes) (?:faut il|dois je|pour|a suivre))\b"),
             ("RECOURS", r"\b(?:recours|contest\w*|saisir|faire appel|comment (?:me|se|nous) defendre|(?:que|qu est ce que) (?:puis je|peux je|je peux|faire) (?:faire )?(?:contre|face a)|comment (?:faire annuler|faire revoir|reagir a))\b"),
         )
         if re.search(pattern, text)
     ]
+
+
+def _current_turn_request_text(question: str) -> str:
+    """Keep the live request separate from labeled background and quoted material."""
+    request_lines = []
+    in_background = False
+    fence = None
+    for line in question[:5000].splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith((">", "|")):
+            continue
+        if stripped.startswith(("```", "~~~")):
+            marker = stripped[0]
+            if fence is None:
+                fence = marker
+            elif fence == marker:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        heading, separator, content = stripped.partition(":")
+        if separator:
+            label = _fold(heading)
+            if label in {"question", "questions", "ma question", "mes questions", "demande", "ma demande"}:
+                in_background = False
+                stripped = content
+            elif label in {"contexte", "contexte anterieur de la situation", "historique", "extrait", "citation"}:
+                in_background = True
+                continue
+        if not in_background:
+            request_lines.append(stripped)
+    return "\n".join(request_lines)
 
 
 _SUBJECTLESS_WORDS = {
@@ -544,6 +576,7 @@ def _matched_question_topics(question: str) -> set[str]:
 
 def qualify_legal_question(
     question: str, employer: str | None = None, public_service: str = "FPT",
+    *, current_turn: str | None = None,
 ) -> dict:
     """Return conservative pre-research routing hints; never a legal conclusion."""
     folded = _fold(question)
@@ -565,6 +598,9 @@ def qualify_legal_question(
     # line so prior conversation context cannot overwrite a new status.
     current_lines = str(question or "").splitlines()
     current_line = current_lines[0] if current_lines else ""
+    # Only callers with the actual current turn may inspect more than the first
+    # line. A contextualized question can include unlabeled historical turns.
+    facet_text = _current_turn_request_text(current_turn) if current_turn is not None else current_line
     # Only the contextualizer may add this dedicated line, based on an
     # explicit first-person declaration in a previous user turn.
     if not _hypothetical_turn(current_line) and not _declared_status(current_line):
@@ -728,7 +764,7 @@ def qualify_legal_question(
         **({"hypothetical_agent_status": status} if hypothetical and status != "NOT_SPECIFIED" else {}),
         "agent_working_time_status": "NOT_SPECIFIED" if hypothetical else agent_working_time_status,
         "temps_partiel_declare": not hypothetical and working_time == "temps partiel",
-        "aspects_demandes": _requested_answer_facets(current_lines[0] if current_lines else ""),
+        "aspects_demandes": _requested_answer_facets(facet_text),
         "entites_agent_declarees": _declared_agent_entities(current_lines[0] if current_lines else ""),
         "public_service": public_service,
         "employer_document_scope": (
