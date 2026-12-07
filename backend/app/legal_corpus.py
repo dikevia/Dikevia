@@ -34,8 +34,8 @@ def dila_legi_provenance_verified(payload: dict, version_id: str | None) -> bool
     )
 
 
-def is_verified_stored_normative_version(source: dict) -> bool:
-    """Recognize a dated, hash-verified copy from a registered official corpus."""
+def is_verified_stored_normative_text(source: dict) -> bool:
+    """Authenticate an official stored text independently of temporal applicability."""
     identifier_prefix = {"LEGIFRANCE_LEGI": "LEGIARTI", "LEGIFRANCE_LODA": "LEGITEXT"}.get(
         source.get("source_type"),
     )
@@ -54,11 +54,18 @@ def is_verified_stored_normative_version(source: dict) -> bool:
         and source.get("document_kind") in {"CODE", "LAW", "ORDONNANCE", "DECREE", "ORDER"}
         and source.get("official_source") is True
         and source.get("content_kind") == "FULL_TEXT"
-        and source.get("version_status") == "IN_FORCE"
-        and source.get("temporal_status") in {"IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE"}
         and integrity.get("verification_scope") == "SOURCE_ID_AND_STORED_VERSION"
         and integrity.get("valid") is True
         and integrity.get("text_hash_verified") is True
+    )
+
+
+def is_verified_stored_normative_version(source: dict) -> bool:
+    """Authenticate the stored text and independently establish its dated applicability."""
+    return bool(
+        is_verified_stored_normative_text(source)
+        and source.get("version_status") == "IN_FORCE"
+        and source.get("temporal_status") in {"IN_FORCE_ON_REQUESTED_DATE", "IN_FORCE_ON_FACTS_DATE"}
     )
 
 
