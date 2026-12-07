@@ -70,9 +70,10 @@ def call(port, endpoint, token=None, body=None, timeout=3):
 
 
 @contextmanager
-def server(command, port, token, minimum, name):
+def server(command, port, token, minimum, name, *, private=False):
     guard(minimum)
-    with (Path.home() / ("qwen_collab_" + name + ".log")).open("w") as log:
+    log_path = Path(os.devnull) if private else Path.home() / ("qwen_collab_" + name + ".log")
+    with log_path.open("w") as log:
         proc = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL)
         try:
