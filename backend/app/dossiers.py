@@ -62,7 +62,7 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
         elif message.get("role") == "assistant":
             assistant_index += 1
             status = meta.get("verification_status")
-            if status not in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"}:
+            if not isinstance(status, str) or status not in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"}:
                 status = "NON_VERIFIE"
             ledger.append(
                 f"Analyse {assistant_index} / dernier échange utilisateur {user_index or 'non identifié'} "
