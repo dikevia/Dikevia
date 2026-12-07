@@ -3326,12 +3326,15 @@ class LegalOrchestrator:
             # query is dominated by unrelated administrative documents.
             cgfp_discovery_queries = refinement_queries
             if cgfp_discovery_queries is None:
-                cgfp_discovery_queries = list(dict.fromkeys([
-                    *([] if semantic_plan_active else _build_targeted_cgfp_article_queries(
-                        contextual_question, request.public_service,
-                    )),
-                    *research_queries,
-                ]))[:12]
+                if semantic_plan_active:
+                    cgfp_discovery_queries = list(dict.fromkeys(research_queries))[:12]
+                else:
+                    cgfp_discovery_queries = list(dict.fromkeys([
+                        *_build_targeted_cgfp_article_queries(
+                            contextual_question, request.public_service,
+                        ),
+                        *research_queries,
+                    ]))[:12]
             results_by_query = await _bounded_cgfp_discovery(
                 cgfp_discovery_queries,
                 budget_seconds=remaining_stage_budget(JURIS_CGFP_DISCOVERY_TIMEOUT_SECONDS),
