@@ -153,3 +153,68 @@ async def test_real_orchestration_research_modes_without_provider(monkeypatch, s
     vector_jobs = [kwargs for _, kwargs in searches if kwargs.get("query_embedding") is not None]
     assert len(vector_jobs) == 1
     assert bool(vector_jobs[0].get("semantic_only")) is (expected_mode == "SEMANTIC_VECTOR")
+
+
+def test_defense_documentary_support_preserves_literal_limits_without_new_legal_claims():
+    from app.documentary_fallback import render_defense_documentary_support
+
+    context = {"versant_fonction_publique": "FPT", "topic": "REMUNERATION", "aspects_demandes": ["RECOURS"]}
+    question = "Une collègue est en arrêt maladie depuis 22 mois. Je reprends ses missions sans dépasser mes horaires. Comment me défendre ?"
+    answer = render_defense_documentary_support(context, current_question=question)
+    assert "« sans dépasser mes horaires »" in answer
+    assert "« Une collègue est en arrêt maladie depuis 22 mois »" in answer
+    assert "restent à confirmer" in answer
+    assert "la fiche de poste" in answer
+    assert "Je n'ai pas établi ici" in answer
+    assert "favorable ou défavorable" in answer
+    assert "Si des références sont affichées" in answer
+    assert "[source:" not in answer
+    assert "?" not in answer
+    for changes in ({"topic": "UNCLASSIFIED"}, {"versant_fonction_publique": "FPE"},
+                    {"aspects_demandes": []}, {"requested_response_mode": "GENERAL_DEFINITION"}):
+        assert render_defense_documentary_support({**context, **changes}, current_question=question) == ""
+    assert render_defense_documentary_support(context, current_question=question + "\nPIÈCES JOINTES TRANSMISES") == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_defense_documentary_fallback_survives_provider_outage_without_sources(monkeypatch, enabled):
+    from app import orchestrator
+    from app.schemas import AskRequest
+    from app.ai_provider import AIProviderUnavailable
+
+    class ScopedReader:
+        supports_parallel_corpus_reads = True
+
+    async def unavailable(**kwargs):
+        raise AIProviderUnavailable("synthetic outage")
+
+    async def search(*args, **kwargs):
+        return []
+
+    for key, value in {
+        "juris_simple_pipeline_enabled": True,
+        "juris_structured_documentary_fallback_enabled": enabled,
+        "juris_personal_phone_models_enabled": False,
+        "juris_gemma_nlu_benchmark_enabled": False,
+        "juris_solon_rag_benchmark_enabled": False,
+        "juris_legal_graph_enabled": False,
+        "juris_article_links_enabled": False,
+        "cgfp_enabled": False,
+        "vector_search_enabled": False,
+    }.items():
+        monkeypatch.setattr(orchestrator.settings, key, value)
+    monkeypatch.setattr(orchestrator, "plan_legal_research", unavailable)
+    monkeypatch.setattr(orchestrator, "analyze_question", unavailable)
+    monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: False)
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", search)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: False))
+    response = await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Ma collectivité a refusé la révision de mon IFSE, comment contester ce refus ?"),
+        "00000000-0000-0000-0000-000000000001",
+        conn=ScopedReader(),
+    )
+    assert response.verification_status == "NON_VERIFIE"
+    assert not response.sources
+    assert ("Pour préparer votre défense" in response.answer) is enabled
+    assert "[source:" not in response.answer
