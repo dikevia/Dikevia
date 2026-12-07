@@ -40,6 +40,7 @@ from .personal_documents import search_personal_document_hits
 from .article_lookup import missing_direct_article_reference
 from .case_facts import extract_case_facts, institutional_scope_candidate, semantic_plan_should_degrade
 from .documentary_fallback import render_documentary_evidence
+from .mechanism_cards import load_cards, match_validated_cards, render_card_guidance
 from .legal_search_plan import (
     PUBLIC_PAY_CLAIM_LAW_QUERY,
     build_official_search_queries,
@@ -791,6 +792,29 @@ def _temporal_documentary_cards(
             "reste à confirmer. Ce passage ne constitue pas une conclusion juridique."
         )
     return cards
+
+
+def _mechanism_guidance(request, documentary_pool: list[dict], *, effective_date: date) -> str:
+    """Optional checklist, never additional claim evidence or a source of deadlines."""
+    from pathlib import Path
+    if not settings.juris_mechanism_cards_enabled or request.public_service != "FPT":
+        return ""
+    verified_ids = {
+        str(source.get("source_version_id")) for source in documentary_pool
+        if str(source.get("requested_effective_date") or source.get("effective_date_requested") or "") == effective_date.isoformat()
+        and source.get("source_version_id")
+    }
+    if not verified_ids or request.query_embedding is None:
+        return ""
+    directory = Path(__file__).resolve().parent.parent / "data" / "mechanism_cards"
+    try:
+        cards = load_cards(directory)
+        matches = match_validated_cards(cards, request.query_embedding, request.query_embedding_model,
+                                        verified_ids, today=effective_date)
+    except (OSError, ValueError, TypeError, OverflowError) as exc:
+        logger.warning("JURIS_MECHANISM_CARDS_UNAVAILABLE error_type=%s", type(exc).__name__)
+        return ""
+    return "\n\n" + render_card_guidance(matches[0]) if matches else ""
 
 
 def _exact_documentary_sources(
@@ -5971,6 +5995,13 @@ class LegalOrchestrator:
             literal_answer = _literal_documentary_answer(
                 documentary_pool, contextual_question, request.public_service, requested_date=parsed_date or effective_date,
             )
+        mechanism_guidance = ""
+        if (not ai_answer and not is_followup and not current_period_provided and not inherited_period_used
+                and parsed_date is None and not period_start and not period_end
+                and not additional_local_sources and not request.local_document_ids
+                and current_question == contextual_question
+                and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()):
+            mechanism_guidance = _mechanism_guidance(request, documentary_pool, effective_date=effective_date)
         if literal_answer:
             answer, literal_sources = literal_answer
             logger.warning("JURIS_LITERAL_DOCUMENTARY_ANSWER request_id=%s original_reason=%s articles=%d",
@@ -5983,7 +6014,7 @@ class LegalOrchestrator:
                 diagnostic_reason="VERIFIED_LITERAL_DOCUMENTARY",
                 deadline_exceeded=deadline_exceeded,
                 answer=answer + _practical_evidence_note(legal_context.get("aspects_demandes", []), literal_sources)
-                + _approved_local_documentary_section(sources),
+                + mechanism_guidance + _approved_local_documentary_section(sources),
                 sources=_merge_approved_local_cards(literal_sources, local_cards),
                 missing_information=missing,
                 ai_usage=ai_usage,
@@ -6113,7 +6144,7 @@ class LegalOrchestrator:
                 "qui vous intéresse ; les sources doivent ensuite être vérifiées au regard de leur version, "
                 "de leur champ d'application et, si nécessaire, des règles locales."
             )
-            answer = "\n".join(lines)
+            answer = "\n".join(lines) + mechanism_guidance
             clarification_question = clarification_for_hierarchical_report(contextual_question)
             if clarification_question:
                 answer = clarification_question
