@@ -201,12 +201,33 @@ def serve(root, env_path):
                             "--env-file", str(env_path)], env)
 
 
+def serve_hybrid(root):
+    """Start only the local API entry point, without Neon/PISTE/Gemini secrets."""
+    result = check(root, None)
+    if not (result["backend_present"] and result["core_dependencies_ready"]
+            and result["loopback_port_free"]):
+        raise RuntimeError("LOCAL_HYBRID_PREREQUISITES_NOT_MET")
+    if result["available_ram_mib"] < 1000:
+        raise RuntimeError("RAM_BELOW_BACKEND_PRECAUTION_THRESHOLD")
+    if not (root / "backend/app/phone_hybrid_runtime.py").is_file():
+        raise RuntimeError("HYBRID_RUNTIME_MISSING_UPDATE_CHECKOUT")
+    python = interpreter(root)
+    env = dict(os.environ, PYTHONPATH=str(root / "backend"), DEBUG="false")
+    print(f"LOCAL_HYBRID_START http://127.0.0.1:{PORT}", flush=True)
+    os.chdir(root)
+    os.execve(str(python), [str(python), "-m", "uvicorn",
+                            "app.phone_hybrid_runtime:app", "--host", "127.0.0.1",
+                            "--port", str(PORT), "--workers", "1",
+                            "--no-access-log", "--no-proxy-headers"], env)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--prepare", action="store_true")
     mode.add_argument("--serve", action="store_true")
+    mode.add_argument("--serve-hybrid", action="store_true", help="Local entry point with existing cloud API")
     parser.add_argument("--models", action="store_true", help="Enable only local model routes")
     parser.add_argument("--repo", type=Path)
     parser.add_argument("--env", type=Path)
@@ -215,6 +236,10 @@ def main():
     root = find_checkout(args.repo)
     if args.prepare:
         prepare(root)
+    elif args.serve_hybrid:
+        if args.models:
+            parser.error("--models is not yet supported by the hybrid bridge")
+        serve_hybrid(root)
     elif args.serve:
         os.environ["DIKEVIA_LOCAL_MODELS"] = "1" if args.models else "0"
         serve(root, private_env(root, args.env))
