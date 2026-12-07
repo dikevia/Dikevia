@@ -1196,7 +1196,7 @@ class NativePreviewActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "standard") return
+        if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "standard" || BuildConfig.PHONE_LOCAL_BACKEND) return
         if (checkSelfPermission(localModelPermission) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED) {
             launchLocalModels()
@@ -1224,7 +1224,7 @@ class NativePreviewActivity : FragmentActivity() {
     }
 
     private fun launchLocalModels() {
-        if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "standard") return
+        if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "standard" || BuildConfig.PHONE_LOCAL_BACKEND) return
         if (checkSelfPermission(localModelPermission) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val now = SystemClock.elapsedRealtime()
