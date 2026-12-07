@@ -90,7 +90,8 @@ WITH eligible AS (
       AND strpos(v.full_text,c.content)>0
       AND encode(sha256(convert_to(v.full_text,'UTF8')),'hex')=trim(v.text_sha256)
 )
-SELECT * FROM eligible ORDER BY family_rank,document_kind,source_id,id LIMIT $4
+SELECT *, count(*) OVER () AS eligible_population_chunks
+FROM eligible ORDER BY family_rank,document_kind,source_id,id LIMIT $4
 """
 
 
@@ -121,6 +122,8 @@ async def audit(args) -> dict:
         "status": "DRY_RUN" if not args.run else "COMPARISON",
         "as_of": args.as_of.isoformat(), "model": MODEL_NAME, "database_writes": 0,
         "sample_sha256": digest.hexdigest(), "sample_chunks": len(rows),
+        "eligible_population_chunks": int(rows[0]["eligible_population_chunks"]),
+        "eligible_population_complete": len(rows) == int(rows[0]["eligible_population_chunks"]),
         "sample_sources": len(sample_ids), "segments": sum(map(len, positions)),
         "raw_vector_payload_bytes": sum(map(len, positions)) * DIMENSIONS * 4,
         "scope": "Public CODE/DECREE sample only; excludes private records and does not establish legal applicability.",
@@ -157,13 +160,15 @@ async def audit(args) -> dict:
                                       "retrieval_elapsed_ms": round((time.perf_counter() - start) * 1000),
                                       "top_hits": hits})
     report["relevance_metrics"] = score_rankings(report["results"], sample_judgments, args.top_k)
+    # Full expected-reference denominator: distinguish sample quality from coverage.
+    report["end_to_end_reference_metrics_within_scope"] = score_rankings(report["results"], judgments, args.top_k)
     return report
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--as-of", type=date.fromisoformat, required=True)
-    parser.add_argument("--max-chunks", type=int, default=100, choices=range(1, 501), metavar="1..500")
+    parser.add_argument("--max-chunks", type=int, default=100, choices=range(1, 601), metavar="1..600")
     parser.add_argument("--top-k", type=int, default=5, choices=range(1, 21), metavar="1..20")
     parser.add_argument("--judgments", type=Path)
     parser.add_argument("--run", action="store_true", help="Run local models; default is read-only storage estimate.")
