@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Finite worker for the founder public legal benchmark only."""
 import argparse
+import os
 import time
 from urllib.error import HTTPError, URLError
 
 from phone_solon_queue_probe import ROOT, LOCAL, call
 
-REMOTE = 'https://dikevia-vector-beta-staging.onrender.com/api/v1/internal/solon-rag-benchmark'
+LOCAL_BACKEND = os.environ.get('DIKEVIA_PHONE_BACKEND') == 'local'
+REMOTE = ('http://127.0.0.1:18000' if LOCAL_BACKEND else 'https://dikevia-vector-beta-staging.onrender.com') + '/api/v1/internal/solon-rag-benchmark'
 
 
 def transient(exc):
@@ -83,7 +85,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seconds', type=duration_seconds, default=120, metavar='30-14400')
     args = parser.parse_args()
-    remote = (ROOT / '.render-probe-token').read_text().strip()
+    token_path = ROOT / '.render-probe-token' if not LOCAL_BACKEND else ROOT.home() / '.dikevia/local-model-token'
+    remote = token_path.read_text().strip()
     local = (ROOT / '.solon-token').read_text().strip()
     print('PUBLIC_BENCHMARK_WORKER_STARTED', flush=True)
     try:
