@@ -434,6 +434,9 @@ if settings.juris_gemma_nlu_benchmark_enabled:
 if settings.juris_qwen_observation_enabled:
     from .qwen_observation import build_router as build_qwen_observation_router
     app.include_router(build_qwen_observation_router(settings.juris_qwen_observation_token))
+if settings.juris_phone_hybrid_verify_enabled:
+    from .phone_hybrid_verifier import router as phone_hybrid_verifier_router
+    app.include_router(phone_hybrid_verifier_router)
 
 
 @app.get("/auth-config.js", include_in_schema=False)
