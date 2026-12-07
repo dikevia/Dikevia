@@ -84,3 +84,42 @@ def test_source_mix_separates_jurisprudence_and_counts_occurrences_without_relev
     assert "JUSTICE_ADMIN_OPEN_DATA" not in report["lexical"]["by_family"]
     assert report["lexical"]["by_family"]["OTHER_OFFICIAL"]["ranked_occurrences"] == 1
     assert "recall_at_k" not in report["hybrid"]
+
+
+@pytest.mark.parametrize("title,expected", [
+    ("Heures supplémentaires dans la fonction publique territoriale", "FPT"),
+    ("Évaluation professionnelle dans la fonction publique d’État (FPE)", "FPE"),
+    ("Formation dans la fonction publique de l'État", "FPE"),
+    ("Heures supplémentaires dans la fonction publique hospitalière", "FPH"),
+    ("Fonction publique hospitalière et fonction publique territoriale", None),
+    ("Les agents publics", None),
+])
+def test_explicit_guidance_title_scope_does_not_infer_ambiguous_titles(title, expected):
+    assert audit.explicit_guidance_title_scope({
+        "title": title, "source_type": "SERVICE_PUBLIC_PART",
+    }) == expected
+    assert audit.explicit_guidance_title_scope({
+        "title": title, "source_type": "LEGIFRANCE_LEGI",
+    }) is None
+
+
+def test_guidance_scope_metrics_respects_rank_and_case_denominators():
+    hospital = {**ref("F595", "SERVICE_PUBLIC_PART"),
+                "title": "Heures supplémentaires dans la fonction publique hospitalière"}
+    territorial = {**ref("F32390", "SERVICE_PUBLIC_PART"),
+                   "title": "Heures supplémentaires dans la fonction publique territoriale"}
+    results = [
+        {"case_id": "FPT-001", "method": "hybrid", "top_hits": [hospital, territorial]},
+        {"case_id": "FPT-002", "method": "hybrid", "top_hits": [territorial, hospital]},
+        {"case_id": "FPT-003", "method": "hybrid", "top_hits": []},
+        {"case_id": "FPT-001", "method": "lexical", "top_hits": [territorial, hospital]},
+    ]
+    report = audit.guidance_scope_metrics(results, 1)
+    assert report["hybrid"] == {
+        "target": "FPT", "total_queries": 3,
+        "different_branch_title_occurrences": 1,
+        "queries_with_different_branch_title": 1,
+        "queries_with_different_branch_title_at_rank_1": 1,
+    }
+    assert report["lexical"]["different_branch_title_occurrences"] == 0
+    assert audit.guidance_scope_metrics(results, 2)["hybrid"]["different_branch_title_occurrences"] == 2
