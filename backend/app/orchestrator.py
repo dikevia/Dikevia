@@ -3174,6 +3174,8 @@ class LegalOrchestrator:
             # A local, authenticated founder planner is independent of Gemini quotas.
             if semantic_first and personal_phone_models and not is_followup and contextual_question == current_question:
                 from .qwen_planner import MAX_SECONDS as QWEN_PLAN_SECONDS, queue as qwen_planner_queue
+                logger.warning("JURIS_QWEN_AVAILABILITY request_id=%s status=%s", request_id,
+                               qwen_planner_queue.availability())
                 if qwen_planner_queue.online():
                     local_plan = await qwen_planner_queue.plan(
                         current_question, optional_ai_budget(QWEN_PLAN_SECONDS))
