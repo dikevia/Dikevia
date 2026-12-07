@@ -54,3 +54,124 @@ def render_documentary_evidence(source: dict, *, verified_version: bool = False)
     if established:
         lines.append("  CONDITIONNEL — vérifier les conditions du texte et les pièces de la situation.")
     return "\n".join(lines)
+
+
+# Questions and practical checks, never rules of law or procedural deadlines.
+# Reuse the topic names in legal_playbooks; do not infer a new legal mechanism.
+_DEFENSE_REVIEW = {
+    "DISCIPLINE": (
+        "la décision ou la convocation, les griefs formulés et les observations de l'agent",
+        "Avez-vous reçu une décision écrite, ou s'agit-il encore d'une procédure en cours ?",
+    ),
+    "REPORT_HIERARCHICAL_CONTESTATION": (
+        "le rapport, les éléments factuels contestés, vos observations et les suites données",
+        "Le rapport a-t-il déjà donné lieu à une décision qui vous concerne ?",
+    ),
+    "CONTRACTUAL_EMPLOYMENT": (
+        "le contrat et ses avenants, les échanges sur sa poursuite et le courrier reçu",
+        "Parlez-vous de l'échéance du contrat ou d'une rupture avant son terme ?",
+    ),
+    "TERMINATION_OF_TITULAR": (
+        "la décision reçue, son motif indiqué, sa date et les échanges antérieurs",
+        "Quelle mesure exacte l'administration vous a-t-elle annoncée ?",
+    ),
+    "WORKING_TIME": (
+        "les horaires prévus et réalisés, les consignes, les relevés et les actes locaux utiles",
+        "Quel écart concret contestez-vous entre les horaires prévus et la situation réelle ?",
+    ),
+    "REMUNERATION": (
+        "les fonctions exercées, la fiche de poste, les bulletins et les actes locaux utiles",
+        "Quel élément de rémunération ou quelle décision souhaitez-vous contester ?",
+    ),
+    "SICK_LEAVE_AND_SERVICE_INJURY": (
+        "les décisions, dates, pièces utiles à la qualification et échanges avec l'employeur",
+        "Quelle décision ou quel aspect de votre situation souhaitez-vous faire examiner ?",
+    ),
+    "LEAVE": (
+        "la demande, les dates, la réponse reçue et les règles locales utiles",
+        "Le désaccord porte-t-il sur un refus, un report ou une autre décision ?",
+    ),
+    "UNION_RIGHTS": (
+        "le mandat concerné, la demande, les échanges et le dispositif local éventuel",
+        "Quel dispositif syndical est précisément concerné par le désaccord ?",
+    ),
+    "STAFFING_AND_WORK_CONDITIONS": (
+        "les éléments d'organisation, les signalements, les conséquences concrètes et les réponses",
+        "Quels effets concrets de cette situation souhaitez-vous documenter ?",
+    ),
+    "WORKPLACE_INCIDENT_AND_AGENT_PROTECTION": (
+        "la chronologie de l'événement, les signalements, la demande et les réponses reçues",
+        "Quelle protection ou décision fait actuellement l'objet du désaccord ?",
+    ),
+    "HARASSMENT_AND_PROTECTION": (
+        "les événements datés, les éléments dont vous disposez et les réponses éventuelles",
+        "Quel fait ou quelle décision souhaitez-vous examiner en priorité ?",
+    ),
+    "TELEWORK": (
+        "la demande, l'organisation prévue, la réponse et le cadre local utile",
+        "Quel aspect de la demande ou de la décision souhaitez-vous contester ?",
+    ),
+}
+
+
+def render_defense_documentary_support(context: dict, *, current_question: str) -> str:
+    """Prepare a defense review in degraded mode, without asserting law.
+
+    The caller retains the original response, excerpts, missing information and
+    verification status. Topic hints select practical checks only. No source
+    polarity is inferred, and no document content is copied into this section.
+    """
+    if context.get("versant_fonction_publique") != "FPT":
+        return ""
+    if context.get("requested_response_mode") in ("GENERAL_DEFINITION", "GENERAL_LEGAL_FRAMEWORK"):
+        return ""
+    facets = context.get("aspects_demandes")
+    if not isinstance(facets, list) or "RECOURS" not in facets:
+        return ""
+    if not isinstance(current_question, str) or not current_question.strip():
+        return ""
+    if "PIÈCES JOINTES TRANSMISES" in current_question.upper():
+        # This helper is not a document reader. Keep the existing private-piece
+        # path and do not echo text appended to the request.
+        return ""
+    topic = context.get("topic")
+    check = _DEFENSE_REVIEW.get(topic) if isinstance(topic, str) else None
+    if check is None:
+        return ""
+    from .case_facts import extract_case_facts
+
+    observations = extract_case_facts(current_question)
+    quotes = []
+    for key in ("negations", "third_parties", "own_absence"):
+        for item in observations[key]:
+            quote = item.get("evidence_quote")
+            if isinstance(quote, str) and 0 < len(quote) <= 180 and quote in current_question:
+                if quote not in quotes:
+                    quotes.append(quote)
+            if len(quotes) >= 3:
+                break
+        if len(quotes) >= 3:
+            break
+
+    lines = ["\n\nPour préparer votre défense, je vous propose de distinguer les points suivants."]
+    if quotes:
+        lines.append(
+            "Dans votre demande, je relève ces formulations, dont le sens et les faits restent à confirmer : "
+            + " ; ".join("« " + quote + " »" for quote in quotes) + "."
+        )
+    lines.append("Les éléments utiles à examiner, s'ils existent et concernent votre situation, sont " + check[0] + ".")
+    lines.append(
+        "Pour éprouver un éventuel argument, il faudra confronter les faits et les pièces "
+        "aux conditions, exceptions et limites des textes applicables. Je n'ai pas établi ici "
+        "la portée favorable ou défavorable d'une jurisprudence ni les objections effectives "
+        "de l'administration. L'absence d'analyse contradictoire ne signifie pas l'absence de risque."
+    )
+    lines.append(
+        "Vous pourrez conserver les références déjà affichées, vérifier leur version et compléter "
+        "les pièces avant de choisir une démarche. Je ne peux pas conclure sur l'issue d'un recours."
+    )
+    # Avoid a repeated or unnecessary question when the existing context has
+    # already collected information; the prompt must not demand the same fact.
+    # This first implementation deliberately uses a practical review, not a
+    # new automatic clarification question.
+    return "\n\n".join(lines)
