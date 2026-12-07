@@ -63,6 +63,13 @@ class Settings(BaseSettings):
     # Opt-in: full current-turn text only for the sole OIDC-bound founder.
     # Default chat uses the existing grounded hybrid pipeline; experiments are opt-in.
     juris_simple_pipeline_enabled: bool = True
+    # Audit experiments: opt-in until a frozen before/after evaluation exists.
+    juris_semantic_degrades_to_deterministic: bool = False
+    juris_hybrid_with_semantic_plan: bool = False
+    juris_structured_case_facts_enabled: bool = False
+    juris_institutional_scope_observation_enabled: bool = False
+    juris_structured_documentary_fallback_enabled: bool = False
+    juris_mechanism_cards_enabled: bool = False
     juris_personal_phone_models_enabled: bool = False
     juris_personal_phone_user_id: str = ""
     juris_solon_probe_token: str = ""
