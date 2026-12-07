@@ -35,7 +35,15 @@ async def test_corpus_search_applies_bounded_authority_weight_only_to_verified_o
     assert "LEFT JOIN legal_source_registry sr ON sr.source_key=d.source_key" in conn.query
     assert "source_registry_status" in conn.query
     assert "v.version_key" in conn.query
-    assert "source_version_id,version_key" in conn.query
+    # Full provenance is now loaded after the bounded ranking stage, but
+    # both identifiers must still be returned from the same version row.
+    assert "v.source_version_id,v.version_key" in conn.query
+    assert "final_candidates AS MATERIALIZED" in conn.query
+    assert "JOIN legal_document_versions v ON v.id=fc.version_id" in conn.query
+    ranking_stage = conn.query.split("), ranked AS (", 1)[1].split("), selected_chunks AS (", 1)[0]
+    assert "v.full_text" not in ranking_stage
+    assert "v.raw_payload" not in ranking_stage
+    assert "v.full_text,v.text_sha256" in conn.query
     assert "max(rank * authority_weight) AS rank" in conn.query
     # Selected passages retain per-page PDF provenance without changing
     # official authority weighting or promoting professional guides to law.
