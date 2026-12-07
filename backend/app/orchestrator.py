@@ -3167,6 +3167,16 @@ class LegalOrchestrator:
         primary_cooling_down = gemini_primary_in_cooldown()
 
         async def remote_research_plan():
+            # A local, authenticated founder planner is independent of Gemini quotas.
+            if semantic_first and personal_phone_models and not is_followup and contextual_question == current_question:
+                from .qwen_planner import MAX_SECONDS as QWEN_PLAN_SECONDS, queue as qwen_planner_queue
+                if qwen_planner_queue.online():
+                    local_plan = await qwen_planner_queue.plan(
+                        current_question, optional_ai_budget(QWEN_PLAN_SECONDS))
+                    logger.warning("JURIS_QWEN_PLAN request_id=%s status=%s", request_id,
+                                   "ACCEPTED" if local_plan is not None else "UNAVAILABLE_OR_TIMEOUT")
+                    if local_plan is not None:
+                        return local_plan
             if primary_cooling_down or (not semantic_first and (deterministic_first or duties_compensation)):
                 logger.warning(
                     "JURIS_PLANNING_SKIPPED request_id=%s reason=%s",
