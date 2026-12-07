@@ -44,3 +44,41 @@ def legal_playbook_guidance(context: dict, *, has_case_law: bool = False) -> str
     return ("\nGRILLE D'ANALYSE FACULTATIVE : " + " ".join(parts) +
             " Ces axes sont des questions à vérifier, pas des règles de droit ni des preuves. "
             "N'ajoute aucun fait, droit, délai ou citation sans extrait admissible ; conserve les propositions indépendantes étayées.")
+
+
+def defense_strategy_guidance(context: dict, *, planning: bool = False) -> str:
+    """Optional defense workflow, not a source of legal rules.
+
+    Reuse the current-turn qualification and existing call budget. Do not
+    turn a general explanation into litigation or infer an adverse decision.
+    """
+    if context.get("versant_fonction_publique", "FPT") != "FPT":
+        return ""
+    if context.get("requested_response_mode") in {"GENERAL_DEFINITION", "GENERAL_LEGAL_FRAMEWORK"}:
+        return ""
+    facets = context.get("aspects_demandes")
+    if not isinstance(facets, list) or "RECOURS" not in facets:
+        return ""
+    if planning:
+        return (
+            "\nRECHERCHE CONTRADICTOIRE DE DEFENSE : dans le budget de requêtes déjà prévu, "
+            "cherche les fondements de la contestation, mais aussi les conditions, exceptions "
+            "et pouvoirs susceptibles de justifier la décision contestée. Cible les motifs "
+            "juridictionnels utiles dans les deux sens, sans présumer une décision favorable "
+            "ou défavorable. Distingue la règle de fond, la procédure et les éléments factuels "
+            "à établir. N'invente ni référence ni grief ; une absence de résultat n'établit pas "
+            "l'absence d'argument adverse. Lors d'un affinage, privilégie la lacune déterminante."
+        )
+    return (
+        "\nACCOMPAGNEMENT DE DEFENSE : réponds à la personne comme un interlocuteur juridique, "
+        "en partant de son objectif et des faits qu'elle a réellement déclarés. Explique "
+        "quel moyen documenté elle peut examiner, pourquoi il importe et ce qu'il reste à établir. "
+        "Si les sources admissibles établissent une exception ou un pouvoir de l'administration "
+        "pertinent, expose cette limite comme une proposition autonome citée et explique la "
+        "réponse possible seulement si elle est étayée. Ne prête aucun argument effectivement "
+        "formulé à l'administration en l'absence de pièce. Ne fabrique ni contre-argument, "
+        "ni jurisprudence favorable, ni certitude de succès. Distingue moyens de droit, "
+        "faits allégués et vérifications pratiques. Préserve les propositions indépendantes "
+        "et les conditions factuelles explicites. Respecte le schéma JSON et toutes les "
+        "exigences de citations existantes ; ne transforme pas la réponse en formulaire."
+    )
