@@ -155,3 +155,63 @@ def test_temporal_reservations_survive_dossier_assembly_and_pdf_export():
         for page in PdfReader(BytesIO(pdf)).pages
     )
     assert temporal_reservation in extracted
+
+
+def test_structured_review_distinguishes_declared_facts_date_from_message_timestamp():
+    messages = [
+        {"role": "user", "content": "Je rapporte un refus.",
+         "created_at": "2026-12-07T09:00:00+00:00",
+         "metadata": {"facts_date": "2026-11-18"}},
+        {"role": "user", "content": "J'ai reçu une réponse.",
+         "created_at": "2026-12-07T09:10:00+00:00",
+         "metadata": {"facts_date": "2026-02-31"}},
+    ]
+    ordinary = build_dossier_content({"title": "Test"}, messages)
+    reviewed = build_dossier_content({"title": "Test"}, messages, structured_review=True)
+    assert "date des faits déclarée : 2026-11-18" in reviewed["chronology"]
+    assert "date du message (pas celle des faits) : 2026-12-07" in reviewed["chronology"]
+    assert "date des faits déclarée : non précisée" in reviewed["chronology"]
+    assert "date des faits déclarée" not in ordinary["chronology"]
+    assert ordinary["facts_summary"] == reviewed["facts_summary"]
+    assert reviewed["status"] == "BROUILLON_A_VALIDER"
+    validate_dossier_content(reviewed)
+
+
+def test_structured_review_matches_only_same_turn_and_never_promotes_citations():
+    messages = [
+        {"role": "user", "content": "Question A"},
+        {"role": "assistant", "content": "Passage [source:article-a]",
+         "metadata": {"verification_status": "PARTIELLEMENT_VERIFIE",
+                      "sources": [{"source_id": "article-a", "source_version_id": "version-1",
+                                   "temporal_status": "TEMPORAL_SCOPE_INCOMPLETE",
+                                   "full_text": "synthetic raw source text"}]}},
+        {"role": "user", "content": "Question B"},
+        {"role": "assistant", "content": "Passage [source:article-a] [source:article-b]",
+         "metadata": {"verification_status": "NON_VERIFIE",
+                      "sources": [{"source_id": "article-b"}, {"source_id": "article-b"}],
+                      "missing_information": ["Confirmer la notification."]}},
+    ]
+    reviewed = build_dossier_content({}, messages, structured_review=True)
+    ledger = reviewed["documents_and_evidence"]
+    assert "Analyse 1 / dernier échange utilisateur 1" in ledger
+    assert "Analyse 2 / dernier échange utilisateur 2" in ledger
+    assert "version : version-1" in ledger
+    assert "TEMPORAL_SCOPE_INCOMPLETE" in ledger
+    assert "article-a — référence absente des sources de cette analyse" in ledger
+    assert "article-b — plusieurs enregistrements" in ledger
+    assert "À vérifier : Confirmer la notification." in ledger
+    assert "synthetic raw source text" not in ledger
+    assert "non revérifiés" in ledger
+    assert reviewed["status"] == "BROUILLON_A_VALIDER"
+    assert reviewed["legal_analyses"][1]["verification_status"] == "NON_VERIFIE"
+
+
+def test_structured_review_ledger_is_bounded_and_reports_omitted_entries():
+    reviewed = build_dossier_content({}, [
+        {"role": "assistant", "content": "Analyse",
+         "metadata": {"missing_information": ["x" * 9800]}},
+    ], structured_review=True)
+    ledger = reviewed["documents_and_evidence"]
+    assert len(ledger) <= 10_000
+    assert "Registre incomplet" in ledger
+    validate_dossier_content(reviewed)
