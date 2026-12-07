@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local public-fixture classification smoke test; no credentials or private questions."""
 import argparse
+import os
 import json
 import re
 import time
@@ -9,7 +10,8 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, ProxyHandler, build_opener
 
 URL = "http://127.0.0.1:8766/v1/chat/completions"
-REMOTE = "https://dikevia-vector-beta-staging.onrender.com/api/v1/internal/gemma-nlu"
+LOCAL_BACKEND = os.environ.get("DIKEVIA_PHONE_BACKEND") == "local"
+REMOTE = ("http://127.0.0.1:18000" if LOCAL_BACKEND else "https://dikevia-vector-beta-staging.onrender.com") + "/api/v1/internal/gemma-nlu"
 PUBLIC_TERMS = (
     "temps de travail",
     "temps partiel",
@@ -290,7 +292,8 @@ def question_for_job(job):
 
 
 def run_worker(seconds):
-    token = (Path(__file__).resolve().parent / ".render-probe-token").read_text().strip()
+    token_path = Path.home() / ".dikevia/local-model-token" if LOCAL_BACKEND else Path(__file__).resolve().parent / ".render-probe-token"
+    token = token_path.read_text().strip()
     if not re.fullmatch(r"[a-f0-9]{64}", token):
         raise ValueError("Invalid token format")
     deadline = time.monotonic() + seconds
