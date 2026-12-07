@@ -193,6 +193,19 @@ def linked_reference_sources(sources, attempted_queries):
         source_id = source.get("source_id")
         if isinstance(source_id, str) and _OFFICIAL_ID.fullmatch(source_id):
             identifiers.add(source_id.casefold())
+        # Stored national articles can expose a CORPUS_VERSION UUID as the
+        # response citation key. The immutable LEGIARTI version identity is
+        # separate. Only accept that alias for provenance-verified DILA rows.
+        version_id = source.get("source_version_id")
+        if (
+            source.get("source_type") == "LEGIFRANCE_LEGI"
+            and source.get("source_key") == "DILA_LEGI_OPEN_DATA"
+            and source["citation_integrity"].get("dila_legi_provenance_verified") is True
+            and isinstance(version_id, str) and _OFFICIAL_ID.fullmatch(version_id)
+            and not (isinstance(source_id, str) and _OFFICIAL_ID.fullmatch(source_id)
+                     and source_id.casefold() != version_id.casefold())
+        ):
+            identifiers.add(version_id.casefold())
         title = source.get("title")
         if isinstance(title, str) and re.fullmatch(
             r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*[A-Z]?", title, re.I
