@@ -699,16 +699,23 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
     return cards
 
 
-def _documentary_context_leads(sources: list[dict], *, limit: int = 3) -> list[dict]:
+def _documentary_context_leads(
+    sources: list[dict], *, limit: int = 3, axes: list[str] | None = None,
+    covered_ids=(), covered_axes=(),
+) -> list[dict]:
     """Show usable public quotations after provider failure without certifying legal effect.
 
     The stricter normative pool and all claim-validation gates remain intact.
     Guidance and decisions are contextual leads only, never statutory rules.
     """
+    if limit <= 0:
+        return []
     cards = []
+    seen = set(covered_ids)
     for source in sources:
         if (not _is_public_documentary_source(source)
                 or not source.get("source_id")
+                or source.get("source_id") in seen
                 or not _citation_is_valid(source)
                 or source.get("research_axis_relevant") is not True
                 or source.get("analysis_eligible") is False
@@ -730,9 +737,23 @@ def _documentary_context_leads(sources: list[dict], *, limit: int = 3) -> list[d
         card.update(excerpt=bounded, excerpt_truncated=bool(recovered or len(bounded) < len(passage)),
                     reference_role="DOCUMENTARY_LEAD_ONLY", analysis_eligible=False, claim_eligible=False)
         cards.append(card)
-        if len(cards) >= limit:
-            break
-    return cards
+        seen.add(source["source_id"])
+    # Fill remaining slots by independent legal axes, not duplicate hits or
+    # the provider's context budget. This is coverage of research leads,
+    # never proof of a rule's applicability or a claim.
+    remaining = set(axes or ()) - set(covered_axes)
+    chosen = []
+    while cards and len(chosen) < limit:
+        index = max(range(len(cards)), key=lambda i: (
+            len(remaining.intersection(cards[i].get("research_axis_matches") or ())),
+            cards[i].get("pre_fallback_claim_eligible") is True,
+            cards[i].get("semantic_relevance") == "DIRECT",
+            -i,
+        ))
+        card = cards.pop(index)
+        chosen.append(card)
+        remaining.difference_update(card.get("research_axis_matches") or ())
+    return chosen
 
 
 def _exact_documentary_sources(
@@ -5938,7 +5959,14 @@ class LegalOrchestrator:
             # is unavailable. Preserve contextual quotations independently of
             # the narrower date-certified normative pool, without promoting claims.
             contextual_leads = (
-                _documentary_context_leads(ai_sources or sources)
+                _documentary_context_leads(
+                    [*ai_sources, *sources], limit=3 - len(fallback_sources),
+                    axes=research_axes, covered_ids=fallback_ids,
+                    covered_axes={
+                        axis for card in excerpts
+                        for axis in (card.get("research_axis_matches") or ())
+                    },
+                )
                 if technical_failure and settings.juris_simple_pipeline_enabled else []
             )
             for card in [*contextual_leads, *_documentary_source_cards(sources, limit=3)]:
