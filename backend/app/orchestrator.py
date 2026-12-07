@@ -37,7 +37,7 @@ from .legal_corpus import (
 from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .personal_documents import search_personal_document_hits
-from .article_lookup import missing_direct_article_reference
+from .article_lookup import exact_temporal_cgfp_candidates, missing_direct_article_reference
 from .case_facts import extract_case_facts, institutional_scope_candidate, semantic_plan_should_degrade
 from .documentary_fallback import render_documentary_evidence
 from .mechanism_cards import load_cards, match_validated_cards, render_card_guidance
@@ -5105,6 +5105,29 @@ class LegalOrchestrator:
         # a misleading partially-verified answer.
         missing_article = missing_direct_article_reference(request.question, sources)
         if missing_article:
+            if settings.juris_structured_documentary_fallback_enabled:
+                exact_leads = _temporal_documentary_cards(
+                    exact_temporal_cgfp_candidates(request.question, sources, missing_article),
+                    research_axes, limit=1,
+                )
+                if exact_leads:
+                    return AskResponse(
+                        request_id=request_id,
+                        verification_status="NON_VERIFIE",
+                        diagnostic_reason="EXACT_ARTICLE_TEMPORAL_DOCUMENTARY_ONLY",
+                        answer=(
+                            f"Un passage officiel de l'article {missing_article} du CGFP a été retrouvé. "
+                            "Sa version applicable à la date recherchée n'est pas confirmée.\n\n"
+                            + render_documentary_evidence(exact_leads[0])
+                            + "\n\nCe passage est fourni pour consultation documentaire ; "
+                            "aucune conclusion juridique ni reproduction intégrale de l'article n'est garantie."
+                        ),
+                        sources=exact_leads,
+                        missing_information=[
+                            f"Confirmer sur Légifrance la version de l'article {missing_article} applicable à la date recherchée."
+                        ],
+                        ai_usage_events=ai_usage_events,
+                    )
             return AskResponse(
                 request_id=request_id,
                 verification_status="NON_VERIFIE",
