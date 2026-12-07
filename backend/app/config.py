@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     juris_solon_rag_benchmark_enabled: bool = False
     juris_gemma_nlu_benchmark_enabled: bool = False
     juris_qwen_observation_enabled: bool = False
+    juris_phone_hybrid_verify_enabled: bool = False
     juris_qwen_observation_token: str = ""
     # Opt-in: full current-turn text only for the sole OIDC-bound founder.
     juris_personal_phone_models_enabled: bool = False
