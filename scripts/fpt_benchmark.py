@@ -16,6 +16,9 @@ from typing import Any
 EXPECTED_IDS = [f"FPT-{i:03d}" for i in range(1, 101)]
 HOLDOUT_IDS = [f"HOLDOUT-{i:03d}" for i in range(1, 101)]
 EXPLOITABLE_CHECKS = ("mechanism", "applicable_source", "no_material_error", "calibration", "practical_step")
+# Separate human assessment of the adviser experience.
+ADVISER_CHECKS = ("natural_dialogue", "case_specific_guidance", "next_step_clarity",
+                  "relevant_counterargument", "context_continuity")
 REQUIRED_QUESTION_FIELDS = {
     "id", "category_id", "category", "action_type", "estimated_credits", "question", "expected_criteria"
 }
@@ -277,7 +280,8 @@ def prepare_review(dataset_path: str, responses_path: str, output_path: str) -> 
     if dataset.get("evaluation_profile") == "JURIS_HOLDOUT_V1":
         for item in review:
             item.update(reviewer=None, exploitable_checks={key: None for key in EXPLOITABLE_CHECKS},
-                        assertions_present=None, abstention=None)
+                        assertions_present=None, abstention=None,
+                        adviser_checks={key: None for key in ADVISER_CHECKS})
     Path(output_path).write_text(json.dumps(review, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -342,6 +346,45 @@ def holdout_quality_summary(dataset: dict, reviews: dict[str, dict], *, reviewed
         assertion_coverage=len(assertive) / len(eligible),
         abstentions={label: sum(r["abstention"] == label for r in eligible) for label in ("NONE", "JUSTIFIED", "UNJUSTIFIED")},
     )
+    return result
+
+
+def adviser_quality_summary(dataset: dict, reviews: dict[str, dict], *, reviewed: int) -> dict:
+    """Independent human review; no automatic score from a citation or status.
+
+    N/A is explicit, never equivalent to a pass. Single-turn answers cannot
+    establish continuity; use a separate multi-turn scenario review.
+    """
+    eligible = []
+    for case_id in HOLDOUT_IDS:
+        review = reviews.get(case_id) or {}
+        checks = review.get("adviser_checks")
+        if (
+            not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip()
+            or not isinstance(checks, dict)
+            or any(key not in checks or not (
+                type(checks[key]) is bool or checks[key] == "NOT_APPLICABLE"
+            ) for key in ADVISER_CHECKS)
+            or any(type(checks[key]) is not bool for key in ADVISER_CHECKS[:3])
+            or checks["context_continuity"] != "NOT_APPLICABLE"
+        ):
+            continue
+        eligible.append(checks)
+    complete = holdout_oracle_complete(dataset) and reviewed == len(HOLDOUT_IDS) and len(eligible) == len(HOLDOUT_IDS)
+    result = {
+        "complete": complete, "reviewed_cases": len(eligible), "expected_cases": len(HOLDOUT_IDS),
+        "dimensions": None, "scope": "SINGLE_TURN_HUMAN_REVIEW_NOT_LEGAL_CERTIFICATION",
+    }
+    if complete:
+        result["dimensions"] = {}
+        for key in ADVISER_CHECKS:
+            applicable = [row[key] for row in eligible if type(row[key]) is bool]
+            passed = sum(applicable)
+            result["dimensions"][key] = {
+                "applicable": len(applicable), "passed": passed,
+                "pass_rate": passed / len(applicable) if applicable else None,
+                "not_applicable": len(eligible) - len(applicable),
+            }
     return result
 
 
@@ -491,6 +534,7 @@ def score(dataset_path: str, responses_path: str, reviews_path: str, output_path
         }
     if dataset.get("evaluation_profile") == "JURIS_HOLDOUT_V1":
         result["holdout_quality"] = holdout_quality_summary(dataset, review_by_id, reviewed=reviewed)
+        result["adviser_quality"] = adviser_quality_summary(dataset, review_by_id, reviewed=reviewed)
         if result["holdout_quality"]["exploitable_rate"] is None:
             result["status"] = "INCOMPLET"
             result["release_gate"]["status"] = "INCOMPLETE"
