@@ -215,3 +215,44 @@ def test_structured_review_ledger_is_bounded_and_reports_omitted_entries():
     assert len(ledger) <= 10_000
     assert "Registre incomplet" in ledger
     validate_dossier_content(reviewed)
+
+
+def test_claim_review_links_bind_only_final_unique_public_propositions():
+    from app.orchestrator import _public_claim_review_links, _render_integrated_claims
+
+    claim = {"source_id": "public-1", "text": "Proposition synthétique de test.", "quote": "Passage synthétique."}
+    answer, _ = _render_integrated_claims([claim])
+    source = {
+        "source_id": "public-1", "source_key": "JUSTICE_ADMIN_OPEN_DATA",
+        "source_type": "OTHER_OFFICIAL", "source_status": "OFFICIAL_XML_IMPORTED",
+        "source_registry_status": "VERIFIED", "source_license_name": "Licence Ouverte 2.0",
+        "source_full_text_ingestion_allowed": True, "document_kind": "ADMIN_CASELAW",
+        "content_kind": "FULL_TEXT", "version_id": "synthetic",
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+        "excerpt": claim["quote"],
+    }
+    links = _public_claim_review_links(answer, [claim], [source])
+    assert links == [{"start": 0, "end": len(answer), "source_ids": ["public-1"],
+                      "displayed_excerpt_matches_quote": True}]
+    assert not _public_claim_review_links(answer + answer, [claim], [source])
+    assert not _public_claim_review_links(answer, [claim], [source, source])
+    assert not _public_claim_review_links(answer, [claim], [{**source, "private_test_only": True}])
+    assert not _public_claim_review_links(answer, [claim], [{**source, "claim_eligible": False}])
+    assert not _public_claim_review_links(answer, [claim], [{**source, "source_key": "LOCAL"}])
+
+    message = {"role": "assistant", "content": answer, "metadata": {
+        "verification_status": "PARTIELLEMENT_VERIFIE", "legal_verification_status": "CONDITIONNEL",
+        "sources": [source], "claim_review_links": links,
+    }}
+    dossier = build_dossier_content({}, [message], structured_review=True)
+    ledger = dossier["documents_and_evidence"]
+    assert "statut enregistré : CONDITIONNEL" in ledger
+    assert "Proposition issue de la réponse : " + answer in ledger
+    assert "Faits à établir et objections éventuelles : à instruire" in ledger
+    assert dossier["status"] == "BROUILLON_A_VALIDER"
+    validate_dossier_content(dossier)
+
+    for bad_link in ({**links[0], "end": len(answer) + 1}, {**links[0], "source_ids": ["different"]}):
+        bad = {**message, "metadata": {**message["metadata"], "claim_review_links": [bad_link]}}
+        assert "Proposition issue de la réponse" not in build_dossier_content(
+            {}, [bad], structured_review=True)["documents_and_evidence"]
