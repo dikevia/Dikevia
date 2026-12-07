@@ -34,10 +34,11 @@ def token():
     return value
 
 
-def remote(key, endpoint, body=None):
+def remote(key, endpoint, body=None, *, ready=True):
     if endpoint not in {"claim", "complete"}:
         raise ValueError("INVALID_ENDPOINT")
-    req = Request(REMOTE + "/" + endpoint,
+    suffix = "?ready=false" if endpoint == "claim" and not ready else ""
+    req = Request(REMOTE + "/" + endpoint + suffix,
                   data=json.dumps(body).encode() if body is not None else None,
                   headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
     with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=3) as response:
