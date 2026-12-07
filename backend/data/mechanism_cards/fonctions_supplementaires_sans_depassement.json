@@ -1,0 +1,26 @@
+{
+  "id": "fonctions_supplementaires_sans_depassement",
+  "version": "2026-12-07",
+  "a_reverifier_le": "2027-03-01",
+  "valide_par": null,
+  "description_routage": "Agent demandant le réexamen du régime indemnitaire après changement des fonctions exercées sans dépassement déclaré des horaires.",
+  "conditions": [
+    "Vérifier le statut, les fonctions réellement exercées et le régime indemnitaire applicable."
+  ],
+  "exclusions": [
+    "Ne pas assimiler automatiquement les fonctions supplémentaires à des heures supplémentaires ni à un droit à prime."
+  ],
+  "sources_a_verifier": [],
+  "pieces": [
+    "Fiche de poste",
+    "Écrit attribuant les missions",
+    "Délibération indemnitaire",
+    "Relevés du temps de travail"
+  ],
+  "delais": [],
+  "demarches": [
+    "Préparer une demande de réexamen et identifier les pièces manquantes."
+  ],
+  "embedding_model": null,
+  "embedding_384": null
+}
