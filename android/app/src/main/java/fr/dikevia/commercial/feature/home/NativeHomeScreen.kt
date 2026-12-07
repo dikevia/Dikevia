@@ -1545,6 +1545,7 @@ private fun BenchmarkMetricsSummary(metrics: FptBenchmarkMetrics) {
         val modes = metrics.retrievalModes.entries.joinToString(" · ") { (mode, count) ->
             val label = when (mode) {
                 "HYBRID" -> "Hybride"
+                "SEMANTIC_VECTOR" -> "Sémantique vectorielle"
                 "LEXICAL" -> "Lexical"
                 "LEXICAL_FALLBACK" -> "Secours lexical"
                 "NOT_RUN" -> "Index non interrogé"
