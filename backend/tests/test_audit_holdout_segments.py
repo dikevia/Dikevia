@@ -5,8 +5,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-import fpt_benchmark as benchmark
-import audit_segment_embeddings as segments
+import fpt_benchmark as benchmark  # noqa: E402
+import audit_segment_embeddings as segments  # noqa: E402
 
 
 def test_holdout_has_exactly_100_distinct_cases_and_pending_oracle():
