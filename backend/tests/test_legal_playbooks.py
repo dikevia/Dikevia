@@ -1,5 +1,5 @@
 import unittest
-from app.legal_playbooks import legal_playbook_guidance
+from app.legal_playbooks import legal_playbook_guidance, defense_strategy_guidance
 
 
 class PlaybookTests(unittest.TestCase):
@@ -28,3 +28,27 @@ class PlaybookTests(unittest.TestCase):
         text = legal_playbook_guidance({"topic": "REMUNERATION"})
         self.assertIn("pas des règles de droit ni des preuves", text)
         self.assertIn("conserve les propositions indépendantes étayées", text)
+
+    def test_defense_strategy_guides_search_and_conversation_without_claiming_outcome(self):
+        context = {"versant_fonction_publique": "FPT", "aspects_demandes": ["RECOURS"]}
+        planning = defense_strategy_guidance(context, planning=True)
+        self.assertIn("budget de requêtes déjà prévu", planning)
+        self.assertIn("exceptions", planning)
+        self.assertIn("sans présumer une décision favorable", planning)
+        answer = defense_strategy_guidance(context)
+        self.assertIn("proposition autonome citée", answer)
+        self.assertIn("Ne prête aucun argument effectivement", answer)
+        self.assertIn("schéma JSON", answer)
+        self.assertIn("ne transforme pas la réponse en formulaire", answer)
+
+    def test_defense_strategy_is_bounded_to_requested_fpt_defense(self):
+        for context in (
+            {},
+            {"aspects_demandes": ["DROIT_OU_OBLIGATION"]},
+            {"aspects_demandes": "RECOURS"},
+            {"versant_fonction_publique": "FPH", "aspects_demandes": ["RECOURS"]},
+            {"requested_response_mode": "GENERAL_DEFINITION", "aspects_demandes": ["RECOURS"]},
+            {"requested_response_mode": "GENERAL_LEGAL_FRAMEWORK", "aspects_demandes": ["RECOURS"]},
+        ):
+            for planning in (True, False):
+                self.assertEqual(defense_strategy_guidance(context, planning=planning), "")
