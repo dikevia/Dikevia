@@ -1064,3 +1064,47 @@ def test_first_person_occupational_status_remains_available(status, expected):
     assert qualify_legal_question(question)["agent_status"] == expected
     assert build_legal_conversation_state(question)["agent_status_declare"] is not None
     assert qualify_legal_question(f"En tant que {status}, puis-je contester cette décision ?")["agent_status"] == expected
+
+
+def test_short_status_clarification_overrides_stale_contract():
+    from app.legal_qualification import build_legal_conversation_state
+
+    history = [
+        {"role": "user", "content": "Je suis agent contractuel en CDD. Mon employeur refuse mes heures supplémentaires."},
+        {"role": "assistant", "content": "Quel est votre statut actuel : titulaire ou contractuel ?"},
+    ]
+    state = build_legal_conversation_state("Titulaire", history, is_followup=True)
+    assert state["agent_status_declare"].startswith("Titulaire")
+    assert state["type_contrat_declare"] is None
+    assert state["facts_origin"] == "USER_DECLARATIONS_ONLY"
+
+
+def test_short_contract_and_working_time_clarifications_override_old_values():
+    from app.legal_qualification import build_legal_conversation_state
+
+    earlier = {"role": "user", "content": "Je suis agent contractuel en CDD et je travaille à temps partiel."}
+    contract = build_legal_conversation_state(
+        "CDI", [earlier, {"role": "assistant", "content": "Votre contrat actuel est-il un CDD ou un CDI ?"}],
+        is_followup=True,
+    )
+    assert contract["type_contrat_declare"] == "CDI"
+    working_time = build_legal_conversation_state(
+        "À temps complet", [earlier, {"role": "assistant", "content": "Êtes-vous à temps partiel ou à temps complet ?"}],
+        is_followup=True,
+    )
+    assert working_time["temps_travail_declare"] == "À temps complet"
+
+
+def test_short_unrelated_reply_does_not_override_an_earlier_status():
+    from app.legal_qualification import build_legal_conversation_state
+
+    state = build_legal_conversation_state(
+        "Titulaire",
+        [
+            {"role": "user", "content": "Je suis agent contractuel en CDD."},
+            {"role": "assistant", "content": "À quelle date avez-vous reçu le courrier ?"},
+        ],
+        is_followup=True,
+    )
+    assert state["agent_status_declare"] == "Je suis agent contractuel"
+    assert state["type_contrat_declare"] == "CDD"
