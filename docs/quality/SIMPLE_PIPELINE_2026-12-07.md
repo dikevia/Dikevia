@@ -1,0 +1,7 @@
+# Juris : socle simple — 7 décembre 2026
+
+Le parcours ordinaire utilise la qualification existante, la planification IA si disponible et son repli déterministe, Neon (hybride quand un vecteur est fourni), le CGFP et PISTE, la sélection de sources et la synthèse avec les contrôles existants. La restitution documentaire ciblée existante reste disponible en cas d'échec de synthèse lorsque ses conditions sont réunies. Elle ne constitue pas un nouveau moteur de raisonnement autonome.
+
+`JURIS_SIMPLE_PIPELINE_ENABLED=true` (par défaut) écarte les expériences automatiques Gemma/Qwen/Solon et le parcours fondateur vectoriel seul, sans supprimer les modèles, les endpoints, les benchmarks explicites autorisés ni les corpus. La consultation du graphe persistant en ligne est suspendue ; les liens et le graphe non persistant existants restent disponibles selon leur configuration. Les règles de sécurité, droits, dates et citations restent inchangées. Retour au parcours antérieur : `JURIS_SIMPLE_PIPELINE_ENABLED=false`.
+
+Recette : sur le même corpus et les mêmes questions, comparer les modes, les sources attendues à chaque étage, la pertinence et le temps de réponse ; vérifier un tour avec Gemini indisponible et un tour sans aucun worker téléphone. Le succès CI n'établit pas le taux de réponses juridiquement exploitables. Aucun entraînement de modèle, aucune nouvelle dépendance et aucun coût prévu par ce changement.
