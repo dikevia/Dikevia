@@ -905,20 +905,21 @@ def build_legal_conversation_state(
             previous_clarification = " ".join(questions[-1].split())[-260:]
     if previous_clarification:
         if (
-            status_declaration is None
-            and re.search(r"statut|titulaire|contractuel|fonctionnaire", previous_clarification, re.IGNORECASE)
+            re.search(r"statut|titulaire|contractuel|fonctionnaire", previous_clarification, re.IGNORECASE)
             and re.fullmatch(r"(?:agent(?:e)?\s+)?(?:contractuel(?:le)?|titulaire|stagiaire|fonctionnaire)", current, re.IGNORECASE)
         ):
             status_declaration = current[:120] + " (réponse explicite à la clarification précédente)"
+            # A current explicit clarification supersedes earlier declarations.
+            # Do not keep a stale CDD/CDI after an explicit titular/stagiaire reply.
+            if re.fullmatch(r"(?:agent(?:e)?\s+)?(?:titulaire|stagiaire)", current, re.IGNORECASE):
+                contract_declaration = None
         if (
-            contract_declaration is None
-            and re.search(r"\bCDD\b|\bCDI\b", previous_clarification, re.IGNORECASE)
+            re.search(r"\bCDD\b|\bCDI\b", previous_clarification, re.IGNORECASE)
             and re.fullmatch(r"(?:en\s+)?(?:CDD|CDI)", current, re.IGNORECASE)
         ):
             contract_declaration = re.sub(r"^en\s+", "", current, flags=re.IGNORECASE).upper()
         if (
-            working_time_declaration is None
-            and re.search(r"temps\s+(?:partiel|complet|non complet)", previous_clarification, re.IGNORECASE)
+            re.search(r"temps\s+(?:partiel|complet|non complet)", previous_clarification, re.IGNORECASE)
             and re.fullmatch(r"(?:à|a)\s+temps\s+(?:partiel|complet|non complet)", current, re.IGNORECASE)
         ):
             working_time_declaration = current[:120]
