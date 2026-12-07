@@ -30,7 +30,7 @@ _THIRD_ABSENCE = re.compile(
     r"(?:\s+depuis\s+\d+\s+(?:jours?|semaines?|mois|ans?))?",
     re.IGNORECASE,
 )
-_OWN_ABSENCE = re.compile(r"\b(?:je\s+suis\s+(?:en\s+(?:arr[êe]t|cong[ée])|malade)|mon\s+arr[êe]t\s+maladie)\b", re.IGNORECASE)
+_OWN_ABSENCE = re.compile(r"\b(?:je\s+suis\s+(?:(?:moi[- ]m[êe]me|aussi|[ée]galement)\s+)?(?:en\s+(?:arr[êe]t|cong[ée])|malade)|mon\s+arr[êe]t\s+maladie)\b", re.IGNORECASE)
 _FIRST_PERSON = re.compile(r"\b(?:je|j|mes|mon|ma|moi)\b")
 _INSTITUTIONS = ("centre de gestion", "cnfpt", "centre national de la fonction publique", "etablissements publics", "collectivites territoriales")
 _FLOW = ("compensation financiere", "convention entre", "contribution", "remboursement", "financement")
