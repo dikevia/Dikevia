@@ -551,11 +551,47 @@ def _documentary_source_cards(sources: list[dict], *, limit: int = 3) -> list[di
     return cards
 
 
+def _recover_documentary_passage(source: dict) -> tuple[str, bool]:
+    """Recover a continuous quotation, never concatenate separated provisions.
+
+    PISTE joins selected nonadjacent passages with ' … '. Each component must
+    match the consulted full text. A single recovered fragment is incomplete
+    documentary context, not a new validated legal claim.
+    """
+    full = " ".join(str(source.get("full_text") or source.get("text") or "").split())
+    passage = " ".join(str(source.get("excerpt") or "").split())
+    analysis = " ".join(str(source.get("analysis_excerpt") or "").split())
+    if len(passage) >= 30 and passage in full:
+        if passage in analysis and analysis in full:
+            return analysis, False
+        return passage, False
+    if source.get("source_type") != "LEGIFRANCE_LODA" or " … " not in passage:
+        return "", False
+    fragments = [part.strip() for part in passage.split(" … ")]
+    if not all(part and part in full for part in fragments):
+        return "", False
+    # Prefer the complete continuous interval when it is small. Otherwise
+    # retain one complete sentence/paragraph, clearly marked incomplete.
+    start = full.find(fragments[0])
+    end = start + len(fragments[0])
+    for fragment in fragments[1:]:
+        pos = full.find(fragment, end)
+        if pos < 0:
+            return "", False
+        end = pos + len(fragment)
+    if 30 <= end - start <= 1800:
+        return full[start:end], True
+    complete = [part for part in fragments if len(part) >= 30 and part.endswith((".", ";"))]
+    return (max(complete, key=len), True) if complete else ("", False)
+
+
 def _verified_documentary_candidates(sources: list[dict], *, request_id: str | None = None) -> list[dict]:
     """Keep the original normative eligibility gates for literal public evidence."""
     candidates = []
+    exclusions: Counter[str] = Counter()
     for source in sources:
         if source.get("source_type") not in {"LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_LEGI"} or not _is_public_documentary_source(source):
+            exclusions["outside_normative_public_pool"] += 1
             continue
         if (
             (source.get("source_type") == "LEGIFRANCE_LEGI" and not is_verified_stored_normative_version(source))
@@ -579,22 +615,27 @@ def _verified_documentary_candidates(sources: list[dict], *, request_id: str | N
             or not _ai_source_temporally_eligible(source)
             or not _can_ground_claim(source)
         ):
+            reason = _verified_source_exclusion_reason(source) or (
+                "research_axis_not_confirmed" if source.get("research_axis_relevant") is not True else
+                "claim_not_confirmed" if source.get("claim_eligible") is not True else
+                "scope_not_confirmed" if source.get("analysis_eligible") is not True else
+                "documentary_applicability_unproven"
+            )
+            exclusions[reason] += 1
             if request_id:
-                _log_source_exclusion(request_id, "documentary_pool", source,
-                                      _verified_source_exclusion_reason(source) or "documentary_applicability_unproven")
+                _log_source_exclusion(request_id, "documentary_pool", source, reason)
             continue
-        passage = " ".join(str(source.get("excerpt") or "").split())
-        analysis_passage = " ".join(str(source.get("analysis_excerpt") or "").split())
-        full_text = " ".join(str(source.get("full_text") or source.get("text") or "").split())
-        # Preserve a longer literal extract when it contains the already
-        # selected passage; never promote an AI paraphrase or unrelated text.
-        if (len(passage) >= 30 and passage in full_text
-                and passage in analysis_passage and analysis_passage in full_text):
-            passage = analysis_passage
-        if len(passage) >= 30 and passage in full_text:
-            candidates.append({**source, "excerpt": passage, "semantic_relevance": "DIRECT"})
-        elif request_id:
-            _log_source_exclusion(request_id, "documentary_pool", source, "documentary_excerpt_not_contiguous")
+        passage, recovered = _recover_documentary_passage(source)
+        if passage:
+            candidates.append({**source, "excerpt": passage, "semantic_relevance": "DIRECT",
+                               "excerpt_truncated": bool(recovered or source.get("excerpt_truncated"))})
+        else:
+            exclusions["documentary_excerpt_not_contiguous"] += 1
+            if request_id:
+                _log_source_exclusion(request_id, "documentary_pool", source, "documentary_excerpt_not_contiguous")
+    if request_id:
+        logger.warning("JURIS_DOCUMENTARY_POOL_DIAGNOSTICS request_id=%s admitted=%d excluded=%s",
+                       request_id, len(candidates), dict(exclusions))
     return candidates
 
 
@@ -621,6 +662,42 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
             card["excerpt"] = bounded
             if len(bounded) < len(passage):
                 card["excerpt_truncated"] = True
+    return cards
+
+
+def _documentary_context_leads(sources: list[dict], *, limit: int = 3) -> list[dict]:
+    """Show usable public quotations after provider failure without certifying legal effect.
+
+    The stricter normative pool and all claim-validation gates remain intact.
+    Guidance and decisions are contextual leads only, never statutory rules.
+    """
+    cards = []
+    for source in sources:
+        if (not _is_public_documentary_source(source)
+                or not source.get("source_id")
+                or not _citation_is_valid(source)
+                or source.get("research_axis_relevant") is not True
+                or source.get("analysis_eligible") is False
+                or source.get("semantic_relevance") in {"IRRELEVANT", "UNRELATED", "BLOCKED_BY_TOPIC_GUARD"}
+                or source.get("version_status") in {"REPEALED", "ABROGATED", "NOT_YET_IN_FORCE"}
+                or source.get("topic_relevant") is False
+                or source.get("ihts_relevant") is False):
+            continue
+        passage, recovered = _recover_documentary_passage(source)
+        if not passage:
+            continue
+        result = _documentary_source_cards([source], limit=1)
+        if not result:
+            continue
+        card = result[0]
+        bounded = passage[:900]
+        if len(passage) > 900 and " " in bounded:
+            bounded = bounded.rsplit(" ", 1)[0]
+        card.update(excerpt=bounded, excerpt_truncated=bool(recovered or len(bounded) < len(passage)),
+                    reference_role="DOCUMENTARY_LEAD_ONLY", analysis_eligible=False, claim_eligible=False)
+        cards.append(card)
+        if len(cards) >= limit:
+            break
     return cards
 
 
@@ -5803,7 +5880,14 @@ class LegalOrchestrator:
             # Do not let a successful extract erase source provenance or status.
             fallback_sources = list(excerpts)
             fallback_ids = {source.get("source_id") for source in fallback_sources}
-            for card in _documentary_source_cards(sources, limit=3):
+            # Source integrity and literal text still matter when the provider
+            # is unavailable. Preserve contextual quotations independently of
+            # the narrower date-certified normative pool, without promoting claims.
+            contextual_leads = (
+                _documentary_context_leads(ai_sources or sources)
+                if technical_failure and settings.juris_simple_pipeline_enabled else []
+            )
+            for card in [*contextual_leads, *_documentary_source_cards(sources, limit=3)]:
                 if len(fallback_sources) >= 3:
                     break
                 if card.get("source_id") not in fallback_ids:
