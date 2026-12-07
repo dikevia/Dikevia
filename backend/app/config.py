@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     juris_structured_documentary_fallback_enabled: bool = False
     # Draft-only provenance ledger for new dossiers, no legal validation.
     juris_structured_dossier_review_enabled: bool = False
+    # Optional literal offsets in cited public stored documents only.
+    juris_public_evidence_anchors_enabled: bool = False
     juris_mechanism_cards_enabled: bool = False
     juris_personal_phone_models_enabled: bool = False
     juris_personal_phone_user_id: str = ""
