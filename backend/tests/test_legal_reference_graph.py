@@ -152,3 +152,28 @@ def test_persistent_snapshot_keys_bound_to_exact_snapshot_and_text():
         {"raw_metadata": {**meta, "snapshot_sha256": "b" * 64}},
     ):
         assert cgfp_snapshot_citation_keys({**item, **patch}) == ()
+
+
+def test_second_hop_resolves_verified_dila_version_alias_not_internal_citation_key():
+    from app.legal_reference_graph import second_hop_queries
+
+    version = "LEGIARTI000000000001"
+    exact = source(
+        "Article L612-2 du CGFP.",
+        source_id="CORPUS_VERSION_fixture",
+        source_type="LEGIFRANCE_LEGI",
+        source_key="DILA_LEGI_OPEN_DATA",
+        source_version_id=version,
+        citation_integrity={"valid": True, "text_hash_verified": True,
+                            "dila_legi_provenance_verified": True},
+    )
+    assert second_hop_queries([exact], [version])[1] == ["article L612-2"]
+    for patch in (
+        {"source_version_id": "LEGIARTI000000000002"},
+        {"source_key": "OTHER"},
+        {"source_type": "INSTITUTIONAL_GUIDANCE"},
+        {"citation_integrity": {"valid": True, "text_hash_verified": True}},
+        {"private_test_only": True},
+        {"source_id": "LEGIARTI000000000002"},
+    ):
+        assert second_hop_queries([{**exact, **patch}], [version]) == ([], [], [])
