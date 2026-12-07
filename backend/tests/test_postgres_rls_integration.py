@@ -442,6 +442,16 @@ async def _run_administrative_case_law_search_sql_scenario():
         assert vector_item["citation_integrity"]["text_hash_verified"] is True
         assert vector_item["citation_integrity"]["valid"] is True
 
+        # Semantic-only retrieval has no contribution from keyword matches.
+        semantic = await search_legal_corpus(
+            admin, "astreinte sans correspondance lexicale", date(2026, 11, 21),
+            limit=6, query_embedding=[1.0] + [0.0] * 383, semantic_only=True,
+        )
+        semantic_item = next(row for row in semantic if row["source_id"] == source_id)
+        assert semantic_item["retrieval_mode"] == "SEMANTIC_VECTOR"
+        assert semantic_item["citation_integrity"]["text_hash_verified"] is True
+        assert all(row["version_key"] != future_item["version_key"] for row in semantic)
+
         for query in (title, source_id.lower()):
             exact = await search_legal_corpus(admin, query, date(2026, 11, 21), limit=1)
             assert [(row["source_id"], row["version_key"]) for row in exact] == [(source_id, version_key)]
@@ -455,6 +465,11 @@ async def _run_administrative_case_law_search_sql_scenario():
             query_embedding=[1.0] + [0.0] * 383,
         )
         assert all(row["source_id"] != source_id for row in private)
+        private_vector = await search_legal_corpus(
+            admin, title, date(2026, 11, 21), limit=6,
+            query_embedding=[1.0] + [0.0] * 383, semantic_only=True,
+        )
+        assert all(row["source_id"] != source_id for row in private_vector)
     finally:
         await admin.execute(
             "DELETE FROM legal_documents WHERE source_type='OTHER_OFFICIAL' AND source_id=$1",
