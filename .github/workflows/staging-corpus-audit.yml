@@ -9,6 +9,7 @@ on:
         options:
           - vector-full
           - comparison-pilot
+          - segment-comparison
       check_piste_production:
         description: Run read-only probes with dedicated PISTE production credentials
         type: boolean
@@ -93,6 +94,28 @@ jobs:
         with:
           name: corpus-retrieval-pilot
           path: corpus-retrieval-pilot.json
+          if-no-files-found: error
+      - name: Compare stored mean and segment embeddings on bounded normative population
+        if: inputs.profile == 'segment-comparison'
+        run: |
+          PYTHONPATH=backend:scripts python scripts/audit_segment_embeddings.py \
+            --as-of 2026-12-07 --max-chunks 600 --run > corpus-segment-comparison.json
+          python - <<'PY'
+          import json
+          with open("corpus-segment-comparison.json", encoding="utf-8") as handle:
+              report = json.load(handle)
+          assert report["database_writes"] == 0
+          print(json.dumps({key: report[key] for key in (
+              "as_of", "sample_sha256", "sample_chunks", "eligible_population_chunks",
+              "eligible_population_complete", "segments", "relevance_metrics"
+          )}))
+          PY
+      - name: Upload read-only segment comparison report
+        if: inputs.profile == 'segment-comparison'
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-segment-comparison
+          path: corpus-segment-comparison.json
           if-no-files-found: error
   piste-production-audit:
     if: inputs.check_piste_production
