@@ -67,3 +67,20 @@ def test_pilot_audit_uses_the_manifest_selection():
     assert len(cases) == 15
     assert cases[0]["id"] == "FPT-001"
     assert cases[1]["id"] == "FPT-007"
+
+
+def test_source_mix_separates_jurisprudence_and_counts_occurrences_without_relevance():
+    decision = ref("OPEN_DATA_JA_fixture", "OTHER_OFFICIAL")
+    results = [
+        {"case_id": "FPT-001", "method": "hybrid", "top_hits": [decision, decision, ref("other", "OTHER_OFFICIAL")]},
+        {"case_id": "FPT-002", "method": "hybrid", "top_hits": [decision, ref("law")]},
+        {"case_id": "FPT-001", "method": "lexical", "top_hits": [ref("law"), ref("other", "OTHER_OFFICIAL"), decision]},
+    ]
+    report = audit.source_mix_metrics(results, 2)
+    assert report["hybrid"]["total_ranked_occurrences"] == 4
+    assert report["hybrid"]["by_family"]["JUSTICE_ADMIN_OPEN_DATA"] == {
+        "ranked_occurrences": 3, "queries_with_family": 2, "distinct_source_ids": 1,
+    }
+    assert "JUSTICE_ADMIN_OPEN_DATA" not in report["lexical"]["by_family"]
+    assert report["lexical"]["by_family"]["OTHER_OFFICIAL"]["ranked_occurrences"] == 1
+    assert "recall_at_k" not in report["hybrid"]
