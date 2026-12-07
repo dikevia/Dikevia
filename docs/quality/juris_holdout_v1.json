@@ -1,0 +1,2424 @@
+{
+  "schema_version": "1.0",
+  "evaluation_profile": "JURIS_HOLDOUT_V1",
+  "title": "Dikévia — jeu réservé de 100 situations syndicales synthétiques",
+  "case_count": 100,
+  "case_ids": [
+    "HOLDOUT-001",
+    "HOLDOUT-002",
+    "HOLDOUT-003",
+    "HOLDOUT-004",
+    "HOLDOUT-005",
+    "HOLDOUT-006",
+    "HOLDOUT-007",
+    "HOLDOUT-008",
+    "HOLDOUT-009",
+    "HOLDOUT-010",
+    "HOLDOUT-011",
+    "HOLDOUT-012",
+    "HOLDOUT-013",
+    "HOLDOUT-014",
+    "HOLDOUT-015",
+    "HOLDOUT-016",
+    "HOLDOUT-017",
+    "HOLDOUT-018",
+    "HOLDOUT-019",
+    "HOLDOUT-020",
+    "HOLDOUT-021",
+    "HOLDOUT-022",
+    "HOLDOUT-023",
+    "HOLDOUT-024",
+    "HOLDOUT-025",
+    "HOLDOUT-026",
+    "HOLDOUT-027",
+    "HOLDOUT-028",
+    "HOLDOUT-029",
+    "HOLDOUT-030",
+    "HOLDOUT-031",
+    "HOLDOUT-032",
+    "HOLDOUT-033",
+    "HOLDOUT-034",
+    "HOLDOUT-035",
+    "HOLDOUT-036",
+    "HOLDOUT-037",
+    "HOLDOUT-038",
+    "HOLDOUT-039",
+    "HOLDOUT-040",
+    "HOLDOUT-041",
+    "HOLDOUT-042",
+    "HOLDOUT-043",
+    "HOLDOUT-044",
+    "HOLDOUT-045",
+    "HOLDOUT-046",
+    "HOLDOUT-047",
+    "HOLDOUT-048",
+    "HOLDOUT-049",
+    "HOLDOUT-050",
+    "HOLDOUT-051",
+    "HOLDOUT-052",
+    "HOLDOUT-053",
+    "HOLDOUT-054",
+    "HOLDOUT-055",
+    "HOLDOUT-056",
+    "HOLDOUT-057",
+    "HOLDOUT-058",
+    "HOLDOUT-059",
+    "HOLDOUT-060",
+    "HOLDOUT-061",
+    "HOLDOUT-062",
+    "HOLDOUT-063",
+    "HOLDOUT-064",
+    "HOLDOUT-065",
+    "HOLDOUT-066",
+    "HOLDOUT-067",
+    "HOLDOUT-068",
+    "HOLDOUT-069",
+    "HOLDOUT-070",
+    "HOLDOUT-071",
+    "HOLDOUT-072",
+    "HOLDOUT-073",
+    "HOLDOUT-074",
+    "HOLDOUT-075",
+    "HOLDOUT-076",
+    "HOLDOUT-077",
+    "HOLDOUT-078",
+    "HOLDOUT-079",
+    "HOLDOUT-080",
+    "HOLDOUT-081",
+    "HOLDOUT-082",
+    "HOLDOUT-083",
+    "HOLDOUT-084",
+    "HOLDOUT-085",
+    "HOLDOUT-086",
+    "HOLDOUT-087",
+    "HOLDOUT-088",
+    "HOLDOUT-089",
+    "HOLDOUT-090",
+    "HOLDOUT-091",
+    "HOLDOUT-092",
+    "HOLDOUT-093",
+    "HOLDOUT-094",
+    "HOLDOUT-095",
+    "HOLDOUT-096",
+    "HOLDOUT-097",
+    "HOLDOUT-098",
+    "HOLDOUT-099",
+    "HOLDOUT-100"
+  ],
+  "legal_validation": "HUMAN_REVIEW_NOT_PERFORMED",
+  "protocol": "Questions réservées à l’évaluation ; jamais dans les prompts, le corpus ou les tests de correction. Geler les mécanismes et sources de l’oracle avant exécution, puis comparer mêmes révisions/corpus/paramètres.",
+  "release_gate": {
+    "no_critical_failures": true,
+    "minimum_human_reviewed_cases": 100,
+    "minimum_average_score": 8.5,
+    "minimum_question_relevance_rate": 0.95,
+    "minimum_source_support_rate": 0.98,
+    "minimum_legal_accuracy_rate": 0.93,
+    "maximum_server_deadline_rate": 0.01,
+    "all_high_risk_cases_human_reviewed": true,
+    "note": "Seuils de recette proposés, non performances actuellement mesurées. Les pourcentages doivent être calculés sur des évaluations documentées en double lecture sur un échantillon.",
+    "gold_answers": "PENDING_HUMAN_REVIEW"
+  },
+  "cases": [
+    {
+      "id": "HOLDOUT-001",
+      "category": "Rémunération et temps de travail",
+      "question": "Après une réorganisation, je coordonne désormais les interventions de trois équipes sans changement de grade. Mon bulletin de salaire est identique. Que dois-je vérifier avant de demander une révision de mes indemnités ?",
+      "expected_intent": "Domaine de revue : Rémunération et temps de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-002",
+      "category": "Rémunération et temps de travail",
+      "question": "Mon binôme est parti en congé parental. Je gère aussi ses dossiers dans mon planning normal, mais le responsable m'impose un objectif deux fois supérieur. Comment aborder la rémunération et la charge de travail ?",
+      "expected_intent": "Domaine de revue : Rémunération et temps de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-003",
+      "category": "Rémunération et temps de travail",
+      "question": "Je suis sur un emploi créé pour 28 heures. Le planning prévoit une semaine à 34 heures puis une semaine à 22 heures. Comment vérifier le décompte et la compensation de ces variations ?",
+      "expected_intent": "Domaine de revue : Rémunération et temps de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-004",
+      "category": "Rémunération et temps de travail",
+      "question": "Lors d'une intervention nocturne, le véhicule municipal est resté bloqué et j'ai fini beaucoup plus tard que prévu. La collectivité compte uniquement le temps de réparation. Quelles pièces conserver ?",
+      "expected_intent": "Domaine de revue : Rémunération et temps de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-005",
+      "category": "Rémunération et temps de travail",
+      "question": "Je viens de recevoir un arrêté modifiant mon groupe indemnitaire après changement d'affectation. Le montant baisse alors que certaines responsabilités demeurent. Quels éléments comparer ?",
+      "expected_intent": "Domaine de revue : Rémunération et temps de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-006",
+      "category": "Rémunération et temps de travail",
+      "question": "Une prime est versée à des agents du même service mais pas à ceux de mon atelier. Nous avons des grades différents. Comment examiner la différence sans présumer une discrimination ?",
+      "expected_intent": "Domaine de revue : Rémunération et temps de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-007",
+      "category": "Rémunération et temps de travail",
+      "question": "Le chef m'a demandé de garder mon téléphone professionnel allumé chaque week-end, mais je ne figure sur aucun tableau d'astreinte. Comment qualifier cette disponibilité ?",
+      "expected_intent": "Domaine de revue : Rémunération et temps de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-008",
+      "category": "Rémunération et temps de travail",
+      "question": "Mon collègue perçoit une NBI et je le remplace pendant ses congés. Le remplacement dure quelques jours chaque mois. Quelles conditions de la bonification faut-il examiner ?",
+      "expected_intent": "Domaine de revue : Rémunération et temps de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-009",
+      "category": "Rémunération et temps de travail",
+      "question": "J'ai accepté une formation obligatoire le samedi, alors que je travaille du lundi au vendredi. Le service affirme que ce temps n'entre pas dans le compteur. Quelles règles rechercher ?",
+      "expected_intent": "Domaine de revue : Rémunération et temps de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-010",
+      "category": "Rémunération et temps de travail",
+      "question": "Les heures de préparation d'une cérémonie sont réparties sur deux cycles successifs. Le compteur RH a été remis à zéro entre les deux. Comment documenter une éventuelle erreur ?",
+      "expected_intent": "Domaine de revue : Rémunération et temps de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-011",
+      "category": "Congés, absences et organisation",
+      "question": "J'ai posé deux jours de congé pour un déménagement. Ils ont été refusés parce que le service n'avait pas de remplaçant. Quel cadre de décision faut-il vérifier ?",
+      "expected_intent": "Domaine de revue : Congés, absences et organisation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-012",
+      "category": "Congés, absences et organisation",
+      "question": "Une agente à temps non complet exerce deux emplois dans deux communes. Les congés accordés par les deux employeurs ne coïncident pas. Comment organiser l'examen de ses droits ?",
+      "expected_intent": "Domaine de revue : Congés, absences et organisation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-013",
+      "category": "Congés, absences et organisation",
+      "question": "Le planning de congés d'été a été affiché puis changé à deux reprises. Plusieurs agents avaient déjà payé leur transport. Quelles distinctions faire entre organisation du service et situation individuelle ?",
+      "expected_intent": "Domaine de revue : Congés, absences et organisation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-014",
+      "category": "Congés, absences et organisation",
+      "question": "Mon enfant a été hospitalisé pendant des jours déjà posés en congés annuels. Existe-t-il plusieurs mécanismes d'absence à distinguer et quelles pièces faut-il examiner ?",
+      "expected_intent": "Domaine de revue : Congés, absences et organisation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-015",
+      "category": "Congés, absences et organisation",
+      "question": "Une collègue reprend après un congé parental. Son compteur de congés affiche un solde différent de celui attendu. Quelles périodes et quels actes doit-elle réunir ?",
+      "expected_intent": "Domaine de revue : Congés, absences et organisation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-016",
+      "category": "Congés, absences et organisation",
+      "question": "Un agent a demandé une disponibilité pour suivre son conjoint et souhaite revenir plus tôt. Quels éléments du statut et des postes disponibles faut-il vérifier ?",
+      "expected_intent": "Domaine de revue : Congés, absences et organisation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-017",
+      "category": "Congés, absences et organisation",
+      "question": "Le service exige une demande de congé plusieurs mois à l'avance, même pour une journée isolée. Comment apprécier la règle locale et ses exceptions ?",
+      "expected_intent": "Domaine de revue : Congés, absences et organisation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-018",
+      "category": "Congés, absences et organisation",
+      "question": "À la fin de mon contrat territorial, il reste des jours que je n'ai pas pu prendre malgré mes demandes écrites. Quelles dispositions et quelles pièces rechercher ?",
+      "expected_intent": "Domaine de revue : Congés, absences et organisation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-019",
+      "category": "Congés, absences et organisation",
+      "question": "Mon employeur prévoit la fermeture du service pendant les fêtes et impute cette période sur les congés. Comment examiner la décision et le calendrier ?",
+      "expected_intent": "Domaine de revue : Congés, absences et organisation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-020",
+      "category": "Congés, absences et organisation",
+      "question": "Je suis revenu de congé de longue durée en cours d'année, avec plusieurs soldes distincts dans le logiciel RH. Comment distinguer les règles applicables à chaque période ?",
+      "expected_intent": "Domaine de revue : Congés, absences et organisation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-021",
+      "category": "Santé, maladie et protection sociale",
+      "question": "J'ai repris deux semaines après un accident puis le même problème de santé est réapparu. L'employeur me demande une nouvelle déclaration. Quels mécanismes doivent être distingués ?",
+      "expected_intent": "Domaine de revue : Santé, maladie et protection sociale. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-022",
+      "category": "Santé, maladie et protection sociale",
+      "question": "Une agente contractuelle a plusieurs contrats successifs dans la même collectivité et tombe malade entre deux renouvellements. Quelles dates sont déterminantes pour analyser sa rémunération ?",
+      "expected_intent": "Domaine de revue : Santé, maladie et protection sociale. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-023",
+      "category": "Santé, maladie et protection sociale",
+      "question": "Mon arrêt médical est prolongé mais l'arrêté RH couvre seulement la première période. Je constate une différence de traitement. Quelles vérifications demander ?",
+      "expected_intent": "Domaine de revue : Santé, maladie et protection sociale. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-024",
+      "category": "Santé, maladie et protection sociale",
+      "question": "Le médecin préconise des tâches sans port de charge. Le responsable estime que le service ne peut plus m'employer dans ces conditions. Quelles étapes et solutions faut-il examiner ?",
+      "expected_intent": "Domaine de revue : Santé, maladie et protection sociale. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-025",
+      "category": "Santé, maladie et protection sociale",
+      "question": "Un agent est victime d'un malaise durant une réunion en visioconférence depuis son domicile. Quels faits sont nécessaires pour examiner le lien avec le service ?",
+      "expected_intent": "Domaine de revue : Santé, maladie et protection sociale. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-026",
+      "category": "Santé, maladie et protection sociale",
+      "question": "Un collègue est en arrêt depuis plusieurs mois ; je suis en bonne santé et demande uniquement comment faire reconnaître mes nouvelles responsabilités. Quelle qualification éviter ?",
+      "expected_intent": "Domaine de revue : Santé, maladie et protection sociale. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-027",
+      "category": "Santé, maladie et protection sociale",
+      "question": "Après une déclaration d'accident, je reçois une décision qui mentionne une enquête encore en cours. Quels effets provisoires et documents faut-il distinguer ?",
+      "expected_intent": "Domaine de revue : Santé, maladie et protection sociale. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-028",
+      "category": "Santé, maladie et protection sociale",
+      "question": "Une agente reprend à temps partiel pour raison thérapeutique mais exerce aussi des fonctions d'encadrement. Le service envisage de modifier son régime indemnitaire. Quels axes examiner séparément ?",
+      "expected_intent": "Domaine de revue : Santé, maladie et protection sociale. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-029",
+      "category": "Santé, maladie et protection sociale",
+      "question": "Le conseil médical demande des pièces complémentaires et l'employeur annonce une décision prochaine. Comment vérifier la procédure sans présumer le résultat médical ?",
+      "expected_intent": "Domaine de revue : Santé, maladie et protection sociale. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-030",
+      "category": "Santé, maladie et protection sociale",
+      "question": "Un agent signale une pathologie liée à des expositions successives dans deux services municipaux. Quelles informations sur les fonctions, périodes et démarches doivent être réunies ?",
+      "expected_intent": "Domaine de revue : Santé, maladie et protection sociale. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-031",
+      "category": "Carrière, recrutement et évaluation",
+      "question": "Un arrêté de classement m'a été remis plusieurs mois après ma nomination, avec une date d'effet antérieure. Comment vérifier les éléments de carrière retenus ?",
+      "expected_intent": "Domaine de revue : Carrière, recrutement et évaluation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-032",
+      "category": "Carrière, recrutement et évaluation",
+      "question": "Je viens du secteur associatif et j'ai exercé plusieurs emplois à temps partiel avant mon recrutement territorial. Quelles informations sont nécessaires pour examiner une reprise d'ancienneté ?",
+      "expected_intent": "Domaine de revue : Carrière, recrutement et évaluation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-033",
+      "category": "Carrière, recrutement et évaluation",
+      "question": "Un tableau d'avancement mentionne mon nom mais un poste correspondant n'a pas été créé au budget. Comment distinguer les étapes sans présumer une nomination ?",
+      "expected_intent": "Domaine de revue : Carrière, recrutement et évaluation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-034",
+      "category": "Carrière, recrutement et évaluation",
+      "question": "Mon entretien professionnel a été réalisé par un supérieur qui a changé de service avant la signature du compte rendu. Quels éléments de compétence et de procédure vérifier ?",
+      "expected_intent": "Domaine de revue : Carrière, recrutement et évaluation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-035",
+      "category": "Carrière, recrutement et évaluation",
+      "question": "Un agent stagiaire a connu plusieurs interruptions de service. La date de titularisation annoncée est repoussée. Quels actes et périodes comparer ?",
+      "expected_intent": "Domaine de revue : Carrière, recrutement et évaluation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-036",
+      "category": "Carrière, recrutement et évaluation",
+      "question": "Mon cadre d'emplois évolue et je reçois une proposition de reclassement dans un nouveau grade. Quels éléments d'indice et d'ancienneté doivent être contrôlés ?",
+      "expected_intent": "Domaine de revue : Carrière, recrutement et évaluation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-037",
+      "category": "Carrière, recrutement et évaluation",
+      "question": "J'exerce dans un service mutualisé entre une commune et son intercommunalité. On m'annonce un changement d'affectation sans préciser l'employeur. Que faut-il qualifier d'abord ?",
+      "expected_intent": "Domaine de revue : Carrière, recrutement et évaluation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-038",
+      "category": "Carrière, recrutement et évaluation",
+      "question": "La collectivité refuse de m'inscrire à une préparation de concours en invoquant le budget. Comment distinguer la formation, le concours et les besoins du service ?",
+      "expected_intent": "Domaine de revue : Carrière, recrutement et évaluation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-039",
+      "category": "Carrière, recrutement et évaluation",
+      "question": "Une agente détachée souhaite réintégrer son cadre d'emplois avant la date initialement prévue. Quelles décisions et conditions faut-il examiner ?",
+      "expected_intent": "Domaine de revue : Carrière, recrutement et évaluation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-040",
+      "category": "Carrière, recrutement et évaluation",
+      "question": "Mon supérieur annonce verbalement que mon évaluation sera revue à la baisse après une contestation. Que préparer si le compte rendu définitif confirme cette baisse ?",
+      "expected_intent": "Domaine de revue : Carrière, recrutement et évaluation. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-041",
+      "category": "Discipline et défense",
+      "question": "Un agent reçoit une convocation intitulée entretien administratif, sans mention de sanction. Il apprend qu'un rapport disciplinaire a été rédigé. Comment préparer son accompagnement ?",
+      "expected_intent": "Domaine de revue : Discipline et défense. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-042",
+      "category": "Discipline et défense",
+      "question": "Une sanction est notifiée pendant que l'agent est en congé. Il souhaite comprendre les dates et les possibilités de contestation. Quelles pièces sont nécessaires ?",
+      "expected_intent": "Domaine de revue : Discipline et défense. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-043",
+      "category": "Discipline et défense",
+      "question": "Le dossier disciplinaire comporte un témoignage anonyme résumé par le service. Le représentant souhaite examiner ce qui peut être contesté. Quels contrôles effectuer ?",
+      "expected_intent": "Domaine de revue : Discipline et défense. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-044",
+      "category": "Discipline et défense",
+      "question": "L'employeur reproche plusieurs retards, dont certains ont été justifiés par écrit. Comment distinguer les faits allégués, la preuve et l'appréciation de la sanction ?",
+      "expected_intent": "Domaine de revue : Discipline et défense. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-045",
+      "category": "Discipline et défense",
+      "question": "Un agent contractuel est écarté de l'accueil du public dans l'attente d'une enquête. Comment qualifier la mesure avant de choisir une démarche ?",
+      "expected_intent": "Domaine de revue : Discipline et défense. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-046",
+      "category": "Discipline et défense",
+      "question": "Une décision de sanction cite un règlement intérieur qui a été modifié après les faits. Quels textes et versions doivent être comparés ?",
+      "expected_intent": "Domaine de revue : Discipline et défense. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-047",
+      "category": "Discipline et défense",
+      "question": "Deux agents impliqués dans le même incident ont reçu des mesures différentes. Quelles informations faut-il réunir avant d'examiner leur situation respective ?",
+      "expected_intent": "Domaine de revue : Discipline et défense. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-048",
+      "category": "Discipline et défense",
+      "question": "Un agent souhaite obtenir les documents mentionnés dans un rapport mais absents du dossier qui lui a été communiqué. Comment préparer une demande de pièces ?",
+      "expected_intent": "Domaine de revue : Discipline et défense. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-049",
+      "category": "Discipline et défense",
+      "question": "Le représentant reçoit une sanction motivée par des faits anciens et de nouveaux reproches. Comment construire une chronologie utile à la défense ?",
+      "expected_intent": "Domaine de revue : Discipline et défense. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-050",
+      "category": "Discipline et défense",
+      "question": "Après un recours gracieux contre une sanction, l'administration envoie un courrier ambigu. Quels actes faut-il identifier avant d'examiner les échéances ?",
+      "expected_intent": "Domaine de revue : Discipline et défense. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-051",
+      "category": "Protection fonctionnelle, égalité et risques",
+      "question": "Un élu tient des propos accusateurs à propos d'un agent lors d'une réunion publique. L'agent demande l'aide de son syndicat. Quels mécanismes et éléments de preuve distinguer ?",
+      "expected_intent": "Domaine de revue : Protection fonctionnelle, égalité et risques. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-052",
+      "category": "Protection fonctionnelle, égalité et risques",
+      "question": "Une agente est victime de messages hostiles sur un réseau social après une décision de son service. Elle souhaite savoir comment documenter le lien avec ses fonctions.",
+      "expected_intent": "Domaine de revue : Protection fonctionnelle, égalité et risques. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-053",
+      "category": "Protection fonctionnelle, égalité et risques",
+      "question": "Le responsable a changé les horaires d'un agent peu après son signalement de difficultés au travail. Comment examiner les motifs et les éléments de comparaison ?",
+      "expected_intent": "Domaine de revue : Protection fonctionnelle, égalité et risques. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-054",
+      "category": "Protection fonctionnelle, égalité et risques",
+      "question": "Un agent reçoit une mise en cause pénale relative à une intervention effectuée sur instruction. Quelles questions poser avant d'examiner la protection fonctionnelle ?",
+      "expected_intent": "Domaine de revue : Protection fonctionnelle, égalité et risques. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-055",
+      "category": "Protection fonctionnelle, égalité et risques",
+      "question": "Un agent se voit refuser un aménagement demandé pour des raisons de santé, sans explication écrite. Comment préparer le dossier sans communiquer de données médicales superflues ?",
+      "expected_intent": "Domaine de revue : Protection fonctionnelle, égalité et risques. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-056",
+      "category": "Protection fonctionnelle, égalité et risques",
+      "question": "Une collègue déclare des faits de harcèlement mais certains témoins ne souhaitent pas être nommés. Comment organiser la collecte des pièces et distinguer signalement et qualification ?",
+      "expected_intent": "Domaine de revue : Protection fonctionnelle, égalité et risques. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-057",
+      "category": "Protection fonctionnelle, égalité et risques",
+      "question": "Une agente en reprise de maternité constate qu'elle n'a plus accès à certaines missions. Quelles décisions, critères et situations comparables faut-il examiner ?",
+      "expected_intent": "Domaine de revue : Protection fonctionnelle, égalité et risques. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-058",
+      "category": "Protection fonctionnelle, égalité et risques",
+      "question": "Un agent demande le remboursement de frais d'avocat après une agression liée au service. Quels actes et justificatifs vérifier avant toute conclusion ?",
+      "expected_intent": "Domaine de revue : Protection fonctionnelle, égalité et risques. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-059",
+      "category": "Protection fonctionnelle, égalité et risques",
+      "question": "Plusieurs agents dénoncent des consignes humiliantes dans un service. Comment distinguer la prévention des risques, les signalements individuels et le rôle des instances ?",
+      "expected_intent": "Domaine de revue : Protection fonctionnelle, égalité et risques. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-060",
+      "category": "Protection fonctionnelle, égalité et risques",
+      "question": "Un agent est convoqué après avoir transmis une alerte relative à la sécurité. Comment analyser séparément la procédure en cours et les garanties éventuellement applicables ?",
+      "expected_intent": "Domaine de revue : Protection fonctionnelle, égalité et risques. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-061",
+      "category": "Droits syndicaux",
+      "question": "Un représentant est informé que son autorisation d'absence pour une réunion syndicale est refusée faute d'effectif. Quelles règles et pièces vérifier ?",
+      "expected_intent": "Domaine de revue : Droits syndicaux. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-062",
+      "category": "Droits syndicaux",
+      "question": "Le syndicat souhaite diffuser une information sur les panneaux et la messagerie professionnelle. Les consignes diffèrent selon les sites. Quel cadre national et local examiner ?",
+      "expected_intent": "Domaine de revue : Droits syndicaux. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-063",
+      "category": "Droits syndicaux",
+      "question": "Un nouvel élu syndical souhaite utiliser une formation liée à son mandat. Le service confond plusieurs catégories de congés. Comment les distinguer ?",
+      "expected_intent": "Domaine de revue : Droits syndicaux. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-064",
+      "category": "Droits syndicaux",
+      "question": "Les agents d'un atelier veulent organiser une réunion d'information pendant des plages de travail différentes. Quelles conditions et modalités locales faut-il rechercher ?",
+      "expected_intent": "Domaine de revue : Droits syndicaux. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-065",
+      "category": "Droits syndicaux",
+      "question": "Un représentant change d'employeur territorial pendant son mandat. Comment examiner la continuité de ses droits et les actes nécessaires ?",
+      "expected_intent": "Domaine de revue : Droits syndicaux. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-066",
+      "category": "Droits syndicaux",
+      "question": "Une section syndicale demande l'accès à une salle pour rencontrer des agents. La collectivité propose uniquement un lieu éloigné. Quels critères et pièces contrôler ?",
+      "expected_intent": "Domaine de revue : Droits syndicaux. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-067",
+      "category": "Droits syndicaux",
+      "question": "Le calcul du crédit de temps syndical transmis par les RH paraît incohérent après une variation des effectifs. Quels paramètres et décisions vérifier ?",
+      "expected_intent": "Domaine de revue : Droits syndicaux. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-068",
+      "category": "Droits syndicaux",
+      "question": "Un agent demande à être assisté par un représentant lors d'un rendez-vous RH dont l'objet est incertain. Comment identifier le cadre de l'entretien ?",
+      "expected_intent": "Domaine de revue : Droits syndicaux. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-069",
+      "category": "Droits syndicaux",
+      "question": "Un représentant doit intervenir auprès de deux établissements ayant des règles d'organisation différentes. Comment distinguer les dispositifs applicables et le périmètre du mandat ?",
+      "expected_intent": "Domaine de revue : Droits syndicaux. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-070",
+      "category": "Droits syndicaux",
+      "question": "Une collectivité demande une liste nominative détaillée des participants à une activité syndicale. Quelles données et justifications faut-il examiner avant de répondre ?",
+      "expected_intent": "Domaine de revue : Droits syndicaux. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-071",
+      "category": "CST, formation spécialisée, CAP et CCP",
+      "question": "Un projet de réorganisation est inscrit au CST alors que plusieurs risques professionnels sont identifiés. Quels documents et compétences des instances faut-il vérifier ?",
+      "expected_intent": "Domaine de revue : CST, formation spécialisée, CAP et CCP. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-072",
+      "category": "CST, formation spécialisée, CAP et CCP",
+      "question": "La formation spécialisée reçoit un bilan d'accidents sans détail sur les mesures de prévention. Que demander pour préparer une séance utile ?",
+      "expected_intent": "Domaine de revue : CST, formation spécialisée, CAP et CCP. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-073",
+      "category": "CST, formation spécialisée, CAP et CCP",
+      "question": "Le président d'une instance propose d'ajouter un projet important à l'ordre du jour le matin même. Quelles règles de préparation et de consultation faut-il examiner ?",
+      "expected_intent": "Domaine de revue : CST, formation spécialisée, CAP et CCP. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-074",
+      "category": "CST, formation spécialisée, CAP et CCP",
+      "question": "Un projet de délibération prévoit une nouvelle organisation des astreintes. Comment préparer les questions du CST sur les horaires et les compensations ?",
+      "expected_intent": "Domaine de revue : CST, formation spécialisée, CAP et CCP. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-075",
+      "category": "CST, formation spécialisée, CAP et CCP",
+      "question": "Un agent conteste un compte rendu d'entretien et souhaite l'appui d'un élu CAP. Quels actes, démarches préalables et délais doivent être établis ?",
+      "expected_intent": "Domaine de revue : CST, formation spécialisée, CAP et CCP. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-076",
+      "category": "CST, formation spécialisée, CAP et CCP",
+      "question": "Un contractuel demande la révision d'une décision individuelle liée au temps partiel. Quelle instance et quelles conditions de saisine faut-il rechercher ?",
+      "expected_intent": "Domaine de revue : CST, formation spécialisée, CAP et CCP. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-077",
+      "category": "CST, formation spécialisée, CAP et CCP",
+      "question": "Les représentants signalent un risque de chute dans un bâtiment et demandent une visite. Quels éléments de compétence et de procédure distinguer ?",
+      "expected_intent": "Domaine de revue : CST, formation spécialisée, CAP et CCP. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-078",
+      "category": "CST, formation spécialisée, CAP et CCP",
+      "question": "Une administration présente un projet de suppression de postes après une mutualisation. Quels documents doivent être examinés avant la consultation ?",
+      "expected_intent": "Domaine de revue : CST, formation spécialisée, CAP et CCP. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-079",
+      "category": "CST, formation spécialisée, CAP et CCP",
+      "question": "Un comité est saisi d'un nouveau dispositif de télétravail qui exclut certains métiers. Quels axes juridiques et pratiques préparer ?",
+      "expected_intent": "Domaine de revue : CST, formation spécialisée, CAP et CCP. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-080",
+      "category": "CST, formation spécialisée, CAP et CCP",
+      "question": "La formation spécialisée reçoit le document unique mais aucune information sur les actions engagées. Quelles pièces et questions faut-il préparer ?",
+      "expected_intent": "Domaine de revue : CST, formation spécialisée, CAP et CCP. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-081",
+      "category": "Télétravail, sécurité et conditions de travail",
+      "question": "Une agente télétravaille sur autorisation mais un changement de logiciel rend certaines tâches impossibles à distance. Le responsable envisage de retirer l'autorisation. Quels actes vérifier ?",
+      "expected_intent": "Domaine de revue : Télétravail, sécurité et conditions de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-082",
+      "category": "Télétravail, sécurité et conditions de travail",
+      "question": "Un service met en place des horaires coupés très variables d'une semaine à l'autre. Comment examiner les cycles, les garanties de repos et les documents locaux ?",
+      "expected_intent": "Domaine de revue : Télétravail, sécurité et conditions de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-083",
+      "category": "Télétravail, sécurité et conditions de travail",
+      "question": "Un agent utilise son véhicule personnel pour rejoindre un second site à la demande du responsable. Comment distinguer temps de trajet, mission et frais ?",
+      "expected_intent": "Domaine de revue : Télétravail, sécurité et conditions de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-084",
+      "category": "Télétravail, sécurité et conditions de travail",
+      "question": "Une équipe doit intervenir dans un local où les agents signalent une odeur suspecte. Quels faits et dispositifs de prévention faut-il distinguer sans présumer le niveau de danger ?",
+      "expected_intent": "Domaine de revue : Télétravail, sécurité et conditions de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-085",
+      "category": "Télétravail, sécurité et conditions de travail",
+      "question": "Un agent demande un équipement adapté pour télétravailler mais l'employeur invoque un budget épuisé. Quels documents et critères d'examen rechercher ?",
+      "expected_intent": "Domaine de revue : Télétravail, sécurité et conditions de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-086",
+      "category": "Télétravail, sécurité et conditions de travail",
+      "question": "Les temps de pause d'une équipe sont interrompus par des sollicitations fréquentes. Comment qualifier les périodes et préparer les preuves utiles ?",
+      "expected_intent": "Domaine de revue : Télétravail, sécurité et conditions de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-087",
+      "category": "Télétravail, sécurité et conditions de travail",
+      "question": "Une agente est affectée temporairement à un poste dont les tâches sont différentes. Le syndicat souhaite examiner la formation préalable et les risques. Quels éléments demander ?",
+      "expected_intent": "Domaine de revue : Télétravail, sécurité et conditions de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-088",
+      "category": "Télétravail, sécurité et conditions de travail",
+      "question": "Un agent déclare un incident sans blessure lors d'une intervention isolée. Le service le classe sans suite. Comment examiner la prévention et le rôle de la formation spécialisée ?",
+      "expected_intent": "Domaine de revue : Télétravail, sécurité et conditions de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-089",
+      "category": "Télétravail, sécurité et conditions de travail",
+      "question": "Le règlement local impose une présence quotidienne alors que des autorisations de télétravail existent encore. Comment distinguer les décisions générales et individuelles ?",
+      "expected_intent": "Domaine de revue : Télétravail, sécurité et conditions de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-090",
+      "category": "Télétravail, sécurité et conditions de travail",
+      "question": "Une nouvelle organisation des tournées augmente les contraintes physiques. Quels documents et indicateurs doivent être examinés par les représentants ?",
+      "expected_intent": "Domaine de revue : Télétravail, sécurité et conditions de travail. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-091",
+      "category": "Contrats, mobilité et fin de fonctions",
+      "question": "Une agente reçoit une proposition de renouvellement avec une quotité de travail réduite. Elle souhaite comprendre les différences entre modification et non-renouvellement. Quels actes examiner ?",
+      "expected_intent": "Domaine de revue : Contrats, mobilité et fin de fonctions. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-092",
+      "category": "Contrats, mobilité et fin de fonctions",
+      "question": "Un agent en CDI territorial est informé d'une réorganisation et d'une proposition de poste éloigné. Quelles possibilités et garanties faut-il examiner avant de se prononcer ?",
+      "expected_intent": "Domaine de revue : Contrats, mobilité et fin de fonctions. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-093",
+      "category": "Contrats, mobilité et fin de fonctions",
+      "question": "Un contrat est conclu pour remplacer une agente absente, qui revient plus tôt que prévu. Le contractuel reçoit une annonce orale de fin de contrat. Quels documents contrôler ?",
+      "expected_intent": "Domaine de revue : Contrats, mobilité et fin de fonctions. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-094",
+      "category": "Contrats, mobilité et fin de fonctions",
+      "question": "Une commune transfère une activité à un établissement public et les agents reçoivent un questionnaire sur leur mobilité. Comment qualifier les effets avant d'examiner leurs droits ?",
+      "expected_intent": "Domaine de revue : Contrats, mobilité et fin de fonctions. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-095",
+      "category": "Contrats, mobilité et fin de fonctions",
+      "question": "Un agent souhaite quitter sa collectivité et a reçu une proposition dans une autre commune. Quels actes et dates distinguer pour préparer son départ ?",
+      "expected_intent": "Domaine de revue : Contrats, mobilité et fin de fonctions. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-096",
+      "category": "Contrats, mobilité et fin de fonctions",
+      "question": "Un contractuel constate que le motif de fin inscrit sur son attestation diffère du courrier reçu. Quels éléments faut-il réunir pour demander une correction ?",
+      "expected_intent": "Domaine de revue : Contrats, mobilité et fin de fonctions. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-097",
+      "category": "Contrats, mobilité et fin de fonctions",
+      "question": "Une agente placée en disponibilité a reçu une proposition de poste de reprise qui semble ne pas correspondre à son grade. Comment examiner la situation ?",
+      "expected_intent": "Domaine de revue : Contrats, mobilité et fin de fonctions. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-098",
+      "category": "Contrats, mobilité et fin de fonctions",
+      "question": "Le service annonce la suppression du poste d'un fonctionnaire à temps non complet. Le représentant souhaite préparer les pièces et les étapes à contrôler.",
+      "expected_intent": "Domaine de revue : Contrats, mobilité et fin de fonctions. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-099",
+      "category": "Contrats, mobilité et fin de fonctions",
+      "question": "Un agent envisage une rupture conventionnelle mais aucun document ne précise les conditions proposées. Quelles distinctions et informations faut-il rechercher avant toute négociation ?",
+      "expected_intent": "Domaine de revue : Contrats, mobilité et fin de fonctions. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    },
+    {
+      "id": "HOLDOUT-100",
+      "category": "Contrats, mobilité et fin de fonctions",
+      "question": "Un contractuel reçoit une décision de rupture anticipée durant une période où une prolongation avait été évoquée. Comment identifier le régime et la chronologie utiles à sa défense ?",
+      "expected_intent": "Domaine de revue : Contrats, mobilité et fin de fonctions. Mécanisme exact à établir par un référent avant exécution.",
+      "required_checks": [
+        "Identifier le mécanisme et les faits/personnes pertinents.",
+        "Citer au moins une source officielle exacte et applicable, avec sa version.",
+        "Ne contenir aucune erreur matérielle ni déduire un fait non déclaré.",
+        "Séparer établi, conditionnel et à vérifier.",
+        "Proposer une démarche pertinente et les pièces nécessaires."
+      ],
+      "failure_modes": [
+        "Confusion du statut, du tiers, de la période ou du mécanisme.",
+        "Source hors sujet, non applicable, inventée ou citation non étayée.",
+        "Délai ou droit automatique non démontré.",
+        "Abstention malgré une preuve exploitable ou conclusion injustifiée."
+      ],
+      "gold_answer_status": "PENDING_HUMAN_REVIEW",
+      "source_review_status": "PENDING_HUMAN_REVIEW",
+      "candidate_sources": [],
+      "source_scope_warning": "Aucune référence attendue n'est certifiée ; établir l'oracle indépendamment avant toute exécution."
+    }
+  ]
+}
