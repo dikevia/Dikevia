@@ -60,7 +60,7 @@ def terminate(proc):
             proc.wait()
 
 
-def run(model, seconds):
+def run(model, seconds, *, render=False):
     os.umask(0o077)
     ROOT.mkdir(mode=0o700, exist_ok=True)
     with (ROOT / ".models-supervisor.lock").open("a") as lock:
@@ -68,11 +68,11 @@ def run(model, seconds):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("EXISTING_MODELS_SUPERVISOR_ACTIVE") from None
-        return run_locked(model, seconds)
+        return run_locked(model, seconds, render=render)
 
 
-def run_locked(model, seconds):
-    private_token(Path.home() / ".dikevia/local-model-token")
+def run_locked(model, seconds, *, render=False):
+    private_token(ROOT / ".render-probe-token" if render else Path.home() / ".dikevia/local-model-token")
     if not local_ready(18000):
         raise RuntimeError("LOCAL_BACKEND_NOT_READY")
     if not all(free(p) for p in PORTS) or existing_process("solon_server.py") or any(
@@ -102,7 +102,8 @@ def run_locked(model, seconds):
     worker_command = [str(python), str(SCRIPTS / script), "--seconds", str(seconds)]
     if model == "gemma":
         worker_command.append("--worker")
-    env = dict(os.environ, DIKEVIA_PHONE_BACKEND="local")
+    env = dict(os.environ, DIKEVIA_PHONE_BACKEND="render" if render else "local",
+               DIKEVIA_PHONE_WORKER_HOME=str(ROOT))
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     runtime = worker = None
@@ -140,11 +141,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", choices=("gemma", "solon"))
     parser.add_argument("--seconds", type=int, default=600)
+    parser.add_argument("--render", action="store_true", help="Use existing remote orchestration queues")
     args = parser.parse_args()
     if not 30 <= args.seconds <= 14400:
         parser.error("seconds must be 30 to 14400")
     try:
-        sys.exit(run(args.model, args.seconds))
+        sys.exit(run(args.model, args.seconds, render=args.render))
     except (OSError, RuntimeError) as exc:
         print(str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__, file=sys.stderr)
         sys.exit(1)
