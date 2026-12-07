@@ -597,6 +597,7 @@ async def test_generation_without_claims_keeps_official_excerpt_without_a_verifi
         return {"status": "AVAILABLE"}
 
     async def generate(**kwargs):
+        assert kwargs["legal_context"]["aspects_demandes"] == ["DELAI", "PREUVE"]
         if reason == "ANSWER_GENERATION_QUOTA":
             raise AIProviderQuotaUnavailable()
         return '{"claims": [], "uncovered_axes": []}'
@@ -611,7 +612,7 @@ async def test_generation_without_claims_keeps_official_excerpt_without_a_verifi
     monkeypatch.setattr(orchestrator, "check_provider_availability", available)
     monkeypatch.setattr(orchestrator, "analyze_question", generate)
     response = await orchestrator.LegalOrchestrator().ask(
-        AskRequest(question="Quels sont les frais de déplacement remboursés aux agents territoriaux ?"),
+        AskRequest(question="Quels sont les frais de déplacement remboursés aux agents territoriaux ?\nQuel délai ?\nQuels justificatifs garder ?"),
         "00000000-0000-0000-0000-000000000001",
     )
     assert response.diagnostic_reason == reason
