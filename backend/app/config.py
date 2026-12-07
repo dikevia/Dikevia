@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     juris_phone_hybrid_verify_enabled: bool = False
     juris_qwen_observation_token: str = ""
     # Opt-in: full current-turn text only for the sole OIDC-bound founder.
+    # Default chat uses the existing grounded hybrid pipeline; experiments are opt-in.
+    juris_simple_pipeline_enabled: bool = True
     juris_personal_phone_models_enabled: bool = False
     juris_personal_phone_user_id: str = ""
     juris_solon_probe_token: str = ""
