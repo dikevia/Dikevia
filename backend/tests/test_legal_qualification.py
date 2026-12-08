@@ -1221,3 +1221,42 @@ def test_bare_contract_reply_routes_to_previous_clarification(reply):
     state = build_legal_conversation_state(reply, history, is_followup=resolved.is_followup)
     assert state["type_contrat_declare"] == "CDI"
     assert state["agent_status_declare"] == "Je suis agent contractuel"
+
+
+@pytest.mark.parametrize("correction", [
+    "Je viens d'être titularisé.",
+    "J'ai été titularisée récemment.",
+    "Je suis titularisé depuis hier.",
+])
+def test_titularisation_clears_obsolete_contract_in_case_state(correction):
+    from app.legal_qualification import build_legal_conversation_state
+
+    history = [
+        {"role": "user", "content": "Je suis agent contractuel en CDD."},
+        {"role": "assistant", "content": "Quel est votre statut actuel ?"},
+    ]
+    state = build_legal_conversation_state(correction, history, is_followup=True)
+    assert state["type_contrat_declare"] is None
+    assert "titularisé" in state["agent_status_declare"].lower()
+    result = qualify_legal_question(correction, current_turn=correction, conversation_state=state)
+    assert result["agent_status"] == "TITULAIRE_EXPLICIT"
+
+
+@pytest.mark.parametrize(("correction", "expected"), [
+    ("Mon poste est à temps complet.", "FULL_TIME_EXPLICIT"),
+    ("Je travaille à temps plein.", "FULL_TIME_EXPLICIT"),
+    ("Mon emploi est à temps non complet.", "NON_COMPLETE_EXPLICIT"),
+])
+def test_explicit_post_duration_correction_persists(correction, expected):
+    from app.legal_qualification import build_legal_conversation_state
+
+    history = [
+        {"role": "user", "content": "Je suis agent contractuel et je travaille à temps partiel."},
+        {"role": "assistant", "content": "Quelle est la durée de votre poste ?"},
+    ]
+    state = build_legal_conversation_state(correction, history, is_followup=True)
+    assert state["temps_travail_declare"] != "je travaille à temps partiel"
+    result = qualify_legal_question(
+        "Et dans mon cas ?", current_turn="Et dans mon cas ?", conversation_state=state,
+    )
+    assert result["agent_working_time_status"] == expected
