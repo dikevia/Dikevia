@@ -42,6 +42,13 @@ data class DikeviaConversation(
 
 data class DikeviaStoredMessage(val role: String, val content: String)
 
+data class DikeviaLegalDossier(
+    val id: String,
+    val conversationId: String,
+    val content: JSONObject,
+    val updatedAt: String
+)
+
 data class DikeviaAnswer(
     val conversationId: String?,
     val answer: String,
@@ -86,6 +93,23 @@ class DikeviaApiClient {
                 ))
             }
         }
+    }
+
+    fun loadLegalDossier(
+        accessToken: String, idToken: String, organizationId: String,
+        conversationId: String, create: Boolean = false
+    ): DikeviaLegalDossier? {
+        val safeId = java.util.UUID.fromString(conversationId).toString()
+        val path = "/api/v1/chat/conversations/$safeId/dossier"
+        val json = try {
+            request(path, if (create) "POST" else "GET", accessToken, idToken, organizationId) as JSONObject
+        } catch (error: DikeviaApiException) {
+            if (!create && error.statusCode == 404) return null
+            throw error
+        }
+        return DikeviaLegalDossier(
+            json.getString("id"), safeId, json.getJSONObject("content"), json.optString("updated_at")
+        )
     }
 
     fun getChatMessages(accessToken: String, idToken: String, organizationId: String, conversationId: String): List<DikeviaStoredMessage> {
