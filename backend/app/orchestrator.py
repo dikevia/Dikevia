@@ -3098,12 +3098,14 @@ async def _bounded_cross_encoder_rerank(
     sources: list[dict], *, question: str, budget_seconds: float,
 ) -> list[dict]:
     if budget_seconds <= 0 or len(sources) < 2:
+        logger.info("JURIS_CROSS_ENCODER status=skipped reason=budget_or_candidates")
         return sources
 
     def rerank_if_idle() -> list[dict]:
         # An inference already running in a thread survives cancellation of its
         # asyncio waiter. Keep the CPU slot occupied until that inference exits.
         if not _CROSS_ENCODER_JOB_LOCK.acquire(blocking=False):
+            logger.info("JURIS_CROSS_ENCODER status=skipped reason=busy")
             return sources
         try:
             return rerank_sources_with_cross_encoder(
@@ -3119,9 +3121,13 @@ async def _bounded_cross_encoder_rerank(
             _CROSS_ENCODER_JOB_LOCK.release()
 
     try:
-        return await asyncio.wait_for(asyncio.to_thread(rerank_if_idle), timeout=budget_seconds)
+        result = await asyncio.wait_for(asyncio.to_thread(rerank_if_idle), timeout=budget_seconds)
+        if result is not sources:
+            logger.info("JURIS_CROSS_ENCODER status=completed sources=%d reordered=%s",
+                        len(result), any(a is not b for a, b in zip(sources, result)))
+        return result
     except (CrossEncoderUnavailable, asyncio.TimeoutError) as exc:
-        logger.info("Classement déterministe conservé (cross_encoder=%s).", type(exc).__name__)
+        logger.info("JURIS_CROSS_ENCODER status=fallback reason=%s", type(exc).__name__)
         return sources
 
 
