@@ -84,3 +84,31 @@ def test_cross_encoder_requires_both_global_flag_and_founder_entitlement():
     assert not should_run_cross_encoder(globally_enabled=True, founder_entitled=False)
     assert not should_run_cross_encoder(globally_enabled=False, founder_entitled=True)
     assert not should_run_cross_encoder(globally_enabled=False, founder_entitled=False)
+
+
+@pytest.mark.parametrize(("vocab", "padding", "expected"), [
+    ({"[PAD]": 0}, None, ("[PAD]", 0)),
+    ({"<pad>": 1}, None, ("<pad>", 1)),
+    ({"[PAD]": 0, "<pad>": 1}, {"pad_token": "<pad>", "pad_id": 1}, ("<pad>", 1)),
+    ({"custom": 7}, {"pad_token": "custom", "pad_id": 7}, ("custom", 7)),
+])
+def test_cross_encoder_resolves_real_tokenizer_padding(vocab, padding, expected):
+    from types import SimpleNamespace
+    from app.cross_encoder_reranker import _resolve_padding_token
+
+    tokenizer = SimpleNamespace(padding=padding, token_to_id=vocab.get)
+    assert _resolve_padding_token(tokenizer) == expected
+
+
+@pytest.mark.parametrize(("vocab", "padding"), [
+    ({}, None),
+    ({"[PAD]": 0, "<pad>": 1}, None),
+    ({"<pad>": 1}, {"pad_token": "<pad>", "pad_id": 0}),
+])
+def test_cross_encoder_rejects_missing_or_inconsistent_padding(vocab, padding):
+    from types import SimpleNamespace
+    from app.cross_encoder_reranker import _resolve_padding_token
+
+    tokenizer = SimpleNamespace(padding=padding, token_to_id=vocab.get)
+    with pytest.raises(CrossEncoderUnavailable):
+        _resolve_padding_token(tokenizer)
