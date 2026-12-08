@@ -3338,7 +3338,7 @@ class LegalOrchestrator:
             and 1 <= len(request.question.strip()) <= 500
             and "PIÈCES JOINTES TRANSMISES" not in request.question.upper()
         )
-        from .semantic_first import semantic_research_queries
+        from .semantic_first import semantic_research_queries, semantic_synthesis_issues
         # Semantic retrieval is independent of permission to export a raw turn
         # to a phone model. Long questions and consented documents retain their
         # established privacy rules, without forcing a lexical research plan.
@@ -3836,10 +3836,7 @@ class LegalOrchestrator:
             legal_context["axes_semantiques_indicatifs"] = list(semantic_queries)
             # Preserve the planner's actual questions for synthesis without
             # treating tentative search leads as mandatory legal claims.
-            legal_context["questions_juridiques_indicatives"] = [
-                str(issue)[:300] for issue in (research_plan.legal_issues or [])[:5]
-                if isinstance(issue, str) and issue.strip()
-            ] if research_plan is not None else []
+            legal_context["questions_juridiques_indicatives"] = semantic_synthesis_issues(research_plan)
             logger.info("JURIS_SEMANTIC_SYNTHESIS_COVERAGE request_id=%s issues=%d facets=%d",
                         request_id, len(legal_context["questions_juridiques_indicatives"]),
                         len(requested_facets))
