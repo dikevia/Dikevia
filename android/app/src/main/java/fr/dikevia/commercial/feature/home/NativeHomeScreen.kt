@@ -474,6 +474,8 @@ fun NativeHomeScreen(
     var sessionMinutes by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var openedSession by remember(authenticated, selectedOrganizationId) { mutableStateOf<DikeviaInstanceSession?>(null) }
     var instancePanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
+    var workspaceMenuOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
+    var workspaceInstancePickerOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var contextPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var benchmarkPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var conversationToDelete by remember(authenticated, selectedOrganizationId) { mutableStateOf<DikeviaConversation?>(null) }
@@ -779,8 +781,8 @@ fun NativeHomeScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
-                            TextButton(onClick = { contextPanelOpen = true }) {
-                                Text("Contexte", color = JurisVisuals.Accent, fontSize = 12.sp)
+                            TextButton(onClick = { workspaceMenuOpen = true }) {
+                                Text("Modules", color = JurisVisuals.Accent, fontSize = 12.sp)
                             }
                             if (authenticated) {
                                 IconButton(onClick = onSignOut,
@@ -806,6 +808,7 @@ fun NativeHomeScreen(
                             onRead = onReadAloud,
                             onExport = onExportPdf,
                             onStopReading = onStopReading,
+                            onOpenModules = { workspaceMenuOpen = true },
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         )
 
@@ -1033,6 +1036,67 @@ fun NativeHomeScreen(
                 }
             }
         }
+    }
+
+    if (workspaceMenuOpen && !administrationEdition) {
+        JurisWorkspaceMenu(
+            state = orbState,
+            canWork = authenticated && selectedOrganizationId != null && !sending,
+            canAttach = attachments.size < 8,
+            onDismiss = { workspaceMenuOpen = false },
+            onSelect = { action ->
+                workspaceMenuOpen = false
+                // Recheck the live access state; selecting a shortcut must
+                // never submit a question, erase a draft or transfer a document.
+                if (action == WorkspaceAction.CONTEXT) {
+                    contextPanelOpen = true
+                } else if (authenticated && selectedOrganizationId != null && !sending) {
+                    when (action) {
+                        WorkspaceAction.DEFENSE -> {
+                            if (question.isBlank()) question =
+                                "Je souhaite préparer la défense d'un agent public. Voici la situation, les dates et l'objectif : "
+                        }
+                        WorkspaceAction.INSTANCES -> workspaceInstancePickerOpen = true
+                        WorkspaceAction.DOCUMENTS -> if (attachments.size < 8) filePicker.launch(arrayOf("*/*"))
+                        WorkspaceAction.DRAFTING -> {
+                            if (question.isBlank()) question =
+                                "Aide-moi à préparer un projet de courrier ou de recours en fonction publique. Destinataire, objet, faits et demande : "
+                        }
+                        WorkspaceAction.SOURCES -> {
+                            if (question.isBlank()) question =
+                                "Recherche les textes officiels et jurisprudences applicables à cette question de fonction publique : "
+                        }
+                        WorkspaceAction.CONTEXT -> Unit
+                    }
+                }
+            }
+        )
+    }
+
+    if (workspaceInstancePickerOpen && !administrationEdition) {
+        AlertDialog(
+            onDismissRequest = { workspaceInstancePickerOpen = false },
+            title = { Text("Choisir une instance") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    instances.forEach { instance ->
+                        TextButton(onClick = {
+                            if (selectedInstance != instance.acronym) {
+                                selectedInstance = instance.acronym
+                                instanceObjet = ""
+                                instanceAgenda = ""
+                                sessionTitle = ""
+                                sessionDate = ""
+                                sessionMinutes = ""
+                            }
+                            workspaceInstancePickerOpen = false
+                            instancePanelOpen = true
+                        }) { Text(instance.acronym + " — " + instance.title) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { workspaceInstancePickerOpen = false }) { Text("Fermer") } }
+        )
     }
 
     if (instancePanelOpen && !administrationEdition) {
