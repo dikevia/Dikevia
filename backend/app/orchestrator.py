@@ -136,6 +136,17 @@ def _unconfirmed_answer_facets(aspects: list[str], claims: list[dict]) -> list[s
     ]
 
 
+def _defense_claim_prefix(claim: dict) -> str:
+    role = claim.get("defense_role")
+    if not isinstance(role, str):
+        return ""
+    return {
+        "MOYEN": "Moyen de défense à examiner — ",
+        "OBJECTION_POSSIBLE": "Objection éventuelle (non attribuée à l’administration) — ",
+        "REPONSE_POSSIBLE": "Réponse envisageable à une objection — ",
+    }.get(role, "")
+
+
 def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
     """Render source-validated propositions as a coherent answer, not a document catalogue."""
     unique_sources: dict[str, str] = {}
@@ -161,7 +172,7 @@ def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
                 r"^(?:si\s|sous réserve que\s|à condition que\s|dans l'hypothèse où\s|dans le cas où\s)",
                 text, flags=re.IGNORECASE,
             ))
-            prefix = "Hypothèse conditionnelle — " if conditional else ""
+            prefix = _defense_claim_prefix(claim) + ("Hypothèse conditionnelle — " if conditional else "")
             markers = " ".join(
                 f"[source:{identifier}]" for identifier in (source_id, *claim.get("premise_source_ids", ()))
             )
@@ -615,7 +626,7 @@ def _public_claim_review_links(answer: str, claims: list[dict], sources: list[di
         # into metadata. A missing or ambiguous prefix produces no index.
         condition = claim.get("condition")
         if isinstance(condition, str) and 6 <= len(condition) <= 350:
-            prefix = "Hypothèse conditionnelle — Si "
+            prefix = _defense_claim_prefix(claim) + "Hypothèse conditionnelle — Si "
             if rendered.startswith(prefix + condition + ", "):
                 condition_start = start + len(prefix)
                 row["condition_span"] = {
