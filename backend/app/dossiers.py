@@ -210,7 +210,12 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                             type(cond_start) is int and type(cond_end) is int
                             and start <= cond_start < cond_end <= end
                             and 6 <= cond_end - cond_start <= 350
-                            and raw_answer[start:cond_start] == "Hypothèse conditionnelle — Si "
+                            and raw_answer[start:cond_start] in (
+                                "Hypothèse conditionnelle — Si ",
+                                "Moyen de défense à examiner — Hypothèse conditionnelle — Si ",
+                                "Objection éventuelle (non attribuée à l’administration) — Hypothèse conditionnelle — Si ",
+                                "Réponse envisageable à une objection — Hypothèse conditionnelle — Si ",
+                            )
                             and raw_answer[cond_end:cond_end + 2] == ", "
                             and all(marker not in raw_answer[cond_start:cond_end]
                                     for marker in ("\r", "\n", "[source:"))
