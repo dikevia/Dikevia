@@ -148,3 +148,21 @@ def test_native_dossier_editor_and_pdf_keep_the_persisted_evidence_and_revision(
     assert 'connection.useCaches = false' in pdf
     assert 'X-Organization-ID' in pdf
     assert '%PDF-' in pdf and 'output.size() + count <= maxBytes' in pdf
+
+
+def test_native_drafting_workspace_prepares_bounded_requests_without_submitting_or_overwriting():
+    home = NATIVE.read_text(encoding="utf-8")
+    drafting = (PREMIUM.parent / "DraftingWorkspace.kt").read_text(encoding="utf-8")
+    assert "WorkspaceAction.DRAFTING -> draftingWorkspaceOpen = true" in home
+    assert "canInsert = question.isBlank() && !sending" in home
+    assert "if (authenticated && selectedOrganizationId != null && !sending && question.isBlank())" in home
+    assert "question = request" in home
+    assert "onSendQuestion(" not in drafting
+    assert "onNewChat(" not in drafting
+    assert "require(it.length <= 5000)" in drafting
+    assert "require(facts.isNotBlank() && objective.isNotBlank())" in drafting
+    assert "N'invente aucun fait" in drafting
+    assert "Ne présume pas la recevabilité" in drafting
+    assert "pas encore envoyée" in drafting
+    for template in ("RECOURS_GRACIEUX", "PROTECTION", "ENTRETIEN", "PIECES", "DISCIPLINE", "CST", "F3SCT"):
+        assert template + "(" in drafting
