@@ -625,6 +625,7 @@ async def test_generation_without_claims_keeps_official_excerpt_without_a_verifi
         "00000000-0000-0000-0000-000000000001",
     )
     assert calls, "screened contextual leads must be considered after any failed synthesis"
+    assert calls[-1]["require_direct"] is (reason != "ANSWER_GENERATION_QUOTA")
     assert response.diagnostic_reason == reason
     assert response.deadline_exceeded is False
     assert response.verification_status == "NON_VERIFIE"
@@ -1150,3 +1151,6 @@ def test_documentary_context_leads_fill_uncovered_axes_without_duplicate_sources
     assert truncated[0]["excerpt"] == passage
     assert truncated[0]["claim_eligible"] is False
     assert orchestrator._documentary_context_leads([first])[0]["excerpt_truncated"] is False
+    assert orchestrator._documentary_context_leads([first], require_direct=True) == []
+    direct = {**first, "semantic_relevance": "DIRECT"}
+    assert orchestrator._documentary_context_leads([direct], require_direct=True)[0]["source_id"] == first["source_id"]
