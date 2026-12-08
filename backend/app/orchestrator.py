@@ -602,11 +602,23 @@ def _public_claim_review_links(answer: str, claims: list[dict], sources: list[di
         start = answer.find(rendered) if rendered else -1
         if start < 0 or answer.find(rendered, start + 1) >= 0:
             continue
-        rows.append({
+        row = {
             "start": start, "end": start + len(rendered),
             "source_ids": identifiers,
             "displayed_excerpt_matches_quote": records[0].get("excerpt") == claim.get("quote"),
-        })
+        }
+        # Record only offsets into the existing proposition. The condition was
+        # preserved by evidence validation; do not infer facts or copy text
+        # into metadata. A missing or ambiguous prefix produces no index.
+        condition = claim.get("condition")
+        if isinstance(condition, str) and 6 <= len(condition) <= 350:
+            prefix = "Hypothèse conditionnelle — Si "
+            if rendered.startswith(prefix + condition + ", "):
+                condition_start = start + len(prefix)
+                row["condition_span"] = {
+                    "start": condition_start, "end": condition_start + len(condition),
+                }
+        rows.append(row)
     return rows
 
 
