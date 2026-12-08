@@ -802,7 +802,12 @@ async def search_legal_corpus(
         r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*[A-Z]?",
         query.strip(), re.I,
     ))
-    rows = await conn.fetch("""
+    # For exact titles, require a matching document at the join itself.
+    # This gives PostgreSQL an explicit inner join instead of a nullable
+    # join with a parameter-dependent filter. Keep all existing scoring,
+    # date, privacy and passage selection predicates unchanged.
+    exact_join = "JOIN" if exact_cgfp_title_only else "LEFT JOIN"
+    rows = await conn.fetch(f"""
       WITH search_terms AS (
         SELECT
           websearch_to_tsquery('french',public.unaccent($1)) AS original_query,
@@ -846,7 +851,7 @@ async def search_legal_corpus(
         FROM legal_chunks c
         JOIN legal_document_versions v ON v.id=c.version_id
         JOIN legal_documents d ON d.id=v.document_id
-        LEFT JOIN exact_documents exact ON exact.id=d.id
+        {exact_join} exact_documents exact ON exact.id=d.id
         CROSS JOIN search_terms st
         WHERE c.content_kind='FULL_TEXT'
           AND NOT $10::boolean
