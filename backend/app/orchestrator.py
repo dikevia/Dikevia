@@ -3119,6 +3119,7 @@ class LegalOrchestrator:
                     + ("\n\nExtraits documentaires retrouvés (applicabilité non confirmée) :\n"
                        + "\n".join(
                            f"• {source['title']} : « {source['excerpt']} »"
+                           + (" (passage tronqué ; consulter le texte complet)" if source.get("excerpt_truncated") else "")
                            for source in partial_sources if source.get("excerpt")
                        ) if any(source.get("excerpt") for source in partial_sources) else "")
                 ),
