@@ -887,11 +887,11 @@ def _documentary_context_leads(
     if limit <= 0:
         return []
     cards = []
-    seen = set(covered_ids)
+    already_covered = set(covered_ids)
     for source in sources:
         if (not _is_public_documentary_source(source)
                 or not source.get("source_id")
-                or source.get("source_id") in seen
+                or source.get("source_id") in already_covered
                 or not _citation_is_valid(source)
                 or source.get("research_axis_relevant") is not True
                 or source.get("analysis_eligible") is False
@@ -915,7 +915,6 @@ def _documentary_context_leads(
                     excerpt_truncated=bool(source.get("excerpt_truncated") or recovered or len(bounded) < len(passage)),
                     reference_role="DOCUMENTARY_LEAD_ONLY", analysis_eligible=False, claim_eligible=False)
         cards.append(card)
-        seen.add(source["source_id"])
     # Fill remaining slots by independent legal axes, not duplicate hits or
     # the provider's context budget. This is coverage of research leads,
     # never proof of a rule's applicability or a claim.
@@ -930,6 +929,9 @@ def _documentary_context_leads(
         ))
         card = cards.pop(index)
         chosen.append(card)
+        # Deduplicate only after ranking: an earlier hit for this identity
+        # may cover fewer uncovered axes or have weaker relevance.
+        cards = [other for other in cards if other.get("source_id") != card.get("source_id")]
         remaining.difference_update(card.get("research_axis_matches") or ())
     return chosen
 
