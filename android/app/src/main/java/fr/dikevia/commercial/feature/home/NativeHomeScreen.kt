@@ -480,6 +480,7 @@ fun NativeHomeScreen(
     var instancePanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var workspaceMenuOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var dossierWorkspaceOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
+    var draftingWorkspaceOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var workspaceInstancePickerOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var contextPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var benchmarkPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
@@ -1060,10 +1061,7 @@ fun NativeHomeScreen(
                         WorkspaceAction.DOSSIERS -> dossierWorkspaceOpen = true
                         WorkspaceAction.INSTANCES -> workspaceInstancePickerOpen = true
                         WorkspaceAction.DOCUMENTS -> if (attachments.size < 8) filePicker.launch(arrayOf("*/*"))
-                        WorkspaceAction.DRAFTING -> {
-                            if (question.isBlank()) question =
-                                "Aide-moi à préparer un projet de courrier ou de recours en fonction publique. Destinataire, objet, faits et demande : "
-                        }
+                        WorkspaceAction.DRAFTING -> draftingWorkspaceOpen = true
                         WorkspaceAction.SOURCES -> {
                             if (question.isBlank()) question =
                                 "Recherche les textes officiels et jurisprudences applicables à cette question de fonction publique : "
@@ -1085,6 +1083,21 @@ fun NativeHomeScreen(
                 onDownloadDossierPdf = onDownloadDossierPdf,
                 onSaveDossier = onSaveDossier,
                 onDismiss = { dossierWorkspaceOpen = false }
+            )
+        }
+    }
+
+    if (draftingWorkspaceOpen && !administrationEdition && authenticated && selectedOrganizationId != null) {
+        androidx.compose.runtime.key(selectedOrganizationId) {
+            DraftingWorkspace(
+                canInsert = question.isBlank() && !sending,
+                onInsert = { request ->
+                    if (authenticated && selectedOrganizationId != null && !sending && question.isBlank()) {
+                        question = request
+                        draftingWorkspaceOpen = false
+                    }
+                },
+                onDismiss = { draftingWorkspaceOpen = false }
             )
         }
     }
