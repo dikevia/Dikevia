@@ -1,6 +1,11 @@
 package fr.dikevia.commercial.feature.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +38,7 @@ internal fun DossierWorkspace(
     loadingHistory: Boolean,
     onRefreshHistory: () -> Unit,
     onLoadDossier: suspend (String, Boolean) -> DikeviaLegalDossier?,
+    onDownloadDossierPdf: suspend (String) -> ByteArray,
     onDismiss: () -> Unit
 ) {
     var selected by remember { mutableStateOf<DikeviaConversation?>(null) }
@@ -41,6 +47,34 @@ internal fun DossierWorkspace(
     var checked by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var exporting by remember { mutableStateOf(false) }
+    var exportTarget by remember { mutableStateOf<String?>(null) }
+    var exportStatus by remember { mutableStateOf("") }
+    val createPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val id = exportTarget
+        exportTarget = null
+        if (uri != null && id != null) {
+            scope.launch {
+                try {
+                    val bytes = onDownloadDossierPdf(id)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                            ?: error("Impossible d'écrire le dossier PDF.")
+                    }
+                    exportStatus = "Dossier PDF enregistré."
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (failure: Exception) {
+                    exportStatus = failure.message ?: "Échec de l'export du dossier."
+                } finally {
+                    exporting = false
+                }
+            }
+        } else {
+            exporting = false
+        }
+    }
     LaunchedEffect(Unit) { onRefreshHistory() }
 
     fun load(item: DikeviaConversation, create: Boolean) {
@@ -64,7 +98,7 @@ internal fun DossierWorkspace(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (!exporting) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(12.dp),
             color = JurisVisuals.Background,
@@ -78,7 +112,7 @@ internal fun DossierWorkspace(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Dossiers juridiques", modifier = Modifier.weight(1f),
                         color = JurisVisuals.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = onDismiss) { Text("Fermer", color = JurisVisuals.Accent) }
+                    TextButton(onClick = onDismiss, enabled = !exporting) { Text("Fermer", color = JurisVisuals.Accent) }
                 }
                 val item = selected
                 if (item == null) {
@@ -106,7 +140,7 @@ internal fun DossierWorkspace(
                     }
                 } else {
                     TextButton(onClick = { selected = null; dossier = null; checked = false; error = "" },
-                        enabled = !loading) { Text("Retour aux discussions", color = JurisVisuals.Accent) }
+                        enabled = !loading && !exporting) { Text("Retour aux discussions", color = JurisVisuals.Accent) }
                     Text(item.title, color = JurisVisuals.Text, fontWeight = FontWeight.Bold)
                     if (loading) CircularProgressIndicator(color = JurisVisuals.Accent)
                     if (error.isNotBlank()) {
@@ -124,6 +158,22 @@ internal fun DossierWorkspace(
                         val content = current.content
                         DossierSection("Statut", content.optString("status"))
                         DossierSection("Mise à jour", current.updatedAt)
+                        Button(
+                            enabled = !exporting && !loading,
+                            onClick = {
+                                exportStatus = ""
+                                exportTarget = current.conversationId
+                                exporting = true
+                                try {
+                                    createPdf.launch("Dikevia-dossier.pdf")
+                                } catch (failure: Exception) {
+                                    exportTarget = null
+                                    exporting = false
+                                    exportStatus = "Impossible d'ouvrir le sélecteur de fichiers."
+                                }
+                            }
+                        ) { Text(if (exporting) "Export en cours…" else "Exporter le dossier PDF") }
+                        if (exportStatus.isNotBlank()) Text(exportStatus, color = JurisVisuals.Muted)
                         DossierSection("Avertissement", content.optString("warning"))
                         listOf(
                             "Titre" to "title", "Objectif" to "objective", "Employeur" to "employer",
