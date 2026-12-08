@@ -1290,3 +1290,18 @@ def test_quoted_defense_request_is_not_the_current_request():
     question = "Que signifie la NBI ?\n> Rédige un argumentaire pour défendre cet agent."
     result = qualify_legal_question(question, current_turn=question)
     assert "RECOURS" not in result["aspects_demandes"]
+
+
+def test_generic_action_requests_are_not_automatically_classified_as_legal_remedies():
+    from app.legal_qualification import qualify_legal_question
+
+    for question in (
+        "Ma collectivité refuse cet accident de travail, que faire ?",
+        "Mon chef a refusé ma demande. Que puis-je faire maintenant ?",
+        "Que dois-je faire dans ce cas ?",
+    ):
+        result = qualify_legal_question(question, current_turn=question)
+        assert "DEMARCHE" in result["aspects_demandes"]
+        assert "RECOURS" not in result["aspects_demandes"]
+    result = qualify_legal_question("C'est quoi un accident de service ?")
+    assert result["aspects_demandes"] == ["DEFINITION"]
