@@ -776,9 +776,22 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
     selected = rerank_legal_evidence_sources(
         _verified_documentary_candidates(sources), question=question, research_axes=axes,
     )
+    # Deduplicate before applying the display budget, not after. Repeated
+    # retrieval hits for one reference must not consume multiple slots.
+    # Keep the best-ranked admitted record without merging unverified axes
+    # or excerpts from different retrieval hits.
+    unique = []
+    seen = set()
+    for source in selected:
+        identity = str(source.get("source_id") or source.get("title") or "")
+        if identity and identity in seen:
+            continue
+        if identity:
+            seen.add(identity)
+        unique.append(source)
     # Preserve independent research axes before spending the three display
     # slots on multiple articles covering the same part of a complex question.
-    selected = _bound_generation_sources(selected, axes, limit=3)
+    selected = _bound_generation_sources(unique, axes, limit=3)
     cards = _documentary_source_cards(selected)
     by_id = {}
     for source in selected:
