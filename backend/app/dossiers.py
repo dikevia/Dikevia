@@ -203,7 +203,8 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                             and 6 <= cond_end - cond_start <= 350
                             and raw_answer[start:cond_start] == "Hypothèse conditionnelle — Si "
                             and raw_answer[cond_end:cond_end + 2] == ", "
-                            and not re.search(r"[\\r\\n]|\\[source:", raw_answer[cond_start:cond_end])
+                            and all(marker not in raw_answer[cond_start:cond_end]
+                                    for marker in ("\r", "\n", "[source:"))
                         ):
                             block.append(
                                 "    Condition explicite à confronter aux pièces originales : "
