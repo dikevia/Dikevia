@@ -283,6 +283,8 @@ async def test_local_snapshot_overlaps_neon_before_optional_piste(monkeypatch):
     async def empty(*args, **kwargs):
         return []
 
+    monkeypatch.setattr(orchestrator, "classify_question_intent", lambda question: "GENERAL_INFORMATION")
+    monkeypatch.setattr(orchestrator, "_is_simple_definition_question", lambda *a, **k: True)
     monkeypatch.setattr(orchestrator, "search_cgfp", snapshot)
     monkeypatch.setattr(orchestrator, "search_legal_corpus", indexed)
     monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
@@ -1162,7 +1164,8 @@ def test_documentary_context_leads_fill_uncovered_axes_without_duplicate_sources
 
 
 @pytest.mark.asyncio
-async def test_personal_case_law_overlaps_neon_without_duplicate_queries(monkeypatch):
+@pytest.mark.parametrize("intent", ["PERSONAL_CASE", "GENERAL_INFORMATION"])
+async def test_mandatory_case_law_overlaps_neon_without_duplicate_queries(monkeypatch, intent):
     import asyncio
 
     case_started = asyncio.Event()
@@ -1190,7 +1193,7 @@ async def test_personal_case_law_overlaps_neon_without_duplicate_queries(monkeyp
             return []
         return run
 
-    monkeypatch.setattr(orchestrator, "classify_question_intent", lambda question: "PERSONAL_CASE")
+    monkeypatch.setattr(orchestrator, "classify_question_intent", lambda question: intent)
     monkeypatch.setattr(orchestrator, "search_legal_corpus", indexed)
     monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
     monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
