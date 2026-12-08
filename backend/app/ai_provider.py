@@ -1698,7 +1698,7 @@ def _claim_facts_missing_from_quote(claim_text, quote, allowed_dates=None):
     return missing_numbers, missing_dates
 
 
-def validate_entailment_verdicts(payload, claims, sources):
+def validate_entailment_verdicts(payload, claims, sources, *, transmitted_excerpts=None):
     """Validate source-bound verdicts while retaining independently supported claims."""
     if not isinstance(payload, dict) or not isinstance(payload.get("verdicts"), list):
         return {"valid": False, "invalid": ["missing_or_invalid_verdicts"]}
@@ -1772,6 +1772,11 @@ def validate_entailment_verdicts(payload, claims, sources):
             matched[0].get("analysis_excerpt") or matched[0].get("excerpt"),
         )
         normalized_quote = _normalize_entailment_text(support_quote)
+        if transmitted_excerpts is not None and normalized_quote not in _normalize_entailment_text(
+            transmitted_excerpts.get(source_id)
+        ):
+            invalid.append(f"verdict_{index}:support_quote_not_in_transmitted_excerpt")
+            continue
         if normalized_quote not in _normalize_entailment_text(source_text):
             invalid.append(f"verdict_{index}:support_quote_not_in_source")
             continue
@@ -1923,6 +1928,11 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
         "sources_a_consulter": list(source_evidence.values()),
         "items_to_verify": items_to_verify,
     }
+    wire_input = redact_provider_payload(verifier_input)
+    transmitted_excerpts = {
+        decode_ids.get(item["source_id"], item["source_id"]): item["official_text"]
+        for item in wire_input["sources_a_consulter"]
+    }
     payload = {
         "model": settings.ai_model,
         "temperature": 0,
@@ -1953,7 +1963,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                 "réponds INSUFFICIENT. Le champ support_quote reste une citation exacte de la source principale."
                 if any(item.get("depends_on") for item in items_to_verify) else ""
             )},
-            {"role": "user", "content": json.dumps(redact_provider_payload(verifier_input), ensure_ascii=False)},
+            {"role": "user", "content": json.dumps(wire_input, ensure_ascii=False)},
         ],
     }
     headers = {"Authorization": f"Bearer {settings.ai_api_key}", "Content-Type": "application/json"}
@@ -1977,7 +1987,9 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                 if not (isinstance(verdict, dict) and type(verdict.get("claim_index")) is int
                         and verdict["claim_index"] in skipped_indices)
             ]
-        verdicts = validate_entailment_verdicts(parsed, claims, sources)
+        verdicts = validate_entailment_verdicts(
+            parsed, claims, sources, transmitted_excerpts=transmitted_excerpts,
+        )
         if preflight_invalid:
             verdicts["valid"] = False
             verdicts["invalid"] = preflight_invalid + verdicts["invalid"]
