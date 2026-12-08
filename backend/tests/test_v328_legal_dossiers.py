@@ -388,12 +388,16 @@ def test_structured_review_exposes_only_exact_recorded_condition():
         "citation_integrity": {"valid": True, "text_hash_verified": True},
         "excerpt": claim["quote"],
     }
-    links = _public_claim_review_links(answer, [{**claim, "defense_role": "OBJECTION_POSSIBLE"}], [source])
+    objection = {**claim, "defense_role": "OBJECTION_POSSIBLE"}
+    unlabeled_answer = answer
+    answer, _ = _render_integrated_claims([objection])
+    assert answer.startswith("Objection éventuelle (non attribuée à l’administration) — Hypothèse conditionnelle — Si ")
+    links = _public_claim_review_links(answer, [objection], [source])
     assert len(links) == 1
     assert links[0]["defense_role"] == "OBJECTION_POSSIBLE"
     for invalid_role in ("CERTAIN", [], None):
         assert "defense_role" not in _public_claim_review_links(
-            answer, [{**claim, "defense_role": invalid_role}], [source]
+            unlabeled_answer, [{**claim, "defense_role": invalid_role}], [source]
         )[0]
     assert not _public_claim_review_links(answer, [{**claim, "defense_role": "MOYEN"}], [
         {**source, "citation_integrity": {"valid": True, "text_hash_verified": False}}
@@ -401,7 +405,7 @@ def test_structured_review_exposes_only_exact_recorded_condition():
     span = links[0]["condition_span"]
     assert answer[span["start"]:span["end"]] == condition
     assert "condition_span" not in _public_claim_review_links(
-        answer, [{**claim, "condition": "autre condition"}], [source]
+        answer, [{**objection, "condition": "autre condition"}], [source]
     )[0]
     message = {"role": "assistant", "content": answer, "metadata": {
         "legal_verification_status": "CONDITIONNEL",
@@ -413,6 +417,11 @@ def test_structured_review_exposes_only_exact_recorded_condition():
     assert f"Condition explicite à confronter aux pièces originales : {condition}" in ledger
     assert "Réalisation non établie par ce registre." in ledger
     assert "objection éventuelle, non attribuée" in ledger
+    legacy_links = _public_claim_review_links(unlabeled_answer, [claim], [source])
+    legacy_message = {**message, "content": unlabeled_answer,
+                      "metadata": {**message["metadata"], "claim_review_links": legacy_links}}
+    assert f"Condition explicite à confronter aux pièces originales : {condition}" in build_dossier_content(
+        {}, [legacy_message], structured_review=True)["documents_and_evidence"]
     assert "Ne vaut pas validation de la stratégie." in ledger
     for invalid_role in ("CERTAIN", [], None):
         bad = {**message, "metadata": {**message["metadata"],
@@ -426,3 +435,19 @@ def test_structured_review_exposes_only_exact_recorded_condition():
                "claim_review_links": [{**links[0], "condition_span": wrong}]}}
         assert "Condition explicite à confronter" not in build_dossier_content(
             {}, [bad], structured_review=True)["documents_and_evidence"]
+
+
+def test_rendered_defense_roles_are_explicit_and_never_inferred():
+    from app.orchestrator import _render_integrated_claims
+
+    claim = {"source_id": "public-1", "text": "Proposition synthétique de test."}
+    for role, prefix in (
+        ("MOYEN", "Moyen de défense à examiner — "),
+        ("OBJECTION_POSSIBLE", "Objection éventuelle (non attribuée à l’administration) — "),
+        ("REPONSE_POSSIBLE", "Réponse envisageable à une objection — "),
+        ("CERTAIN", ""),
+        (None, ""),
+        ([], ""),
+    ):
+        answer, _ = _render_integrated_claims([{**claim, "defense_role": role}])
+        assert answer == prefix + claim["text"] + " [source:public-1]"
