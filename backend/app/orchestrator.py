@@ -821,9 +821,9 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
 
 def _documentary_context_leads(
     sources: list[dict], *, limit: int = 3, axes: list[str] | None = None,
-    covered_ids=(), covered_axes=(),
+    covered_ids=(), covered_axes=(), require_direct: bool = False,
 ) -> list[dict]:
-    """Show usable public quotations after provider failure without certifying legal effect.
+    """Show usable public quotations after failed synthesis without certifying legal effect.
 
     The stricter normative pool and all claim-validation gates remain intact.
     Guidance and decisions are contextual leads only, never statutory rules.
@@ -840,6 +840,7 @@ def _documentary_context_leads(
                 or source.get("research_axis_relevant") is not True
                 or source.get("analysis_eligible") is False
                 or source.get("semantic_relevance") in {"IRRELEVANT", "UNRELATED", "BLOCKED_BY_TOPIC_GUARD"}
+                or (require_direct and source.get("semantic_relevance") != "DIRECT")
                 or source.get("version_status") in {"REPEALED", "ABROGATED", "NOT_YET_IN_FORCE"}
                 or source.get("topic_relevant") is False
                 or source.get("ihts_relevant") is False):
@@ -6289,6 +6290,7 @@ class LegalOrchestrator:
                 _documentary_context_leads(
                     [*ai_sources, *sources], limit=3 - len(fallback_sources) - len(temporal_leads),
                     axes=research_axes, covered_ids=fallback_ids | {card.get("source_id") for card in temporal_leads},
+                    require_direct=not technical_failure,
                     covered_axes=covered_axes | {
                         axis for card in temporal_leads for axis in (card.get("research_axis_matches") or ())
                     },
