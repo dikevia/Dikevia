@@ -11,7 +11,8 @@ def test_prompt_prioritizes_understanding_the_current_request_over_lexical_match
 def test_prompt_requires_understanding_the_request_and_presenting_relevant_texts():
     assert "MÉTHODE DE COMPRÉHENSION ET DE RESTITUTION DES SOURCES" in SYSTEM_PROMPT
     assert "comprendre exactement la demande actuelle" in SYSTEM_PROMPT
-    assert "Présente d'abord les références et les dispositions" in SYSTEM_PROMPT
+    assert "Présente d'abord la réponse utile en langage courant, puis son fondement et ses limites" in SYSTEM_PROMPT
+    assert "l'interface associe la référence à chaque proposition" in SYSTEM_PROMPT
     assert "strictement fidèle au texte ou à la décision citée" in SYSTEM_PROMPT
 
 
