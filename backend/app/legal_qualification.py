@@ -34,7 +34,7 @@ _CLARIFICATION_REPLY = re.compile(
     r"je\s+ne\s+suis\s+(?:plus|pas)\s+(?:à|a)\s+temps\s+(?:partiel|complet|non\s+complet)\b|"
     r"je\s+ne\s+suis\s+plus\s+en\s+(?:cdi|cdd)\b|"
     r"à\s+temps\b|à\s+\d{1,3}\s*%|"
-    r"en\s+(?:cdi|cdd|catégorie\s+[abc]|classe\s+normale)\b|"
+    r"(?:cdi|cdd)\s*[.!]?\s*$|en\s+(?:cdi|cdd|catégorie\s+[abc]|classe\s+normale)\b|"
     r"titulaire\b|contractuel(?:le)?\b|stagiaire\b|fonctionnaire\b|"
     r"je\s+viens\s+d['’]être\s+(?:agent\s+)?titularisé(?:e|s|es)?\b|"
     r"j['’]ai\s+été\s+(?:agent\s+)?titularisé(?:e|s|es)?\b|"
@@ -810,7 +810,7 @@ def _short_case_clarification(reply: str, clarification: str | None) -> dict:
     """A short declaration is meaningful only next to the relevant question."""
     if not clarification:
         return {}
-    reply = " ".join(str(reply or "").split())
+    reply = " ".join(str(reply or "").split()).rstrip(".!").rstrip()
     result = {}
     if (
         re.search(r"statut|titulaire|contractuel|fonctionnaire", clarification, re.IGNORECASE)
@@ -827,7 +827,7 @@ def _short_case_clarification(reply: str, clarification: str | None) -> dict:
         result["contract"] = re.sub(r"^en\s+", "", reply, flags=re.IGNORECASE).upper()
     if (
         re.search(r"temps\s+(?:partiel|complet|non complet)", clarification, re.IGNORECASE)
-        and re.fullmatch(r"(?:à|a)\s+temps\s+(?:partiel|complet|non complet)", reply, re.IGNORECASE)
+        and re.fullmatch(r"(?:(?:à|a)\s+)?temps\s+(?:partiel|complet|non complet)", reply, re.IGNORECASE)
     ):
         result["working_time"] = reply[:120]
     return result
