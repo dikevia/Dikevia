@@ -40,7 +40,7 @@ import fr.dikevia.commercial.designsystem.JurisOrbState
 // The first native workspace exposes only existing actions. Draft shortcuts
 // do not create or send requests, and are not standalone dossier or library APIs.
 internal enum class WorkspaceAction(val label: String, val symbol: String) {
-    DEFENSE("Défense", "◇"),
+    DOSSIERS("Dossiers", "◇"),
     INSTANCES("Instances", "▤"),
     DOCUMENTS("Pièces", "▱"),
     DRAFTING("Rédaction", "✎"),
@@ -130,7 +130,7 @@ internal fun JurisWorkspaceMenu(
                         }
                     }
                 }
-                Text("Défense, rédaction et sources : préparer une demande à Juris.",
+                Text("Dossiers : consulter ou constituer. Rédaction et sources : préparer une demande à Juris.",
                     color = JurisVisuals.Muted, textAlign = TextAlign.Center, fontSize = 12.sp)
                 TextButton(onClick = onDismiss) { Text("Fermer", color = JurisVisuals.Accent) }
             }
