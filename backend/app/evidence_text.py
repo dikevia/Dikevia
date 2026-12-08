@@ -89,10 +89,24 @@ def build_legal_evidence_text(
     marker = "\n\n[Autres passages du texte officiel]\n\n"
     if max_chars <= len(marker):
         return bound_evidence_text(excerpt or full, max_chars=max_chars)
-    excerpt_budget = min(len(excerpt), max(0, max_chars - len(marker) - 3000))
+    primary_capacity = max(0, max_chars - len(marker) - 3000)
+    excerpt_budget = min(len(excerpt), primary_capacity)
     if excerpt_budget <= 0:
         return bound_evidence_text(full, max_chars=max_chars)
     primary = bound_evidence_text(excerpt, max_chars=excerpt_budget)
+    # A long instrument's opening/ending can be far from the retrieved rule.
+    # Preserve a bounded, continuous literal window around a uniquely located
+    # passage, leaving the existing minimum budget for the other provisions.
+    # Never infer a location for combined, normalized or repeated excerpts.
+    start = full.find(excerpt)
+    if (
+        start >= 0 and full.find(excerpt, start + 1) < 0
+        and len(excerpt) <= primary_capacity
+    ):
+        side_budget = min(600, (primary_capacity - len(excerpt)) // 2)
+        if side_budget > 0:
+            end = start + len(excerpt)
+            primary = full[max(0, start - side_budget):min(len(full), end + side_budget)].strip()
     remaining = max_chars - len(primary) - len(marker)
     supplement = bound_evidence_text(
         full,
