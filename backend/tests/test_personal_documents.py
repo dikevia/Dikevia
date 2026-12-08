@@ -39,7 +39,7 @@ def test_personal_document_queries_always_filter_by_owner():
     assert "owner_user_id=$1::uuid" in combined
     assert "ctx.user_id" in combined
     assert "scan_status='CLEAN'" in combined
-    assert "extraction_status='EXTRACTED'" in combined
+    assert "extraction_status IN ('EXTRACTED','OCR_EXTRACTED')" in combined
 
 
 def test_personal_document_migration_has_forced_owner_rls_and_no_org_scope():
@@ -120,5 +120,5 @@ async def test_personal_search_batches_all_axes_in_one_owner_scoped_query():
     await search_personal_document_hits(Connection(), owner, ["dépôt dossier", "recours administratif"])
     assert len(calls) == 1
     sql, args = calls[0]
-    assert "scan_status='CLEAN'" in sql and "extraction_status='EXTRACTED'" in sql
+    assert "scan_status='CLEAN'" in sql and "extraction_status IN ('EXTRACTED','OCR_EXTRACTED')" in sql
     assert args == (owner, ["dépôt dossier", "recours administratif"], 5)
