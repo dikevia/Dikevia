@@ -237,3 +237,17 @@ def test_fpe_and_fph_prompts_explain_procedures_as_documented_options():
         assert "même sans demande explicite de démarches" in prompt
         assert "l'autorité compétente" in prompt
         assert "présente les voies possibles et leurs conditions comme des options" in prompt
+
+
+def test_research_planner_respects_selected_versant_and_actual_defense_objective():
+    import inspect
+    from app.ai_provider import plan_legal_research
+
+    prompt = inspect.getsource(plan_legal_research)
+    assert "Le versant sélectionné par l'utilisateur fixe le périmètre de recherche" in prompt
+    assert "Ne demande pas de reconfirmer ce choix sur ce seul indice" in prompt
+    assert "sans présumer le statut individuel ni l'applicabilité d'un texte" in prompt
+    assert "identifie le résultat recherché pour la personne représentée" in prompt
+    assert "Consacre une requête à cet obstacle" in prompt
+    assert "Ne laisse pas le motif invoqué pour la mesure monopoliser la recherche" in prompt
+    assert "Une accusation rapportée ne prouve ni le comportement reproché ni la fausseté du signalement" in prompt
