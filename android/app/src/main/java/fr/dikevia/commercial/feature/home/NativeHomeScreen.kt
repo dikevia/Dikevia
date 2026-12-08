@@ -440,6 +440,7 @@ fun NativeHomeScreen(
     onRefreshChatHistory: () -> Unit,
     onOpenChatHistory: (DikeviaConversation) -> Unit,
     onLoadDossier: suspend (String, Boolean) -> DikeviaLegalDossier?,
+    onDownloadDossierPdf: suspend (String) -> ByteArray,
     onDeleteChatHistory: (DikeviaConversation) -> Unit,
     onNewChat: () -> Unit,
     savingSession: Boolean,
@@ -1080,6 +1081,7 @@ fun NativeHomeScreen(
                 loadingHistory = loadingChatHistory,
                 onRefreshHistory = onRefreshChatHistory,
                 onLoadDossier = onLoadDossier,
+                onDownloadDossierPdf = onDownloadDossierPdf,
                 onDismiss = { dossierWorkspaceOpen = false }
             )
         }
