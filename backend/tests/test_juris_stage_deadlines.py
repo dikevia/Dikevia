@@ -1062,7 +1062,8 @@ async def test_simple_pipeline_keeps_persistent_graph_after_partial_neon_failure
         return [], [], []
 
     if exhausted:
-        monkeypatch.setattr(orchestrator, "JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS", 0.1)
+        # Leave time for the first successful read before the 250 ms cleanup reserve.
+        monkeypatch.setattr(orchestrator, "JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS", 0.6)
     monkeypatch.setattr(orchestrator, "plan_legal_research", plan)
     monkeypatch.setattr(orchestrator, "search_legal_corpus", search)
     monkeypatch.setattr(orchestrator, "select_multi_source_chunks", lambda *a, **k: [])
