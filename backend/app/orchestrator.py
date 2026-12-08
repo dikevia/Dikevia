@@ -3342,6 +3342,7 @@ class LegalOrchestrator:
             _effective_employer_for_versant(request.public_service, conversation_employer),
             request.public_service,
             current_turn=current_question,
+            conversation_state=conversation_state,
         )
         legal_context["versant_fonction_publique"] = request.public_service
         if settings.juris_structured_case_facts_enabled and "PIÈCES JOINTES TRANSMISES" not in current_question.upper():
