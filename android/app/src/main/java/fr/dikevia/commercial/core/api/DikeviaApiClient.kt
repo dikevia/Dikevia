@@ -95,6 +95,17 @@ class DikeviaApiClient {
         }
     }
 
+    fun searchLegalLibrary(accessToken: String, idToken: String, organizationId: String,
+        query: String, effectiveDate: String?, caseLaw: Boolean): JSONObject {
+        require(query.trim().length in 2..500)
+        val date = effectiveDate?.let { java.time.LocalDate.parse(it).toString() }
+        val route = if (caseLaw) "/api/v1/legal/jurisprudence/administrative/search"
+            else "/api/v1/legal/knowledge/search"
+        val parameters = "?q=" + java.net.URLEncoder.encode(query.trim(), "UTF-8") +
+            (date?.let { "&effective_date=" + it } ?: "") + (if (caseLaw) "" else "&limit=12")
+        return request(route + parameters, "GET", accessToken, idToken, organizationId) as JSONObject
+    }
+
     fun loadLegalDossier(
         accessToken: String, idToken: String, organizationId: String,
         conversationId: String, create: Boolean = false
