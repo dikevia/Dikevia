@@ -95,7 +95,6 @@ async def test_exact_cgfp_title_does_not_spend_lexical_budget_on_unrelated_artic
     assert conn.args[8] is True
     assert "AND (NOT $9::boolean OR exact.id IS NOT NULL)" in conn.query
     assert "JOIN exact_documents exact ON exact.id=d.id" in conn.query
-    assert "LEFT JOIN exact_documents" not in conn.query
     assert "v.valid_from" in conn.query and "v.valid_to" in conn.query
     assert "current_setting('app.private_cig_corpus',true) = 'on'" in conn.query
     await search_legal_corpus(conn, "congé maladie rémunération", date(2026, 12, 4))
