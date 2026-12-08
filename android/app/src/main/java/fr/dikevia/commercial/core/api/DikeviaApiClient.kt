@@ -98,7 +98,7 @@ class DikeviaApiClient {
     fun searchLegalLibrary(accessToken: String, idToken: String, organizationId: String,
         query: String, effectiveDate: String?, caseLaw: Boolean): JSONObject {
         require(query.trim().length in 2..500)
-        val date = effectiveDate?.let { java.time.LocalDate.parse(it).toString() }
+        val date = effectiveDate?.also { require(isLegalLibraryDate(it)) { "Date invalide." } }
         val route = if (caseLaw) "/api/v1/legal/jurisprudence/administrative/search"
             else "/api/v1/legal/knowledge/search"
         val parameters = "?q=" + java.net.URLEncoder.encode(query.trim(), "UTF-8") +
@@ -630,3 +630,17 @@ class DikeviaApiClient {
 }
 
 class DikeviaApiException(val statusCode: Int, message: String) : Exception(message)
+
+
+internal fun isLegalLibraryDate(value: String): Boolean {
+    if (!Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").matches(value) || value.startsWith("0000")) return false
+    val format = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).apply {
+        isLenient = false
+        calendar = java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC")).apply {
+            gregorianChange = java.util.Date(Long.MIN_VALUE)
+            isLenient = false
+        }
+    }
+    val position = java.text.ParsePosition(0)
+    return format.parse(value, position) != null && position.index == value.length
+}
