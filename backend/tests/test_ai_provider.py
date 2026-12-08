@@ -2932,3 +2932,65 @@ def test_entailment_distinguishes_graph_discovery_from_proof_and_material_restri
     assert "prémisses antérieures désignées et leurs citations" in ENTAILMENT_SYSTEM_PROMPT
     assert "les prémisses ne remplacent jamais une preuve manquante" in ENTAILMENT_SYSTEM_PROMPT
     assert "Un renvoi dans le graphe ne prouve ni le contenu ni l'applicabilité" in ENTAILMENT_SYSTEM_PROMPT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_planner_decision_context_is_bounded_and_not_a_judicial_conclusion(monkeypatch, enabled):
+    import httpx
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-key")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://example.test/v1")
+    monkeypatch.setattr(settings, "juris_legal_playbooks_enabled", enabled)
+    captured = {}
+
+    def handler(request):
+        captured["payload"] = json.loads(request.content)
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+            "queries": ["contestation sanction agent territorial"],
+            "legal_issues": ["Motifs de la décision"],
+            "extracted_facts": [],
+        })}}], "usage": {}})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr("app.ai_provider.httpx.AsyncClient",
+                        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
+    decision = {
+        "source_type": "OTHER_OFFICIAL", "source_key": "JUSTICE_ADMIN_OPEN_DATA",
+        "source_status": "OFFICIAL_XML_IMPORTED", "document_kind": "ADMIN_CASELAW",
+        "content_kind": "FULL_TEXT", "citation_integrity": {"valid": True},
+        "source_id": "fixture-decision", "title": "Décision synthétique",
+        "jurisdiction": "Tribunal administratif", "official_number": "TEST-001",
+        "signature_date": "2025-01-15", "publication_date": "2026-03-10",
+        "excerpt": "Passage synthétique. " * 100,
+    }
+    await plan_legal_research(
+        question="Comment contester cette sanction ?", employer="NATIONAL",
+        legal_context={"versant_fonction_publique": "FPT", "aspects_demandes": ["RECOURS"]},
+        retrieved_evidence=[decision, {**decision, "source_id": "private-fixture", "private_test_only": True}],
+    )
+    messages = captured["payload"]["messages"]
+    payload = json.loads(messages[1]["content"])
+    records = payload["retrieved_source_summaries_not_legal_conclusions"]
+    assert len(records) == 1
+    assert len(records[0]["excerpt"]) == 700
+    key = "decision_context_not_legal_conclusions"
+    assert (key in records[0]) is enabled
+    if enabled:
+        assert records[0][key]["decision_date"] == "2025-01-15"
+        assert records[0][key]["jurisdiction"] == "Tribunal administratif"
+        assert records[0][key]["excerpt_role"] == "UNCLASSIFIED_PART_OF_DECISION"
+        assert "motifs propres" in messages[0]["content"]
+
+
+def test_planner_does_not_infer_decision_date_from_publication_date():
+    from app.ai_provider import _planner_source_summary
+
+    source = {"source_type": "LEGIFRANCE_CETAT_FULL_TEXT", "content_kind": "FULL_TEXT",
+              "citation_integrity": {"valid": True}, "publication_date": "2025-02-01",
+              "excerpt": "Passage synthétique."}
+    summary = _planner_source_summary(source, include_decision_context=True)
+    assert summary["decision_context_not_legal_conclusions"]["decision_date"] is None
+    assert "decision_context_not_legal_conclusions" not in _planner_source_summary(
+        {**source, "citation_integrity": {"valid": False}}, include_decision_context=True)
