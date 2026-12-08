@@ -3055,3 +3055,45 @@ async def test_entailment_checks_judicial_attribution_in_same_provider_call(monk
         assert context["decision_date"] == "2025-01-15"
         assert "Une prétention rejetée" in messages[0]["content"]
     assert result["valid"] is False
+
+
+@pytest.mark.asyncio
+async def test_entailment_preflight_preserves_independent_claim_and_excludes_dependent_claim(monkeypatch):
+    import httpx
+    from app.ai_provider import verify_claim_entailment
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-token")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://gateway.example/v1")
+    passage = "Les heures supplémentaires peuvent ouvrir droit à compensation selon les règles applicables."
+    calls = []
+
+    def handler(request):
+        wire = json.loads(json.loads(request.content)["messages"][1]["content"])
+        calls.append(wire)
+        assert [item["claim_index"] for item in wire["items_to_verify"]] == [1]
+        assert [item["source_id"] for item in wire["sources_a_consulter"]] == ["SRC-VALID"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+            "verdicts": [
+                {"claim_index": 1, "source_id": "SRC-VALID", "verdict": "SUPPORTED", "support_quote": passage},
+                {"claim_index": 2, "source_id": "SRC-VALID", "verdict": "SUPPORTED", "support_quote": passage},
+            ]
+        })}}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    result = await verify_claim_entailment(
+        question="Les heures supplémentaires peuvent-elles être compensées ?",
+        claims=[
+            {"claim_index": 0, "source_id": "SRC-MISSING", "text": passage},
+            {"claim_index": 1, "source_id": "SRC-VALID", "text": passage},
+            {"claim_index": 2, "source_id": "SRC-VALID", "text": passage, "depends_on": [0]},
+        ],
+        sources=[{"source_id": "SRC-VALID", "text": passage}],
+    )
+    assert len(calls) == 1
+    assert result["valid"] is False
+    assert result["supported_claim_indices"] == [1]
+    assert "claim_0:source_missing_or_ambiguous" in result["invalid"]
+    assert "claim_2:missing_evidence_dependency" in result["invalid"]
