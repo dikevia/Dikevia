@@ -261,6 +261,7 @@ class NativePreviewActivity : FragmentActivity() {
                 onLoadDossier = ::loadLegalDossier,
                 onDownloadDossierPdf = ::downloadDossierPdf,
                 onSaveDossier = ::saveLegalDossier,
+                onSearchLibrary = ::searchLegalLibrary,
                 onDeleteChatHistory = ::deleteChatHistory,
                 onNewChat = ::startNewChat,
                 savingSession = savingSession,
@@ -472,6 +473,18 @@ class NativePreviewActivity : FragmentActivity() {
         sending = false
         chatTranscript.clear()
         chatStatus = "Nouvelle discussion. Votre historique est conservé."
+    }
+
+    private suspend fun searchLegalLibrary(query: String, date: String?, caseLaw: Boolean): org.json.JSONObject {
+        val session = credentials ?: error("Connexion requise.")
+        val organizationId = selectedOrganizationId ?: error("Sélectionnez une organisation.")
+        val result = withContext(Dispatchers.IO) {
+            api.searchLegalLibrary(session.accessToken, session.idToken, organizationId, query, date, caseLaw)
+        }
+        if (!authenticated || selectedOrganizationId != organizationId ||
+            credentials?.accessToken != session.accessToken
+        ) throw CancellationException("Espace utilisateur modifié.")
+        return result
     }
 
     private suspend fun saveLegalDossier(dossier: DikeviaLegalDossier, fields: Map<String, String>): DikeviaLegalDossier {
