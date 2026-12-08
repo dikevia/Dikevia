@@ -218,3 +218,44 @@ async def test_defense_documentary_fallback_survives_provider_outage_without_sou
     assert not response.sources
     assert ("Pour préparer votre défense" in response.answer) is enabled
     assert "[source:" not in response.answer
+
+
+def test_defense_refinement_reuses_public_decisions_within_existing_budget(monkeypatch):
+    from app import orchestrator
+
+    monkeypatch.setattr(orchestrator, "_source_relevant_for_target",
+                        lambda axes, item, target: item.get("topic_relevant") is not False)
+    context = {"versant_fonction_publique": "FPT", "aspects_demandes": ["RECOURS"]}
+    decision = {
+        "source_type": "OTHER_OFFICIAL", "source_key": "JUSTICE_ADMIN_OPEN_DATA",
+        "document_kind": "ADMIN_CASELAW", "source_status": "OFFICIAL_XML_IMPORTED",
+        "content_kind": "FULL_TEXT", "source_registry_status": "VERIFIED",
+        "source_full_text_ingestion_allowed": True, "source_license_name": "Licence Ouverte 2.0",
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+        "raw_metadata": {"import_method": "JUSTICE_ADMINISTRATIVE_OPEN_DATA_XML",
+                         "public_service_scope": "FPT"},
+        "source_id": "fixture-decision-1", "source_version_id": "fixture-version-1",
+        "excerpt": "Passage synthétique.",
+    }
+    second = {**decision, "source_id": "fixture-decision-2", "source_version_id": "fixture-version-2"}
+    third = {**decision, "source_id": "fixture-decision-3", "source_version_id": "fixture-version-3"}
+    private = {**decision, "raw_payload": {"private_test_only": True}}
+    wrong_scope = {**decision, "raw_metadata": {**decision["raw_metadata"], "public_service_scope": "FPH"}}
+    invalid = {**decision, "citation_integrity": {"valid": False, "text_hash_verified": True}}
+    unrelated = {**decision, "topic_relevant": False}
+    selected = orchestrator._defense_refinement_case_law(
+        [], [[private, wrong_scope, invalid, unrelated, decision, decision, second, third]],
+        ["synthetic axis"], context=context,
+    )
+    assert selected == [decision, second]
+    for changes in ({"aspects_demandes": []}, {"versant_fonction_publique": "FPE"},
+                    {"requested_response_mode": "GENERAL_DEFINITION"}):
+        assert not orchestrator._defense_refinement_case_law(
+            [], [[decision]], ["synthetic axis"], context={**context, **changes},
+        )
+    for patch in ({"source_type": "PERSONAL_DOCUMENT"}, {"source_key": "OTHER"},
+                  {"content_kind": "METADATA"}, {"excerpt": ""},
+                  {"source_license_name": "unknown"}, {"private_test_only": True}):
+        assert not orchestrator._defense_refinement_case_law(
+            [], [[{**decision, **patch}]], ["synthetic axis"], context=context,
+        )
