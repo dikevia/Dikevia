@@ -194,6 +194,15 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                         passage = _stored_public_passage(by_id[ids[0]][0])
                         if passage:
                             block.append(passage)
+                    role = link.get("defense_role")
+                    labels = {
+                        "MOYEN": "moyen de défense à examiner",
+                        "OBJECTION_POSSIBLE": "objection éventuelle, non attribuée à l’administration",
+                        "REPONSE_POSSIBLE": "réponse envisageable à instruire",
+                    }
+                    if isinstance(role, str) and role in labels:
+                        block.append("    Fonction argumentative proposée : " + labels[role]
+                                     + ". Ne vaut pas validation de la stratégie.")
                     condition_span = link.get("condition_span")
                     if isinstance(condition_span, dict):
                         cond_start, cond_end = condition_span.get("start"), condition_span.get("end")
