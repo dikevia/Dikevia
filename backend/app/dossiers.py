@@ -168,18 +168,21 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                     markers = re.findall(r"\[source:([A-Za-z0-9._:-]{1,200})\]", proposition)
                     if markers != ids or len(set(ids)) != len(ids):
                         continue
-                    ledger.append("  Proposition issue de la réponse : " + proposition)
-                    ledger.append("    Références de cette réponse : " + ", ".join(ids))
-                    ledger.append(
+                    # Keep each proposition, its references and qualifications
+                    # together when applying the dossier's storage limit.
+                    block = [
+                        "  Proposition issue de la réponse : " + proposition,
+                        "    Références de cette réponse : " + ", ".join(ids),
                         "    Passage affiché associé à la proposition principale : "
                         + ("oui, selon l'index enregistré." if link.get("displayed_excerpt_matches_quote") is True
-                           else "non confirmé ; retrouver le passage exact.")
-                    )
+                           else "non confirmé ; retrouver le passage exact."),
+                    ]
                     if link.get("displayed_excerpt_matches_quote") is True:
                         passage = _stored_public_passage(by_id[ids[0]][0])
                         if passage:
-                            ledger.append(passage)
-                    ledger.append("    Faits à établir et objections éventuelles : à instruire, aucune conclusion nouvelle.")
+                            block.append(passage)
+                    block.append("    Faits à établir et objections éventuelles : à instruire, aucune conclusion nouvelle.")
+                    ledger.append("\n".join(block))
             missing = meta.get("missing_information")
             for item in missing if isinstance(missing, list) else []:
                 if isinstance(item, str) and item.strip():
@@ -265,6 +268,24 @@ def build_dossier_content(conversation: dict, messages: list[dict], *, structure
         if chronology:
             content["chronology"] = chronology
         content["documents_and_evidence"] = ledger
+        # The existing editable action plan becomes a practical review queue.
+        # Missing information was reported by the recorded analyses, not
+        # newly inferred; it may already have been resolved in a later turn.
+        if missing:
+            steps = [
+                "Plan de travail syndical — à valider et à actualiser avec l'agent.",
+                "Points signalés au cours des analyses (vérifier s'ils ont déjà été résolus) :",
+            ]
+            used = sum(len(line) + 1 for line in steps)
+            for index, item in enumerate(missing, 1):
+                line = f"{index}. À vérifier : {item}"
+                if used + len(line) + 1 > 9500:
+                    steps.append("Liste incomplète : consulter les points à vérifier et les échanges conservés.")
+                    break
+                steps.append(line)
+                used += len(line) + 1
+            steps.append("Avant toute démarche, confirmer les faits, les pièces, les textes applicables et les délais avec le référent compétent.")
+            content["action_plan"] = "\n".join(steps)
     return content
 
 
