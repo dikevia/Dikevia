@@ -819,6 +819,47 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
     return cards
 
 
+
+def _literal_complementary_documentary_cards(
+    sources: list[dict], literal_sources: list[dict], question: str, axes: list[str],
+) -> list[dict]:
+    """Retain independently relevant, date-checked passages after a literal answer.
+
+    The additional cards are consultation leads, not validated legal claims.
+    Keep the existing three-card documentary budget and never discard a literal
+    rule to make room for a supplemental reference.
+    """
+    budget = 3 - len(literal_sources)
+    if budget <= 0:
+        return []
+    covered_ids = {source.get("source_id") for source in literal_sources}
+    uncovered = set(axes) - {
+        axis for source in literal_sources
+        for axis in (source.get("research_axis_matches") or ())
+    }
+    if not uncovered:
+        return []
+    candidates = [
+        source for source in sources
+        if source.get("source_id") and source.get("source_id") not in covered_ids
+        and uncovered.intersection(source.get("research_axis_matches") or ())
+    ]
+    cards = _verified_documentary_excerpts(
+        candidates, question, [axis for axis in axes if axis in uncovered],
+    )
+    selected = []
+    for card in cards:
+        matches = uncovered.intersection(card.get("research_axis_matches") or ())
+        if not matches or card.get("source_id") in covered_ids:
+            continue
+        selected.append(card)
+        covered_ids.add(card.get("source_id"))
+        uncovered.difference_update(matches)
+        if len(selected) >= budget:
+            break
+    return selected
+
+
 def _documentary_context_leads(
     sources: list[dict], *, limit: int = 3, axes: list[str] | None = None,
     covered_ids=(), covered_axes=(), require_direct: bool = False,
@@ -6233,6 +6274,17 @@ class LegalOrchestrator:
                            request_id, diagnostic_reason, len(literal_sources))
             _log_documentary_stage(request_id, "documentary_cited", literal_sources)
             local_cards = _approved_local_documentary_cards(sources)
+            complementary_cards = (
+                _literal_complementary_documentary_cards(
+                    documentary_pool, literal_sources, contextual_question, research_axes,
+                ) if settings.juris_structured_documentary_fallback_enabled else []
+            )
+            if complementary_cards:
+                answer += "\n\nAutres passages officiels à examiner pour les axes complémentaires (sans conclusion juridique supplémentaire) :\n"
+                answer += "\n".join(
+                    render_documentary_evidence(card, verified_version=True)
+                    for card in complementary_cards
+                )
             return AskResponse(
                 request_id=request_id,
                 verification_status="PARTIELLEMENT_VERIFIE",
@@ -6240,7 +6292,7 @@ class LegalOrchestrator:
                 deadline_exceeded=deadline_exceeded,
                 answer=answer + _practical_evidence_note(legal_context.get("aspects_demandes", []), literal_sources)
                 + mechanism_guidance + defense_documentary_support + _approved_local_documentary_section(sources),
-                sources=_merge_approved_local_cards(literal_sources, local_cards),
+                sources=_merge_approved_local_cards([*literal_sources, *complementary_cards], local_cards),
                 missing_information=missing,
                 ai_usage=ai_usage,
                 ai_usage_events=ai_usage_events + ([dict(ai_usage)] if ai_usage is not None else []),
