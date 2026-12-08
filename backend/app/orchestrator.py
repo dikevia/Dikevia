@@ -3066,26 +3066,29 @@ class LegalOrchestrator:
             return "NOT_RUN"
 
         try:
-            result = await asyncio.wait_for(
-                self._ask_with_deadline(
-                    request, organization_id, conn=conn,
-                    conversation_history=conversation_history,
-                    allow_local_documents=allow_local_documents,
-                    personal_user_id=personal_user_id,
-                    founder_cross_encoder_access=founder_cross_encoder_access,
-                    additional_local_sources=additional_local_sources,
-                    request_id=request_id,
-                    partial_sources=partial_sources,
-                    partial_axes=partial_axes,
-                    completed_index_modes=completed_index_modes,
-                    observed_answer_models=observed_answer_models,
-                    private_bip_cards=private_bip_cards,
-                    **({"personal_phone_models": True} if personal_phone_models else {}),
-                    **({"founder_semantic_mode": True} if founder_semantic_mode else {}),
-                    **({"solon_benchmark_mode": solon_benchmark_mode, "solon_metrics": solon_metrics} if solon_benchmark_mode else {}),
-                ),
-                timeout=request_deadline,
-            )
+            # Keep public PISTE consultations scoped to this single request,
+            # including any evidence-guided refinement pass.
+            with legifrance.public_consultation_scope(request_id):
+                result = await asyncio.wait_for(
+                    self._ask_with_deadline(
+                        request, organization_id, conn=conn,
+                        conversation_history=conversation_history,
+                        allow_local_documents=allow_local_documents,
+                        personal_user_id=personal_user_id,
+                        founder_cross_encoder_access=founder_cross_encoder_access,
+                        additional_local_sources=additional_local_sources,
+                        request_id=request_id,
+                        partial_sources=partial_sources,
+                        partial_axes=partial_axes,
+                        completed_index_modes=completed_index_modes,
+                        observed_answer_models=observed_answer_models,
+                        private_bip_cards=private_bip_cards,
+                        **({"personal_phone_models": True} if personal_phone_models else {}),
+                        **({"founder_semantic_mode": True} if founder_semantic_mode else {}),
+                        **({"solon_benchmark_mode": solon_benchmark_mode, "solon_metrics": solon_metrics} if solon_benchmark_mode else {}),
+                    ),
+                    timeout=request_deadline,
+                )
             if private_bip_cards:
                 result.answer += ("\n\nConsultation privée BIP — CIG Petite Couronne (fondateur uniquement, applicabilité à vérifier) :\n" + "\n".join(f"• {card['title']} : « {card['excerpt']} »" for card in private_bip_cards))
                 result.sources.extend(private_bip_cards)
