@@ -1116,6 +1116,13 @@ def test_short_unrelated_reply_does_not_override_an_earlier_status():
     ("CDI", "Votre contrat actuel est-il un CDD ou un CDI ?", "type_contrat_declare", "CDI"),
     ("À temps complet", "Êtes-vous à temps partiel ou à temps complet ?", "temps_travail_declare",
      "À temps complet"),
+    ("Titulaire.", "Quel est votre statut : titulaire ou contractuel ?", "agent_status_declare",
+     "Titulaire (réponse explicite à la clarification précédente)"),
+    ("CDI.", "Votre contrat actuel est-il un CDD ou un CDI ?", "type_contrat_declare", "CDI"),
+    ("Temps complet", "Êtes-vous à temps partiel ou à temps complet ?", "temps_travail_declare",
+     "Temps complet"),
+    ("Temps non complet.", "Êtes-vous à temps complet ou à temps non complet ?", "temps_travail_declare",
+     "Temps non complet"),
 ])
 def test_short_case_corrections_persist_across_later_followups(reply, clarification, field, expected):
     from app.legal_qualification import build_legal_conversation_state
@@ -1130,9 +1137,9 @@ def test_short_case_corrections_persist_across_later_followups(reply, clarificat
     ]
     state = build_legal_conversation_state("Et pour les recours ?", history, is_followup=True)
     assert state[field] == expected
-    if reply == "Titulaire":
+    if reply.rstrip(".!") == "Titulaire":
         assert state["type_contrat_declare"] is None
-    if reply == "CDI":
+    if reply.rstrip(".!") == "CDI":
         assert state["agent_status_declare"] == "Je suis agent contractuel"
     assert reply in state["messages_utilisateur_pertinents"]
     new_topic = build_legal_conversation_state("Que signifie la NBI ?", history, is_followup=False)
@@ -1199,3 +1206,18 @@ def test_corrected_case_state_does_not_override_hypothetical_or_population_quest
             assert result["hypothetical_agent_status"] == "CONTRACTUEL_EXPLICIT"
         else:
             assert result["agent_status"] == "CONTRACTUEL_EXPLICIT"
+
+
+@pytest.mark.parametrize("reply", ["CDI", "CDI."])
+def test_bare_contract_reply_routes_to_previous_clarification(reply):
+    from app.legal_qualification import build_legal_conversation_state
+
+    original = "Je suis agent contractuel en CDD. Puis-je contester le refus de renouvellement ?"
+    clarification = "Votre contrat actuel est-il un CDD ou un CDI ?"
+    resolved = build_contextual_research_context(reply, [original], [clarification])
+    assert resolved.is_followup
+    history = [{"role": "user", "content": original},
+               {"role": "assistant", "content": clarification}]
+    state = build_legal_conversation_state(reply, history, is_followup=resolved.is_followup)
+    assert state["type_contrat_declare"] == "CDI"
+    assert state["agent_status_declare"] == "Je suis agent contractuel"
