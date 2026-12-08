@@ -112,6 +112,27 @@ class DikeviaApiClient {
         )
     }
 
+    fun updateLegalDossier(
+        accessToken: String, idToken: String, organizationId: String,
+        dossier: DikeviaLegalDossier, fields: Map<String, String>
+    ): DikeviaLegalDossier {
+        val safeId = java.util.UUID.fromString(dossier.conversationId).toString()
+        val status = dossier.content.optString("status")
+        require(status in setOf("BROUILLON_A_VALIDER", "EN_REVISION")) { "Ce dossier n'est pas modifiable depuis cet écran." }
+        require(dossier.updatedAt.isNotBlank()) { "Rechargez le dossier avant de le modifier." }
+        val allowed = setOf("title", "employer", "objective", "facts_summary", "chronology",
+            "instance_preparation", "action_plan", "conclusion")
+        require(fields.isNotEmpty() && fields.keys.all { it in allowed })
+        val content = JSONObject().put("status", status)
+        fields.forEach { (key, value) -> content.put(key, value) }
+        val payload = JSONObject().put("content", content)
+            .put("expected_updated_at", dossier.updatedAt)
+        val json = request("/api/v1/chat/conversations/$safeId/dossier", "PUT",
+            accessToken, idToken, organizationId, payload) as JSONObject
+        return DikeviaLegalDossier(json.getString("id"), safeId,
+            json.getJSONObject("content"), json.optString("updated_at"))
+    }
+
     fun downloadLegalDossierPdf(
         accessToken: String, idToken: String, organizationId: String, conversationId: String
     ): ByteArray {
