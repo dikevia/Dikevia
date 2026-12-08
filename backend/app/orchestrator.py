@@ -2134,6 +2134,7 @@ def classify_question_intent(question: str) -> str:
         r"\b(?:j['’]ai reçu|on m['’]a notifié|on m['’]a adressé)\b.{0,80}\b(?:refus|décision|sanction|notification|convocation)\b",
         r"\b(?:dans mon cas|dans ma situation|concernant mon dossier)\b",
         # Union representatives often describe a member's case in the third person.
+        r"\b(?:il|elle)\s+(?:nous|me)\s+(?:a demandé|a demande|demande)\s+de\s+(?:l['’]\s*(?:aider|accompagner|assister)|(?:le|la)\s+d[ée]fendre)\b",
         r"\b(?:un|une|l['’])\s*agent(?:e)?\b.{0,100}\b(?:a eu|a reçu|a subi|a été|fait l['’]objet|s['’]est vu|subit|rencontre)\b",
         r"\b(?:un|une|l['’])\s*agent(?:e)?\b.{0,100}\b(?:sa demande|son congé|sa rémunération|sa protection fonctionnelle)\b.{0,50}\b(?:refusé|refusée|rejeté|rejetée|suspendu|suspendue)\b",
     )
