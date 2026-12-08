@@ -370,3 +370,44 @@ def test_structured_review_distinguishes_cited_private_exhibits_from_legal_autho
     assert "contenu privé de test" not in ledger
     assert reviewed["status"] == "BROUILLON_A_VALIDER"
     validate_dossier_content(reviewed)
+
+
+def test_structured_review_exposes_only_exact_recorded_condition():
+    from app.orchestrator import _public_claim_review_links, _render_integrated_claims
+
+    condition = "la notification écrite est établie"
+    claim = {"source_id": "public-1", "text": f"Si {condition}, le délai doit être examiné.",
+             "quote": "Passage synthétique de test.", "condition": condition}
+    answer, _ = _render_integrated_claims([claim])
+    source = {
+        "source_id": "public-1", "source_key": "JUSTICE_ADMIN_OPEN_DATA",
+        "source_type": "OTHER_OFFICIAL", "source_status": "OFFICIAL_XML_IMPORTED",
+        "source_registry_status": "VERIFIED", "source_license_name": "Licence Ouverte 2.0",
+        "source_full_text_ingestion_allowed": True, "document_kind": "ADMIN_CASELAW",
+        "content_kind": "FULL_TEXT", "version_id": "synthetic",
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+        "excerpt": claim["quote"],
+    }
+    links = _public_claim_review_links(answer, [claim], [source])
+    assert len(links) == 1
+    span = links[0]["condition_span"]
+    assert answer[span["start"]:span["end"]] == condition
+    assert "condition_span" not in _public_claim_review_links(
+        answer, [{**claim, "condition": "autre condition"}], [source]
+    )[0]
+    message = {"role": "assistant", "content": answer, "metadata": {
+        "legal_verification_status": "CONDITIONNEL",
+        "verification_status": "PARTIELLEMENT_VERIFIE",
+        "sources": [source], "claim_review_links": links,
+    }}
+    reviewed = build_dossier_content({}, [message], structured_review=True)
+    ledger = reviewed["documents_and_evidence"]
+    assert f"Condition explicite à confronter aux pièces originales : {condition}" in ledger
+    assert "Réalisation non établie par ce registre." in ledger
+    validate_dossier_content(reviewed)
+    for wrong in ({**span, "start": span["start"] + 1}, {**span, "end": len(answer) + 1},
+                  {**span, "start": True}):
+        bad = {**message, "metadata": {**message["metadata"],
+               "claim_review_links": [{**links[0], "condition_span": wrong}]}}
+        assert "Condition explicite à confronter" not in build_dossier_content(
+            {}, [bad], structured_review=True)["documents_and_evidence"]
