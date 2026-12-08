@@ -49,3 +49,26 @@ async def test_semantic_priority_can_correct_lexical_false_positive_and_false_ne
     assert sources[0]["research_axis_relevant"] is False
     assert sources[1]["research_axis_relevant"] is True
     assert sources[1]["claim_eligible"] is False
+
+
+def test_semantic_synthesis_retains_bounded_distinct_questions_without_inventing_axes():
+    from app.semantic_first import semantic_synthesis_issues
+
+    plan = SimpleNamespace(queries=["Recherche documentaire"], legal_issues=[
+        "Conditions de reconnaissance de l'événement",
+        "  Conditions de reconnaissance de l'événement  ",
+        "Preuves de la lésion",
+        "Contestation du refus",
+        None, "", "Délais de recours", "Autorité compétente", "Autre question",
+    ])
+    assert semantic_synthesis_issues(plan) == [
+        "Conditions de reconnaissance de l'événement",
+        "Preuves de la lésion",
+        "Contestation du refus",
+        "Délais de recours",
+        "Autorité compétente",
+    ]
+    assert semantic_synthesis_issues(None) == []
+    assert semantic_synthesis_issues(SimpleNamespace(queries=["Autre recherche"])) == []
+    assert semantic_synthesis_issues(SimpleNamespace(legal_issues=["a" * 400])) == ["a" * 300]
+    assert semantic_research_queries(plan) == ["Recherche documentaire"]
