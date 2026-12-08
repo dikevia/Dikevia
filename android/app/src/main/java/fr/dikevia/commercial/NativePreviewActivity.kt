@@ -259,6 +259,7 @@ class NativePreviewActivity : FragmentActivity() {
                 onRefreshChatHistory = { selectedOrganizationId?.let { refreshChatHistory(it) } },
                 onOpenChatHistory = ::openChatHistory,
                 onLoadDossier = ::loadLegalDossier,
+                onDownloadDossierPdf = ::downloadDossierPdf,
                 onDeleteChatHistory = ::deleteChatHistory,
                 onNewChat = ::startNewChat,
                 savingSession = savingSession,
@@ -470,6 +471,18 @@ class NativePreviewActivity : FragmentActivity() {
         sending = false
         chatTranscript.clear()
         chatStatus = "Nouvelle discussion. Votre historique est conservé."
+    }
+
+    private suspend fun downloadDossierPdf(id: String): ByteArray {
+        val session = credentials ?: error("Connexion requise.")
+        val organizationId = selectedOrganizationId ?: error("Sélectionnez une organisation.")
+        val bytes = withContext(Dispatchers.IO) {
+            api.downloadLegalDossierPdf(session.accessToken, session.idToken, organizationId, id)
+        }
+        if (!authenticated || selectedOrganizationId != organizationId ||
+            credentials?.accessToken != session.accessToken
+        ) throw CancellationException("Espace utilisateur modifié.")
+        return bytes
     }
 
     private suspend fun loadLegalDossier(id: String, create: Boolean): DikeviaLegalDossier? {
