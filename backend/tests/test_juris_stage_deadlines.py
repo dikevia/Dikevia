@@ -931,6 +931,38 @@ def test_documentary_fallback_covers_multiple_axes_without_relaxing_admission(mo
     assert all(card["claim_eligible"] is False for card in cards)
 
 
+
+def test_documentary_fallback_deduplicates_before_display_budget(monkeypatch):
+    passage = "Le texte officiel fixe les conditions de la procédure."
+    source = {
+        "source_id": "article-1",
+        "source_type": "LEGIFRANCE_API",
+        "content_kind": "FULL_TEXT",
+        "citation_integrity": {"valid": True},
+        "analysis_eligible": True,
+        "claim_eligible": True,
+        "research_axis_relevant": True,
+        "applicability_verified_for_date": True,
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "full_text": passage,
+        "excerpt": passage,
+        "research_axis_matches": ["conditions"],
+    }
+    duplicate = {**source, "research_axis_matches": ["recours"]}
+    other = {**source, "source_id": "article-2", "research_axis_matches": ["recours"]}
+    third = {**source, "source_id": "article-3", "research_axis_matches": ["délais"]}
+    rejected = {**third, "source_id": "invalid", "citation_integrity": {"valid": False}}
+    monkeypatch.setattr(orchestrator, "rerank_legal_evidence_sources",
+                        lambda sources, **kwargs: list(sources))
+    cards = orchestrator._verified_documentary_excerpts(
+        [source, duplicate, source, rejected, other, third],
+        "Question complexe", ["conditions", "recours", "délais"],
+    )
+    assert [card["source_id"] for card in cards] == ["article-1", "article-2", "article-3"]
+    assert cards[0]["research_axis_matches"] == ["conditions"]
+    assert all(card["excerpt"] == passage and card["claim_eligible"] is False for card in cards)
+
+
 def test_documentary_recovery_preserves_literal_continuous_text_with_gap():
     first = "Le texte prévoit une première condition applicable."
     gap = " Toutefois, une exception doit être examinée. "
