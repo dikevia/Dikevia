@@ -248,6 +248,19 @@ def test_defense_refinement_reuses_public_decisions_within_existing_budget(monke
         ["synthetic axis"], context=context,
     )
     assert selected == [decision, second]
+    # A second judgment on the same issue must not crowd out a judgment
+    # covering another legal issue already present in the retrieved pool.
+    monkeypatch.setattr(orchestrator, "_source_relevant_for_target",
+                        lambda axes, item, target: bool(set(axes) & set(item.get("covered_axes", axes))))
+    first_axis = {**decision, "covered_axes": ["procedure"]}
+    duplicate_axis = {**second, "covered_axes": ["procedure"]}
+    other_axis = {**third, "covered_axes": ["fond"]}
+    assert orchestrator._defense_refinement_case_law(
+        [first_axis, duplicate_axis], [[other_axis]], ["procedure", "fond"], context=context,
+    ) == [first_axis, other_axis]
+    assert orchestrator._defense_refinement_case_law(
+        [first_axis, duplicate_axis], [], ["procedure", "fond"], context=context,
+    ) == [first_axis, duplicate_axis]
     for changes in ({"aspects_demandes": []}, {"versant_fonction_publique": "FPE"},
                     {"requested_response_mode": "GENERAL_DEFINITION"}):
         assert not orchestrator._defense_refinement_case_law(
