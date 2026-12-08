@@ -636,8 +636,14 @@ def _documentary_source_cards(sources: list[dict], *, limit: int = 3) -> list[di
                 "raw_version_payload", "legal_assurance",
             }
         }
+        excerpt = _documentary_excerpt(source)
+        original_excerpt = source.get("excerpt")
         card.update(
-            excerpt=_documentary_excerpt(source),
+            excerpt=excerpt,
+            excerpt_truncated=bool(source.get("excerpt_truncated") or (
+                isinstance(original_excerpt, str) and excerpt is not None
+                and len(excerpt) < len(original_excerpt)
+            )),
             # Preserve the earlier scope/claim gate for diagnosis only. A
             # documentary card never proves that an assertion was validated.
             pre_fallback_claim_eligible=source.get("claim_eligible"),
@@ -798,7 +804,8 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
         # Match the first retained record, as the display deduplication does.
         by_id.setdefault(source.get("source_id"), source)
     for card in cards:
-        passage = by_id.get(card.get("source_id"), {}).get("excerpt")
+        original = by_id.get(card.get("source_id"), {})
+        passage = original.get("excerpt")
         if isinstance(passage, str) and passage:
             # Unlike a generic discovery lead, this passage has already passed
             # literal matching and version checks. Keep more of its context.
@@ -806,8 +813,9 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
             if len(passage) > 900 and " " in bounded:
                 bounded = bounded.rsplit(" ", 1)[0]
             card["excerpt"] = bounded
-            if len(bounded) < len(passage):
-                card["excerpt_truncated"] = True
+            card["excerpt_truncated"] = bool(
+                original.get("excerpt_truncated") or len(bounded) < len(passage)
+            )
     return cards
 
 
@@ -967,6 +975,7 @@ def _literal_documentary_answer(sources: list[dict], question: str, public_servi
                 continue
             card = _documentary_source_cards([source], limit=1)[0]
             card.update(excerpt=passage, reference_role="VERIFIED_LITERAL_RULE",
+                        excerpt_truncated=bool(source.get("excerpt_truncated")),
                         claim_eligible=True, analysis_eligible=True)
             cards.append(card)
             used_leads.append(lead)
@@ -1061,7 +1070,7 @@ def _save_public_documentary_sources(
         {
             key: card[key] for key in (
                 "source_id", "source_type", "title", "article", "official_number", "official_url",
-                "excerpt", "reference_role", "analysis_eligible", "claim_eligible",
+                "excerpt", "excerpt_truncated", "reference_role", "analysis_eligible", "claim_eligible",
             ) if key in card
         }
         for card in _documentary_source_cards(candidates)
