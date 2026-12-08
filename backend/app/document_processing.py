@@ -69,7 +69,8 @@ def extract_document_text(data: bytes, mime: str, max_chars: int = 2_000_000) ->
             reader = PdfReader(BytesIO(data), strict=False)
             if reader.is_encrypted:
                 return "", "ENCRYPTED"
-            parts: list[str] = []
+            # Retain page positions when combining native text and OCR.
+            parts: dict[int, str] = {}
             pages_needing_ocr: list[int] = []
             total = 0
             for page_index, page in enumerate(reader.pages):
@@ -78,7 +79,7 @@ def extract_document_text(data: bytes, mime: str, max_chars: int = 2_000_000) ->
                     remaining = max_chars - total
                     if remaining <= 0:
                         break
-                    parts.append(value[:remaining])
+                    parts[page_index] = value[:remaining]
                     total += min(len(value), remaining)
                 else:
                     pages_needing_ocr.append(page_index)
@@ -88,21 +89,26 @@ def extract_document_text(data: bytes, mime: str, max_chars: int = 2_000_000) ->
                 page_limit = 10
                 selected_pages = pages_needing_ocr[:page_limit]
                 try:
-                    ocr_text, ocr_failed = _ocr_pdf_pages(data, selected_pages, max_chars - total)
-                    if ocr_text:
-                        parts.append(ocr_text)
-                        total += len(ocr_text)
-                        ocr_status = "PARTIAL_OCR_LIMIT" if len(pages_needing_ocr) > page_limit else "OCR_EXTRACTED"
+                    ocr_parts, ocr_failed = _ocr_pdf_pages(data, selected_pages, max_chars - total)
+                    if ocr_parts:
+                        parts.update(ocr_parts)
+                        total += sum(len(value) for value in ocr_parts.values())
+                        if len(pages_needing_ocr) > page_limit:
+                            ocr_status = "PARTIAL_OCR_LIMIT"
+                        elif ocr_failed or len(ocr_parts) != len(selected_pages):
+                            ocr_status = "OCR_FAILED"
+                        else:
+                            ocr_status = "OCR_EXTRACTED"
                     elif ocr_failed:
                         ocr_status = "OCR_FAILED"
                     else:
                         ocr_status = "OCR_NO_TEXT"
-                    if len(pages_needing_ocr) > page_limit and not ocr_text:
+                    if len(pages_needing_ocr) > page_limit and not ocr_parts:
                         ocr_status = "OCR_LIMIT"
                 except OCRUnavailable:
                     ocr_status = "PARTIAL_OCR_UNAVAILABLE" if total else "OCR_UNAVAILABLE"
 
-            text = "\n\n".join(parts).strip()
+            text = "\n\n".join(parts[index] for index in sorted(parts)).strip()
             if ocr_status != "NOT_NEEDED":
                 if not text:
                     return "", ocr_status
@@ -155,7 +161,7 @@ def extract_document_text(data: bytes, mime: str, max_chars: int = 2_000_000) ->
 
 
 
-def _ocr_pdf_pages(data: bytes, page_indices: list[int], max_chars: int) -> tuple[str, bool]:
+def _ocr_pdf_pages(data: bytes, page_indices: list[int], max_chars: int) -> tuple[dict[int, str], bool]:
     """OCR only pages with no text, with strict page, time and output bounds."""
     try:
         import pypdfium2 as pdfium
@@ -164,7 +170,7 @@ def _ocr_pdf_pages(data: bytes, page_indices: list[int], max_chars: int) -> tupl
         raise OCRUnavailable("Local OCR dependencies are unavailable") from exc
 
     document = None
-    extracted: list[str] = []
+    extracted: dict[int, str] = {}
     total = 0
     failed = False
     try:
@@ -180,7 +186,7 @@ def _ocr_pdf_pages(data: bytes, page_indices: list[int], max_chars: int) -> tupl
                 value = pytesseract.image_to_string(image, lang="fra+eng", config="--psm 6", timeout=3).strip()
                 if value:
                     value = value[:max_chars - total]
-                    extracted.append(value)
+                    extracted[page_index] = value
                     total += len(value)
             except Exception as exc:
                 if exc.__class__.__name__ == "TesseractNotFoundError":
@@ -199,7 +205,7 @@ def _ocr_pdf_pages(data: bytes, page_indices: list[int], max_chars: int) -> tupl
         close = getattr(document, "close", None)
         if callable(close):
             close()
-    return "\n\n".join(extracted), failed
+    return extracted, failed
 
 
 def document_sha256_matches(data: bytes, expected: str | None) -> bool:
