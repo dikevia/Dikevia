@@ -112,6 +112,50 @@ class DikeviaApiClient {
         )
     }
 
+    fun downloadLegalDossierPdf(
+        accessToken: String, idToken: String, organizationId: String, conversationId: String
+    ): ByteArray {
+        require(accessToken.isNotBlank() && idToken.isNotBlank())
+        val safeId = java.util.UUID.fromString(conversationId).toString()
+        val connection = connect("/api/v1/chat/conversations/$safeId/dossier/pdf")
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 60_000
+            connection.useCaches = false
+            connection.setRequestProperty("Accept", "application/pdf")
+            connection.setRequestProperty("Authorization", "Bearer $accessToken")
+            connection.setRequestProperty("X-OIDC-ID-Token", idToken)
+            connection.setRequestProperty("X-Organization-ID", organizationId)
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw DikeviaApiException(status, "Le serveur n’a pas autorisé ou terminé l’export du dossier (HTTP $status).")
+            }
+            require(connection.contentType?.substringBefore(';')?.trim()?.equals("application/pdf", true) == true) {
+                "Format de réponse PDF invalide."
+            }
+            val maxBytes = 10 * 1024 * 1024
+            require(connection.contentLength <= maxBytes) { "PDF trop volumineux." }
+            val output = java.io.ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(output.size() + count <= maxBytes) { "PDF trop volumineux." }
+                    output.write(buffer, 0, count)
+                }
+            }
+            val bytes = output.toByteArray()
+            require(bytes.size >= 5 && String(bytes, 0, 5, Charsets.US_ASCII) == "%PDF-") {
+                "Le serveur n'a pas retourné un PDF valide."
+            }
+            return bytes
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun getChatMessages(accessToken: String, idToken: String, organizationId: String, conversationId: String): List<DikeviaStoredMessage> {
         val json = request("/api/v1/chat/conversations/$conversationId/messages", "GET", accessToken, idToken, organizationId) as JSONArray
         return buildList {
