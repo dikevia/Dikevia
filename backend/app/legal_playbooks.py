@@ -87,7 +87,7 @@ def defense_strategy_guidance(context: dict, *, planning: bool = False) -> str:
         "Ne présente pas une irrecevabilité procédurale comme un rejet du moyen au fond. "
         "Si les conditions ne sont pas établies, formule un moyen conditionnel ou indique "
         "ce qui reste à vérifier, sans conclure que le moyen est acquis. "
-        "Pour ce parcours de défense seulement, tu peux ajouter à chaque claim le champ facultatif "
+        "Par exception à l’interdiction d’ajouter des clés, pour ce parcours de défense seulement, tu peux ajouter à chaque claim le champ facultatif "
         "defense_role : MOYEN, OBJECTION_POSSIBLE ou REPONSE_POSSIBLE. "
         "Cette qualification organise le travail syndical, ne préjuge ni du bien-fondé du moyen "
         "ni de la position réelle de l’administration. Une réponse à une objection doit être "
