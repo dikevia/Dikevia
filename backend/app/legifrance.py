@@ -128,6 +128,7 @@ class LegifranceUnavailable(RuntimeError):
 
 @dataclass
 class _PublicConsultations:
+    request_id: str = ""
     locks: dict[tuple, asyncio.Lock] = field(default_factory=dict)
     responses: dict[tuple, dict] = field(default_factory=dict)
     reused: int = 0
@@ -155,7 +156,13 @@ class LegifranceConnector:
 
     @contextmanager
     def public_consultation_scope(self, request_id: str):
-        state = _PublicConsultations()
+        current = self._consultations.get()
+        # Nested official search passes in the same turn share successful
+        # HTTP payloads. A different request always starts with empty state.
+        if current is not None and current.request_id == request_id:
+            yield
+            return
+        state = _PublicConsultations(request_id=request_id)
         token = self._consultations.set(state)
         try:
             yield
