@@ -1453,10 +1453,14 @@ def _build_code_research_queries(
     limit = max(0, int(max_queries))
     base_queries = list(dict.fromkeys(query for query in research_queries if query))[:limit]
     exact_budget = max(0, limit - len(base_queries))
-    return [
-        *base_queries,
-        *[query for query in dict.fromkeys(cgfp_article_queries or []) if query][:exact_budget],
+    # A reference already scheduled as an independent axis must not consume
+    # a second slot or launch another identical dated article lookup.
+    scheduled = set(base_queries)
+    exact_queries = [
+        query for query in dict.fromkeys(cgfp_article_queries or [])
+        if query and query not in scheduled
     ]
+    return [*base_queries, *exact_queries[:exact_budget]]
 
 
 def _build_targeted_regulatory_queries(
