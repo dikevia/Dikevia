@@ -72,6 +72,7 @@ async def test_corpus_prioritizes_complete_legal_expressions_without_source_bonu
         conn, "Je reprends en temps partiel thérapeutique après un CITIS", date(2026, 12, 4)
     )
     assert '"temps partiel therapeutique"' in conn.args[6]
+    assert "WITH search_terms AS MATERIALIZED (" in conn.query
     assert "AND c.search_vector @@ st.title_query" in conn.query
     assert "PARTITION BY version_id" in conn.query
     assert "FROM lexical_passages WHERE passage_rank=1" in conn.query
