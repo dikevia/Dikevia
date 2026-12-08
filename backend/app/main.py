@@ -385,6 +385,21 @@ async def lifespan(app: FastAPI):
         if settings.app_env != "test":
             await _log_active_corpus_inventory()
     try:
+        # Explicitly enabled local model only; no downloads and no private text.
+        if settings.app_env != "test" and settings.legal_cross_encoder_enabled:
+            from .cross_encoder_reranker import CrossEncoderUnavailable, warm_cross_encoder
+            try:
+                await asyncio.to_thread(
+                    warm_cross_encoder,
+                    onnx_model_path=settings.legal_cross_encoder_onnx_path,
+                    tokenizer_path=settings.legal_cross_encoder_tokenizer_path,
+                    max_length=settings.legal_cross_encoder_max_length,
+                    intra_op_threads=settings.legal_cross_encoder_threads,
+                )
+                logger.info("JURIS_CROSS_ENCODER_WARMUP status=ready")
+            except CrossEncoderUnavailable as exc:
+                logger.warning("JURIS_CROSS_ENCODER_WARMUP status=unavailable reason=%s",
+                               type(exc).__name__)
         async with legifrance.connection_pool():
             diagnostics_enabled = settings.app_env != "test" and settings.startup_external_diagnostics_enabled
             diagnostic_tasks = (
