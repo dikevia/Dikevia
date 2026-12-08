@@ -1487,10 +1487,21 @@ async def update_legal_dossier(conversation_id: str, payload: dict, ctx: TenantC
     try:
         conversation_uuid = str(UUID(conversation_id))
         content = validate_dossier_content(payload.get("content"))
+        expected = payload.get("expected_updated_at")
+        expected_timestamp = None
+        if expected is not None:
+            if not isinstance(expected, str) or len(expected) > 64:
+                raise ValueError("Version du dossier invalide.")
+            expected_timestamp = datetime.fromisoformat(expected.replace("Z", "+00:00"))
+            if expected_timestamp.tzinfo is None:
+                raise ValueError("La version du dossier doit inclure son fuseau horaire.")
     except ValueError as exc:
         raise HTTPException(422, str(exc))
-    existing = await ctx.conn.fetchrow("""SELECT id,content FROM legal_dossiers
-        WHERE conversation_id=$1::uuid AND organization_id=$2::uuid AND user_id=$3::uuid""",
+    # Tenant dependency keeps this row lock in the same transaction through
+    # the permission check and write. Older clients may omit the revision.
+    existing = await ctx.conn.fetchrow("""SELECT id,content,updated_at FROM legal_dossiers
+        WHERE conversation_id=$1::uuid AND organization_id=$2::uuid AND user_id=$3::uuid
+        FOR UPDATE""",
         conversation_uuid, ctx.organization_id, ctx.user_id)
     if not existing:
         raise HTTPException(404, "Aucun dossier n'a encore été constitué pour cette conversation.")
@@ -1501,6 +1512,8 @@ async def update_legal_dossier(conversation_id: str, payload: dict, ctx: TenantC
         or stored.get("status") in restricted_statuses
     ) and ctx.role not in ("ORG_ADMIN", "LEGAL_EDITOR"):
         raise HTTPException(403, "La validation humaine, la réouverture et la modification d'un dossier validé ou clôturé sont réservées aux responsables habilités.")
+    if expected_timestamp is not None and existing["updated_at"] != expected_timestamp:
+        raise HTTPException(409, "Ce dossier a été modifié. Rechargez-le avant d'enregistrer vos changements.")
     # Original exchanges, AI analyses, citations and verification metadata are immutable here.
     # Only the explicitly editable dossier fields may be changed by the user.
     editable = {"status", "title", "employer", "objective", "facts_summary", "chronology",
@@ -1508,7 +1521,7 @@ async def update_legal_dossier(conversation_id: str, payload: dict, ctx: TenantC
     for key in editable:
         if key in content:
             stored[key] = content[key]
-    row = await ctx.conn.fetchrow("""UPDATE legal_dossiers SET content=$2::jsonb,updated_at=now()
+    row = await ctx.conn.fetchrow("""UPDATE legal_dossiers SET content=$2::jsonb,updated_at=clock_timestamp()
         WHERE conversation_id=$1::uuid AND organization_id=$3::uuid AND user_id=$4::uuid
         RETURNING id,content,created_at,updated_at""",
         conversation_uuid, json.dumps(stored, ensure_ascii=False, default=str),
