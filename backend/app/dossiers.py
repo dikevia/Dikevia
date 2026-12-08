@@ -133,6 +133,19 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                     ledger.append(f"  {identifier} — plusieurs enregistrements ; identité à désambiguïser.")
                 else:
                     source = candidates[0]
+                    if source.get("source_type") in {"PERSONAL_DOCUMENT", "LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"}:
+                        extraction = source.get("extraction_status")
+                        extraction_label = (
+                            extraction if extraction in ("EXTRACTED", "OCR_EXTRACTED", "OCR_FAILED",
+                                "PARTIAL_OCR_LIMIT", "PARTIAL_OCR_UNAVAILABLE") else "non renseigné"
+                        )
+                        ledger.append(
+                            f"  {identifier} — pièce documentaire citée dans cette analyse ; "
+                            f"extraction enregistrée : {extraction_label}. "
+                            "Rattachement factuel à confirmer sur l'original ; ne vaut pas validation "
+                            "des faits ni preuve autonome d'une règle de droit."
+                        )
+                        continue
                     version = source.get("source_version_id")
                     version_label = (
                         version if isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", version)
