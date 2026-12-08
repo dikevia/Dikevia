@@ -62,13 +62,13 @@ async def search_personal_document_hits(conn, owner_user_id: str, queries: list[
            SELECT hit.* FROM axes
            CROSS JOIN LATERAL (
                SELECT id,title,document_type,collectivity_scope,validation_status,
-                      effective_from,effective_to,created_at,
+                      extraction_status,effective_from,effective_to,created_at,
                       ts_rank(search_vector,axes.terms) relevance,
                       ts_headline('french',extracted_text,axes.terms,
                         'MaxWords=90,MinWords=20,ShortWord=2,HighlightAll=false') excerpt
                FROM personal_documents
                WHERE owner_user_id=$1::uuid AND scan_status='CLEAN'
-                 AND extraction_status='EXTRACTED' AND search_vector @@ axes.terms
+                 AND extraction_status IN ('EXTRACTED','OCR_EXTRACTED') AND search_vector @@ axes.terms
                ORDER BY relevance DESC,created_at DESC LIMIT $3
            ) hit
            ORDER BY axes.ordinality,hit.relevance DESC,hit.created_at DESC""",
@@ -396,7 +396,7 @@ async def search_personal_documents(
                     'MaxWords=90,MinWords=20,ShortWord=2,HighlightAll=false') excerpt
            FROM personal_documents
            WHERE owner_user_id=$1::uuid AND scan_status='CLEAN'
-             AND extraction_status='EXTRACTED'
+             AND extraction_status IN ('EXTRACTED','OCR_EXTRACTED')
              AND search_vector @@ plainto_tsquery('french',$2)
            ORDER BY relevance DESC,created_at DESC LIMIT $3""",
         ctx.user_id, q.strip()[:500], limit,
@@ -406,6 +406,7 @@ async def search_personal_documents(
         "document_type": row["document_type"],
         "collectivity_scope": row["collectivity_scope"],
         "validation_status": row["validation_status"],
+        "extraction_status": row["extraction_status"],
         "effective_from": row["effective_from"].isoformat() if row["effective_from"] else None,
         "effective_to": row["effective_to"].isoformat() if row["effective_to"] else None,
         "relevance": float(row["relevance"]),
