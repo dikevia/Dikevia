@@ -256,3 +256,48 @@ def test_claim_review_links_bind_only_final_unique_public_propositions():
         bad = {**message, "metadata": {**message["metadata"], "claim_review_links": [bad_link]}}
         assert "Proposition issue de la réponse" not in build_dossier_content(
             {}, [bad], structured_review=True)["documents_and_evidence"]
+
+
+def test_structured_review_exposes_only_exact_anchored_public_passage():
+    quote = "Passage public synthétique."
+    answer = "Proposition conditionnelle. [source:public-1]"
+    digest = "a" * 64
+    source = {
+        "source_id": "public-1", "source_type": "LEGIFRANCE_LEGI",
+        "source_status": "OFFICIAL_XML_IMPORTED", "content_kind": "FULL_TEXT",
+        "version_id": "version-1", "text_sha256": digest, "excerpt": quote,
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+        "evidence_anchor": {
+            "status": "LITERAL_ANCHOR", "scope": "DISPLAYED_EXCERPT_IN_STORED_TEXT",
+            "offset_unit": "UNICODE_CODE_POINT", "version_id": "version-1",
+            "text_sha256": digest, "spans": [{"start": 10, "end": 10 + len(quote)}],
+        },
+    }
+    link = {"start": 0, "end": len(answer), "source_ids": ["public-1"],
+            "displayed_excerpt_matches_quote": True}
+
+    def ledger(record, review_link=link):
+        message = {"role": "assistant", "content": answer, "metadata": {
+            "verification_status": "PARTIELLEMENT_VERIFIE",
+            "sources": [record], "claim_review_links": [review_link],
+        }}
+        dossier = build_dossier_content({}, [message], structured_review=True)
+        validate_dossier_content(dossier)
+        assert dossier["status"] == "BROUILLON_A_VALIDER"
+        return dossier["documents_and_evidence"]
+
+    assert "Extrait public enregistré (non revérifié) : « " + quote + " »" in ledger(source)
+    assert "Repère dans la version version-1" in ledger(source)
+    for record in (
+        {**source, "version_id": "other"},
+        {**source, "text_sha256": "b" * 64},
+        {**source, "source_type": "PERSONAL_DOCUMENT"},
+        {**source, "claim_eligible": False},
+        {**source, "private_test_only": True},
+        {**source, "excerpt": quote + " modifié"},
+        {**source, "evidence_anchor": {**source["evidence_anchor"], "status": "AMBIGUOUS_LITERAL"}},
+    ):
+        assert "Extrait public enregistré" not in ledger(record)
+    assert "Extrait public enregistré" not in ledger(
+        source, {**link, "displayed_excerpt_matches_quote": False}
+    )
