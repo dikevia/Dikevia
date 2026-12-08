@@ -803,7 +803,9 @@ async def search_legal_corpus(
         query.strip(), re.I,
     ))
     rows = await conn.fetch("""
-      WITH search_terms AS (
+      -- Compute the tsquery expressions once, not again for every candidate.
+      -- The candidate predicates and ranking are otherwise unchanged.
+      WITH search_terms AS MATERIALIZED (
         SELECT
           websearch_to_tsquery('french',public.unaccent($1)) AS original_query,
           -- An explicit RQTH question must match disability vocabulary.
