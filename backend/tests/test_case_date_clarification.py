@@ -129,3 +129,14 @@ def test_personal_hierarchical_report_after_refusal_to_perform_task_is_personal_
     assert classify_question_intent(question) == "PERSONAL_CASE"
     assert question_needs_case_date(question) is True
     assert _analysis_mode(classify_question_intent(question), False) == "PERSONAL_CASE_WITHOUT_FACTS_DATE"
+
+
+def test_union_assistance_for_a_reported_third_party_is_an_individual_case():
+    from app.orchestrator import classify_question_intent
+    from app.legal_qualification import qualify_legal_question
+
+    question = ("Une personne travaille de nuit et sa direction a modifié ses horaires. "
+                "Il nous demande de le defendre et souhaite reprendre son poste.")
+    assert classify_question_intent(question) == "PERSONAL_CASE"
+    assert "RECOURS" in qualify_legal_question(question, current_turn=question)["aspects_demandes"]
+    assert classify_question_intent("Peut-on défendre un agent en cas de changement d'horaires ?") == "GENERAL_INFORMATION"
