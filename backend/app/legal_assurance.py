@@ -1083,6 +1083,10 @@ def validate_claim_evidence(
             "source_title": source_title[:300],
             "quote": " ".join(quote.split()),
             **({"condition": condition} if condition is not None else {}),
+            **({"defense_role": item["defense_role"]}
+               if isinstance(item.get("defense_role"), str) and item["defense_role"] in (
+                   "MOYEN", "OBJECTION_POSSIBLE", "REPONSE_POSSIBLE",
+               ) else {}),
             **({"axis": axis} if required_axes else {}),
             **({
                 "depends_on": dependencies,
