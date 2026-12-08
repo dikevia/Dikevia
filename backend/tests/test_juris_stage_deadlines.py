@@ -611,10 +611,20 @@ async def test_generation_without_claims_keeps_official_excerpt_without_a_verifi
     monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
     monkeypatch.setattr(orchestrator, "check_provider_availability", available)
     monkeypatch.setattr(orchestrator, "analyze_question", generate)
+    monkeypatch.setattr(orchestrator.settings, "juris_simple_pipeline_enabled", True)
+    calls = []
+    original = orchestrator._documentary_context_leads
+
+    def track_contextual_leads(*args, **kwargs):
+        calls.append(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(orchestrator, "_documentary_context_leads", track_contextual_leads)
     response = await orchestrator.LegalOrchestrator().ask(
         AskRequest(question="Quels sont les frais de déplacement remboursés aux agents territoriaux ?\nQuel délai ?\nQuels justificatifs garder ?"),
         "00000000-0000-0000-0000-000000000001",
     )
+    assert calls, "screened contextual leads must be considered after any failed synthesis"
     assert response.diagnostic_reason == reason
     assert response.deadline_exceeded is False
     assert response.verification_status == "NON_VERIFIE"
