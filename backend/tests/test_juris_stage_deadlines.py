@@ -1154,3 +1154,52 @@ def test_documentary_context_leads_fill_uncovered_axes_without_duplicate_sources
     assert orchestrator._documentary_context_leads([first], require_direct=True) == []
     direct = {**first, "semantic_relevance": "DIRECT"}
     assert orchestrator._documentary_context_leads([direct], require_direct=True)[0]["source_id"] == first["source_id"]
+
+
+@pytest.mark.asyncio
+async def test_personal_case_law_overlaps_neon_without_duplicate_queries(monkeypatch):
+    import asyncio
+
+    case_started = asyncio.Event()
+    calls = {"token": 0, "case": [], "code": [], "regulatory": []}
+    index_completed = False
+
+    async def indexed(*args, **kwargs):
+        nonlocal index_completed
+        await asyncio.wait_for(case_started.wait(), timeout=1)
+        index_completed = True
+        return []
+
+    async def token(self):
+        calls["token"] += 1
+        return "mock"
+
+    async def cases(query, requested_date, **kwargs):
+        calls["case"].append((query, requested_date))
+        case_started.set()
+        return []
+
+    def official(kind):
+        async def run(query, requested_date, **kwargs):
+            calls[kind].append(index_completed)
+            return []
+        return run
+
+    monkeypatch.setattr(orchestrator, "classify_question_intent", lambda question: "PERSONAL_CASE")
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", indexed)
+    monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
+    monkeypatch.setattr(type(orchestrator.legifrance), "_get_token", token)
+    monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", official("code"))
+    monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", official("regulatory"))
+    monkeypatch.setattr(orchestrator.case_law_connector, "search", cases)
+    await orchestrator.LegalOrchestrator().ask(
+        orchestrator.AskRequest(question="Mon employeur refuse ma réintégration après disponibilité. Quel recours exercer ?"),
+        "00000000-0000-0000-0000-000000000001", conn=object(),
+    )
+    assert index_completed
+    assert calls["token"] == 1
+    assert calls["case"] and len(calls["case"]) == len(set(calls["case"]))
+    assert calls["code"] and all(calls["code"])
+    assert calls["regulatory"] and all(calls["regulatory"])
