@@ -3834,6 +3834,15 @@ class LegalOrchestrator:
             gemma_hint = None
             legal_context["axes_recherche_documentaire"] = []
             legal_context["axes_semantiques_indicatifs"] = list(semantic_queries)
+            # Preserve the planner's actual questions for synthesis without
+            # treating tentative search leads as mandatory legal claims.
+            legal_context["questions_juridiques_indicatives"] = [
+                str(issue)[:300] for issue in (research_plan.legal_issues or [])[:5]
+                if isinstance(issue, str) and issue.strip()
+            ] if research_plan is not None else []
+            logger.info("JURIS_SEMANTIC_SYNTHESIS_COVERAGE request_id=%s issues=%d facets=%d",
+                        request_id, len(legal_context["questions_juridiques_indicatives"]),
+                        len(requested_facets))
             legal_context["strategie_recherche"] = "SEMANTIQUE_PRIORITAIRE_FONDATEUR"
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
