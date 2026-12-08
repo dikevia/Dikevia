@@ -39,6 +39,7 @@ internal fun DossierWorkspace(
     onRefreshHistory: () -> Unit,
     onLoadDossier: suspend (String, Boolean) -> DikeviaLegalDossier?,
     onDownloadDossierPdf: suspend (String) -> ByteArray,
+    onSaveDossier: suspend (DikeviaLegalDossier, Map<String, String>) -> DikeviaLegalDossier,
     onDismiss: () -> Unit
 ) {
     var selected by remember { mutableStateOf<DikeviaConversation?>(null) }
@@ -51,6 +52,17 @@ internal fun DossierWorkspace(
     var exporting by remember { mutableStateOf(false) }
     var exportTarget by remember { mutableStateOf<String?>(null) }
     var exportStatus by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var drafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var saveStatus by remember { mutableStateOf("") }
+    val editableFields = listOf(
+        Triple("Titre", "title", 160), Triple("Employeur", "employer", 180),
+        Triple("Objectif", "objective", 5000), Triple("Situation de l’agent", "facts_summary", 20000),
+        Triple("Chronologie", "chronology", 20000),
+        Triple("Préparation de l’instance", "instance_preparation", 20000),
+        Triple("Plan d’action", "action_plan", 10000), Triple("Conclusion", "conclusion", 10000)
+    )
     val createPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val id = exportTarget
         exportTarget = null
@@ -80,6 +92,10 @@ internal fun DossierWorkspace(
     fun load(item: DikeviaConversation, create: Boolean) {
         if (loading) return
         selected = item
+        editing = false
+        drafts = emptyMap()
+        saveStatus = ""
+        exportStatus = ""
         dossier = null
         checked = false
         error = ""
@@ -98,7 +114,7 @@ internal fun DossierWorkspace(
         }
     }
 
-    Dialog(onDismissRequest = { if (!exporting) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (!exporting && !editing && !saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(12.dp),
             color = JurisVisuals.Background,
@@ -112,7 +128,7 @@ internal fun DossierWorkspace(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Dossiers juridiques", modifier = Modifier.weight(1f),
                         color = JurisVisuals.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = onDismiss, enabled = !exporting) { Text("Fermer", color = JurisVisuals.Accent) }
+                    TextButton(onClick = onDismiss, enabled = !exporting && !editing && !saving) { Text("Fermer", color = JurisVisuals.Accent) }
                 }
                 val item = selected
                 if (item == null) {
@@ -140,7 +156,7 @@ internal fun DossierWorkspace(
                     }
                 } else {
                     TextButton(onClick = { selected = null; dossier = null; checked = false; error = "" },
-                        enabled = !loading && !exporting) { Text("Retour aux discussions", color = JurisVisuals.Accent) }
+                        enabled = !loading && !exporting && !editing && !saving) { Text("Retour aux discussions", color = JurisVisuals.Accent) }
                     Text(item.title, color = JurisVisuals.Text, fontWeight = FontWeight.Bold)
                     if (loading) CircularProgressIndicator(color = JurisVisuals.Accent)
                     if (error.isNotBlank()) {
@@ -158,8 +174,66 @@ internal fun DossierWorkspace(
                         val content = current.content
                         DossierSection("Statut", content.optString("status"))
                         DossierSection("Mise à jour", current.updatedAt)
+                        if (!editing && content.optString("status") in setOf("BROUILLON_A_VALIDER", "EN_REVISION")) {
+                            Button(enabled = !exporting && !loading && !saving && current.updatedAt.isNotBlank(), onClick = {
+                                drafts = editableFields.associate { (_, key, _) -> key to content.optString(key, "") }
+                                saveStatus = ""
+                                editing = true
+                            }) { Text("Modifier le dossier") }
+                        }
+                        if (editing) {
+                            Text("Complétez les informations de travail. Les analyses de Juris, les références et le registre de preuves restent intacts.",
+                                color = JurisVisuals.Muted, fontSize = 13.sp)
+                            editableFields.forEach { (label, key, limit) ->
+                                OutlinedTextField(
+                                    value = drafts[key].orEmpty(),
+                                    onValueChange = { value -> if (value.length <= limit) drafts = drafts + (key to value) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text(label) },
+                                    enabled = !saving,
+                                    minLines = if (limit <= 180) 1 else 3,
+                                    maxLines = if (limit <= 180) 2 else 8,
+                                    isError = drafts[key].orEmpty().length > limit
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(enabled = !saving && editableFields.all { (_, key, limit) ->
+                                    drafts[key].orEmpty().length <= limit
+                                }, onClick = {
+                                    val changes = drafts.filter { (key, value) -> content.optString(key, "") != value }
+                                    if (changes.isEmpty()) {
+                                        editing = false
+                                        drafts = emptyMap()
+                                        saveStatus = "Aucun changement."
+                                    } else {
+                                        saving = true
+                                        saveStatus = ""
+                                        scope.launch {
+                                            try {
+                                                dossier = onSaveDossier(current, changes)
+                                                editing = false
+                                                drafts = emptyMap()
+                                                saveStatus = "Dossier enregistré."
+                                            } catch (cancel: CancellationException) {
+                                                throw cancel
+                                            } catch (failure: Exception) {
+                                                saveStatus = failure.message ?: "Échec de l'enregistrement. Vos modifications restent affichées."
+                                            } finally {
+                                                saving = false
+                                            }
+                                        }
+                                    }
+                                }) { Text(if (saving) "Enregistrement…" else "Enregistrer") }
+                                TextButton(enabled = !saving, onClick = {
+                                    editing = false
+                                    drafts = emptyMap()
+                                    saveStatus = "Modifications locales abandonnées."
+                                }) { Text("Annuler") }
+                            }
+                        }
+                        if (saveStatus.isNotBlank()) Text(saveStatus, color = JurisVisuals.Muted)
                         Button(
-                            enabled = !exporting && !loading,
+                            enabled = !exporting && !loading && !editing && !saving,
                             onClick = {
                                 exportStatus = ""
                                 exportTarget = current.conversationId
