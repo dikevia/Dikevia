@@ -301,3 +301,44 @@ def test_structured_review_exposes_only_exact_anchored_public_passage():
     assert "Extrait public enregistré" not in ledger(
         source, {**link, "displayed_excerpt_matches_quote": False}
     )
+
+
+def test_structured_review_prepares_action_plan_from_recorded_gaps_only():
+    messages = [
+        {"role": "user", "content": "Mon entretien professionnel est contesté."},
+        {"role": "assistant", "content": "Analyse partielle.", "metadata": {
+            "missing_information": ["Confirmer la date de notification.", "Retrouver le compte rendu."]}},
+        {"role": "assistant", "content": "Nouvelle analyse.", "metadata": {
+            "missing_information": ["Confirmer la date de notification."]}},
+    ]
+    reviewed = build_dossier_content({}, messages, structured_review=True)
+    plan = reviewed["action_plan"]
+    assert plan.count("Confirmer la date de notification.") == 1
+    assert "Retrouver le compte rendu." in plan
+    assert "vérifier s'ils ont déjà été résolus" in plan
+    assert "avec le référent compétent" in plan
+    assert reviewed["status"] == "BROUILLON_A_VALIDER"
+    validate_dossier_content(reviewed)
+    assert "Plan de travail syndical" not in build_dossier_content({}, messages)["action_plan"]
+
+
+def test_structured_review_never_truncates_a_proposition_block():
+    answer = "Proposition à contrôler. [source:ref]"
+    link = {"start": 0, "end": len(answer), "source_ids": ["ref"],
+            "displayed_excerpt_matches_quote": False}
+    messages = [
+        {"role": "assistant", "content": "Analyse antérieure.",
+         "metadata": {"missing_information": ["x" * 9300]}},
+        {"role": "assistant", "content": answer,
+         "metadata": {"verification_status": "PARTIELLEMENT_VERIFIE",
+                      "sources": [{"source_id": "ref"}], "claim_review_links": [link]}},
+    ]
+    reviewed = build_dossier_content({}, messages, structured_review=True)
+    ledger = reviewed["documents_and_evidence"]
+    assert "Registre incomplet" in ledger
+    if "Proposition issue de la réponse" in ledger:
+        assert "Références de cette réponse : ref" in ledger
+        assert "Faits à établir et objections éventuelles" in ledger
+    assert len(ledger) <= 10000
+    assert len(reviewed["action_plan"]) <= 10000
+    validate_dossier_content(reviewed)
