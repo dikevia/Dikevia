@@ -2387,24 +2387,6 @@ def _bound_generation_sources(
     # Optional framework coverage never displaces mandatory axes or a transferred dossier.
     chosen.update(reserve_framework_sources(sources, coverage_aspects, eligible, chosen, limit))
 
-    # Preserve one relevant, explicitly non-normative public guide when
-    # sufficient slots remain. It improves explanation without giving the
-    # model any additional citable legal authority or transferring private data.
-    if eligible and limit - len(chosen) >= 2:
-        for index, source in enumerate(sources):
-            if (
-                index not in chosen
-                and not _is_private_test_source(source)
-                and source.get("source_type") in {"SERVICE_PUBLIC_PART", "INSTITUTIONAL_GUIDANCE"}
-                and source.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY"
-                and source.get("claim_eligible") is False
-                and source.get("research_axis_relevant") is True
-                and _citation_is_valid(source)
-                and (source.get("legal_assurance") or {}).get("usable_for_interpretation") is True
-            ):
-                chosen.add(index)
-                break
-
     # Reserve complementary primary/implementing norms on the same research
     # axis, only in remaining slots. A relevant decree can specify conditions
     # absent from a code article; another code article is not a substitute.
@@ -2492,6 +2474,24 @@ def _bound_generation_sources(
                 decisions.append(index)
         if decisions and not chosen.intersection(decisions):
             chosen.add(decisions[0])
+
+    # Preserve one relevant, explicitly non-normative public guide when
+    # sufficient slots remain after reserving complementary legal evidence. It improves explanation without giving the
+    # model any additional citable legal authority or transferring private data.
+    if eligible and limit - len(chosen) >= 2:
+        for index, source in enumerate(sources):
+            if (
+                index not in chosen
+                and not _is_private_test_source(source)
+                and source.get("source_type") in {"SERVICE_PUBLIC_PART", "INSTITUTIONAL_GUIDANCE"}
+                and source.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY"
+                and source.get("claim_eligible") is False
+                and source.get("research_axis_relevant") is True
+                and _citation_is_valid(source)
+                and (source.get("legal_assurance") or {}).get("usable_for_interpretation") is True
+            ):
+                chosen.add(index)
+                break
 
     for index in (*eligible, *range(len(sources))):
         if len(chosen) >= limit:
