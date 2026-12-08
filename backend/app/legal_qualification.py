@@ -180,7 +180,7 @@ def _requested_answer_facets(question: str) -> list[str]:
             ("MONTANT_OU_CALCUL", r"\b(?:combien (?:d euros|de points)|montant|calcul\w*|decompt\w*)\b"),
             ("DELAI", r"\b(?:delais?|jusqu a quand|combien de temps|prescri\w*|sous combien de jours)\b"),
             ("PREUVE", r"\b(?:preuves?|prouv\w*|justificatifs?|comment justifier|quoi garder|que dois je conserver|quelles pieces (?:faut il |(?:dois je|doit on|devrais je|devrions nous|devons nous) )?(?:reunir|joindre|fournir|rassembler|conserver))\b"),
-            ("DEMARCHE", r"\b(?:comment (?:l |la |le |les |en )?(?:obtenir|demander|faire|declarer|signal\w*|proceder|beneficier)|demarches?|a qui (?:ecrire|m adresser|s adresser|adresser|transmettre|envoyer|remettre)|(?:quelles?|quels?) (?:formalites|etapes) (?:faut il|dois je|pour|a suivre))\b"),
+            ("DEMARCHE", r"\b(?:que faire(?: maintenant| ensuite| dans ce cas)?$|que (?:puis je|peux je|dois je) faire(?: maintenant| ensuite| dans ce cas)?$|comment (?:l |la |le |les |en )?(?:obtenir|demander|faire|declarer|signal\w*|proceder|beneficier)|demarches?|a qui (?:ecrire|m adresser|s adresser|adresser|transmettre|envoyer|remettre)|(?:quelles?|quels?) (?:formalites|etapes) (?:faut il|dois je|pour|a suivre))\b"),
             ("RECOURS", r"\b(?:recours|contest\w*|saisir|faire appel|comment (?:me|se|nous) defendre|(?:que|qu est ce que) (?:puis je|peux je|je peux|faire) (?:faire )?(?:contre|face a)|comment (?:faire annuler|faire revoir|reagir a|repondre aux griefs)|"
                         r"(?:preparer?|construir(?:e|s)|rediger?|structurer?) (?:ma|sa|notre|la) defense|"
                         r"(?:preparer?|construir(?:e|s)|rediger?|structurer?) un argumentaire (?:de defense|pour defendre|pour contester)|"
