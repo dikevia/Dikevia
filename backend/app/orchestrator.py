@@ -2519,6 +2519,52 @@ def _local_normative_coverage(rows: list[list[dict]], axes: list[str], target: s
     )
 
 
+def _defense_refinement_case_law(
+    live_decisions: list[dict], stored_batches: list[list[dict]], axes: list[str],
+    *, context: dict,
+) -> list[dict]:
+    """Reserve at most two existing planner slots for relevant public decisions.
+
+    Discovery only: no inferred polarity, no additional retrieval or provider
+    call, no promotion of an excerpt to claim evidence.
+    """
+    facets = context.get("aspects_demandes")
+    if (context.get("versant_fonction_publique") != "FPT"
+            or context.get("requested_response_mode") in ("GENERAL_DEFINITION", "GENERAL_LEGAL_FRAMEWORK")
+            or not isinstance(facets, list) or "RECOURS" not in facets):
+        return []
+    chosen, seen = [], set()
+    for batch in (live_decisions, *stored_batches):
+        for item in batch:
+            if not isinstance(item, dict):
+                continue
+            if (item.get("source_type") != "LEGIFRANCE_CETAT_FULL_TEXT"
+                    and not (item.get("source_type") == "OTHER_OFFICIAL"
+                             and item.get("source_key") == "JUSTICE_ADMIN_OPEN_DATA"
+                             and item.get("document_kind") == "ADMIN_CASELAW")):
+                continue
+            payload = item.get("raw_payload")
+            if (item.get("content_kind") != "FULL_TEXT"
+                    or _is_private_test_source(item)
+                    or (isinstance(payload, dict) and payload.get("private_test_only"))
+                    or not _citation_is_valid(item)
+                    or not _is_public_documentary_source(item)
+                    or not any(isinstance(item.get(key), str) and item[key].strip()
+                               for key in ("excerpt", "text", "full_text"))):
+                continue
+            identity = item.get("official_source_id") or item.get("source_version_id") or item.get("source_id")
+            if not isinstance(identity, str) or not identity.strip() or identity in seen:
+                continue
+            scope = _classify_permanent_source_scope(item, "FPT")
+            if scope.get("analysis_eligible") is not True or not _source_relevant_for_target(axes, item, "FPT"):
+                continue
+            chosen.append(item)
+            seen.add(identity)
+            if len(chosen) == 2:
+                return chosen
+    return chosen
+
+
 def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: str,
                                official_hits: list[dict]) -> bool:
     """Distinguish a nonempty result set from coverage of independent issues.
@@ -4384,12 +4430,19 @@ class LegalOrchestrator:
                 [*live_sources, *regulatory_sources, *case_law_sources],
             )
         ):
+            defense_decisions = (
+                _defense_refinement_case_law(
+                    case_law_sources, stored_by_query, research_axes or research_queries,
+                    context=legal_context,
+                ) if settings.juris_legal_playbooks_enabled else []
+            )
             first_pass_evidence = [
-                # Only official public connector results and the public CGFP
-                # snapshot are sent to the planner, never tenant documents.
+                # The optional defense mode reuses at most two of the six
+                # public connector slots; the total planner budget is unchanged.
                 *[item for item in [*live_sources, *regulatory_sources]
                   if _is_public_documentary_source(item)
-                  and not _is_private_test_source(item)][:6],
+                  and not _is_private_test_source(item)][:6 - len(defense_decisions)],
+                *defense_decisions,
                 *(
                     [{"source_type": "CGFP_SNAPSHOT", **item}
                      for item in (found or {}).get("results", [])[:4]]
