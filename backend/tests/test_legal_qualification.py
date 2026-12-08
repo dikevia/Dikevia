@@ -1161,3 +1161,41 @@ def test_explicit_positive_status_correction_does_not_retain_old_contract():
     state = build_legal_conversation_state("En réalité, je suis titulaire.", history, is_followup=True)
     assert state["agent_status_declare"].lower() == "je suis titulaire"
     assert state["type_contrat_declare"] is None
+
+
+@pytest.mark.parametrize(("reply", "clarification", "field", "expected"), [
+    ("Titulaire", "Quel est votre statut : titulaire ou contractuel ?", "agent_status", "TITULAIRE_EXPLICIT"),
+    ("À temps complet", "Êtes-vous à temps partiel ou à temps complet ?", "agent_working_time_status", "FULL_TIME_EXPLICIT"),
+])
+def test_qualification_uses_corrected_case_state_over_legacy_context(reply, clarification, field, expected):
+    from app.legal_qualification import build_legal_conversation_state
+
+    original = "Je suis agent contractuel en CDD et je travaille à temps partiel. Mon employeur refuse mes heures supplémentaires."
+    history = [
+        {"role": "user", "content": original},
+        {"role": "assistant", "content": clarification},
+        {"role": "user", "content": reply},
+        {"role": "assistant", "content": "Merci pour cette précision."},
+    ]
+    current = "Et dans mon cas ?"
+    resolved = build_contextual_research_context(current, [original, reply])
+    assert resolved.is_followup
+    state = build_legal_conversation_state(current, history, is_followup=True)
+    result = qualify_legal_question(resolved.question, current_turn=current, conversation_state=state)
+    assert result[field] == expected
+
+
+def test_corrected_case_state_does_not_override_hypothetical_or_population_question():
+    from app.legal_qualification import build_legal_conversation_state
+
+    state = build_legal_conversation_state(
+        "Titulaire", [{"role": "assistant", "content": "Quel est votre statut ?"}],
+        is_followup=True,
+    )
+    for current in ("Et pour les contractuels ?", "Et si je suis contractuel ?"):
+        result = qualify_legal_question(current, current_turn=current, conversation_state=state)
+        if current.startswith("Et si"):
+            assert result["agent_status"] == "NOT_SPECIFIED"
+            assert result["hypothetical_agent_status"] == "CONTRACTUEL_EXPLICIT"
+        else:
+            assert result["agent_status"] == "CONTRACTUEL_EXPLICIT"
