@@ -98,7 +98,8 @@ def test_radial_workspace_preserves_existing_navigation_and_explicit_submission(
     assert "onNewChat(" not in handler
     assert "onConfirmLocalDocumentAiTransferChange(" not in handler
     assert "attachments = emptyList()" not in handler
-    assert "if (question.isBlank()) question =" in handler
+    assert "WorkspaceAction.SOURCES -> libraryWorkspaceOpen = true" in handler
+    assert "question.isBlank()" in handler
 
 
 def test_radial_dossiers_use_authenticated_existing_routes_without_automatic_creation():
@@ -166,3 +167,24 @@ def test_native_drafting_workspace_prepares_bounded_requests_without_submitting_
     assert "pas encore envoyée" in drafting
     for template in ("RECOURS_GRACIEUX", "PROTECTION", "ENTRETIEN", "PIECES", "DISCIPLINE", "CST", "F3SCT"):
         assert template + "(" in drafting
+
+
+def test_native_library_uses_dated_authenticated_search_and_explicit_followup():
+    home = NATIVE.read_text(encoding="utf-8")
+    library = (PREMIUM.parent / "LegalLibraryWorkspace.kt").read_text(encoding="utf-8")
+    api = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/core/api/DikeviaApiClient.kt").read_text(encoding="utf-8")
+    activity = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/NativePreviewActivity.kt").read_text(encoding="utf-8")
+    assert "WorkspaceAction.SOURCES -> libraryWorkspaceOpen = true" in home
+    assert "onSearchLibrary = ::searchLegalLibrary" in activity
+    assert "api.searchLegalLibrary(session.accessToken, session.idToken, organizationId" in activity
+    assert '"/api/v1/legal/knowledge/search"' in api
+    assert '"/api/v1/legal/jurisprudence/administrative/search"' in api
+    assert 'java.net.URLEncoder.encode(query.trim(), "UTF-8")' in api
+    assert 'require(isLegalLibraryDate(it))' in api
+    assert 'isLenient = false' in api
+    assert "onSearch(query.trim(), searchDate, caseLaw)" in library
+    assert 'response.optString("warning")' in library
+    assert "Métadonnées et extrait éventuel" in library
+    assert "Ne présume pas son applicabilité" in library
+    assert "onSendQuestion(" not in library
+    assert "onNewChat(" not in library
