@@ -234,21 +234,25 @@ def validate_dataset(path: str) -> list[dict]:
         }, ensure_ascii=False, indent=2))
     return questions
 
-def prepare_review(dataset_path: str, responses_path: str, output_path: str) -> None:
+def prepare_review(dataset_path: str, responses_path: str, output_path: str, *, allow_partial: bool = False) -> None:
     dataset = load_json(dataset_path)
     questions = validate_dataset(dataset_path)
     dimensions = dimensions_for_dataset(dataset)
     canonical = dimensions == CANONICAL_DIMENSIONS
     by_id = load_responses(responses_path)
     expected = set(expected_ids_for_dataset(dataset))
-    if set(by_id) != expected:
+    if set(by_id) - expected or not by_id or (not allow_partial and set(by_id) != expected):
         raise ValueError(json.dumps({
             "missing_response_ids": sorted(expected - set(by_id)),
             "unexpected_response_ids": sorted(set(by_id) - expected),
         }, ensure_ascii=False, indent=2))
     review = []
     for q in questions:
+        if q["id"] not in by_id:
+            continue
         r = by_id[q["id"]]
+        if "question" in r and r["question"] != q["question"]:
+            raise ValueError(f"Question différente du référentiel : {q['id']}.")
         review.append({
             "id": q["id"],
             "category_id": q["category_id"],
@@ -551,6 +555,7 @@ def main() -> int:
     p.add_argument("--dataset", required=True)
     p.add_argument("--responses", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--allow-partial", action="store_true", help="Prépare seulement les réponses collectées, sans autoriser un score de recette incomplet.")
     s = sub.add_parser("score", help="Calcule les scores à partir d'une grille entièrement annotée")
     s.add_argument("--dataset", required=True)
     s.add_argument("--responses", required=True)
@@ -562,7 +567,7 @@ def main() -> int:
             questions = validate_dataset(args.dataset)
             print(f"OK — {len(questions)} questions, identifiants et champs obligatoires vérifiés.")
         elif args.command == "prepare-review":
-            prepare_review(args.dataset, args.responses, args.out)
+            prepare_review(args.dataset, args.responses, args.out, allow_partial=args.allow_partial)
             print(f"Grille créée : {args.out}")
         else:
             result = score(args.dataset, args.responses, args.reviews, args.out)
