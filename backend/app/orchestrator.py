@@ -2679,8 +2679,10 @@ def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: 
     if not official_hits and not any(rows):
         return True
     distinct_axes = list(dict.fromkeys(axis for axis in axes if isinstance(axis, str) and axis.strip()))
-    if len(distinct_axes) < 2:
+    if not distinct_axes:
         return False
+    # A single-axis personal case can also have only unrelated retrieval hits.
+    # The caller still applies the existing intent, cooldown and time budget gates.
     public_hits = [
         item for item in official_hits
         if isinstance(item, dict) and not _is_private_test_source(item)
