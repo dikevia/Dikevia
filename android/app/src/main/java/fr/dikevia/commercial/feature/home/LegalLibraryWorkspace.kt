@@ -18,6 +18,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import fr.dikevia.commercial.core.api.isLegalLibraryDate
 
 @Composable
 internal fun LegalLibraryWorkspace(
@@ -75,7 +76,7 @@ internal fun LegalLibraryWorkspace(
                 Button(enabled = !loading && query.trim().length >= 2, onClick = {
                     clearResults()
                     val searchDate = date.trim().ifBlank { null }
-                    if (searchDate != null && runCatching { java.time.LocalDate.parse(searchDate) }.isFailure) {
+                    if (searchDate != null && !isLegalLibraryDate(searchDate)) {
                         error = "Date invalide. Format attendu : AAAA-MM-JJ."
                     } else {
                         loading = true
