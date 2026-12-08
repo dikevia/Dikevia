@@ -2580,6 +2580,30 @@ def test_bounded_legal_evidence_keeps_retrieved_passage_and_document_ending():
     assert ending in evidence
     assert "Autres passages du texte officiel" in evidence
 
+@pytest.mark.parametrize("max_chars", [8500, 12000])
+def test_bounded_evidence_preserves_literal_neighboring_conditions(max_chars):
+    from app.evidence_text import build_legal_evidence_text
+
+    before = "Condition préalable : l'agent doit avoir reçu notification.\n"
+    selected = "L'agent peut présenter des observations écrites.\n"
+    after = "Toutefois, cette disposition ne s'applique pas au cas expressément exclu.\n"
+    window = before + selected + after
+    full = ("OUVERTURE " + "Disposition générale. " * 900
+            + window + "Autres dispositions. " * 900 + "FIN DU TEXTE")
+    evidence = build_legal_evidence_text(full, selected.strip(), max_chars=max_chars)
+    assert len(evidence) <= max_chars
+    assert window.strip() in evidence
+    assert "OUVERTURE" in evidence and "FIN DU TEXTE" in evidence
+
+    # A repeated excerpt must not be assigned to an arbitrary occurrence.
+    repeated = full + "\n" + selected
+    evidence = build_legal_evidence_text(repeated, selected.strip(), max_chars=max_chars)
+    assert before.strip() not in evidence
+    assert after.strip() not in evidence
+    assert selected.strip() in evidence
+    assert len(evidence) <= max_chars
+
+
 @pytest.mark.asyncio
 async def test_provider_completion_retries_one_transient_server_error(monkeypatch):
     import httpx
