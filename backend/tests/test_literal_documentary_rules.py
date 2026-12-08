@@ -226,3 +226,33 @@ async def test_verified_neon_article_survives_candidate_and_provider_selection(
     assert any(row["official_number"] == number and row["article"] == article for row in response.sources)
     assert texts[number] in response.answer
     assert "phase=documentary_pool" in caplog.text and "phase=documentary_cited" in caplog.text
+
+
+def test_literal_complement_retains_only_uncovered_verified_axes():
+    from app.orchestrator import _literal_complementary_documentary_cards
+
+    literal = {**source(), "research_axis_matches": ["compensation"]}
+    extra = {**source(), "source_id": "CORPUS_VERSION_extra",
+             "research_axis_matches": ["procedure"]}
+    duplicate_axis = {**source(), "source_id": "CORPUS_VERSION_duplicate",
+                      "research_axis_matches": ["compensation"]}
+    unrelated = {**source(), "source_id": "CORPUS_VERSION_unrelated",
+                 "research_axis_matches": ["other"]}
+    invalid = {**extra, "source_id": "CORPUS_VERSION_invalid", "claim_eligible": False}
+    cards = _literal_complementary_documentary_cards(
+        [literal, duplicate_axis, unrelated, invalid, extra], [literal],
+        QUESTION, ["compensation", "procedure"],
+    )
+    assert [card["source_id"] for card in cards] == ["CORPUS_VERSION_extra"]
+    assert cards[0]["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
+    assert cards[0]["claim_eligible"] is False
+    assert cards[0]["analysis_eligible"] is False
+    assert not _literal_complementary_documentary_cards(
+        [extra], [literal], QUESTION, ["compensation"],
+    )
+    assert not _literal_complementary_documentary_cards(
+        [invalid], [literal], QUESTION, ["compensation", "procedure"],
+    )
+    assert not _literal_complementary_documentary_cards(
+        [extra], [literal, duplicate_axis, unrelated], QUESTION, ["compensation", "procedure"],
+    )
