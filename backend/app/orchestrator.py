@@ -4509,8 +4509,9 @@ class LegalOrchestrator:
                     # Retain completed batches after a partial failure, but never
                     # extend the exhausted Neon deadline for optional graph I/O.
                     # A fast failure can still leave time for useful graph leads.
+                    # Match the indexed reader's 250 ms cancellation/cleanup reserve.
                     index_remaining = max(0.0, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS
-                                          - (time.perf_counter() - index_start))
+                                          - 0.25 - (time.perf_counter() - index_start))
                     graph_budget = min(
                         index_remaining,
                         optional_ai_budget(1.0) if settings.juris_simple_pipeline_enabled
