@@ -118,3 +118,33 @@ def test_radial_dossiers_use_authenticated_existing_routes_without_automatic_cre
     assert "if (!create && error.statusCode == 404) return null" in api
     assert "onLoadDossier = ::loadLegalDossier" in activity
     assert "api.loadLegalDossier(session.accessToken, session.idToken, organizationId, id, create)" in activity
+
+
+def test_native_dossier_editor_and_pdf_keep_the_persisted_evidence_and_revision():
+    home = NATIVE.read_text(encoding="utf-8")
+    workspace = (PREMIUM.parent / "DossierWorkspace.kt").read_text(encoding="utf-8")
+    api = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/core/api/DikeviaApiClient.kt").read_text(encoding="utf-8")
+    activity = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/NativePreviewActivity.kt").read_text(encoding="utf-8")
+    assert "onSaveDossier = onSaveDossier" in home
+    assert "onSaveDossier = ::saveLegalDossier" in activity
+    assert "dossier = onSaveDossier(current, changes)" in workspace
+    assert "drafts.filter" in workspace
+    assert "enabled = !exporting && !loading && !editing && !saving" in workspace
+    assert "if (!exporting && !editing && !saving) onDismiss()" in workspace
+    editor = api.split("fun updateLegalDossier(", 1)[1].split("fun downloadLegalDossierPdf(", 1)[0]
+    assert '.put("expected_updated_at", dossier.updatedAt)' in editor
+    assert 'fields.keys.all { it in allowed }' in editor
+    assert '"documents_and_evidence"' not in editor
+    assert '"legal_analyses"' not in editor
+    assert '"legal_sources"' not in editor
+    assert '"VALIDE_HUMAINEMENT"' not in editor
+    assert 'ActivityResultContracts.CreateDocument("application/pdf")' in workspace
+    assert 'if (uri != null && id != null)' in workspace
+    assert 'val bytes = onDownloadDossierPdf(id)' in workspace
+    assert 'context.contentResolver.openOutputStream(uri, "wt")' in workspace
+    assert 'exportTarget = current.conversationId' in workspace
+    pdf = api.split("fun downloadLegalDossierPdf(", 1)[1].split("fun getChatMessages(", 1)[0]
+    assert '/api/v1/chat/conversations/$safeId/dossier/pdf' in pdf
+    assert 'connection.useCaches = false' in pdf
+    assert 'X-Organization-ID' in pdf
+    assert '%PDF-' in pdf and 'output.size() + count <= maxBytes' in pdf
