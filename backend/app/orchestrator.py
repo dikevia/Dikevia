@@ -2561,6 +2561,9 @@ def _defense_refinement_case_law(
             or not isinstance(facets, list) or "RECOURS" not in facets):
         return []
     chosen, seen = [], set()
+    distinct_axes = list(dict.fromkeys(axis for axis in axes if isinstance(axis, str) and axis.strip()))
+    first_coverage = set()
+    backup = None
     for batch in (live_decisions, *stored_batches):
         for item in batch:
             if not isinstance(item, dict):
@@ -2585,11 +2588,27 @@ def _defense_refinement_case_law(
             scope = _classify_permanent_source_scope(item, "FPT")
             if scope.get("analysis_eligible") is not True or not _source_relevant_for_target(axes, item, "FPT"):
                 continue
-            chosen.append(item)
             seen.add(identity)
-            if len(chosen) == 2:
-                return chosen
-    return chosen
+            if not chosen:
+                chosen.append(item)
+                if len(distinct_axes) > 1:
+                    first_coverage = {
+                        axis for axis in distinct_axes
+                        if _source_relevant_for_target([axis], item, "FPT")
+                    }
+                continue
+            if len(distinct_axes) <= 1 or len(first_coverage) == len(distinct_axes):
+                return [chosen[0], item]
+            if backup is None:
+                backup = item
+            # Reuse the same relevance gate to diversify the second discovery
+            # slot. Coverage is not a finding of legal applicability or polarity.
+            if first_coverage and any(
+                _source_relevant_for_target([axis], item, "FPT")
+                for axis in distinct_axes if axis not in first_coverage
+            ):
+                return [chosen[0], item]
+    return [*chosen, backup] if backup is not None else chosen
 
 
 def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: str,
