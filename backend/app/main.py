@@ -88,6 +88,7 @@ CHAT_SOURCE_METADATA_FIELDS = frozenset({
     "collectivity",
     "local_document_type",
     "validation_status",
+    "extraction_status",
     "effective_from",
     "effective_to",
     "content_kind",
