@@ -7,7 +7,7 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-import phone_backend_supervisor as supervisor
+import phone_backend_supervisor as supervisor  # noqa: E402
 
 OLD = "a" * 40
 NEW = "b" * 40
