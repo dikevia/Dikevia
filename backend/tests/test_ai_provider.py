@@ -1095,6 +1095,16 @@ def test_entailment_prompt_distinguishes_legal_evidence_from_user_stated_facts()
     assert "Refuse toute application qui ajoute un fait, une condition, une exception ou une conséquence non démontrés" in ENTAILMENT_SYSTEM_PROMPT
 
 
+def test_entailment_prompt_distinguishes_conditional_defense_from_asserted_facts():
+    from app.ai_provider import ENTAILMENT_SYSTEM_PROMPT
+
+    assert "une hypothèse non confirmée n'est pas un fait affirmé" in ENTAILMENT_SYSTEM_PROMPT
+    assert "la réalisation de cette hypothèse n'est pas établie" in ENTAILMENT_SYSTEM_PROMPT
+    assert "qu'elle couvre les restrictions déterminantes" in ENTAILMENT_SYSTEM_PROMPT
+    assert "sans établir le succès du recours ni la position réelle de l'administration" in ENTAILMENT_SYSTEM_PROMPT
+    assert "Une proposition qui ajoute des faits comme acquis ou des conclusions non établies doit recevoir INSUFFICIENT" in ENTAILMENT_SYSTEM_PROMPT
+
+
 @pytest.mark.asyncio
 async def test_entailment_verifier_receives_current_question_for_relevance_check(monkeypatch):
     import httpx
