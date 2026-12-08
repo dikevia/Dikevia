@@ -362,7 +362,13 @@ def test_public_open_corpus_documentary_excerpts_preserve_legal_limits():
     assert all(card["excerpt"] for card in cards)
     assert all(card["reference_role"] == "DOCUMENTARY_LEAD_ONLY" for card in cards)
     assert all(card["claim_eligible"] is False for card in cards)
-
+    assert all(card["excerpt_truncated"] is False for card in cards)
+    long_excerpt = "Le texte comporte plusieurs conditions et exceptions. " * 20
+    long_cards = _documentary_source_cards([{**common, "excerpt": long_excerpt}])
+    assert long_cards[0]["excerpt"] == long_excerpt[:400]
+    assert long_cards[0]["excerpt_truncated"] is True
+    assert long_cards[0]["claim_eligible"] is False
+    assert _documentary_source_cards([{**common, "excerpt_truncated": True}])[0]["excerpt_truncated"] is True
 
 
 @pytest.mark.asyncio
