@@ -44,7 +44,7 @@ internal enum class WorkspaceAction(val label: String, val symbol: String) {
     INSTANCES("Instances", "▤"),
     DOCUMENTS("Pièces", "▱"),
     DRAFTING("Rédaction", "✎"),
-    SOURCES("Sources", "§"),
+    SOURCES("Bibliothèque", "§"),
     CONTEXT("Contexte", "◎")
 }
 
@@ -130,7 +130,7 @@ internal fun JurisWorkspaceMenu(
                         }
                     }
                 }
-                Text("Dossiers : consulter ou constituer. Rédaction et sources : préparer une demande à Juris.",
+                Text("Dossiers, rédaction et bibliothèque : rechercher, consulter et préparer le travail juridique.",
                     color = JurisVisuals.Muted, textAlign = TextAlign.Center, fontSize = 12.sp)
                 TextButton(onClick = onDismiss) { Text("Fermer", color = JurisVisuals.Accent) }
             }
