@@ -79,6 +79,7 @@ import fr.dikevia.commercial.designsystem.JurisOrbState
 import fr.dikevia.commercial.core.api.DikeviaOrganization
 import fr.dikevia.commercial.core.api.DikeviaInstanceSession
 import fr.dikevia.commercial.core.api.DikeviaConversation
+import fr.dikevia.commercial.core.api.DikeviaLegalDossier
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkMetrics
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkMode
@@ -438,6 +439,7 @@ fun NativeHomeScreen(
     loadingChatHistory: Boolean,
     onRefreshChatHistory: () -> Unit,
     onOpenChatHistory: (DikeviaConversation) -> Unit,
+    onLoadDossier: suspend (String, Boolean) -> DikeviaLegalDossier?,
     onDeleteChatHistory: (DikeviaConversation) -> Unit,
     onNewChat: () -> Unit,
     savingSession: Boolean,
@@ -475,6 +477,7 @@ fun NativeHomeScreen(
     var openedSession by remember(authenticated, selectedOrganizationId) { mutableStateOf<DikeviaInstanceSession?>(null) }
     var instancePanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var workspaceMenuOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
+    var dossierWorkspaceOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var workspaceInstancePickerOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var contextPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var benchmarkPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
@@ -1052,10 +1055,7 @@ fun NativeHomeScreen(
                     contextPanelOpen = true
                 } else if (authenticated && selectedOrganizationId != null && !sending) {
                     when (action) {
-                        WorkspaceAction.DEFENSE -> {
-                            if (question.isBlank()) question =
-                                "Je souhaite préparer la défense d'un agent public. Voici la situation, les dates et l'objectif : "
-                        }
+                        WorkspaceAction.DOSSIERS -> dossierWorkspaceOpen = true
                         WorkspaceAction.INSTANCES -> workspaceInstancePickerOpen = true
                         WorkspaceAction.DOCUMENTS -> if (attachments.size < 8) filePicker.launch(arrayOf("*/*"))
                         WorkspaceAction.DRAFTING -> {
@@ -1071,6 +1071,18 @@ fun NativeHomeScreen(
                 }
             }
         )
+    }
+
+    if (dossierWorkspaceOpen && !administrationEdition && authenticated && selectedOrganizationId != null) {
+        androidx.compose.runtime.key(selectedOrganizationId) {
+            DossierWorkspace(
+                conversations = chatHistory,
+                loadingHistory = loadingChatHistory,
+                onRefreshHistory = onRefreshChatHistory,
+                onLoadDossier = onLoadDossier,
+                onDismiss = { dossierWorkspaceOpen = false }
+            )
+        }
     }
 
     if (workspaceInstancePickerOpen && !administrationEdition) {
