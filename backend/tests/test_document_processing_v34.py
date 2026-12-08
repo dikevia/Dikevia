@@ -291,3 +291,65 @@ def test_ocr_page_count_is_bounded(monkeypatch):
     assert text == ""
     assert status == "OCR_LIMIT"
     assert instances[0].rendered == 10
+
+
+@pytest.mark.parametrize("fail_last", [False, True])
+def test_mixed_pdf_preserves_page_order_and_reports_partial_ocr(monkeypatch, fail_last):
+    import sys
+    from types import SimpleNamespace
+
+    class FakePage:
+        def __init__(self, value):
+            self.value = value
+        def extract_text(self):
+            return self.value
+
+    class FakePdfReader:
+        def __init__(self, stream, strict=False):
+            self.is_encrypted = False
+            self.pages = [FakePage("Page native 1"), FakePage(""),
+                          FakePage("Page native 3"), FakePage("")]
+
+    rendered = []
+
+    class FakeBitmap:
+        def __init__(self, index):
+            self.index = index
+        def to_pil(self):
+            return self.index
+        def close(self):
+            pass
+
+    class FakeRenderedPage:
+        def __init__(self, index):
+            self.index = index
+        def render(self, scale):
+            rendered.append(self.index)
+            return FakeBitmap(self.index)
+        def close(self):
+            pass
+
+    class FakePdfiumDocument:
+        def __init__(self, data):
+            pass
+        def __getitem__(self, index):
+            return FakeRenderedPage(index)
+        def close(self):
+            pass
+
+    def fake_ocr(index, **kwargs):
+        if index == 3 and fail_last:
+            raise RuntimeError("OCR timeout")
+        return f"Page scannée {index + 1}"
+
+    monkeypatch.setitem(sys.modules, "pypdf", SimpleNamespace(PdfReader=FakePdfReader))
+    monkeypatch.setitem(sys.modules, "pypdfium2", SimpleNamespace(PdfDocument=FakePdfiumDocument))
+    monkeypatch.setitem(sys.modules, "pytesseract", SimpleNamespace(image_to_string=fake_ocr))
+
+    text, status = extract_document_text(b"%PDF-fake", "application/pdf")
+    expected = ["Page native 1", "Page scannée 2", "Page native 3"]
+    if not fail_last:
+        expected.append("Page scannée 4")
+    assert text == "\n\n".join(expected)
+    assert rendered == [1, 3]
+    assert status == ("OCR_FAILED" if fail_last else "OCR_EXTRACTED")
