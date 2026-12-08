@@ -25,6 +25,53 @@ def _metadata(value: Any) -> dict:
     return {}
 
 
+def _stored_public_passage(source: dict) -> str | None:
+    """Expose recorded public evidence, never re-certify a stored claim.
+
+    The server-generated anchor must agree with the saved source version,
+    hash and displayed excerpt length. Full text is not loaded by dossiers.
+    """
+    anchor = source.get("evidence_anchor")
+    integrity = source.get("citation_integrity")
+    quote = source.get("excerpt")
+    version = source.get("version_id")
+    digest = source.get("text_sha256")
+    if (
+        source.get("source_type") not in {"LEGIFRANCE_LEGI", "OTHER_OFFICIAL"}
+        or source.get("source_status") != "OFFICIAL_XML_IMPORTED"
+        or source.get("content_kind") != "FULL_TEXT"
+        or source.get("claim_eligible") is False
+        or source.get("private_test_only") is True
+        or source.get("reference_role") == "FOUNDER_PRIVATE_DOCUMENTARY_ONLY"
+        or not isinstance(integrity, dict)
+        or integrity.get("valid") is not True
+        or integrity.get("text_hash_verified") is not True
+        or not isinstance(anchor, dict)
+        or anchor.get("status") != "LITERAL_ANCHOR"
+        or anchor.get("scope") != "DISPLAYED_EXCERPT_IN_STORED_TEXT"
+        or anchor.get("offset_unit") != "UNICODE_CODE_POINT"
+        or not isinstance(version, str)
+        or not re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", version)
+        or anchor.get("version_id") != version
+        or not isinstance(digest, str)
+        or not re.fullmatch(r"[a-fA-F0-9]{64}", digest)
+        or anchor.get("text_sha256") != digest.lower()
+        or not isinstance(quote, str)
+        or not 12 <= len(quote) <= 2000
+    ):
+        return None
+    spans = anchor.get("spans")
+    if not isinstance(spans, list) or len(spans) != 1 or not isinstance(spans[0], dict):
+        return None
+    start, end = spans[0].get("start"), spans[0].get("end")
+    if type(start) is not int or type(end) is not int or not 0 <= start < end <= 1_000_000 or end - start != len(quote):
+        return None
+    return (
+        f"    Extrait public enregistré (non revérifié) : « {quote} »\n"
+        f"    Repère dans la version {version} : caractères {start} à {end} (fin exclue)."
+    )
+
+
 def _review_fields(messages: list[dict]) -> tuple[str, str]:
     """Build a bounded review ledger from the same owner-scoped messages.
 
@@ -128,6 +175,10 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                         + ("oui, selon l'index enregistré." if link.get("displayed_excerpt_matches_quote") is True
                            else "non confirmé ; retrouver le passage exact.")
                     )
+                    if link.get("displayed_excerpt_matches_quote") is True:
+                        passage = _stored_public_passage(by_id[ids[0]][0])
+                        if passage:
+                            ledger.append(passage)
                     ledger.append("    Faits à établir et objections éventuelles : à instruire, aucune conclusion nouvelle.")
             missing = meta.get("missing_information")
             for item in missing if isinstance(missing, list) else []:
