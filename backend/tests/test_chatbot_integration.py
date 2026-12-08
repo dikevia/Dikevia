@@ -381,7 +381,8 @@ async def test_chat_deadline_after_collection_requires_exact_article(monkeypatch
         module._save_public_documentary_sources(kwargs["partial_sources"], [
             {"source_id": "verified", "source_type": "LEGIFRANCE_API",
              "title": "Article L822-22", "article": "L822-22", "semantic_relevance": "DIRECT",
-             "excerpt": "Le traitement est maintenu.", "citation_integrity": {"valid": True}},
+             "excerpt": "Le traitement est maintenu.", "excerpt_truncated": True,
+             "citation_integrity": {"valid": True}},
             {"source_id": "restricted", "source_type": "LEGIFRANCE_API",
              "title": "Titre confidentiel", "article": "L999-999",
              "excerpt": "Contenu privé", "citation_integrity": {"valid": True},
@@ -401,6 +402,8 @@ async def test_chat_deadline_after_collection_requires_exact_article(monkeypatch
     assert "Contenu privé" not in response.answer
     if requested_article == "L822-22":
         assert "« Le traitement est maintenu. »" in response.answer
+        assert "passage tronqué" in response.answer
+        assert response.sources[0]["excerpt_truncated"] is True
         assert [card["source_id"] for card in response.sources] == ["verified"]
         assert response.sources[0]["claim_eligible"] is False
     else:
