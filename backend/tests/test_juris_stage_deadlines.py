@@ -1203,3 +1203,36 @@ async def test_personal_case_law_overlaps_neon_without_duplicate_queries(monkeyp
     assert calls["case"] and len(calls["case"]) == len(set(calls["case"]))
     assert calls["code"] and all(calls["code"])
     assert calls["regulatory"] and all(calls["regulatory"])
+
+
+def test_contextual_fallback_ranks_duplicate_hits_before_deduplication():
+    general = "Le texte officiel contient des dispositions générales sur le régime."
+    specific = "Le texte officiel distingue les deux procédures visées."
+    source = {
+        "source_id": "LEGIARTI000012345678",
+        "source_type": "LEGIFRANCE_API",
+        "content_kind": "FULL_TEXT",
+        "citation_integrity": {"valid": True},
+        "analysis_eligible": True,
+        "claim_eligible": True,
+        "research_axis_relevant": True,
+        "applicability_verified_for_date": True,
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "full_text": general + "\n" + specific,
+        "excerpt": general,
+        "semantic_relevance": "DIRECT",
+        "research_axis_matches": ["regime"],
+    }
+    better = dict(source, excerpt=specific, research_axis_matches=["procedure"])
+    invalid = dict(better, excerpt="Un passage inventé ne doit jamais être sélectionné.")
+    cards = orchestrator._documentary_context_leads(
+        [source, invalid, better], axes=["regime", "procedure"], covered_axes=["regime"],
+    )
+    assert len(cards) == 1
+    assert cards[0]["excerpt"] == specific
+    assert cards[0]["reference_role"] == "DOCUMENTARY_LEAD_ONLY"
+    assert cards[0]["claim_eligible"] is False
+    assert cards[0]["analysis_eligible"] is False
+    assert orchestrator._documentary_context_leads(
+        [source, better], covered_ids=[source["source_id"]],
+    ) == []
