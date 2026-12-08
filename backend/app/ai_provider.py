@@ -1831,6 +1831,8 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
     }
     source_evidence = {}
     items_to_verify = []
+    preflight_invalid = []
+    skipped_indices = set()
     for index, claim in enumerate(claims):
         claim_source_id = claim.get("source_id")
         dependencies = claim.get("depends_on", [])
@@ -1841,10 +1843,16 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
             return {"valid": False, "invalid": [f"claim_{index}:invalid_evidence_dependencies"]}
         if not isinstance(claim_source_id, str) or not claim_source_id:
             return {"valid": False, "invalid": [f"claim_{index}:invalid_source_id"]}
+        if any(original_to_wire_indices[position] in skipped_indices for position in dependencies):
+            preflight_invalid.append(f"claim_{index}:missing_evidence_dependency")
+            skipped_indices.add(index)
+            continue
         if claim_source_id not in source_evidence:
             matches = source_by_id.get(claim_source_id, [])
             if len(matches) != 1:
-                return {"valid": False, "invalid": [f"claim_{index}:source_missing_or_ambiguous"]}
+                preflight_invalid.append(f"claim_{index}:source_missing_or_ambiguous")
+                skipped_indices.add(index)
+                continue
             source = matches[0]
             if source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"} and not allow_local_documents:
                 return {"valid": False, "invalid": [f"claim_{index}:local_document_ai_transfer_disabled"]}
@@ -1860,7 +1868,9 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                 source.get("analysis_excerpt") or source.get("excerpt"),
             ) if evidence_value else ""
             if not evidence_text:
-                return {"valid": False, "invalid": [f"claim_{index}:source_has_no_text"]}
+                preflight_invalid.append(f"claim_{index}:source_has_no_text")
+                skipped_indices.add(index)
+                continue
             if source.get("version_endpoint") == "START":
                 requested_effective_date = period.get("period_start") or period.get("facts_reference_date")
             elif source.get("version_endpoint") == "END":
@@ -1904,6 +1914,8 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
             **({"depends_on": [original_to_wire_indices[position] for position in dependencies]}
                if dependencies else {}),
         })
+    if not items_to_verify:
+        return {"valid": False, "invalid": preflight_invalid, "supported_claim_indices": []}
     verifier_input = {
         "question_actuelle": redact_direct_identifiers(question),
         "versant_selectionne": public_service,
@@ -1957,7 +1969,18 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
         content = data["choices"][0]["message"]["content"]
         parsed = parse_structured_answer(content)
         parsed = _restore_document_ids(parsed, "verdicts", decode_ids)
+        if skipped_indices and isinstance(parsed, dict) and isinstance(parsed.get("verdicts"), list):
+            # Never accept a verdict for an item that was not sent to the checker.
+            # Keep original positions so evidence dependencies remain bound.
+            parsed["verdicts"] = [
+                verdict for verdict in parsed["verdicts"]
+                if not (isinstance(verdict, dict) and type(verdict.get("claim_index")) is int
+                        and verdict["claim_index"] in skipped_indices)
+            ]
         verdicts = validate_entailment_verdicts(parsed, claims, sources)
+        if preflight_invalid:
+            verdicts["valid"] = False
+            verdicts["invalid"] = preflight_invalid + verdicts["invalid"]
         _record_provider_usage_event(usage_events, "claim_entailment", started_at, data)
         return verdicts
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
