@@ -283,7 +283,6 @@ async def import_personal_documents_zip(
                     raise HTTPException(415, "La taille d'un document extrait est incohérente.")
                 mime_type = ALLOWED[suffix]
                 _validate_upload(filename, mime_type, data)
-                extracted_text, extraction_status = extract_document_text(data, mime_type)
                 prepared.append({
                     "id": uuid4(),
                     "filename": filename,
@@ -291,8 +290,6 @@ async def import_personal_documents_zip(
                     "mime_type": mime_type,
                     "data": data,
                     "sha256": hashlib.sha256(data).hexdigest(),
-                    "extracted_text": extracted_text,
-                    "extraction_status": extraction_status,
                 })
     except HTTPException:
         raise
@@ -322,6 +319,13 @@ async def import_personal_documents_zip(
             raise HTTPException(503, "Le contrôle antivirus n'a pas pu terminer l'analyse.")
     for item, scan in zip(prepared, scan_results):
         item["scan_engine"] = scan.engine
+    # Parse document contents only after every file has passed malware scanning.
+    # Sequential worker-thread extraction bounds concurrent OCR and keeps the
+    # event loop responsive. No storage occurs until all extractions finish.
+    for item in prepared:
+        item["extracted_text"], item["extraction_status"] = await asyncio.to_thread(
+            extract_document_text, item["data"], item["mime_type"],
+        )
 
     stored_keys = []
     documents = []
