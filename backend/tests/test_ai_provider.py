@@ -3163,3 +3163,20 @@ async def test_entailment_verdict_cannot_cite_redacted_text_not_seen_by_verifier
     assert result["valid"] is False
     assert result["supported_claim_indices"] == [1]
     assert "verdict_0:support_quote_not_in_transmitted_excerpt" in result["invalid"]
+
+
+def test_fpt_synthesis_prompt_requires_applied_reasoning_and_documented_next_steps():
+    from app.ai_provider import _system_prompt_for_versant
+
+    prompt = _system_prompt_for_versant("FPT")
+    assert "applique un syllogisme juridique" in prompt
+    assert "confronte chacune aux faits déclarés ou corroborés" in prompt
+    assert "Une citation littérale ne constitue pas à elle seule une réponse appliquée" in prompt
+    assert "ne prête jamais une objection hypothétique à l'administration" in prompt
+    assert "demande « que faire ? » ou de recours" in prompt
+    assert "Distingue la préparation factuelle du dossier des droits et procédures" in prompt
+    assert "N'invente ni voie de recours, ni délai, ni formalité obligatoire" in prompt
+    assert "une définition ou une question simple ne nécessite pas ce développement" in prompt
+    assert "Présente d'abord les références et les dispositions qui répondent à la question" not in prompt
+    assert "Chaque élément de claims doit formuler une proposition juridique utile" in prompt
+    assert "Le champ quote doit être copié mot pour mot" in prompt
