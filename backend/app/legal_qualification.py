@@ -576,7 +576,7 @@ def _matched_question_topics(question: str) -> set[str]:
 
 def qualify_legal_question(
     question: str, employer: str | None = None, public_service: str = "FPT",
-    *, current_turn: str | None = None,
+    *, current_turn: str | None = None, conversation_state: dict | None = None,
 ) -> dict:
     """Return conservative pre-research routing hints; never a legal conclusion."""
     folded = _fold(question)
@@ -603,6 +603,23 @@ def qualify_legal_question(
     facet_text = _current_turn_request_text(current_turn) if current_turn is not None else current_line
     # Only the contextualizer may add this dedicated line, based on an
     # explicit first-person declaration in a previous user turn.
+    # The adjacent-question conversation state knows which short replies
+    # were actual declarations. Prefer that bounded state to legacy context
+    # text on neutral follow-ups, without overriding hypothetical/comparison turns.
+    state = conversation_state if isinstance(conversation_state, dict) else {}
+    actual_line = str(current_turn or "").splitlines()[0] if current_turn else current_line
+    use_case_state = (
+        current_turn is not None and state.get("continuity") == "FOLLOW_UP"
+        and not _hypothetical_turn(actual_line)
+        and not _CONTEXTUAL_SCOPE_MODIFIER.match(_fold(actual_line))
+    )
+    case_status = state.get("agent_status_declare") if use_case_state else None
+    if isinstance(case_status, str):
+        case_status = case_status.removesuffix(" (réponse explicite à la clarification précédente)")
+        if re.fullmatch(r"(?:agent(?:e)?\s+)?(?:contractuel(?:le)?|titulaire|stagiaire|fonctionnaire)", case_status, re.IGNORECASE):
+            case_status = "Je suis " + case_status
+        if _declared_status(case_status) and not _declared_status(actual_line):
+            current_line = case_status
     if not _hypothetical_turn(current_line) and not _declared_status(current_line):
         inherited_status = next((
             line.split(":", 1)[1].strip()
@@ -725,6 +742,10 @@ def qualify_legal_question(
             break
 
     working_time = _explicit_working_time_declaration(current_lines[0] if current_lines else "")
+    if working_time is None and use_case_state:
+        declared_time = state.get("temps_travail_declare")
+        if isinstance(declared_time, str):
+            working_time = _explicit_working_time_declaration(declared_time)
     if working_time is None and not _hypothetical_turn(current_lines[0] if current_lines else ""):
         working_time = next((
             line.split(":", 1)[1].strip()
