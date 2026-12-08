@@ -242,7 +242,7 @@ private fun orbStatusText(state: JurisOrbState): String = when (state) {
 }
 
 @Composable
-private fun WelcomeOrb(modifier: Modifier, state: JurisOrbState) {
+private fun WelcomeOrb(modifier: Modifier, state: JurisOrbState, onOpenModules: () -> Unit) {
     BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
         val diameter = minOf(200.dp, maxWidth * 0.58f, maxHeight * 0.47f)
             .coerceAtLeast(100.dp)
@@ -265,7 +265,7 @@ private fun WelcomeOrb(modifier: Modifier, state: JurisOrbState) {
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                InteractiveJurisOrb(state = state, diameter = diameter)
+                InteractiveJurisOrb(state = state, diameter = diameter, onDoubleTap = onOpenModules)
             }
             Spacer(Modifier.height(10.dp))
             Text(
@@ -282,6 +282,9 @@ private fun WelcomeOrb(modifier: Modifier, state: JurisOrbState) {
                 fontSize = 14.sp,
                 maxLines = 2
             )
+            TextButton(onClick = onOpenModules) {
+                Text("Double tap · Espace de travail", color = JurisVisuals.Accent, fontSize = 12.sp)
+            }
         }
     }
 }
@@ -340,10 +343,11 @@ internal fun PremiumJurisConversation(
     onRead: (String) -> Unit,
     onExport: (String) -> Unit,
     onStopReading: () -> Unit,
+    onOpenModules: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (messages.isEmpty()) {
-        WelcomeOrb(modifier, state)
+        WelcomeOrb(modifier, state, onOpenModules)
     } else {
         Column(
             modifier = modifier.verticalScroll(scrollState),
@@ -355,7 +359,7 @@ internal fun PremiumJurisConversation(
             }
             if (sending) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InteractiveJurisOrb(state = state, diameter = 58.dp)
+                    InteractiveJurisOrb(state = state, diameter = 58.dp, onDoubleTap = onOpenModules)
                     Text(
                         status.ifBlank { "JURIS traite votre question…" },
                         color = JurisVisuals.Muted,
