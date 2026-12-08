@@ -4499,18 +4499,19 @@ class LegalOrchestrator:
                 if (settings.juris_persistent_graph_enabled and conn is not None
                         and any(stored_by_query) and not period_start and not period_end
                         and getattr(conn, "supports_parallel_corpus_reads", False) is True):
-                    # The persistent graph is an indexed, read-only discovery step.
-                    # Retain completed batches even when another lookup timed out.
-                    # Give the simple path a separate small transport allowance:
-                    # the original Neon deadline may already have expired.
-                    # Never consume the remaining synthesis/validation reserve.
-                    graph_budget = (
+                    # Retain completed batches after a partial failure, but never
+                    # extend the exhausted Neon deadline for optional graph I/O.
+                    # A fast failure can still leave time for useful graph leads.
+                    index_remaining = max(0.0, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS
+                                          - (time.perf_counter() - index_start))
+                    graph_budget = min(
+                        index_remaining,
                         optional_ai_budget(1.0) if settings.juris_simple_pipeline_enabled
-                        else min(0.5,
-                            JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - (time.perf_counter() - index_start),
-                            remaining_stage_budget(0.5),
-                        )
+                        else remaining_stage_budget(0.5),
                     )
+                    if graph_budget <= 0.1:
+                        logger.info("JURIS_PERSISTENT_GRAPH_SKIPPED request_id=%s reason=BUDGET_EXHAUSTED",
+                                    request_id)
                     if graph_budget > 0.1:
                         candidates = (
                             item for batch in stored_by_query for item in batch
