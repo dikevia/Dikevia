@@ -34,7 +34,7 @@ from .legal_corpus import (
     search_legal_corpus, select_multi_source_chunks, corpus_version_citation_id,
     is_verified_stored_normative_version, is_verified_stored_normative_text, split_text,
 )
-from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence
+from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence, prepare_claim_sources
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .personal_documents import search_personal_document_hits
 from .article_lookup import exact_temporal_cgfp_candidates, missing_direct_article_reference
@@ -2322,6 +2322,7 @@ def _bound_generation_sources(
     sources: list[dict], research_axes: list[str], limit: int = 12, *,
     exact_ids: frozenset[str] = frozenset(),
     coverage_aspects=(),
+    reserve_defense_case_law: bool = False,
 ) -> list[dict]:
     """Bound Gemini input while retaining evidence from independent axes.
 
@@ -2439,6 +2440,47 @@ def _bound_generation_sources(
                     chosen.add(index)
                     reserved += 1
                     break
+
+    # In a defense/recourse question, retain one admissible decision that
+    # addresses an axis already covered by a norm. This is complementary
+    # evidence, not an inferred link or a prediction of the dispute's outcome.
+    if reserve_defense_case_law and axes and len(chosen) < limit:
+        norm_axes = set()
+        for index in chosen:
+            source = sources[index]
+            if index in eligible and classify_legal_source(source).get("source_family") in {
+                "CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE", "ORDONNANCE", "DECREE", "ORDER",
+            }:
+                norm_axes.update(source.get("research_axis_matches") or ())
+        norm_axes.intersection_update(axes)
+        id_counts = Counter(source.get("source_id") for source in sources
+                            if isinstance(source.get("source_id"), str))
+        decisions = []
+        for index in eligible:
+            source = sources[index]
+            if (source.get("source_type") != "LEGIFRANCE_CETAT_FULL_TEXT"
+                    and not (source.get("source_type") == "OTHER_OFFICIAL"
+                             and source.get("source_key") == "JUSTICE_ADMIN_OPEN_DATA"
+                             and source.get("document_kind") == "ADMIN_CASELAW")):
+                continue
+            if (source.get("content_kind") != "FULL_TEXT"
+                    or source.get("claim_eligible") is not True
+                    or source.get("research_axis_relevant") is not True
+                    or not _is_public_documentary_source(source)
+                    or _is_private_test_source(source)
+                    or id_counts.get(source.get("source_id")) != 1
+                    or not norm_axes.intersection(source.get("research_axis_matches") or ())
+                    or source.get("temporal_status") not in {
+                        "DECISION_AVAILABLE_BY_REQUESTED_DATE",
+                        "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
+                        "DECISION_DATE_VERIFIED_NO_FACTS_DATE",
+                    }):
+                continue
+            admissible, _ = prepare_claim_sources([source], "FPT")
+            if source.get("source_id") in admissible:
+                decisions.append(index)
+        if decisions and not chosen.intersection(decisions):
+            chosen.add(decisions[0])
 
     for index in (*eligible, *range(len(sources))):
         if len(chosen) >= limit:
@@ -5933,6 +5975,9 @@ class LegalOrchestrator:
                         limit=12,
                         exact_ids=exact_ids,
                         coverage_aspects=coverage_aspects,
+                        reserve_defense_case_law=(request.public_service == "FPT"
+                            and question_intent == "PERSONAL_CASE"
+                            and "RECOURS" in (legal_context.get("aspects_demandes") or ())),
                     )
                     if coverage_aspects:
                         selected_aspects = set().union(*(
