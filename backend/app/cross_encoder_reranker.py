@@ -23,6 +23,23 @@ def should_run_cross_encoder(*, globally_enabled: bool, founder_entitled: bool) 
     return globally_enabled is True and founder_entitled is True
 
 
+def _resolve_padding_token(tokenizer):
+    """Honor configured padding, or a single recognized vocabulary pad token."""
+    padding = tokenizer.padding
+    if padding is not None:
+        token = padding.get("pad_token")
+        identifier = padding.get("pad_id")
+        if (isinstance(token, str) and type(identifier) is int
+                and identifier >= 0 and tokenizer.token_to_id(token) == identifier):
+            return token, identifier
+        raise CrossEncoderUnavailable("Configuration de remplissage incohérente.")
+    candidates = [(token, tokenizer.token_to_id(token)) for token in ("[PAD]", "<pad>")]
+    candidates = [(token, identifier) for token, identifier in candidates if identifier is not None]
+    if len(candidates) != 1:
+        raise CrossEncoderUnavailable("Token de remplissage absent ou ambigu.")
+    return candidates[0]
+
+
 @lru_cache(maxsize=2)
 def _load_runtime(
     onnx_model_path: str,
@@ -55,12 +72,8 @@ def _load_runtime(
             providers=["CPUExecutionProvider"],
         )
         tokenizer = Tokenizer.from_file(str(tokenizer_file))
-        pad_id = tokenizer.token_to_id("[PAD]")
-        if pad_id is None:
-            raise CrossEncoderUnavailable(
-                "Le tokenizer du cross-encoder ne déclare pas de token [PAD]."
-            )
-        return session, tokenizer, pad_id
+        pad_token, pad_id = _resolve_padding_token(tokenizer)
+        return session, tokenizer, pad_id, pad_token
     except CrossEncoderUnavailable:
         raise
     except Exception as exc:
@@ -138,12 +151,12 @@ def rerank_sources_with_cross_encoder(
         return list(records)
 
     with _RUNTIME_LOCK:
-        session, tokenizer, pad_id = _load_runtime(
+        session, tokenizer, pad_id, pad_token = _load_runtime(
             str(onnx_model_path), str(tokenizer_path), max(1, int(intra_op_threads))
         )
         try:
             tokenizer.enable_truncation(max_length=max_tokens)
-            tokenizer.enable_padding(pad_id=pad_id, pad_token="[PAD]")
+            tokenizer.enable_padding(pad_id=pad_id, pad_token=pad_token)
             encodings = tokenizer.encode_batch(
                 [(str(question), passage) for passage in passages]
             )
