@@ -6273,9 +6273,10 @@ class LegalOrchestrator:
             # Do not let a successful extract erase source provenance or status.
             fallback_sources = list(excerpts)
             fallback_ids = {source.get("source_id") for source in fallback_sources}
-            # Source integrity and literal text still matter when the provider
-            # is unavailable. Preserve contextual quotations independently of
-            # the narrower date-certified normative pool, without promoting claims.
+            # Source integrity and literal text still matter whenever synthesis
+            # fails, including rejected claims and malformed provider output.
+            # Preserve contextual quotations independently of the narrower
+            # date-certified normative pool, without promoting claims.
             covered_axes = {
                 axis for card in excerpts
                 for axis in (card.get("research_axis_matches") or ())
@@ -6292,7 +6293,7 @@ class LegalOrchestrator:
                         axis for card in temporal_leads for axis in (card.get("research_axis_matches") or ())
                     },
                 )
-                if technical_failure and settings.juris_simple_pipeline_enabled else []
+                if settings.juris_simple_pipeline_enabled else []
             )
             for card in [*contextual_leads, *_documentary_source_cards(sources, limit=3)]:
                 if len(fallback_sources) >= 3:
