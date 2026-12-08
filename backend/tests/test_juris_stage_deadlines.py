@@ -1029,7 +1029,8 @@ def test_documentary_context_lead_does_not_promote_unknown_legal_effect():
 
 
 @pytest.mark.asyncio
-async def test_simple_pipeline_keeps_persistent_graph_after_partial_neon_failure(monkeypatch):
+@pytest.mark.parametrize("exhausted", [False, True])
+async def test_simple_pipeline_keeps_persistent_graph_after_partial_neon_failure(monkeypatch, exhausted):
     from app.ai_provider import LegalResearchPlan
     from app.schemas import AskRequest
 
@@ -1050,12 +1051,16 @@ async def test_simple_pipeline_keeps_persistent_graph_after_partial_neon_failure
         searches.append(query)
         if len(searches) == 1:
             return [first]
+        if exhausted:
+            await asyncio.sleep(1)
         raise asyncio.TimeoutError()
 
     async def graph(conn, candidates, **kwargs):
         origins.extend(candidates)
         return [], [], []
 
+    if exhausted:
+        monkeypatch.setattr(orchestrator, "JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS", 0.1)
     monkeypatch.setattr(orchestrator, "plan_legal_research", plan)
     monkeypatch.setattr(orchestrator, "search_legal_corpus", search)
     monkeypatch.setattr(orchestrator, "select_multi_source_chunks", lambda *a, **k: [])
@@ -1076,7 +1081,7 @@ async def test_simple_pipeline_keeps_persistent_graph_after_partial_neon_failure
     )
 
     assert len(searches) >= 2
-    assert origins == [first]
+    assert origins == ([] if exhausted else [first])
     assert response.verification_status == "NON_VERIFIE"
     assert response.retrieval_mode == "LEXICAL"
 
