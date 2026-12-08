@@ -7,11 +7,14 @@ handled by the caller, which keeps the deterministic ranking.
 from __future__ import annotations
 
 from functools import lru_cache
+import logging
+import time
 from pathlib import Path
 import threading
 from typing import Any
 
 _RUNTIME_LOCK = threading.Lock()
+logger = logging.getLogger(__name__)
 
 
 class CrossEncoderUnavailable(RuntimeError):
@@ -150,6 +153,7 @@ def rerank_sources_with_cross_encoder(
     if len(candidate_indices) < 2:
         return list(records)
 
+    started = time.perf_counter()
     with _RUNTIME_LOCK:
         session, tokenizer, pad_id, pad_token = _load_runtime(
             str(onnx_model_path), str(tokenizer_path), max(1, int(intra_op_threads))
@@ -196,4 +200,17 @@ def rerank_sources_with_cross_encoder(
     except Exception as exc:
         raise CrossEncoderUnavailable("Échec de l'inférence ONNX du cross-encoder.") from exc
 
+    logger.info("JURIS_CROSS_ENCODER_INFERENCE candidates=%d elapsed_ms=%d",
+                len(candidate_indices), int((time.perf_counter() - started) * 1000))
     return _rank_with_scores(records, candidate_indices, scores)
+
+
+def warm_cross_encoder(*, onnx_model_path: str, tokenizer_path: str,
+                       max_length: int = 384, intra_op_threads: int = 1) -> None:
+    """Load the cached runtime and exercise CPU inference with synthetic text only."""
+    rerank_sources_with_cross_encoder(
+        [{"excerpt": "Premier passage de test."}, {"excerpt": "Second passage de test."}],
+        question="Test local de classement",
+        onnx_model_path=onnx_model_path, tokenizer_path=tokenizer_path,
+        top_k=2, max_length=max_length, intra_op_threads=intra_op_threads,
+    )
