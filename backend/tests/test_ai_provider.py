@@ -2994,3 +2994,54 @@ def test_planner_does_not_infer_decision_date_from_publication_date():
     assert summary["decision_context_not_legal_conclusions"]["decision_date"] is None
     assert "decision_context_not_legal_conclusions" not in _planner_source_summary(
         {**source, "citation_integrity": {"valid": False}}, include_decision_context=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_entailment_checks_judicial_attribution_in_same_provider_call(monkeypatch, enabled):
+    import httpx
+    from app.ai_provider import verify_claim_entailment
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-key")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://example.test/v1")
+    monkeypatch.setattr(settings, "juris_legal_playbooks_enabled", enabled)
+    captured = []
+
+    def handler(request):
+        payload = json.loads(request.content)
+        captured.append(payload)
+        data = json.loads(payload["messages"][1]["content"])
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+            "verdicts": [{
+                "claim_index": 0, "source_id": data["items_to_verify"][0]["source_id"],
+                "verdict": "INSUFFICIENT", "support_quote": "",
+            }],
+        })}}], "usage": {}})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr("app.ai_provider.httpx.AsyncClient",
+                        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
+    passage = "Le requérant soutient que la décision est illégale. Le tribunal écarte ce moyen."
+    result = await verify_claim_entailment(
+        question="Comment contester cette décision ?", claims=[{
+            "source_id": "fixture-decision", "text": "Le juge considère la décision illégale.",
+            "quote": "Le requérant soutient que la décision est illégale.",
+        }],
+        sources=[{
+            "source_id": "fixture-decision", "source_type": "LEGIFRANCE_CETAT_FULL_TEXT",
+            "content_kind": "FULL_TEXT", "citation_integrity": {"valid": True},
+            "decision_date": "2025-01-15", "jurisdiction": "Tribunal administratif",
+            "public_service_scope": "FPT", "excerpt": passage, "full_text": passage,
+        }],
+    )
+    assert len(captured) == 1
+    messages = captured[0]["messages"]
+    payload = json.loads(messages[1]["content"])
+    assert ("contrôle l'attribution du passage cité" in messages[0]["content"]) is enabled
+    context = payload["sources_a_consulter"][0].get("decision_context_not_legal_conclusions")
+    assert (context is not None) is enabled
+    if enabled:
+        assert context["decision_date"] == "2025-01-15"
+        assert "Une prétention rejetée" in messages[0]["content"]
+    assert result["valid"] is False
