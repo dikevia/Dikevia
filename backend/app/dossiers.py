@@ -194,6 +194,22 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                         passage = _stored_public_passage(by_id[ids[0]][0])
                         if passage:
                             block.append(passage)
+                    condition_span = link.get("condition_span")
+                    if isinstance(condition_span, dict):
+                        cond_start, cond_end = condition_span.get("start"), condition_span.get("end")
+                        if (
+                            type(cond_start) is int and type(cond_end) is int
+                            and start <= cond_start < cond_end <= end
+                            and 6 <= cond_end - cond_start <= 350
+                            and raw_answer[start:cond_start] == "Hypothèse conditionnelle — Si "
+                            and raw_answer[cond_end:cond_end + 2] == ", "
+                            and not re.search(r"[\\r\\n]|\\[source:", raw_answer[cond_start:cond_end])
+                        ):
+                            block.append(
+                                "    Condition explicite à confronter aux pièces originales : "
+                                + raw_answer[cond_start:cond_end]
+                                + ". Réalisation non établie par ce registre."
+                            )
                     block.append("    Faits à établir et objections éventuelles : à instruire, aucune conclusion nouvelle.")
                     ledger.append("\n".join(block))
             missing = meta.get("missing_information")
