@@ -1413,10 +1413,20 @@ async def test_parallel_searches_reuse_the_same_piste_payload_only_within_the_tu
         assert sum(path.endswith("/search") for path in paths) == 1
         await connector._request("POST", "/search", json_body={**payload, "fond": "CODE_DATE"})
         assert sum(path.endswith("/search") for path in paths) == 2
+        # The orchestrator re-enters the scope for a refinement pass.
+        with connector.public_consultation_scope("first"):
+            await connector._request("POST", "/search", json_body=payload)
+            assert sum(path.endswith("/search") for path in paths) == 2
+        # An unrelated request must never inherit these cached payloads.
+        with connector.public_consultation_scope("unrelated"):
+            await connector._request("POST", "/search", json_body=payload)
+            assert sum(path.endswith("/search") for path in paths) == 3
+        await connector._request("POST", "/search", json_body=payload)
+        assert sum(path.endswith("/search") for path in paths) == 3
 
     with connector.public_consultation_scope("second"):
         await connector._request("POST", "/search", json_body=payload)
-    assert sum(path.endswith("/search") for path in paths) == 3
+    assert sum(path.endswith("/search") for path in paths) == 4
 
 
 @pytest.mark.asyncio
