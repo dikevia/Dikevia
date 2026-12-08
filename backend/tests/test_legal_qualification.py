@@ -1108,3 +1108,56 @@ def test_short_unrelated_reply_does_not_override_an_earlier_status():
     )
     assert state["agent_status_declare"] == "Je suis agent contractuel"
     assert state["type_contrat_declare"] == "CDD"
+
+
+@pytest.mark.parametrize(("reply", "clarification", "field", "expected"), [
+    ("Titulaire", "Quel est votre statut : titulaire ou contractuel ?", "agent_status_declare",
+     "Titulaire (réponse explicite à la clarification précédente)"),
+    ("CDI", "Votre contrat actuel est-il un CDD ou un CDI ?", "type_contrat_declare", "CDI"),
+    ("À temps complet", "Êtes-vous à temps partiel ou à temps complet ?", "temps_travail_declare",
+     "À temps complet"),
+])
+def test_short_case_corrections_persist_across_later_followups(reply, clarification, field, expected):
+    from app.legal_qualification import build_legal_conversation_state
+
+    history = [
+        {"role": "user", "content": "Je suis agent contractuel en CDD et je travaille à temps partiel. Mon employeur refuse mes heures supplémentaires."},
+        {"role": "assistant", "content": clarification},
+        {"role": "user", "content": reply},
+        {"role": "assistant", "content": "Merci pour cette précision."},
+        {"role": "user", "content": "Et dans mon cas ?"},
+        {"role": "assistant", "content": "Il faut examiner les pièces."},
+    ]
+    state = build_legal_conversation_state("Et pour les recours ?", history, is_followup=True)
+    assert state[field] == expected
+    if reply == "Titulaire":
+        assert state["type_contrat_declare"] is None
+    if reply == "CDI":
+        assert state["agent_status_declare"] == "Je suis agent contractuel"
+    assert reply in state["messages_utilisateur_pertinents"]
+    new_topic = build_legal_conversation_state("Que signifie la NBI ?", history, is_followup=False)
+    assert new_topic[field] is None
+
+
+def test_historical_short_status_requires_adjacent_matching_question():
+    from app.legal_qualification import build_legal_conversation_state
+
+    history = [
+        {"role": "user", "content": "Je suis agent contractuel en CDD."},
+        {"role": "assistant", "content": "À quelle date avez-vous reçu le courrier ?"},
+        {"role": "user", "content": "Titulaire"},
+        {"role": "assistant", "content": "Précisons les faits."},
+    ]
+    state = build_legal_conversation_state("Et dans mon cas ?", history, is_followup=True)
+    assert state["agent_status_declare"] == "Je suis agent contractuel"
+    assert state["type_contrat_declare"] == "CDD"
+
+
+def test_explicit_positive_status_correction_does_not_retain_old_contract():
+    from app.legal_qualification import build_legal_conversation_state
+
+    history = [{"role": "user", "content": "Je suis agent contractuel en CDD."},
+               {"role": "assistant", "content": "Quel est votre statut actuel ?"}]
+    state = build_legal_conversation_state("En réalité, je suis titulaire.", history, is_followup=True)
+    assert state["agent_status_declare"].lower() == "je suis titulaire"
+    assert state["type_contrat_declare"] is None
