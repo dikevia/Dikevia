@@ -52,3 +52,16 @@ class PlaybookTests(unittest.TestCase):
         ):
             for planning in (True, False):
                 self.assertEqual(defense_strategy_guidance(context, planning=planning), "")
+
+
+    def test_defense_strategy_distinguishes_analogies_and_procedural_outcomes(self):
+        context = {"versant_fonction_publique": "FPT", "aspects_demandes": ["RECOURS"]}
+        planning = defense_strategy_guidance(context, planning=True)
+        self.assertIn("même statut", planning)
+        self.assertIn("date des faits", planning)
+        self.assertIn("n'est pas une preuve d'applicabilité directe", planning)
+        answer = defense_strategy_guidance(context)
+        self.assertIn("différences qui empêchent une transposition", answer)
+        self.assertIn("irrecevabilité procédurale", answer)
+        self.assertIn("moyen conditionnel", answer)
+        self.assertIn("sans conclure que le moyen est acquis", answer)
