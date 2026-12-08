@@ -780,6 +780,38 @@ def qualify_legal_question(
     }
 
 
+def _last_clarification(answer: str) -> str | None:
+    questions = re.findall(r"[^?]{1,260}\?", str(answer or "").strip()[-1600:])
+    return " ".join(questions[-1].split())[-260:] if questions else None
+
+
+def _short_case_clarification(reply: str, clarification: str | None) -> dict:
+    """A short declaration is meaningful only next to the relevant question."""
+    if not clarification:
+        return {}
+    reply = " ".join(str(reply or "").split())
+    result = {}
+    if (
+        re.search(r"statut|titulaire|contractuel|fonctionnaire", clarification, re.IGNORECASE)
+        and re.fullmatch(r"(?:agent(?:e)?\s+)?(?:contractuel(?:le)?|titulaire|stagiaire|fonctionnaire)", reply, re.IGNORECASE)
+    ):
+        result["status"] = reply[:120] + " (réponse explicite à la clarification précédente)"
+        result["supersedes_contract"] = bool(re.fullmatch(
+            r"(?:agent(?:e)?\s+)?(?:titulaire|stagiaire)", reply, re.IGNORECASE,
+        ))
+    if (
+        re.search(r"\bCDD\b|\bCDI\b", clarification, re.IGNORECASE)
+        and re.fullmatch(r"(?:en\s+)?(?:CDD|CDI)", reply, re.IGNORECASE)
+    ):
+        result["contract"] = re.sub(r"^en\s+", "", reply, flags=re.IGNORECASE).upper()
+    if (
+        re.search(r"temps\s+(?:partiel|complet|non complet)", clarification, re.IGNORECASE)
+        and re.fullmatch(r"(?:à|a)\s+temps\s+(?:partiel|complet|non complet)", reply, re.IGNORECASE)
+    ):
+        result["working_time"] = reply[:120]
+    return result
+
+
 def build_legal_conversation_state(
     current_question: str,
     conversation_history: list[dict] | None = None,
@@ -813,6 +845,19 @@ def build_legal_conversation_state(
         if isinstance(item, dict) and item.get("role") in {"user", "assistant"}
     ]
     user_records = [item for item in history if item.get("role") == "user"]
+    # Keep the actual adjacent assistant question, not an independently
+    # filtered list of assistant messages. Assistant content is a routing hint
+    # only; the declaration always comes from the user's own reply.
+    historical_replies = {}
+    if is_followup:
+        for index, record in enumerate(history):
+            if (index and record.get("role") == "user"
+                    and history[index - 1].get("role") == "assistant"):
+                reply = _short_case_clarification(
+                    record.get("content"), _last_clarification(history[index - 1].get("content")),
+                )
+                if reply:
+                    historical_replies[id(record)] = reply
     # Restrict inherited facts to the latest substantive user topic and its
     # short follow-ups. Older independent topics are not part of this case.
     relevant_user_records = []
@@ -822,7 +867,9 @@ def build_legal_conversation_state(
             if not content:
                 continue
             relevant_user_records.append(record)
-            if not _CONTEXTUAL_FOLLOWUP.match(content) and not _CLARIFICATION_REPLY.match(content):
+            if (not _CONTEXTUAL_FOLLOWUP.match(content)
+                    and not _CLARIFICATION_REPLY.match(content)
+                    and id(record) not in historical_replies):
                 break
         relevant_user_records.reverse()
     current = " ".join(str(current_question or "").split())
@@ -839,10 +886,20 @@ def build_legal_conversation_state(
     status_declaration = None
     working_time_declaration = None
     contract_declaration = None
+    contract_superseded = False
     for record in reversed(records):
         content = str(record.get("content") or "")
         if _hypothetical_turn(content):
             continue
+        reply = historical_replies.get(id(record), {})
+        if status_declaration is None and reply.get("status"):
+            status_declaration = reply["status"]
+            if reply.get("supersedes_contract") and contract_declaration is None:
+                contract_superseded = True
+        if working_time_declaration is None and reply.get("working_time"):
+            working_time_declaration = reply["working_time"]
+        if contract_declaration is None and not contract_superseded and reply.get("contract"):
+            contract_declaration = reply["contract"]
         if status_declaration is None:
             match = re.search(
                 r"\bje ne suis (?:plus|pas|jamais) "
@@ -853,6 +910,12 @@ def build_legal_conversation_state(
             ) or _declared_status(content)
             if match:
                 status_declaration = match.group(0)[:180]
+                if (contract_declaration is None and re.fullmatch(
+                    r"(?:je suis|mon statut est|je travaille (?:comme|en tant que))\s+"
+                    r"(?:(?:un|une)\s+)?(?:(?:agent|agente|fonctionnaire)\s+)?"
+                    r"(?:titulaire|stagiaire)", status_declaration, re.IGNORECASE,
+                )):
+                    contract_superseded = True
         if working_time_declaration is None:
             match = re.search(
                 r"\bje ne suis (?:plus|pas) (?:à|a) temps "
@@ -868,7 +931,7 @@ def build_legal_conversation_state(
             if match:
                 declaration = match.group(0)[:120].strip()
                 working_time_declaration = declaration
-        if contract_declaration is None:
+        if contract_declaration is None and not contract_superseded:
             match = re.search(
                 r"\bje ne suis plus en (CDD|CDI)\b",
                 content,
@@ -897,32 +960,19 @@ def build_legal_conversation_state(
                           current, re.IGNORECASE)
     ):
         contract_declaration = "NON_CONTRACTUEL"
-    previous_clarification = None
-    if is_followup and history and history[-1].get("role") == "assistant":
-        previous_answer = str(history[-1].get("content") or "").strip()
-        questions = re.findall(r"[^?]{1,260}\?", previous_answer[-1600:])
-        if questions:
-            previous_clarification = " ".join(questions[-1].split())[-260:]
-    if previous_clarification:
-        if (
-            re.search(r"statut|titulaire|contractuel|fonctionnaire", previous_clarification, re.IGNORECASE)
-            and re.fullmatch(r"(?:agent(?:e)?\s+)?(?:contractuel(?:le)?|titulaire|stagiaire|fonctionnaire)", current, re.IGNORECASE)
-        ):
-            status_declaration = current[:120] + " (réponse explicite à la clarification précédente)"
-            # A current explicit clarification supersedes earlier declarations.
-            # Do not keep a stale CDD/CDI after an explicit titular/stagiaire reply.
-            if re.fullmatch(r"(?:agent(?:e)?\s+)?(?:titulaire|stagiaire)", current, re.IGNORECASE):
-                contract_declaration = None
-        if (
-            re.search(r"\bCDD\b|\bCDI\b", previous_clarification, re.IGNORECASE)
-            and re.fullmatch(r"(?:en\s+)?(?:CDD|CDI)", current, re.IGNORECASE)
-        ):
-            contract_declaration = re.sub(r"^en\s+", "", current, flags=re.IGNORECASE).upper()
-        if (
-            re.search(r"temps\s+(?:partiel|complet|non complet)", previous_clarification, re.IGNORECASE)
-            and re.fullmatch(r"(?:à|a)\s+temps\s+(?:partiel|complet|non complet)", current, re.IGNORECASE)
-        ):
-            working_time_declaration = current[:120]
+    previous_clarification = (
+        _last_clarification(history[-1].get("content"))
+        if is_followup and history and history[-1].get("role") == "assistant" else None
+    )
+    current_reply = _short_case_clarification(current, previous_clarification)
+    if current_reply.get("status"):
+        status_declaration = current_reply["status"]
+        if current_reply.get("supersedes_contract"):
+            contract_declaration = None
+    if current_reply.get("contract"):
+        contract_declaration = current_reply["contract"]
+    if current_reply.get("working_time"):
+        working_time_declaration = current_reply["working_time"]
 
     state["agent_status_declare"] = status_declaration
     state["temps_travail_declare"] = working_time_declaration
@@ -960,9 +1010,5 @@ def build_legal_conversation_state(
         if str(record.get("content") or "").strip()
     ]
     state["messages_utilisateur_pertinents"] = relevant_user_messages
-    if is_followup and history and history[-1].get("role") == "assistant":
-        previous_answer = str(history[-1].get("content") or "").strip()
-        questions = re.findall(r"[^?]{1,260}\?", previous_answer[-1600:])
-        if questions:
-            state["question_clarification_precedente"] = " ".join(questions[-1].split())[-260:]
+    state["question_clarification_precedente"] = previous_clarification
     return state
