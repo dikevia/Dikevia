@@ -230,3 +230,41 @@ def test_private_source_never_enters_benchmark_output(tmp_path):
 
     assert summary["halted_reason"] == "REQUEST_FAILURE_ValueError"
     assert output.read_text(encoding="utf-8") == ""
+
+
+def test_partial_native_export_can_be_reviewed_but_not_scored(tmp_path):
+    from fpt_benchmark import prepare_review, score
+
+    responses = tmp_path / "responses.json"
+    review = tmp_path / "review.json"
+    source = tmp_path / "responses.jsonl"
+    _run(source, max_requests=3)
+    rows = list(runner.read_previous(source).values())
+    responses.write_text(json.dumps({"responses": rows}), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="missing_response_ids"):
+        prepare_review(str(DATASET), str(responses), str(review))
+    prepare_review(str(DATASET), str(responses), str(review), allow_partial=True)
+
+    items = json.loads(review.read_text(encoding="utf-8"))
+    assert [item["id"] for item in items] == [row["id"] for row in rows]
+    assert all(value is None for item in items for value in item["evaluations"].values())
+    with pytest.raises(ValueError, match="exactement une réponse"):
+        score(str(DATASET), str(responses), str(review), str(tmp_path / "score.json"))
+
+
+def test_partial_review_rejects_unknown_id_and_changed_question(tmp_path):
+    from fpt_benchmark import prepare_review
+
+    responses = tmp_path / "responses.json"
+    review = tmp_path / "review.json"
+    source = tmp_path / "responses.jsonl"
+    _run(source, max_requests=1)
+    row = next(iter(runner.read_previous(source).values()))
+    responses.write_text(json.dumps([dict(row, id="FPT-999")]), encoding="utf-8")
+    with pytest.raises(ValueError, match="unexpected_response_ids"):
+        prepare_review(str(DATASET), str(responses), str(review), allow_partial=True)
+    responses.write_text(json.dumps([dict(row, question="Autre question")]), encoding="utf-8")
+    with pytest.raises(ValueError, match="Question différente"):
+        prepare_review(str(DATASET), str(responses), str(review), allow_partial=True)
+    assert not review.exists()
