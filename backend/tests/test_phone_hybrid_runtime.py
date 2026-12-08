@@ -80,3 +80,86 @@ async def test_upstream_session_cookies_not_reused():
     async with local(handler) as client:
         for _ in range(2):
             assert (await client.get("/api/v1/organizations", headers=HEADERS)).status_code == 200
+
+
+DOSSIER = "/api/v1/chat/conversations/00000000-0000-4000-8000-000000000002/dossier"
+
+
+@pytest.mark.asyncio
+async def test_dossier_routes_preserve_auth_and_pdf_contract():
+    calls = []
+    def handler(request):
+        calls.append((request.method, request.url.path))
+        assert request.headers["authorization"] == HEADERS["Authorization"]
+        assert request.headers["x-organization-id"] == HEADERS["X-Organization-ID"]
+        if request.url.path.endswith("/pdf"):
+            assert request.headers["accept"] == "application/pdf"
+            return httpx.Response(200, content=b"%PDF-1.4\n%%EOF", headers={"content-type": "application/pdf"})
+        if request.method == "POST":
+            assert request.content == b""
+        if request.method == "PUT":
+            assert b"expected_updated_at" in request.content
+        return httpx.Response(201 if request.method == "POST" else 200, json={"content": {}})
+    async with local(handler) as client:
+        assert (await client.get(DOSSIER, headers=HEADERS)).status_code == 200
+        assert (await client.post(DOSSIER, headers=HEADERS)).status_code == 201
+        assert (await client.put(DOSSIER, headers=HEADERS, json={"expected_updated_at": "test"})).status_code == 200
+        response = await client.get(DOSSIER + "/pdf", headers=HEADERS)
+        assert response.content.startswith(b"%PDF-")
+        assert response.headers["content-type"] == "application/pdf"
+        assert response.headers["cache-control"] == "no-store"
+    assert len(calls) == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route,query", [
+    ("/api/v1/legal/knowledge/search", {"q": "Temps partiel", "effective_date": "2026-12-08", "limit": "12"}),
+    ("/api/v1/legal/jurisprudence/administrative/search", {"q": "Sanction disciplinaire"}),
+])
+async def test_library_query_forwarded_without_broadening_scope(route, query):
+    def handler(request):
+        assert request.url.path == route
+        assert dict(request.url.params) == query
+        assert request.headers["x-oidc-id-token"] == HEADERS["X-OIDC-ID-Token"]
+        return httpx.Response(200, json={"results": []})
+    async with local(handler) as client:
+        assert (await client.get(route, params=query, headers=HEADERS)).status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [
+    "/api/v1/legal/knowledge/search?q=abc&q=def",
+    "/api/v1/legal/knowledge/search?q=abc&effective_date=2026-02-30",
+    "/api/v1/legal/knowledge/search?q=abc&limit=100",
+    "/api/v1/legal/jurisprudence/administrative/search?q=abc&limit=12",
+    "/api/v1/legal/knowledge/search?q=abc&url=https://example.invalid",
+    "/api/v1/legal/knowledge/search",
+])
+async def test_library_rejects_unexpected_query_before_network(path):
+    def forbidden(request):
+        pytest.fail("Invalid query reached upstream")
+    async with local(forbidden) as client:
+        assert (await client.get(path, headers=HEADERS)).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_pdf_rejects_non_pdf_success_and_preserves_json_error():
+    def handler(request):
+        return httpx.Response(200, content=b"not a pdf", headers={"content-type": "application/pdf"})
+    async with local(handler) as client:
+        assert (await client.get(DOSSIER + "/pdf", headers=HEADERS)).status_code == 502
+        assert (await client.get(DOSSIER + "/pdf")).status_code == 401
+    def denied(request):
+        return httpx.Response(403, json={"detail": "Accès refusé"})
+    async with local(denied) as client:
+        response = await client.get(DOSSIER + "/pdf", headers=HEADERS)
+        assert response.status_code == 403
+        assert response.json() == {"detail": "Accès refusé"}
+
+
+@pytest.mark.asyncio
+async def test_dossier_creation_refuses_unexpected_body():
+    def forbidden(request):
+        pytest.fail("Unexpected creation body reached upstream")
+    async with local(forbidden) as client:
+        assert (await client.post(DOSSIER, headers=HEADERS, json={"content": "unexpected"})).status_code == 400
