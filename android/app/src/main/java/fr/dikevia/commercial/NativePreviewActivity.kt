@@ -21,6 +21,10 @@ import fr.dikevia.commercial.core.api.NativeQueryEmbeddingRuntime
 import fr.dikevia.commercial.core.api.DikeviaOrganization
 import fr.dikevia.commercial.core.api.DikeviaInstanceSession
 import fr.dikevia.commercial.core.api.DikeviaConversation
+import fr.dikevia.commercial.core.api.DikeviaLegalDossier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import fr.dikevia.commercial.core.auth.Auth0NativeAuth
 import fr.dikevia.commercial.core.benchmark.NativeFptBenchmark
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
@@ -254,6 +258,7 @@ class NativePreviewActivity : FragmentActivity() {
                 loadingChatHistory = loadingChatHistory,
                 onRefreshChatHistory = { selectedOrganizationId?.let { refreshChatHistory(it) } },
                 onOpenChatHistory = ::openChatHistory,
+                onLoadDossier = ::loadLegalDossier,
                 onDeleteChatHistory = ::deleteChatHistory,
                 onNewChat = ::startNewChat,
                 savingSession = savingSession,
@@ -465,6 +470,18 @@ class NativePreviewActivity : FragmentActivity() {
         sending = false
         chatTranscript.clear()
         chatStatus = "Nouvelle discussion. Votre historique est conservé."
+    }
+
+    private suspend fun loadLegalDossier(id: String, create: Boolean): DikeviaLegalDossier? {
+        val session = credentials ?: error("Connexion requise.")
+        val organizationId = selectedOrganizationId ?: error("Sélectionnez une organisation.")
+        val dossier = withContext(Dispatchers.IO) {
+            api.loadLegalDossier(session.accessToken, session.idToken, organizationId, id, create)
+        }
+        if (!authenticated || selectedOrganizationId != organizationId ||
+            credentials?.accessToken != session.accessToken
+        ) throw CancellationException("Espace utilisateur modifié.")
+        return dossier
     }
 
     private fun openChatHistory(item: DikeviaConversation) {
