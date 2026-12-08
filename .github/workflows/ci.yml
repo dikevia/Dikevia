@@ -200,6 +200,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f database/migrations/036_user_work_context.sql
           psql -v ON_ERROR_STOP=1 -f database/migrations/039_dila_legi_registry.sql
           psql -v ON_ERROR_STOP=1 -f database/migrations/040_versioned_legal_citations.sql
+          psql -v ON_ERROR_STOP=1 -f database/migrations/042_document_ocr_status_contract.sql
       - name: Unit, contract and real PostgreSQL RLS integration tests
         env:
           PYTHONPATH: backend
