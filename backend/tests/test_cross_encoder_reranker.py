@@ -112,3 +112,24 @@ def test_cross_encoder_rejects_missing_or_inconsistent_padding(vocab, padding):
     tokenizer = SimpleNamespace(padding=padding, token_to_id=vocab.get)
     with pytest.raises(CrossEncoderUnavailable):
         _resolve_padding_token(tokenizer)
+
+
+def test_warmup_uses_existing_runtime_and_only_synthetic_candidates(monkeypatch):
+    from app import cross_encoder_reranker as module
+
+    observed = {}
+    def fake_rerank(sources, **kwargs):
+        observed.update(kwargs)
+        observed["sources"] = sources
+        return sources
+
+    monkeypatch.setattr(module, "rerank_sources_with_cross_encoder", fake_rerank)
+    module.warm_cross_encoder(onnx_model_path="/local/model.onnx",
+                              tokenizer_path="/local/tokenizer.json",
+                              max_length=256, intra_op_threads=1)
+    assert observed["onnx_model_path"] == "/local/model.onnx"
+    assert observed["tokenizer_path"] == "/local/tokenizer.json"
+    assert observed["intra_op_threads"] == 1
+    assert observed["max_length"] == 256
+    assert observed["top_k"] == len(observed["sources"]) == 2
+    assert all("test" in item["excerpt"] for item in observed["sources"])
