@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -338,8 +339,10 @@ fun JurisOrb(
 fun InteractiveJurisOrb(
     state: JurisOrbState,
     modifier: Modifier = Modifier,
-    diameter: Dp = 160.dp
+    diameter: Dp = 160.dp,
+    onDoubleTap: (() -> Unit)? = null
 ) {
+    val latestDoubleTap by rememberUpdatedState(onDoubleTap)
     var touchOffset by remember { mutableStateOf(Offset.Zero) }
     val pulse = remember { androidx.compose.animation.core.Animatable(1f) }
     val scope = rememberCoroutineScope()
@@ -362,13 +365,19 @@ fun InteractiveJurisOrb(
                     )
                 }
             }
-            .pointerInput(Unit) {
-                detectTapGestures {
-                    scope.launch {
-                        pulse.snapTo(0f)
-                        pulse.animateTo(1f, tween(850, easing = FastOutSlowInEasing))
+            .pointerInput(onDoubleTap != null) {
+                val doubleTap: ((Offset) -> Unit)? = if (onDoubleTap != null) {
+                    { latestDoubleTap?.invoke() }
+                } else null
+                detectTapGestures(
+                    onDoubleTap = doubleTap,
+                    onTap = {
+                        scope.launch {
+                            pulse.snapTo(0f)
+                            pulse.animateTo(1f, tween(850, easing = FastOutSlowInEasing))
+                        }
                     }
-                }
+                )
             }
     )
 }
