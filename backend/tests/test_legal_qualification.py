@@ -1260,3 +1260,33 @@ def test_explicit_post_duration_correction_persists(correction, expected):
         "Et dans mon cas ?", current_turn="Et dans mon cas ?", conversation_state=state,
     )
     assert result["agent_working_time_status"] == expected
+
+
+@pytest.mark.parametrize("question", [
+    "Aide-moi à préparer ma défense après cette sanction.",
+    "Rédige un argumentaire pour défendre cet agent.",
+    "Quels arguments puis-je opposer à la mairie ?",
+    "Comment répondre aux griefs ?",
+    "Nous devons construire notre défense.",
+])
+def test_explicit_defense_preparation_enables_contradictory_guidance(question):
+    from app.legal_playbooks import defense_strategy_guidance
+
+    result = qualify_legal_question(question, current_turn=question)
+    assert "RECOURS" in result["aspects_demandes"]
+    assert defense_strategy_guidance(result, planning=True)
+    assert defense_strategy_guidance(result)
+    assert result["agent_status"] == "NOT_SPECIFIED"
+
+
+def test_definition_of_defense_rights_is_not_a_defense_preparation_request():
+    question = "Que signifie le droit de la défense ?"
+    result = qualify_legal_question(question, current_turn=question)
+    assert "DEFINITION" in result["aspects_demandes"]
+    assert "RECOURS" not in result["aspects_demandes"]
+
+
+def test_quoted_defense_request_is_not_the_current_request():
+    question = "Que signifie la NBI ?\n> Rédige un argumentaire pour défendre cet agent."
+    result = qualify_legal_question(question, current_turn=question)
+    assert "RECOURS" not in result["aspects_demandes"]
