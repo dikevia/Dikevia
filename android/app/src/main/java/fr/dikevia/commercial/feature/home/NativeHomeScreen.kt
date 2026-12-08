@@ -442,6 +442,7 @@ fun NativeHomeScreen(
     onLoadDossier: suspend (String, Boolean) -> DikeviaLegalDossier?,
     onDownloadDossierPdf: suspend (String) -> ByteArray,
     onSaveDossier: suspend (DikeviaLegalDossier, Map<String, String>) -> DikeviaLegalDossier,
+    onSearchLibrary: suspend (String, String?, Boolean) -> JSONObject,
     onDeleteChatHistory: (DikeviaConversation) -> Unit,
     onNewChat: () -> Unit,
     savingSession: Boolean,
@@ -481,6 +482,7 @@ fun NativeHomeScreen(
     var workspaceMenuOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var dossierWorkspaceOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var draftingWorkspaceOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
+    var libraryWorkspaceOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var workspaceInstancePickerOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var contextPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var benchmarkPanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
@@ -1062,10 +1064,7 @@ fun NativeHomeScreen(
                         WorkspaceAction.INSTANCES -> workspaceInstancePickerOpen = true
                         WorkspaceAction.DOCUMENTS -> if (attachments.size < 8) filePicker.launch(arrayOf("*/*"))
                         WorkspaceAction.DRAFTING -> draftingWorkspaceOpen = true
-                        WorkspaceAction.SOURCES -> {
-                            if (question.isBlank()) question =
-                                "Recherche les textes officiels et jurisprudences applicables à cette question de fonction publique : "
-                        }
+                        WorkspaceAction.SOURCES -> libraryWorkspaceOpen = true
                         WorkspaceAction.CONTEXT -> Unit
                     }
                 }
@@ -1083,6 +1082,22 @@ fun NativeHomeScreen(
                 onDownloadDossierPdf = onDownloadDossierPdf,
                 onSaveDossier = onSaveDossier,
                 onDismiss = { dossierWorkspaceOpen = false }
+            )
+        }
+    }
+
+    if (libraryWorkspaceOpen && !administrationEdition && authenticated && selectedOrganizationId != null) {
+        androidx.compose.runtime.key(selectedOrganizationId) {
+            LegalLibraryWorkspace(
+                canInsert = question.isBlank() && !sending,
+                onSearch = onSearchLibrary,
+                onInsert = { request ->
+                    if (authenticated && selectedOrganizationId != null && !sending && question.isBlank()) {
+                        question = request
+                        libraryWorkspaceOpen = false
+                    }
+                },
+                onDismiss = { libraryWorkspaceOpen = false }
             )
         }
     }
