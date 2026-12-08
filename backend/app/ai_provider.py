@@ -691,6 +691,43 @@ def _planner_evidence_records(retrieved_evidence):
     ]
 
 
+def _planner_source_summary(item: dict, *, include_decision_context: bool = False) -> dict:
+    """Preserve the excerpt budget; decision metadata is a discovery hint only."""
+    summary = {
+        "source_type": item.get("source_type"), "title": item.get("title"),
+        "article": item.get("article"), "official_number": item.get("official_number"),
+        "source_id": item.get("source_id"),
+        "excerpt": str(item.get("excerpt") or item.get("text") or item.get("full_text") or "")[:700],
+    }
+    open_data = (item.get("source_type") == "OTHER_OFFICIAL"
+                 and item.get("source_key") == "JUSTICE_ADMIN_OPEN_DATA"
+                 and item.get("document_kind") == "ADMIN_CASELAW"
+                 and item.get("source_status") == "OFFICIAL_XML_IMPORTED")
+    cetat = item.get("source_type") == "LEGIFRANCE_CETAT_FULL_TEXT"
+    if not (include_decision_context and (open_data or cetat)
+            and item.get("content_kind") == "FULL_TEXT"
+            and _as_mapping(item.get("citation_integrity")).get("valid") is True):
+        return summary
+    metadata = _as_mapping(item.get("raw_metadata"))
+    raw_date = item.get("decision_date") or (item.get("signature_date") if open_data else None)
+    try:
+        # In Open Data ingestion signature_date is the decision date;
+        # publication_date may be an update date and is never substituted.
+        decision_date = date.fromisoformat(str(raw_date or "")[:10]).isoformat()
+    except (TypeError, ValueError):
+        decision_date = None
+    def bounded(value, limit):
+        return value.strip()[:limit] if isinstance(value, str) and value.strip() else None
+    summary["decision_context_not_legal_conclusions"] = {
+        "jurisdiction": bounded(item.get("jurisdiction") or (metadata.get("court_name") if open_data else None), 150),
+        "case_number": bounded(item.get("case_number") or item.get("official_number"), 100),
+        "decision_date": decision_date,
+        "temporal_status": bounded(item.get("temporal_status"), 100),
+        "excerpt_role": "UNCLASSIFIED_PART_OF_DECISION",
+    }
+    return summary
+
+
 def _usable_document_sources(sources, *, allow_local_documents: bool = False):
     """Keep only identified, dated documents with meaningful retrieved text."""
     if not isinstance(sources, (list, tuple)):
@@ -1077,6 +1114,16 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
     )
     if settings.juris_legal_playbooks_enabled:
         system += defense_strategy_guidance(context, planning=True)
+        if any(item.get("source_type") == "LEGIFRANCE_CETAT_FULL_TEXT"
+               or item.get("document_kind") == "ADMIN_CASELAW" for item in evidence_records):
+            system += (
+                "\nLes extraits de décisions sont des fragments non classés. Distingue "
+                "les demandes et moyens des parties, les faits rapportés, les motifs propres "
+                "du juge, les décisions antérieures et le dispositif. Une date ou une juridiction "
+                "n'établit ni la portée du jugement ni son caractère favorable ou défavorable. "
+                "Si le fragment ne permet pas de reconnaître le raisonnement du juge, "
+                "recherche les motifs ou le texte intégral plutôt que de présumer la solution."
+            )
     user_payload = {
         "question": redact_direct_identifiers(str(question or ""))[:5000],
         "employer": str(employer or "")[:120],
@@ -1085,9 +1132,7 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
         "structured_legal_case_context": context.get("contexte_conversationnel_juridique", {}),
         "previous_queries_already_executed": [str(item)[:500] for item in query_records[:7] if isinstance(item, str)],
         "retrieved_source_summaries_not_legal_conclusions": [
-            {"source_type": item.get("source_type"), "title": item.get("title"), "article": item.get("article"),
-             "official_number": item.get("official_number"), "source_id": item.get("source_id"),
-             "excerpt": str(item.get("excerpt") or item.get("text") or item.get("full_text") or "")[:700]}
+            _planner_source_summary(item, include_decision_context=settings.juris_legal_playbooks_enabled)
             for item in evidence_records[:24]
         ],
         "recent_user_context": [{"content": redact_direct_identifiers(str(item.get("content", "")))[:1000]} for item in [m for m in history_records if m.get("role") == "user"][-RECENT_USER_CONTEXT_LIMIT:]],
