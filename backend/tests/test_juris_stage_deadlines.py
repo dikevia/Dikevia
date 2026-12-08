@@ -1236,3 +1236,24 @@ def test_contextual_fallback_ranks_duplicate_hits_before_deduplication():
     assert orchestrator._documentary_context_leads(
         [source, better], covered_ids=[source["source_id"]],
     ) == []
+
+
+def test_single_axis_personal_case_refinement_requires_relevant_coverage(monkeypatch):
+    monkeypatch.setattr(orchestrator, "_local_normative_coverage",
+                        lambda rows, axes, target: any(
+                            axes[0] in item.get("topics", [])
+                            for batch in rows for item in batch
+                        ))
+    monkeypatch.setattr(orchestrator, "_source_relevant_for_target",
+                        lambda axes, source, target: axes[0] in source.get("topics", []))
+    axes = ["discipline"]
+    unrelated = {"topics": ["congés"]}
+    matching = {"topics": ["discipline"]}
+    assert orchestrator._needs_research_refinement([[unrelated]], axes, "FPT", [])
+    assert orchestrator._needs_research_refinement([], axes, "FPT", [unrelated])
+    assert orchestrator._needs_research_refinement(
+        [], axes, "FPT", [dict(matching, private_test_only=True)]
+    )
+    assert not orchestrator._needs_research_refinement([[matching]], axes, "FPT", [])
+    assert not orchestrator._needs_research_refinement([], axes, "FPT", [matching])
+    assert not orchestrator._needs_research_refinement([[unrelated]], [], "FPT", [])
