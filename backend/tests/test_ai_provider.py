@@ -3121,3 +3121,45 @@ async def test_entailment_preflight_preserves_independent_claim_and_excludes_dep
     assert result["supported_claim_indices"] == [1]
     assert "claim_0:source_missing_or_ambiguous" in result["invalid"]
     assert "claim_2:missing_evidence_dependency" in result["invalid"]
+
+
+@pytest.mark.asyncio
+async def test_entailment_verdict_cannot_cite_redacted_text_not_seen_by_verifier(monkeypatch):
+    import httpx
+    from app.ai_provider import verify_claim_entailment
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-token")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://gateway.example/v1")
+    hidden = "Les observations doivent être adressées à agent@example.test avant la réunion."
+    visible = "Les observations écrites peuvent être déposées avant la réunion."
+    source_id = "SRC-PROOF"
+
+    def handler(request):
+        wire = json.loads(json.loads(request.content)["messages"][1]["content"])
+        evidence, = wire["sources_a_consulter"]
+        assert "agent@example.test" not in evidence["official_text"]
+        assert visible in evidence["official_text"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+            "verdicts": [
+                {"claim_index": 0, "source_id": evidence["source_id"],
+                 "verdict": "SUPPORTED", "support_quote": hidden},
+                {"claim_index": 1, "source_id": evidence["source_id"],
+                 "verdict": "SUPPORTED", "support_quote": visible},
+            ],
+        })}}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    result = await verify_claim_entailment(
+        question="Comment transmettre des observations ?",
+        claims=[
+            {"source_id": source_id, "text": hidden, "quote": hidden},
+            {"source_id": source_id, "text": visible, "quote": visible},
+        ],
+        sources=[{"source_id": source_id, "full_text": hidden + "\n" + visible}],
+    )
+    assert result["valid"] is False
+    assert result["supported_claim_indices"] == [1]
+    assert "verdict_0:support_quote_not_in_transmitted_excerpt" in result["invalid"]
