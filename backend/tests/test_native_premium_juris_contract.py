@@ -99,3 +99,22 @@ def test_radial_workspace_preserves_existing_navigation_and_explicit_submission(
     assert "onConfirmLocalDocumentAiTransferChange(" not in handler
     assert "attachments = emptyList()" not in handler
     assert "if (question.isBlank()) question =" in handler
+
+
+def test_radial_dossiers_use_authenticated_existing_routes_without_automatic_creation():
+    home = NATIVE.read_text(encoding="utf-8")
+    workspace = (PREMIUM.parent / "DossierWorkspace.kt").read_text(encoding="utf-8")
+    api = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/core/api/DikeviaApiClient.kt").read_text(encoding="utf-8")
+    activity = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/NativePreviewActivity.kt").read_text(encoding="utf-8")
+    assert "WorkspaceAction.DOSSIERS -> dossierWorkspaceOpen = true" in home
+    assert "key(selectedOrganizationId)" in home
+    assert "load(conversation, false)" in workspace
+    assert "load(item, true)" in workspace
+    assert "Constituer le dossier" in workspace
+    assert "onSendQuestion(" not in workspace
+    assert "onNewChat(" not in workspace
+    assert "throw cancel" in workspace
+    assert "if (create) \"POST\" else \"GET\"" in api
+    assert "if (!create && error.statusCode == 404) return null" in api
+    assert "onLoadDossier = ::loadLegalDossier" in activity
+    assert "api.loadLegalDossier(session.accessToken, session.idToken, organizationId, id, create)" in activity
