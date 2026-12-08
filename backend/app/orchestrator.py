@@ -4012,10 +4012,49 @@ class LegalOrchestrator:
         bip_regulatory_leads: list[str] = []
         completed_official_searches: dict[tuple, list] = {}
 
+        early_case_task: asyncio.Task | None = None
+        early_token_task: asyncio.Task | None = None
+
+        async def prefetch_piste_token(deadline: float):
+            try:
+                await asyncio.wait_for(
+                    legifrance._get_token(),
+                    timeout=max(0.001, deadline - asyncio.get_running_loop().time()),
+                )
+                return None
+            except Exception as exc:
+                return exc
+
+        async def prefetch_case_law(queries: tuple[str, ...], token_task: asyncio.Task, deadline: float):
+            started = time.perf_counter()
+            try:
+                if await token_task is not None:
+                    return {}
+                async def consult(query):
+                    try:
+                        remaining = deadline - asyncio.get_running_loop().time()
+                        if remaining <= 0:
+                            raise asyncio.TimeoutError
+                        result = await asyncio.wait_for(
+                            case_law_connector.search(query, effective_date), timeout=remaining,
+                        )
+                        if isinstance(result, list):
+                            completed_official_searches[
+                                (case_law_connector.search, (query, effective_date), ())
+                            ] = result
+                        return result
+                    except Exception as exc:
+                        return exc
+                results = await asyncio.gather(*(consult(query) for query in queries))
+                return dict(zip(queries, results))
+            finally:
+                log_retrieval_time("cetat_prefetch", started)
+
         async def search_official_pillars(
             cgfp_article_queries: list[str] | None, deadline: float, *, snapshot_task: asyncio.Task | None = None,
         ):
             nonlocal code_research_queries, regulatory_queries
+            nonlocal early_token_task, early_case_task
             loop = asyncio.get_running_loop()
             piste_started_at = time.perf_counter()
 
@@ -4037,7 +4076,13 @@ class LegalOrchestrator:
             token_started_at = time.perf_counter()
             try:
                 # Refresh OAuth once before the date-scoped searches to avoid token races.
-                await search_within_budget(legifrance._get_token)
+                if early_token_task is not None:
+                    task, early_token_task = early_token_task, None
+                    auth_error = await task
+                    if auth_error is not None:
+                        raise auth_error
+                else:
+                    await search_within_budget(legifrance._get_token)
             except LegifranceUnavailable:
                 logger.warning("PISTE_AUTH_UNAVAILABLE request_id=%s", request_id)
                 issue = "Authentification PISTE impossible : les recherches officielles n'ont pas pu être exécutées."
@@ -4145,10 +4190,20 @@ class LegalOrchestrator:
                 return results
 
             async def search_case_law_pillar():
+                nonlocal early_case_task
                 case_started_at = time.perf_counter()
+                early_results = {}
+                if early_case_task is not None:
+                    task, early_case_task = early_case_task, None
+                    early_results = await task
+
+                async def consult(query):
+                    if query in early_results:
+                        return early_results[query]
+                    return await search_within_budget(case_law_connector.search, query, effective_date)
+
                 results = await asyncio.gather(*(
-                    search_within_budget(case_law_connector.search, query, effective_date)
-                    for query in research_queries
+                    consult(query) for query in research_queries
                 ), return_exceptions=True)
                 log_retrieval_time("cetat_search", case_started_at)
                 return results
@@ -4364,6 +4419,15 @@ class LegalOrchestrator:
         # coverage decision and still sees any additional snapshot leads.
         async with asyncio.TaskGroup() as group:
             snapshot_task = group.create_task(search_cgfp_index())
+            # Personal cases cannot skip the official consultation. Only
+            # jurisprudence queries independent of corpus discoveries start
+            # early; all exact article and regulatory leads remain available.
+            if conn is not None and question_intent == "PERSONAL_CASE" and legifrance.configured and research_queries:
+                early_deadline = asyncio.get_running_loop().time() + PISTE_SEARCH_TIMEOUT_SECONDS
+                early_token_task = group.create_task(prefetch_piste_token(early_deadline))
+                early_case_task = group.create_task(
+                    prefetch_case_law(tuple(research_queries), early_token_task, early_deadline)
+                )
             index_start = time.perf_counter()
             stored_search_failed = await bounded_initial_index_search()
             graph_local, graph_code, graph_regulatory = [], [], []
