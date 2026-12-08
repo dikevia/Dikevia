@@ -1885,6 +1885,12 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                 "valid_to": str(source["valid_to"]) if source.get("valid_to") is not None else None,
                 "official_text": evidence_text,
             }
+            if settings.juris_legal_playbooks_enabled:
+                decision_context = _planner_source_summary(
+                    source, include_decision_context=True,
+                ).get("decision_context_not_legal_conclusions")
+                if decision_context is not None:
+                    source_evidence[claim_source_id]["decision_context_not_legal_conclusions"] = decision_context
         items_to_verify.append({
             "claim_index": index,
             "source_id": encode_ids.get(claim_source_id, claim_source_id),
@@ -1907,6 +1913,24 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
         "temperature": 0,
         "messages": [
             {"role": "system", "content": ENTAILMENT_SYSTEM_PROMPT + (
+                "\nPour toute source identifiée comme décision administrative par son type ou par "
+                "decision_context_not_legal_conclusions, contrôle l'attribution du passage cité. "
+                "Les prétentions et moyens des parties, le rappel des faits, les citations d'une décision "
+                "antérieure et les motifs propres du juge ne sont pas interchangeables. "
+                "Pour une proposition attribuant une règle ou une solution au juge, exige un passage "
+                "qui établit que ce juge a effectivement retenu ce raisonnement ou rendu cette solution. "
+                "Une prétention rejetée ou un moyen non examiné ne suffit pas. Si l'attribution ou la portée "
+                "du passage reste indéterminée, réponds INSUFFICIENT pour cette proposition seulement. "
+                "Si le juge écarte explicitement la proposition attribuée, réponds CONTRADICTED. "
+                "Ne généralise pas une solution individuelle à des faits ou à un régime différents. "
+                "Les métadonnées de date, de juridiction ou de numéro ne prouvent jamais à elles seules "
+                "le raisonnement ni le dispositif."
+                if settings.juris_legal_playbooks_enabled and any(
+                    item.get("source_type") == "LEGIFRANCE_CETAT_FULL_TEXT"
+                    or item.get("decision_context_not_legal_conclusions") is not None
+                    for item in source_evidence.values()
+                ) else ""
+            ) + (
                 "\nPour une entrée avec depends_on, vérifie aussi le lien juridique entre son passage et les propositions "
                 "antérieures indexées. Seuls leurs passages expressément cités peuvent compléter le passage principal. "
                 "Vérifie le renvoi, le champ, la compatibilité des versions et la conséquence juridique commune. "
