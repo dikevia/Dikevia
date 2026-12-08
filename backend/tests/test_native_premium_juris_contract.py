@@ -30,7 +30,7 @@ def test_native_dark_chat_and_drawer_do_not_replace_the_real_orb():
     assert "PremiumJurisDrawer(" in home
     assert "PremiumJurisConversation(" in home
     assert "JurisVisuals.Background" in home
-    assert "InteractiveJurisOrb(state = state, diameter = diameter)" in premium
+    assert "InteractiveJurisOrb(state = state, diameter = diameter, onDoubleTap = onOpenModules)" in premium
     assert "JurisOrbState.SEARCHING" in orb
     assert "RuntimeShader(ORB_AGSL)" in orb
     assert "if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)" in orb
@@ -74,3 +74,28 @@ def test_native_dark_system_bars_and_beta_launcher():
     assert "isAppearanceLightStatusBars = false" in activity
     assert "isAppearanceLightNavigationBars = false" in activity
     assert 'buildConfigField("boolean", "ENABLE_NATIVE_PREVIEW", "true")' in gradle
+
+
+def test_radial_workspace_preserves_existing_navigation_and_explicit_submission():
+    home = NATIVE.read_text(encoding="utf-8")
+    premium = PREMIUM.read_text(encoding="utf-8")
+    orb = ORB.read_text(encoding="utf-8")
+    menu = (PREMIUM.parent / "JurisWorkspaceMenu.kt").read_text(encoding="utf-8")
+    assert "onDoubleTap = doubleTap" in orb
+    assert "detectDragGestures(" in orb
+    assert "onDoubleTap = onDismiss" in menu
+    assert "TextButton(onClick = onOpenModules)" in premium
+    assert "Text(\"Modules\"" in home
+    assert "PremiumJurisDrawer(" in home
+    assert "maxWidth >= 290.dp" in menu
+    handler = home.split("if (workspaceMenuOpen && !administrationEdition)", 1)[1].split(
+        "if (workspaceInstancePickerOpen", 1
+    )[0]
+    assert "authenticated && selectedOrganizationId != null && !sending" in handler
+    assert "WorkspaceAction.INSTANCES -> workspaceInstancePickerOpen = true" in handler
+    assert "filePicker.launch" in handler
+    assert "onSendQuestion(" not in handler
+    assert "onNewChat(" not in handler
+    assert "onConfirmLocalDocumentAiTransferChange(" not in handler
+    assert "attachments = emptyList()" not in handler
+    assert "if (question.isBlank()) question =" in handler
