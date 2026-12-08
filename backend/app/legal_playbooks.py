@@ -66,7 +66,9 @@ def defense_strategy_guidance(context: dict, *, planning: bool = False) -> str:
             "et pouvoirs susceptibles de justifier la décision contestée. Cible les motifs "
             "juridictionnels utiles dans les deux sens, sans présumer une décision favorable "
             "ou défavorable. Distingue la règle de fond, la procédure et les éléments factuels "
-            "à établir. N'invente ni référence ni grief ; une absence de résultat n'établit pas "
+            "à établir. Recherche si possible les motifs portant sur le même statut, le même "
+            "acte contesté et le même régime juridique à la date des faits ; une analogie "
+            "n'est pas une preuve d'applicabilité directe. N'invente ni référence ni grief ; une absence de résultat n'établit pas "
             "l'absence d'argument adverse. Lors d'un affinage, privilégie la lacune déterminante."
         )
     return (
@@ -78,7 +80,14 @@ def defense_strategy_guidance(context: dict, *, planning: bool = False) -> str:
         "réponse possible seulement si elle est étayée. Ne prête aucun argument effectivement "
         "formulé à l'administration en l'absence de pièce. Ne fabrique ni contre-argument, "
         "ni jurisprudence favorable, ni certitude de succès. Distingue moyens de droit, "
-        "faits allégués et vérifications pratiques. Préserve les propositions indépendantes "
+        "faits allégués et vérifications pratiques. Pour chaque décision citée à l'appui "
+        "ou en limite d'un moyen, compare le statut, l'acte contesté, les faits déterminants "
+        "et le droit applicable à la date des faits, dans la mesure établie par les sources. "
+        "Signale une analogie comme telle et les différences qui empêchent une transposition. "
+        "Ne présente pas une irrecevabilité procédurale comme un rejet du moyen au fond. "
+        "Si les conditions ne sont pas établies, formule un moyen conditionnel ou indique "
+        "ce qui reste à vérifier, sans conclure que le moyen est acquis. "
+        "Préserve les propositions indépendantes "
         "et les conditions factuelles explicites. Respecte le schéma JSON et toutes les "
         "exigences de citations existantes ; ne transforme pas la réponse en formulaire."
     )
