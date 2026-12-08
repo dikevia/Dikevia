@@ -122,3 +122,40 @@ async def test_personal_search_batches_all_axes_in_one_owner_scoped_query():
     sql, args = calls[0]
     assert "scan_status='CLEAN'" in sql and "extraction_status IN ('EXTRACTED','OCR_EXTRACTED')" in sql
     assert args == (owner, ["dépôt dossier", "recours administratif"], 5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_name, expected_status", [("MalwareDetected", 422), ("ScannerUnavailable", 503)])
+async def test_zip_import_rejects_archive_before_text_extraction(monkeypatch, error_name, expected_status):
+    from io import BytesIO
+    from types import SimpleNamespace
+    import zipfile
+    from fastapi import HTTPException, UploadFile
+    from app import personal_documents as module
+
+    archive = BytesIO()
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("decision.pdf", b"%PDF-1.4 fake document")
+        bundle.writestr("lettre.pdf", b"%PDF-1.4 other document")
+    archive.seek(0)
+    events = []
+
+    def scan(data, *args):
+        events.append("scan")
+        if b"other" in data:
+            raise getattr(module, error_name)("test failure")
+        return SimpleNamespace(engine="test")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("No extraction or storage is allowed before all scans succeed")
+
+    monkeypatch.setattr(module, "scan_with_clamav", scan)
+    monkeypatch.setattr(module, "extract_document_text", forbidden)
+    monkeypatch.setattr(module, "store_private_file", forbidden)
+    with pytest.raises(HTTPException) as exc:
+        await module.import_personal_documents_zip(
+            file=UploadFile(filename="pieces.zip", file=archive),
+            ctx=SimpleNamespace(),
+        )
+    assert exc.value.status_code == expected_status
+    assert len(events) == 2
