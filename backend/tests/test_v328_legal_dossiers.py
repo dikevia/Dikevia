@@ -342,3 +342,31 @@ def test_structured_review_never_truncates_a_proposition_block():
     assert len(ledger) <= 10000
     assert len(reviewed["action_plan"]) <= 10000
     validate_dossier_content(reviewed)
+
+
+def test_structured_review_distinguishes_cited_private_exhibits_from_legal_authorities():
+    messages = [
+        {"role": "user", "content": "Je conteste la décision."},
+        {"role": "assistant", "content": "Décision rapportée [source:private-a] et règle [source:public-a].",
+         "metadata": {"verification_status": "PARTIELLEMENT_VERIFIE", "sources": [
+             {"source_id": "private-a", "source_type": "PERSONAL_DOCUMENT",
+              "extraction_status": "OCR_EXTRACTED", "excerpt": "contenu privé de test"},
+             {"source_id": "public-a", "source_type": "LEGIFRANCE_LEGI",
+              "source_version_id": "version-public"},
+             {"source_id": "private-unused", "source_type": "PERSONAL_DOCUMENT",
+              "extraction_status": "EXTRACTED"},
+         ]}},
+        {"role": "assistant", "content": "Autre analyse [source:private-a].",
+         "metadata": {"sources": []}},
+    ]
+    reviewed = build_dossier_content({}, messages, structured_review=True)
+    ledger = reviewed["documents_and_evidence"]
+    assert "private-a — pièce documentaire citée dans cette analyse" in ledger
+    assert "extraction enregistrée : OCR_EXTRACTED" in ledger
+    assert "Rattachement factuel à confirmer sur l'original" in ledger
+    assert "public-a — référence retrouvée dans les métadonnées ; version : version-public" in ledger
+    assert "private-a — référence absente des sources de cette analyse" in ledger
+    assert "private-unused" not in ledger
+    assert "contenu privé de test" not in ledger
+    assert reviewed["status"] == "BROUILLON_A_VALIDER"
+    validate_dossier_content(reviewed)
