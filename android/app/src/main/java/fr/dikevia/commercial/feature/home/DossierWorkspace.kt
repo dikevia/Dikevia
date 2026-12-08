@@ -1,0 +1,153 @@
+package fr.dikevia.commercial.feature.home
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import fr.dikevia.commercial.core.api.DikeviaConversation
+import fr.dikevia.commercial.core.api.DikeviaLegalDossier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+private fun DossierSection(label: String, value: String) {
+    if (value.isBlank() || value == "null") return
+    Text(label, color = JurisVisuals.Accent, fontWeight = FontWeight.SemiBold)
+    SelectionContainer { Text(value, color = JurisVisuals.Text, fontSize = 14.sp) }
+}
+
+@Composable
+internal fun DossierWorkspace(
+    conversations: List<DikeviaConversation>,
+    loadingHistory: Boolean,
+    onRefreshHistory: () -> Unit,
+    onLoadDossier: suspend (String, Boolean) -> DikeviaLegalDossier?,
+    onDismiss: () -> Unit
+) {
+    var selected by remember { mutableStateOf<DikeviaConversation?>(null) }
+    var dossier by remember { mutableStateOf<DikeviaLegalDossier?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var checked by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { onRefreshHistory() }
+
+    fun load(item: DikeviaConversation, create: Boolean) {
+        if (loading) return
+        selected = item
+        dossier = null
+        checked = false
+        error = ""
+        loading = true
+        scope.launch {
+            try {
+                dossier = onLoadDossier(item.id, create)
+                checked = true
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                error = failure.message ?: "Impossible d'ouvrir le dossier."
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(12.dp),
+            color = JurisVisuals.Background,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, JurisVisuals.Stroke)
+        ) {
+            Column(
+                Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Dossiers juridiques", modifier = Modifier.weight(1f),
+                        color = JurisVisuals.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = onDismiss) { Text("Fermer", color = JurisVisuals.Accent) }
+                }
+                val item = selected
+                if (item == null) {
+                    Text("Choisissez une discussion enregistrée pour consulter ou constituer son dossier.",
+                        color = JurisVisuals.Muted)
+                    TextButton(onClick = onRefreshHistory, enabled = !loadingHistory) {
+                        Text("Actualiser les discussions", color = JurisVisuals.Accent)
+                    }
+                    if (loadingHistory) CircularProgressIndicator(color = JurisVisuals.Accent)
+                    val available = conversations.filter { it.messageCount > 0 }
+                    if (!loadingHistory && available.isEmpty()) {
+                        Text("Aucune discussion enregistrée avec des échanges. Commencez par interroger Juris.",
+                            color = JurisVisuals.Muted)
+                    }
+                    available.forEach { conversation ->
+                        Surface(onClick = { load(conversation, false) }, modifier = Modifier.fillMaxWidth(),
+                            color = JurisVisuals.Raised, shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, JurisVisuals.Stroke)) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(conversation.title, color = JurisVisuals.Text, fontWeight = FontWeight.SemiBold)
+                                Text("${conversation.messageCount} messages · ${conversation.publicService}",
+                                    color = JurisVisuals.Muted, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                } else {
+                    TextButton(onClick = { selected = null; dossier = null; checked = false; error = "" },
+                        enabled = !loading) { Text("Retour aux discussions", color = JurisVisuals.Accent) }
+                    Text(item.title, color = JurisVisuals.Text, fontWeight = FontWeight.Bold)
+                    if (loading) CircularProgressIndicator(color = JurisVisuals.Accent)
+                    if (error.isNotBlank()) {
+                        Text(error, color = JurisVisuals.Muted)
+                        TextButton(onClick = { load(item, false) }, enabled = !loading) {
+                            Text("Réessayer", color = JurisVisuals.Accent)
+                        }
+                    }
+                    val current = dossier
+                    if (!loading && checked && current == null) {
+                        Text("Aucun dossier constitué pour cette discussion.", color = JurisVisuals.Muted)
+                        Button(onClick = { load(item, true) }) { Text("Constituer le dossier") }
+                    }
+                    if (current != null) {
+                        val content = current.content
+                        DossierSection("Statut", content.optString("status"))
+                        DossierSection("Mise à jour", current.updatedAt)
+                        DossierSection("Avertissement", content.optString("warning"))
+                        listOf(
+                            "Titre" to "title", "Objectif" to "objective", "Employeur" to "employer",
+                            "Situation de l’agent" to "facts_summary", "Chronologie" to "chronology",
+                            "Pièces et preuves" to "documents_and_evidence",
+                            "Préparation de l’instance" to "instance_preparation",
+                            "Plan d’action" to "action_plan", "Conclusion" to "conclusion"
+                        ).forEach { (label, key) -> DossierSection(label, content.optString(key)) }
+                        val gaps = content.optJSONArray("points_to_verify")
+                        if (gaps != null) {
+                            for (i in 0 until gaps.length()) DossierSection("Point à vérifier ${i + 1}", gaps.optString(i))
+                        }
+                        val analyses = content.optJSONArray("legal_analyses")
+                        if (analyses != null) {
+                            for (i in 0 until analyses.length()) {
+                                val analysis = analyses.optJSONObject(i) ?: continue
+                                DossierSection("Analyse ${i + 1} · ${analysis.optString("verification_status")}",
+                                    analysis.optString("answer"))
+                            }
+                        }
+                        Text("Document de travail à relire avant utilisation.", color = JurisVisuals.Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
