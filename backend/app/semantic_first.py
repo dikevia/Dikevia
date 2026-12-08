@@ -20,3 +20,23 @@ def semantic_relevance_priority(source, verdict):
         source["semantic_relevance"] = verdict
     elif verdict == "UNCERTAIN":
         source["semantic_relevance"] = verdict
+
+
+def semantic_synthesis_issues(plan):
+    """Bound advisory questions; never turn them into required evidence axes."""
+    issues = getattr(plan, "legal_issues", None)
+    if not isinstance(issues, (list, tuple)):
+        return []
+    selected = []
+    seen = set()
+    for issue in issues:
+        if not isinstance(issue, str):
+            continue
+        label = " ".join(issue.split())[:300]
+        if not label or label.casefold() in seen:
+            continue
+        seen.add(label.casefold())
+        selected.append(label)
+        if len(selected) == 5:
+            break
+    return selected
