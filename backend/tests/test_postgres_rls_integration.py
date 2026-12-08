@@ -656,7 +656,7 @@ async def _run_personal_document_owner_rls_scenario():
                 storage_key,sha256,scan_status,scan_engine,scanned_at,
                 extraction_status,extracted_text
             ) VALUES
-                ($1,$2,'Private A','a.pdf','application/pdf',10,$3,$4,'CLEAN','CI',now(),'EXTRACTED','Texte privé A'),
+                ($1,$2,'Private A','a.pdf','application/pdf',10,$3,$4,'CLEAN','CI',now(),'OCR_EXTRACTED','Texte privé A'),
                 ($5,$6,'Private B','b.pdf','application/pdf',10,$7,$8,'CLEAN','CI',now(),'EXTRACTED','Texte privé B')""",
             doc_a, owner_a, "personal-test/" + str(doc_a), "a" * 64,
             doc_b, owner_b, "personal-test/" + str(doc_b), "b" * 64,
@@ -670,6 +670,7 @@ async def _run_personal_document_owner_rls_scenario():
             assert [row["id"] for row in visible_a] == [doc_a]
             hits = await search_personal_document_hits(runtime, str(owner_a), ["texte", "privé"])
             assert [row["id"] for row in hits] == [doc_a, doc_a]
+            assert all(row["extraction_status"] == "OCR_EXTRACTED" for row in hits)
             assert not await search_personal_document_hits(runtime, str(owner_b), ["texte", "privé"])
             # RLS WITH CHECK must reject an attempted cross-owner insert.
             with pytest.raises(asyncpg.exceptions.InsufficientPrivilegeError):
