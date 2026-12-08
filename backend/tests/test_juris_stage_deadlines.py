@@ -1257,3 +1257,39 @@ def test_single_axis_personal_case_refinement_requires_relevant_coverage(monkeyp
     assert not orchestrator._needs_research_refinement([[matching]], axes, "FPT", [])
     assert not orchestrator._needs_research_refinement([], axes, "FPT", [matching])
     assert not orchestrator._needs_research_refinement([[unrelated]], [], "FPT", [])
+
+
+def test_defense_generation_reserves_admissible_decision_after_complementary_norms():
+    axis = "contestation sanction"
+    passage = "Le juge examine les faits reprochés et la proportionnalité de la sanction."
+    norm = {
+        "source_id": "code-1", "source_type": "LEGIFRANCE_API", "document_kind": "CODE",
+        "claim_eligible": True, "analysis_eligible": True, "research_axis_relevant": True,
+        "citation_integrity": {"valid": True}, "research_axis_matches": [axis],
+    }
+    decree = dict(norm, source_id="decree-1", source_type="LEGIFRANCE_LODA", document_kind="DECREE")
+    decision = {
+        "source_id": "CETATEXT000012345678", "source_type": "LEGIFRANCE_CETAT_FULL_TEXT",
+        "document_kind": "ADMIN_CASELAW", "content_kind": "FULL_TEXT",
+        "claim_eligible": True, "analysis_eligible": True, "research_axis_relevant": True,
+        "citation_integrity": {"valid": True}, "research_axis_matches": [axis],
+        "public_service_scope": "FPT", "temporal_status": "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
+        "full_text": passage, "excerpt": passage,
+    }
+    fillers = [dict(norm, source_id=f"code-{index}") for index in range(2, 8)]
+    rejected = [
+        dict(decision, source_id="private-decision", private_test_only=True),
+        dict(decision, source_id="later-decision", temporal_status="DECISION_POSTERIOR_TO_FACTS"),
+        dict(decision, source_id="other-scope", public_service_scope="FPE"),
+        dict(decision, source_id="metadata", content_kind="METADATA"),
+    ]
+    sources = [norm, *fillers, *rejected, decree, decision]
+    result = orchestrator._bound_generation_sources(
+        sources, [axis], limit=3, reserve_defense_case_law=True,
+    )
+    assert [row["source_id"] for row in result] == ["code-1", "decree-1", decision["source_id"]]
+    without = orchestrator._bound_generation_sources(sources, [axis], limit=3)
+    assert decision not in without
+    assert orchestrator._bound_generation_sources(
+        sources, [axis], limit=2, reserve_defense_case_law=True,
+    ) == [norm, decree]
