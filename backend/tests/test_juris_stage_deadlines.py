@@ -1292,11 +1292,23 @@ def test_defense_generation_reserves_admissible_decision_after_complementary_nor
         dict(decision, source_id="other-scope", public_service_scope="FPE"),
         dict(decision, source_id="metadata", content_kind="METADATA"),
     ]
-    sources = [norm, *fillers, *rejected, decree, decision]
+    guide = {
+        "source_id": "guide", "source_type": "INSTITUTIONAL_GUIDANCE",
+        "reference_role": "NON_NORMATIVE_CONTEXT_ONLY", "claim_eligible": False,
+        "research_axis_relevant": True, "citation_integrity": {"valid": True},
+        "legal_assurance": {"usable_for_interpretation": True},
+    }
+    sources = [norm, *fillers, *rejected, decree, decision, guide]
     result = orchestrator._bound_generation_sources(
         sources, [axis], limit=3, reserve_defense_case_law=True,
     )
     assert [row["source_id"] for row in result] == ["code-1", "decree-1", decision["source_id"]]
+    # A guide is explanatory, never a substitute for complementary legal proof.
+    assert guide not in result
+    roomy = orchestrator._bound_generation_sources(
+        sources, [axis], limit=5, reserve_defense_case_law=True,
+    )
+    assert all(item in roomy for item in (norm, decree, decision, guide))
     without = orchestrator._bound_generation_sources(sources, [axis], limit=3)
     assert decision not in without
     assert orchestrator._bound_generation_sources(
