@@ -188,3 +188,13 @@ def test_native_library_uses_dated_authenticated_search_and_explicit_followup():
     assert "Ne présume pas son applicabilité" in library
     assert "onSendQuestion(" not in library
     assert "onNewChat(" not in library
+
+
+def test_native_dossier_retry_preserves_original_operation_and_export_cancel():
+    workspace = (PREMIUM.parent / "DossierWorkspace.kt").read_text(encoding="utf-8")
+    assert "lastLoadWasCreation = create" in workspace
+    assert "load(conversation, false)" in workspace
+    assert "load(item, true)" in workspace
+    assert "load(item, lastLoadWasCreation)" in workspace
+    assert 'if (id != null) exportStatus = "Export annulé."' in workspace
+    assert "exportTarget = null" in workspace
