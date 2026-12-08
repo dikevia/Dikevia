@@ -4886,6 +4886,7 @@ class LegalOrchestrator:
                         "document_type": str(hit.get("document_type") or "PERSONAL_REFERENCE"),
                         "collectivity_scope": str(hit.get("collectivity_scope") or "UNCLASSIFIED"),
                         "validation_status": str(hit.get("validation_status") or "COLLECTED_UNVERIFIED"),
+                        "extraction_status": str(hit.get("extraction_status") or "UNKNOWN"),
                         "effective_from": hit["effective_from"].isoformat() if hit.get("effective_from") else None,
                         "effective_to": hit["effective_to"].isoformat() if hit.get("effective_to") else None,
                         "excerpt": excerpt[:2500],
