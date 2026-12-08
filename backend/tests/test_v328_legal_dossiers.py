@@ -388,8 +388,16 @@ def test_structured_review_exposes_only_exact_recorded_condition():
         "citation_integrity": {"valid": True, "text_hash_verified": True},
         "excerpt": claim["quote"],
     }
-    links = _public_claim_review_links(answer, [claim], [source])
+    links = _public_claim_review_links(answer, [{**claim, "defense_role": "OBJECTION_POSSIBLE"}], [source])
     assert len(links) == 1
+    assert links[0]["defense_role"] == "OBJECTION_POSSIBLE"
+    for invalid_role in ("CERTAIN", [], None):
+        assert "defense_role" not in _public_claim_review_links(
+            answer, [{**claim, "defense_role": invalid_role}], [source]
+        )[0]
+    assert not _public_claim_review_links(answer, [{**claim, "defense_role": "MOYEN"}], [
+        {**source, "citation_integrity": {"valid": True, "text_hash_verified": False}}
+    ])
     span = links[0]["condition_span"]
     assert answer[span["start"]:span["end"]] == condition
     assert "condition_span" not in _public_claim_review_links(
@@ -404,6 +412,13 @@ def test_structured_review_exposes_only_exact_recorded_condition():
     ledger = reviewed["documents_and_evidence"]
     assert f"Condition explicite à confronter aux pièces originales : {condition}" in ledger
     assert "Réalisation non établie par ce registre." in ledger
+    assert "objection éventuelle, non attribuée" in ledger
+    assert "Ne vaut pas validation de la stratégie." in ledger
+    for invalid_role in ("CERTAIN", [], None):
+        bad = {**message, "metadata": {**message["metadata"],
+               "claim_review_links": [{**links[0], "defense_role": invalid_role}]}}
+        assert "Fonction argumentative proposée" not in build_dossier_content(
+            {}, [bad], structured_review=True)["documents_and_evidence"]
     validate_dossier_content(reviewed)
     for wrong in ({**span, "start": span["start"] + 1}, {**span, "end": len(answer) + 1},
                   {**span, "start": True}):
