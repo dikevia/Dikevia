@@ -46,6 +46,7 @@ internal fun DossierWorkspace(
     var dossier by remember { mutableStateOf<DikeviaLegalDossier?>(null) }
     var loading by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf(false) }
+    var lastLoadWasCreation by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -85,6 +86,7 @@ internal fun DossierWorkspace(
             }
         } else {
             exporting = false
+            if (id != null) exportStatus = "Export annulé."
         }
     }
     LaunchedEffect(Unit) { onRefreshHistory() }
@@ -92,6 +94,7 @@ internal fun DossierWorkspace(
     fun load(item: DikeviaConversation, create: Boolean) {
         if (loading) return
         selected = item
+        lastLoadWasCreation = create
         editing = false
         drafts = emptyMap()
         saveStatus = ""
@@ -161,7 +164,7 @@ internal fun DossierWorkspace(
                     if (loading) CircularProgressIndicator(color = JurisVisuals.Accent)
                     if (error.isNotBlank()) {
                         Text(error, color = JurisVisuals.Muted)
-                        TextButton(onClick = { load(item, false) }, enabled = !loading) {
+                        TextButton(onClick = { load(item, lastLoadWasCreation) }, enabled = !loading) {
                             Text("Réessayer", color = JurisVisuals.Accent)
                         }
                     }
