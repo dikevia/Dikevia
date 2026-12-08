@@ -308,3 +308,50 @@ def test_unknown_conversation_is_rejected_before_reading_branch_metadata():
     assert exc.value.status_code == 404
     assert len(conn.calls) == 1
 
+
+def test_dossier_update_rejects_stale_revision_and_preserves_immutable_analysis():
+    from datetime import datetime, timezone
+    import json
+    from app.dossiers import build_dossier_content
+
+    revision = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+
+    class RevisionConnection(HiddenRowsConnection):
+        async def fetchrow(self, query, *args):
+            self.fetchrow_calls.append((query, args))
+            if query.lstrip().startswith("SELECT"):
+                return {"id": uuid4(), "updated_at": revision, "content": {
+                    "status": "BROUILLON_A_VALIDER", "title": "Original",
+                    "legal_analyses": [{"answer": "Analyse conservée"}],
+                }}
+            return {"id": uuid4(), "content": json.loads(args[1]),
+                    "created_at": revision, "updated_at": revision}
+
+    route = endpoint("/api/v1/chat/conversations/{conversation_id}/dossier", "PUT")
+    content = build_dossier_content({"title": "Modifié"}, [{"role": "user", "content": "Test"}])
+    content["legal_analyses"] = [{"answer": "Analyse falsifiée"}]
+    conn = RevisionConnection()
+    ctx = context(conn)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(route(str(uuid4()), {"content": content,
+            "expected_updated_at": "2026-12-08T11:00:00+00:00"}, ctx))
+    assert exc.value.status_code == 409
+    assert len(conn.fetchrow_calls) == 1
+    assert "FOR UPDATE" in conn.fetchrow_calls[0][0]
+    result = asyncio.run(route(str(uuid4()), {"content": content,
+        "expected_updated_at": revision.isoformat()}, ctx))
+    assert result["content"]["title"] == "Modifié"
+    assert result["content"]["legal_analyses"] == [{"answer": "Analyse conservée"}]
+    assert "clock_timestamp()" in conn.fetchrow_calls[-1][0]
+
+
+@pytest.mark.parametrize("revision", ["2026-12-08", "invalid", 123, "x" * 65])
+def test_dossier_rejects_invalid_revision_before_access(revision):
+    from app.dossiers import build_dossier_content
+    conn = HiddenRowsConnection()
+    content = build_dossier_content({"title": "Test"}, [{"role": "user", "content": "Test"}])
+    route = endpoint("/api/v1/chat/conversations/{conversation_id}/dossier", "PUT")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(route(str(uuid4()), {"content": content, "expected_updated_at": revision}, context(conn)))
+    assert exc.value.status_code == 422
+    assert not conn.fetchrow_calls
