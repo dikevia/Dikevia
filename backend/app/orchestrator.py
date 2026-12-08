@@ -4479,10 +4479,17 @@ class LegalOrchestrator:
         # coverage decision and still sees any additional snapshot leads.
         async with asyncio.TaskGroup() as group:
             snapshot_task = group.create_task(search_cgfp_index())
-            # Personal cases cannot skip the official consultation. Only
-            # jurisprudence queries independent of corpus discoveries start
-            # early; all exact article and regulatory leads remain available.
-            if conn is not None and question_intent == "PERSONAL_CASE" and legifrance.configured and research_queries:
+            # Only prefetch when the existing Corpus First skip policy cannot
+            # apply, regardless of how the question intent was classified.
+            # Exact article and regulatory leads still depend on corpus discovery.
+            live_required = (
+                semantic_plan_active
+                or parsed_date is not None or bool(period_start or period_end)
+                or question_intent == "PERSONAL_CASE"
+                or not _is_simple_definition_question(current_question, requested_facets=requested_facets)
+                or bool(re.search(r"jurisprudence|arrêt|décision|article\s+[LDR]\s*\d", current_question, re.I))
+            )
+            if conn is not None and live_required and legifrance.configured and research_queries:
                 early_deadline = asyncio.get_running_loop().time() + PISTE_SEARCH_TIMEOUT_SECONDS
                 early_token_task = group.create_task(prefetch_piste_token(early_deadline))
                 early_case_task = group.create_task(
@@ -4612,15 +4619,10 @@ class LegalOrchestrator:
             # Private PDF content must never enter planning, synthesis or claim validation.
             stored_by_query[:] = [[item for item in batch if not _is_private_test_source(item)] for batch in stored_by_query]
             skip_live = (
-                not semantic_plan_active
+                not live_required
                 and not stored_search_failed
                 and not graph_code
                 and not _uncovered_regulatory_leads(stored_by_query, bip_regulatory_leads, request.public_service)
-                and parsed_date is None
-                and not period_start and not period_end
-                and question_intent != "PERSONAL_CASE"
-                and _is_simple_definition_question(current_question, requested_facets=requested_facets)
-                and not re.search(r"jurisprudence|arrêt|décision|article\s+[LDR]\s*\d", current_question, re.I)
                 and _local_normative_coverage(
                     stored_by_query, research_axes or research_queries, request.public_service,
                 )
