@@ -932,9 +932,12 @@ def build_legal_conversation_state(
             if match:
                 status_declaration = match.group(0)[:180]
                 if (contract_declaration is None and re.fullmatch(
-                    r"(?:je suis|mon statut est|je travaille (?:comme|en tant que))\s+"
+                    r"(?:(?:je suis|mon statut est|je travaille (?:comme|en tant que))\s+"
                     r"(?:(?:un|une)\s+)?(?:(?:agent|agente|fonctionnaire)\s+)?"
-                    r"(?:titulaire|stagiaire)", status_declaration, re.IGNORECASE,
+                    r"(?:titulaire|stagiaire)|"
+                    r"(?:je viens d['’]être|j['’]ai été|je suis)\s+"
+                    r"(?:(?:un|une|agent(?:e)?)\s+)?titularisé(?:e|s|es)?)",
+                    status_declaration, re.IGNORECASE,
                 )):
                     contract_superseded = True
         if working_time_declaration is None:
@@ -952,6 +955,15 @@ def build_legal_conversation_state(
             if match:
                 declaration = match.group(0)[:120].strip()
                 working_time_declaration = declaration
+            else:
+                # Reuse the canonical explicit-declaration parser for statements
+                # such as "mon poste est à temps complet" or "je travaille à
+                # temps plein". A bare reply needs a matching clarification.
+                if not re.fullmatch(
+                    r"(?:à\s+|a\s+)?temps\s+(?:partiel|complet|non complet|plein)[.!]?",
+                    content.strip(), re.IGNORECASE,
+                ):
+                    working_time_declaration = _explicit_working_time_declaration(content)
         if contract_declaration is None and not contract_superseded:
             match = re.search(
                 r"\bje ne suis plus en (CDD|CDI)\b",
