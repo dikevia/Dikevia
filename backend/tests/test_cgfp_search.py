@@ -290,6 +290,16 @@ def test_code_research_budget_preserves_priority_without_exceeding_limit():
     ]
 
  
+def test_code_research_budget_deduplicates_between_axes_and_exact_lookups():
+    from app.orchestrator import _build_code_research_queries
+
+    axes = ["article L822-1", "conditions du congé de maladie"]
+    exact_articles = ["article L822-1", "article L822-2", "article L822-2", "article L822-3"]
+    assert _build_code_research_queries(axes, exact_articles, max_queries=4) == [
+        *axes, "article L822-2", "article L822-3",
+    ]
+
+
 def test_cmo_exact_article_reservation_does_not_drop_later_research_axes():
     from app.orchestrator import _build_code_research_queries
 
