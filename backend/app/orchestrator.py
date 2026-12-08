@@ -607,6 +607,9 @@ def _public_claim_review_links(answer: str, claims: list[dict], sources: list[di
             "source_ids": identifiers,
             "displayed_excerpt_matches_quote": records[0].get("excerpt") == claim.get("quote"),
         }
+        role = claim.get("defense_role")
+        if isinstance(role, str) and role in ("MOYEN", "OBJECTION_POSSIBLE", "REPONSE_POSSIBLE"):
+            row["defense_role"] = role
         # Record only offsets into the existing proposition. The condition was
         # preserved by evidence validation; do not infer facts or copy text
         # into metadata. A missing or ambiguous prefix produces no index.
