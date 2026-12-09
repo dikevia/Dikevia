@@ -2268,6 +2268,23 @@ def _public_relevance_trial_candidates(sources: list[dict]) -> list[dict]:
     ]
 
 
+def _public_relevance_trial_shortlist(sources: list[dict], *, question: str,
+                                      research_axes: list[str], limit: int) -> list[dict]:
+    """Alternate the two pools within the existing local inference budget."""
+    ranked = rerank_legal_evidence_sources(sources, question=question, research_axes=research_axes)
+    retained = [source for source in ranked if source.get("research_axis_relevant") is not False]
+    rejected = [source for source in ranked if source.get("research_axis_relevant") is False]
+    selected = []
+    limit = max(2, min(100, limit))
+    for index in range(max(len(retained), len(rejected))):
+        for pool in (retained, rejected):
+            if index < len(pool):
+                selected.append(pool[index])
+                if len(selected) == limit:
+                    return selected
+    return selected
+
+
 def _reopen_ranked_public_candidates(sources: list[dict], ranked: list[dict]) -> list[dict]:
     """Admit ranked candidates for review, not as confirmed legal conclusions."""
     ranked_objects = {id(source) for source in ranked}
@@ -4197,6 +4214,8 @@ class LegalOrchestrator:
                     raise asyncio.TimeoutError()
                 if facts_reference_date:
                     kwargs["normative_date"] = facts_reference_date
+                if public_relevance_trial:
+                    kwargs["disable_topic_anchor"] = True
                 return await asyncio.wait_for(search_legal_corpus(*args, **kwargs), timeout=remaining)
             # Keep stable axis order and save each finished batch immediately,
             # even if a sibling lookup expires. A raw connection stays sequential.
@@ -5325,7 +5344,7 @@ class LegalOrchestrator:
         if conn is not None:
             try:
                 stored = select_multi_source_chunks(
-                    stored_by_query, limit=LEGAL_CORPUS_INTERLEAVED_LIMIT,
+                    stored_by_query, limit=30 if public_relevance_trial else LEGAL_CORPUS_INTERLEAVED_LIMIT,
                 )
                 indexed_hits = [item for batch in stored_by_query for item in batch]
                 _log_documentary_stage(request_id, "neon_retrieved", indexed_hits)
@@ -5814,10 +5833,12 @@ class LegalOrchestrator:
         baseline_sources = filter_irrelevant_sources_for_display(sources)
         if public_relevance_trial:
             candidates = _public_relevance_trial_candidates(sources)
-            # Existing deterministic rank is only a shortlist order here, not a veto.
-            candidates = rerank_legal_evidence_sources(
+            # Keep some slots for the very documents that the old topic filters
+            # rejected. Otherwise the lexical shortlist can hide them again.
+            candidates = _public_relevance_trial_shortlist(
                 candidates, question=contextual_question, research_axes=research_queries,
-            )[:max(2, min(100, settings.legal_cross_encoder_top_k))]
+                limit=settings.legal_cross_encoder_top_k,
+            )
             ranked = await _bounded_cross_encoder_rerank(
                 candidates, question=contextual_question,
                 budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
