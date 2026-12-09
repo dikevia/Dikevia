@@ -730,6 +730,7 @@ async def search_legal_corpus(
     conn, query: str, requested_date: date, limit: int = 12,
     query_embedding: list[float] | None = None,
     *, normative_date: date | None = None, semantic_only: bool = False,
+    disable_topic_anchor: bool = False,
 ) -> list[dict]:
     if not isinstance(query, str) or len(query.strip()) < 2 or len(query) > 500:
         raise ValueError("La recherche documentaire doit contenir entre 2 et 500 caractères.")
@@ -845,7 +846,7 @@ async def search_legal_corpus(
           -- Otherwise broad one-word OR recall can select unrelated commercial
           -- planning cases about "amenagement". This is only a retrieval gate,
           -- never a legal eligibility or applicability assertion.
-          CASE WHEN lower(public.unaccent($1)) ~ '(^|[^a-z])rqth([^a-z]|$)'
+          CASE WHEN NOT $11::boolean AND lower(public.unaccent($1)) ~ '(^|[^a-z])rqth([^a-z]|$)'
                THEN to_tsquery('french','rqth | handicap | handicape')
                ELSE NULL::tsquery END AS topic_anchor_query,
           -- A strict websearch query is useful for precision, but ordinary
@@ -1019,7 +1020,8 @@ async def search_legal_corpus(
       LEFT JOIN legal_source_registry sr ON sr.source_key=d.source_key
       ORDER BY fc.rank DESC,fc.publication_date DESC NULLS LAST
     """, normalize_administrative_acronyms(query.strip()), expansion_expression, limit, vector_literal,
-        requested_date, spelling_term, title_expression, normative_date, exact_cgfp_title_only, semantic_only)
+        requested_date, spelling_term, title_expression, normative_date, exact_cgfp_title_only, semantic_only,
+        disable_topic_anchor)
     result = _decode_legal_search_rows(rows, requested_date, normative_date, vector_literal=vector_literal)
     if semantic_only:
         for item in result:
