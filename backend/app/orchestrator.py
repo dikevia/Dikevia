@@ -27,7 +27,7 @@ from .legal_coverage import framework_aspects, framework_queries, reserve_framew
 from .evidence_text import normalize_evidence_text, locate_literal_evidence
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
-from .ai_provider import AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed
+from .ai_provider import AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed, groq_optional_available
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import (
@@ -2781,8 +2781,9 @@ async def apply_semantic_source_relevance(
     remaining_budget: float | None = None,
     exact_ids: frozenset[str] = frozenset(),
     semantic_priority: bool = False,
+    groq_public_request: bool = False,
 ) -> None:
-    """Apply Gemini relevance verdicts while preserving lexical fallback on provider failure."""
+    """Apply provider relevance verdicts while preserving lexical fallback on provider failure."""
     for source in sources:
         # Preserve the source-family-specific lexical baseline computed by the
         # caller. Standalone uses still receive the deterministic fallback.
@@ -2821,6 +2822,7 @@ async def apply_semantic_source_relevance(
                 question=question,
                 research_axes=research_axes,
                 sources=semantic_candidates,
+                **({"groq_public_request": True} if groq_public_request and not allow_local_documents else {}),
                 **_provider_usage_kwargs(evaluate_source_relevance, usage_events if usage_events is not None else []),
             ),
             timeout=timeout,
@@ -3974,7 +3976,22 @@ class LegalOrchestrator:
             exact_leads=bool(_build_targeted_cgfp_article_queries(contextual_question, request.public_service))
             or is_ihts_question(contextual_question),
         )
-        primary_cooling_down = gemini_primary_in_cooldown()
+        # Reuse the founder public trial's privacy boundary before retrieval.
+        # The provider additionally minimizes the Groq first-pass payload.
+        groq_public_request = bool(
+            settings.groq_public_benchmark_enabled and founder_cross_encoder_access
+            and request.public_service == "FPT" and question_intent == "GENERAL_INFORMATION"
+            and not history and not provider_history and not is_followup
+            and not current_period_provided and not inherited_period_used
+            and not request.collectivity_id and not request.local_document_ids
+            and not request.confirm_local_document_ai_transfer and not allow_local_documents
+            and not additional_local_sources and contextual_question == current_question
+            and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()
+            and _groq_public_employer_context(conversation_employer, contextual_question, legal_context) is not None
+        )
+        primary_cooling_down = gemini_primary_in_cooldown() and not groq_optional_available(
+            contextual_question, public_request=groq_public_request,
+        )
 
         async def remote_research_plan():
             # A local, authenticated founder planner is independent of Gemini quotas.
@@ -4003,6 +4020,7 @@ class LegalOrchestrator:
                         facts_period=temporal_context,
                         legal_context=legal_context,
                         conversation_history=provider_history,
+                        **({"groq_public_request": True} if groq_public_request else {}),
                         **_provider_usage_kwargs(plan_legal_research, ai_usage_events),
                     ),
                     timeout=min(10.0, settings.ai_timeout_seconds),
@@ -5765,9 +5783,12 @@ class LegalOrchestrator:
             and _ai_source_temporally_eligible(source)
         ]
         covered_axes = {axis for source in statutory_sources for axis in (source.get("research_axis_matches") or [])}
+        groq_relevance_scope = groq_public_request and not personal_sources and not local_sources
         semantic_budget = (
             optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)
-            if not gemini_primary_in_cooldown()
+            if (not gemini_primary_in_cooldown() or groq_optional_available(
+                contextual_question, public_request=groq_relevance_scope,
+            ))
             and (semantic_plan_active or not statutory_sources or not set(research_axes).issubset(covered_axes))
             else 0.0
         )
@@ -5780,6 +5801,7 @@ class LegalOrchestrator:
             usage_events=ai_usage_events,
             remaining_budget=semantic_budget,
             exact_ids=exact_ids,
+            **({"groq_public_request": True} if groq_relevance_scope else {}),
             **({"semantic_priority": True} if semantic_plan_active else {}),
         )
 

@@ -325,3 +325,47 @@ async def test_both_quotas_unavailable_do_not_retry_groq(groq_config, monkeypatc
                 payload={"messages": [{"role": "user", "content": "Question publique"}]},
                 budget_seconds=5, allow_groq=True, groq_first=True,
             )
+
+
+@pytest.mark.asyncio
+async def test_optional_public_failover_reserves_gemini_and_minimizes_groq(groq_config, monkeypatch):
+    calls = []
+    private_messages = [{"role": "user", "content": "CONTEXT_NOT_FOR_GROQ"}]
+    public_messages = [{"role": "user", "content": "Question publique"}]
+
+    async def primary(client, url, *, headers, payload, budget_seconds, **kwargs):
+        calls.append("gemini")
+        assert kwargs["reserve_fallback_for_answer"] is True
+        assert payload["messages"] == private_messages
+        response = httpx.Response(429, request=httpx.Request("POST", url), json={})
+        response.raise_for_status()
+
+    def transport(request):
+        import json
+        calls.append("groq")
+        assert json.loads(request.content)["messages"] == public_messages
+        return httpx.Response(200, json={})
+
+    monkeypatch.setattr(provider, "_post_chat_completion", primary)
+    monkeypatch.setattr(provider, "gemini_primary_in_cooldown", lambda: False)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        kwargs = dict(headers={"Authorization": "Bearer gemini-test"},
+                      payload={"messages": private_messages}, budget_seconds=5,
+                      groq_messages=public_messages)
+        response = await provider._post_optional_completion(client, "https://example.com", allow_groq=True, **kwargs)
+        assert response.extensions["dikevia_provider"] == "groq"
+        assert calls == ["gemini", "groq"]
+        monkeypatch.setattr(provider, "gemini_primary_in_cooldown", lambda: True)
+        await provider._post_optional_completion(client, "https://example.com", allow_groq=True, **kwargs)
+        assert calls == ["gemini", "groq", "groq"]
+        with pytest.raises(httpx.HTTPStatusError):
+            await provider._post_optional_completion(client, "https://example.com", allow_groq=False, **kwargs)
+        assert calls == ["gemini", "groq", "groq", "gemini"]
+
+
+def test_optional_groq_requires_explicit_public_scope(groq_config):
+    assert provider.groq_optional_available("Définir la NBI", public_request=True)
+    assert not provider.groq_optional_available("Définir la NBI")
+    assert not provider.groq_optional_available("Contact test@example.com", public_request=True)
+    provider._groq_quota_cooldowns[provider._GROQ_MODEL] = provider.time.monotonic() + 120
+    assert not provider.groq_optional_available("Définir la NBI", public_request=True)

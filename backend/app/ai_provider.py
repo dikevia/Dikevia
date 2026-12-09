@@ -793,9 +793,12 @@ def _log_groq_route(question, sources, period, *, allow_local_documents=False,
 
 async def _post_mandatory_completion(client, url, *, headers, payload,
                                      budget_seconds, allow_groq=False, preferred_model=None,
-                                     groq_first=False):
+                                     groq_first=False, reserve_fallback_for_answer=False,
+                                     groq_messages=None):
     """Two independent providers with one bounded budget and isolated credentials."""
     kwargs = {"preferred_model": preferred_model} if preferred_model and preferred_model != _GROQ_MODEL else {}
+    if reserve_fallback_for_answer:
+        kwargs["reserve_fallback_for_answer"] = True
     if not allow_groq or _groq_model_cooling_down():
         if allow_groq:
             logger.info("AI_PROVIDER_QUOTA_COOLDOWN provider=groq model=%s", _GROQ_MODEL)
@@ -824,7 +827,7 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
             raise httpx.TimeoutException("Budget Groq épuisé.")
         groq_payload = {
             "model": _GROQ_MODEL,
-            "messages": payload["messages"],
+            "messages": groq_messages if groq_messages is not None else payload["messages"],
             "temperature": 0,
             "response_format": {"type": "json_object"},
             "reasoning_effort": "low",
@@ -878,6 +881,11 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
                            if isinstance(exc, httpx.HTTPStatusError) else "none")
         return await gemini(remaining())
 
+    if reserve_fallback_for_answer and gemini_primary_in_cooldown():
+        # No optional Gemini request is possible. Give Groq the remaining
+        # budget, rather than consuming it on an already exhausted model.
+        return await groq(remaining())
+
     # Gemini remains the independent verification provider. Groq is a rescue,
     # never an automatic preference just because it generated the answer.
     try:
@@ -886,6 +894,31 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
         if not retryable(exc):
             raise
     return await groq(remaining())
+
+
+def groq_optional_available(question, *, public_request=False):
+    """Explicit founder public scope only; a quota error never grants access."""
+    return bool(
+        public_request and settings.groq_public_benchmark_enabled
+        and settings.groq_api_key.strip() and _is_gemini_provider()
+        and isinstance(question, str) and 0 < len(question.strip()) <= 500
+        and redact_direct_identifiers(question) == question
+        and not _groq_model_cooling_down()
+    )
+
+
+async def _post_optional_completion(client, url, *, headers, payload, budget_seconds,
+                                    allow_groq=False, groq_messages=None):
+    if not allow_groq:
+        return await _post_chat_completion(
+            client, url, headers=headers, payload=payload,
+            budget_seconds=budget_seconds, reserve_fallback_for_answer=True,
+        )
+    return await _post_mandatory_completion(
+        client, url, headers=headers, payload=payload,
+        budget_seconds=budget_seconds, allow_groq=True,
+        reserve_fallback_for_answer=True, groq_messages=groq_messages,
+    )
 
 
 def _planner_evidence_records(retrieved_evidence):
@@ -1202,7 +1235,7 @@ def validate_source_relevance_verdicts(payload, sources: list[dict]) -> dict[str
     return verdicts
 
 
-async def evaluate_source_relevance(*, question: str, research_axes: list[str], sources: list[dict], usage_events: list[dict] | None = None) -> dict[str, str]:
+async def evaluate_source_relevance(*, question: str, research_axes: list[str], sources: list[dict], usage_events: list[dict] | None = None, groq_public_request: bool = False) -> dict[str, str]:
     """Semantically assess retrieved document relevance without certifying legal applicability."""
     if not (settings.ai_api_key and settings.ai_model and settings.ai_api_base_url):
         return {}
@@ -1257,21 +1290,32 @@ async def evaluate_source_relevance(*, question: str, research_axes: list[str], 
     data = None
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_chat_completion(client, _provider_api_base() + "/chat/completions", headers=headers, payload=payload, budget_seconds=5.0, reserve_fallback_for_answer=True)
+            allow_groq = (
+                groq_optional_available(question, public_request=groq_public_request)
+                and all(_groq_public_source(source) for source in source_records)
+                and all(isinstance(axis, str) and redact_direct_identifiers(axis) == axis
+                        for axis in axes_records)
+            )
+            response = await _post_optional_completion(
+                client, _provider_api_base() + "/chat/completions", headers=headers,
+                payload=payload, budget_seconds=5.0, allow_groq=allow_groq,
+            )
             response.raise_for_status()
             data = response.json()
+            if response.extensions.get("dikevia_provider") == "groq" and isinstance(data, dict):
+                data["_dikevia_provider"] = "groq"
         content = data["choices"][0]["message"]["content"]
         parsed = parse_structured_answer(content)
         verdicts = validate_source_relevance_verdicts(parsed, candidates)
         _record_provider_usage_event(usage_events, "source_relevance", started_at, data)
         return verdicts
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AIProviderUnavailable) as exc:
         _record_provider_usage_event(usage_events, "source_relevance", started_at, data, "PROVIDER_ERROR")
         _log_provider_failure("source_relevance", exc)
         raise AIProviderUnavailable("L'évaluation sémantique des sources est indisponible.") from exc
 
 
-async def plan_legal_research(*, question: str, employer: str, facts_period: dict | None = None, legal_context: dict | None = None, conversation_history: list[dict] | None = None, previous_queries: list[str] | None = None, retrieved_evidence: list[dict] | None = None, usage_events: list[dict] | None = None) -> LegalResearchPlan | None:
+async def plan_legal_research(*, question: str, employer: str, facts_period: dict | None = None, legal_context: dict | None = None, conversation_history: list[dict] | None = None, previous_queries: list[str] | None = None, retrieved_evidence: list[dict] | None = None, usage_events: list[dict] | None = None, groq_public_request: bool = False) -> LegalResearchPlan | None:
     """Generate search queries; official connectors, not the model, verify every result."""
     if not (settings.ai_api_key and settings.ai_model and settings.ai_api_base_url):
         return None
@@ -1363,9 +1407,31 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
     data = None
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_chat_completion(client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=7.0, reserve_fallback_for_answer=True)
+            allow_groq = (
+                groq_optional_available(question, public_request=groq_public_request)
+                and selected_versant == "FPT"
+                and employer in {"NATIONAL", "VILLE_SAINT_ETIENNE", "SAINT_ETIENNE_METROPOLE"}
+                and not conversation_history and not previous_queries and not retrieved_evidence
+                and not any(period.get(key) for key in ("period_start", "period_end", "facts_reference_date",
+                                                       "facts_date_provided", "period_inherited_from_conversation"))
+            )
+            # Public first-pass planning needs only the public question and
+            # versant. Never forward employer, conversation or case context to Groq.
+            groq_messages = [
+                {"role": "system", "content": system},
+                {"role": "user", "content": json.dumps({"question": question,
+                    "employer": "NATIONAL",
+                    "deterministic_scope_hints_not_legal_evidence": {"versant_fonction_publique": "FPT"}},
+                    ensure_ascii=False)},
+            ] if allow_groq else None
+            response = await _post_optional_completion(
+                client, base + "/chat/completions", headers=headers, payload=payload,
+                budget_seconds=7.0, allow_groq=allow_groq, groq_messages=groq_messages,
+            )
             response.raise_for_status()
             data = response.json()
+            if response.extensions.get("dikevia_provider") == "groq" and isinstance(data, dict):
+                data["_dikevia_provider"] = "groq"
         content = data["choices"][0]["message"]["content"]
         plan = _parse_research_plan(
             content, allow_empty=bool(evidence_records), question=question,
