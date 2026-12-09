@@ -404,3 +404,19 @@ def test_public_relevance_trial_preserves_context_only_role():
     restored = _reopen_ranked_public_candidates([context], candidates)[0]
     assert restored["reference_role"] == "INTERPRETIVE_CONTEXT_ONLY"
     assert not _can_ground_claim(restored)
+
+
+def test_public_relevance_trial_shortlist_reserves_slots_for_rejected_documents(monkeypatch):
+    from app.orchestrator import _public_relevance_trial_shortlist
+
+    monkeypatch.setattr(orchestrator_module, "rerank_legal_evidence_sources",
+                        lambda sources, **kwargs: list(sources))
+    kept = [{"source_id": f"k{i}", "research_axis_relevant": True} for i in range(5)]
+    rejected = [{"source_id": f"r{i}", "research_axis_relevant": False} for i in range(5)]
+    result = _public_relevance_trial_shortlist(
+        kept + rejected, question="question", research_axes=[], limit=4,
+    )
+    assert result == [kept[0], rejected[0], kept[1], rejected[1]]
+    assert _public_relevance_trial_shortlist(
+        kept, question="question", research_axes=[], limit=4,
+    ) == kept[:4]
