@@ -1369,7 +1369,7 @@ def _decision_reasoning_guidance(context: dict) -> str:
 
 
 def _ellipsis_quote_candidate(quote, excerpt):
-    """Diagnostic candidate only; never certify a legal claim.
+    """Literal citation candidate only; never certify a legal claim.
 
     Resolve explicit editorial omissions against one transmitted source.
     Preserve the full continuous span when bounded. For a longer span, return
@@ -1448,6 +1448,17 @@ def _apply_literal_quote_repairs(payload, corrections, targets):
             payload["claims"][index]["quote"] = quote_text
             applied += 1
     return applied
+
+
+def _recover_unrepaired_ellipses(payload, wire_sources):
+    """Propose exact-span repairs only for still-invalid, uniquely bound quotes."""
+    targets = _literal_quote_repair_candidates(payload, wire_sources)
+    corrections = []
+    for index, excerpt in targets.items():
+        quote = _ellipsis_quote_candidate(payload["claims"][index]["quote"], excerpt)
+        if quote is not None:
+            corrections.append({"index": index, "quote": quote})
+    return _apply_literal_quote_repairs(payload, {"repairs": corrections}, targets)
 
 
 async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None, generation_budget_seconds: float | None = None) -> AIAnalysisResult | None:
@@ -1716,6 +1727,14 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                         total_tokens = combined
             except (AIProviderUnavailable, asyncio.TimeoutError, httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
                 logger.warning("JURIS_QUOTE_REPAIR status=fallback reason=%s", type(exc).__name__)
+        # Experimental, deterministic fallback AFTER the existing provider repair.
+        # Neither the source binding nor any already valid citation is changed.
+        # All repaired claims still pass the original evidence and entailment gates.
+        if require_claim_evidence and settings.juris_literal_ellipsis_repair_enabled:
+            recovered = _recover_unrepaired_ellipses(parsed_for_repair, wire_sources)
+            if recovered:
+                bounded_content = json.dumps(parsed_for_repair, ensure_ascii=False, separators=(",", ":"))
+            logger.warning("JURIS_LITERAL_ELLIPSIS_REPAIR recovered=%d", recovered)
         if decode_ids:
             parsed = parse_structured_answer(bounded_content)
             if parsed is not None:
