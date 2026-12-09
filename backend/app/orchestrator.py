@@ -49,6 +49,7 @@ from .legal_search_plan import (
     is_annual_leave_report_question,
     is_medical_council_appeal_question,
     is_working_time_balance_question,
+    _is_schedule_consultation_question,
     career_decision_dispute_axes,
     added_duties_compensation_axes,
     select_required_research_axes,
@@ -1477,6 +1478,8 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     if str(public_service or "").upper() != "FPT":
         return []
     folded = _fold(str(question or ""))
+    if _is_schedule_consultation_question(question):
+        return ["article L253-5", "article R253-7"]
     if added_duties_compensation_axes(question):
         return ["article L714-4", "article L714-5"]
     career_dispute = career_decision_dispute_axes(question)
@@ -1557,7 +1560,8 @@ def _cgfp_discovery_leads(question: str, public_service: str, *, semantic_plan_a
     discipline_leads = {"article L532-5", "article L533-1", "article L532-4"}
     # Only the existing complete opt-in disciplinary lead group is preserved.
     # Do not introduce the rest of the deterministic topic registry into this arm.
-    return leads if set(leads) == discipline_leads else []
+    schedule_leads = {"article L253-5", "article R253-7"}
+    return leads if set(leads) in (discipline_leads, schedule_leads) else []
 
 
 def _indexed_research_queries(question: str, public_service: str, axes: list[str]) -> list[str]:
@@ -1599,6 +1603,11 @@ def _build_targeted_regulatory_queries(
     question: str, public_service: str = "FPT",
 ) -> list[str]:
     """Add exact, date-scoped implementing-text searches for the selected public-service branch."""
+    if public_service == "FPT" and _is_schedule_consultation_question(question):
+        return [
+            "décret n° 2001-623 du 12 juillet 2001 article 4 cycles de travail avis comité social territorial",
+            "décret n° 2000-815 du 25 août 2000 article 4 organisation cycles de travail",
+        ]
     if public_service == "FPT" and added_duties_compensation_axes(question):
         return [
             "décret 91-875 article 2 régime indemnitaire collectivités territoriales conditions attribution",
