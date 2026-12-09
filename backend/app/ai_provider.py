@@ -818,6 +818,14 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
             )
         except asyncio.TimeoutError as exc:
             raise httpx.TimeoutException("Budget Groq épuisé.") from exc
+        if response.status_code == 413:
+            # Size and numeric limits only: never log request or response content.
+            limit = response.headers.get("x-ratelimit-limit-tokens", "")
+            logger.warning(
+                "AI_GROQ_REQUEST_TOO_LARGE request_bytes=%d max_completion_tokens=%d token_limit=%s",
+                len(response.request.content), groq_payload["max_completion_tokens"],
+                limit if limit.isascii() and limit.isdecimal() and len(limit) <= 12 else "unknown",
+            )
         response.raise_for_status()
         response.extensions["dikevia_provider"] = "groq"
         logger.info("AI_PROVIDER_COMPLETED provider=groq model=%s", _GROQ_MODEL)
@@ -830,9 +838,15 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
         try:
             return await groq(min(remaining(), budget * 0.6), primary=True)
         except (httpx.HTTPStatusError, httpx.TransportError, AIProviderQuotaUnavailable) as exc:
-            if not retryable(exc):
+            # A Groq-only size limit must not block an otherwise eligible
+            # Gemini request. Never resend the oversized payload to Groq.
+            if not retryable(exc) and not (
+                isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 413
+            ):
                 raise
-            logger.info("AI_PROVIDER_FAILOVER provider=gemini reason=%s", type(exc).__name__)
+            logger.warning("AI_PROVIDER_FAILOVER provider=gemini reason=%s http_status=%s",
+                           type(exc).__name__, exc.response.status_code
+                           if isinstance(exc, httpx.HTTPStatusError) else "none")
         return await gemini(remaining())
 
     # Gemini remains the independent verification provider. Groq is a rescue,
