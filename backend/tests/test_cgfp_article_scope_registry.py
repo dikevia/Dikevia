@@ -263,3 +263,34 @@ def test_territorial_disciplinary_article_cannot_support_other_versants(versant)
     result = classify_public_service_scope(source, versant, agent_status="TITULAIRE_EXPLICIT")
     assert not result["analysis_eligible"]
     assert not result["claim_eligible"]
+
+
+@pytest.mark.parametrize("article", ["L822-18", "L822-21", "L822-23", "L332-8", "L332-10", "L332-14"])
+def test_citis_and_contract_article_numbers_require_cgfp_identity(article):
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "title": f"Code de commerce — article {article}",
+        "article": article,
+        "text": "Disposition commerciale.",
+    }
+    result = classify_public_service_scope(source, "FPT", agent_status="TITULAIRE_EXPLICIT")
+    assert result["scope"] != "FPT"
+    assert not result.get("claim_eligible", False)
+
+
+@pytest.mark.parametrize("article", [f"L332-{number}" for number in range(8, 15)])
+def test_territorial_contract_articles_explicitly_gate_claims_by_provenance_and_scope(article):
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "title": f"Code général de la fonction publique — article {article}",
+        "article": article,
+        "text": "Disposition relative aux recrutements contractuels.",
+    }
+    assert classify_public_service_scope(source, "FPT")["claim_eligible"]
+    for versant in ("FPE", "FPH"):
+        result = classify_public_service_scope(source, versant)
+        assert not result["analysis_eligible"]
+        assert not result["claim_eligible"]
+    snapshot = classify_public_service_scope({**source, "source_type": "CGFP_SNAPSHOT"}, "FPT")
+    assert snapshot["analysis_eligible"]
+    assert not snapshot["claim_eligible"]

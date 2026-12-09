@@ -407,9 +407,11 @@ def classify_public_service_scope(
     # commuting accidents and occupational disease. They are applicable to
     # territorial civil servants; the FPT implementing framework is notably
     # set out in decree n° 87-602. Keep snapshots contextual, not claim evidence.
-    if target_versant == "FPT" and article_ref in {
-        f"l822 {number}" for number in range(18, 24)
-    }:
+    if (
+        target_versant == "FPT"
+        and title_folded.startswith("code general de la fonction publique")
+        and article_ref in {f"l822 {number}" for number in range(18, 24)}
+    ):
         return {
             "scope": (
                 "FPT" if verified_cgfp_article or source.get("source_type") == "CGFP_SNAPSHOT"
@@ -425,11 +427,18 @@ def classify_public_service_scope(
     # Articles L. 332-8 to L. 332-14 belong to the CGFP subsection devoted
     # specifically to permanent contractual employment in the FPT. Their
     # individual wording does not always repeat the territorial scope.
-    if target_versant == "FPT" and article_ref in {f"l332 {number}" for number in range(8, 15)}:
+    if (
+        title_folded.startswith("code general de la fonction publique")
+        and article_ref in {f"l332 {number}" for number in range(8, 15)}
+    ):
         return {
             "scope": "FPT",
-            "evidence": [f"Article {article_ref.upper()} situé dans la sous-section FPT des emplois permanents contractuels"],
-            "analysis_eligible": True,
+            "evidence": [
+                f"Article {article_ref.upper()} situé dans la sous-section FPT des emplois permanents contractuels",
+                "Régime des recrutements contractuels : vérifier le fondement du contrat et les conditions propres à l'article avant toute conclusion individuelle",
+            ],
+            "analysis_eligible": target_versant == "FPT",
+            "claim_eligible": target_versant == "FPT" and verified_cgfp_article,
         }
     # Dikévia handles French public-service law in the selected versant.
     # Exclude EU instruments by structured metadata before looking at generic
@@ -983,6 +992,15 @@ class SourceTopicEvidence:
         source_title_folded = _fold(str(source.get("title") or ""))
         if _nbi_cgfp_article(source, source_title_folded):
             source_topics.add("NBI")
+        if source_title_folded.startswith("code general de la fonction publique"):
+            code_ref = _fold(str(
+                source.get("article") or source.get("article_id")
+                or source.get("article_number") or source.get("official_number") or ""
+            ))
+            if code_ref in {f"l822 {number}" for number in range(18, 24)}:
+                source_topics.add("CITIS")
+            if code_ref in {f"l332 {number}" for number in range(8, 15)}:
+                source_topics.add("CONTRACTUAL_STATUS")
         if (
             source_title_folded.startswith("code general de la fonction publique")
             and source_article_ref in {f"l822 {number}" for number in range(1, 6)}

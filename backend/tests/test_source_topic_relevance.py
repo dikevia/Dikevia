@@ -927,3 +927,26 @@ def test_nbi_cgfp_relevance_independent_of_ingestion_format(source_type, article
     assert is_topic_relevant_source("Puis-je toucher la NBI ?", source)
     unrelated = {**source, "title": "Code de commerce"}
     assert not is_topic_relevant_source("Puis-je toucher la NBI ?", unrelated)
+
+
+@pytest.mark.parametrize("number_field", ["article", "article_number", "official_number"])
+def test_citis_statutory_article_can_be_relevant_without_repeating_leave_name(number_field):
+    source = {
+        "source_type": "LEGIFRANCE_LEGI",
+        "title": "Code général de la fonction publique",
+        number_field: "L822-22",
+        "text": "Le fonctionnaire conserve l'intégralité de son traitement.",
+    }
+    assert is_topic_relevant_source("Quel traitement pendant le CITIS ?", source)
+    assert not is_topic_relevant_source("Quel traitement pendant un congé de maladie ordinaire ?", source)
+
+
+@pytest.mark.parametrize("number_field", ["article", "article_number", "official_number"])
+def test_contract_article_relevance_uses_code_location(number_field):
+    source = {
+        "source_type": "LEGIFRANCE_LEGI",
+        "title": "Code général de la fonction publique",
+        number_field: "L332-14",
+        "text": "Disposition relative à une vacance temporaire d'emploi.",
+    }
+    assert is_topic_relevant_source("Quelles sont les règles pour un agent contractuel ?", source)
