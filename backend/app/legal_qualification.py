@@ -588,7 +588,14 @@ def qualify_legal_question(
         if any(_matches_topic_marker(folded, marker) for marker in markers)
     ]
     if str(public_service or "FPT").upper() == "FPT":
-        from .legal_search_plan import added_duties_compensation_axes
+        from .legal_search_plan import added_duties_compensation_axes, _is_schedule_consultation_question
+        if _is_schedule_consultation_question(question):
+            # The legal issue is the employer's work organisation; CST and
+            # union assistance describe the procedural/defence dimensions.
+            matched_topics = ["WORKING_TIME", *(
+                candidate for candidate in matched_topics
+                if candidate != "WORKING_TIME"
+            )]
         if added_duties_compensation_axes(question):
             matched_topics = ["REMUNERATION", *(
                 candidate for candidate in matched_topics
@@ -681,7 +688,7 @@ def qualify_legal_question(
             current_folded,
         ) or (short_status_reply and "titulaire" in current_folded) or re.search(
         r"\b(?:je suis|je travaille (?:comme|en tant qu|en tant que)|mon statut est|^en tant qu(?:e)?)\s+"
-        r"(?:(?:un|une)\s+)?(?:(?:agent|fonctionnaire)\s+)?titulaire\b",
+        r"(?:(?:un|une)\s+)?(?:(?:agent|fonctionnaire)\s+(?:territorial(?:e)?\s+)?)?titulaire\b",
         current_folded,
     )):
         status = "TITULAIRE_EXPLICIT"
