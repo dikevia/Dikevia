@@ -588,14 +588,14 @@ class DikeviaApiClient {
         try {
             connection.requestMethod = method
             connection.connectTimeout = 15_000
-            // Only explicit public experimental requests get the longer transport margin.
-            // Authorization and exact fixture checks remain server-side.
+            // Reliability-first chat budget: allow backend completion and transport margin.
+            // Experimental requests retain their extra server-side budget and authorization.
             val question = body?.optString("question").orEmpty()
             val experimental = listOf("SOLON ON: ", "SOLON OFF: ", "GEMMA ON: ", "JURIS IA ON: ")
                 .any { question.startsWith(it) }
             connection.readTimeout = when {
-                path == "/api/v1/chat/ask" && experimental -> 135_000
-                path == "/api/v1/chat/ask" -> 75_000
+                path == "/api/v1/chat/ask" && experimental -> 210_000
+                path == "/api/v1/chat/ask" -> 155_000
                 else -> 120_000
             }
             connection.setRequestProperty("Accept", "application/json")
