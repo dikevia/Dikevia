@@ -60,3 +60,18 @@ def test_private_bip_cards_rank_best_passage_and_respect_declared_status(monkeyp
         agent_status="TITULAIRE_EXPLICIT",
     )
     assert len(comparison) == 1
+
+
+def test_private_bip_schedule_question_rejects_unrelated_pay_and_career(monkeypatch):
+    monkeypatch.setattr(orchestrator, "_source_relevant_for_target", lambda *args: True)
+    def source(identifier, title, passage):
+        return {"source_id": "BIP:" + identifier, "source_key": "CIG_PETITE_COURONNE",
+                "version_id": "v1", "title": title, "raw_metadata": {"private_test_only": True},
+                "content_kind": "FULL_TEXT", "citation_integrity": {"valid": True, "text_hash_verified": True},
+                "excerpt": passage, "full_text": passage, "page_start": 1}
+    pay = source("pay", "Complément de traitement indiciaire", "Le complément de traitement indiciaire concerne certains établissements.")
+    career = source("career", "Avancement d’échelon", "Le tableau présente les cadres d’emplois et les durées d’avancement.")
+    schedule = source("schedule", "Cycles de travail", "Les cycles de travail sont présentés au comité social territorial.")
+    cards = orchestrator._private_bip_cards([[pay, career, schedule]], ["temps de travail"], "FPT",
+        authorized=True, question="Mon employeur modifie mes horaires de travail sans consulter le CST.")
+    assert [card["title"] for card in cards] == ["Cycles de travail"]
