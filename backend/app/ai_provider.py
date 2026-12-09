@@ -1372,6 +1372,7 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
         "Extrais aussi les faits explicitement énoncés, sans déduction : chaque entrée extracted_facts contient fact (formulation concise) et evidence_quote (copie exacte d'un passage de la question). N'invente aucune durée, date, statut, fonction, événement ou causalité. Si aucun fait distinct ne peut être isolé, retourne un tableau vide. " +
         "Réponds exclusivement en JSON : queries (3 à 5 requêtes lors de la première passe, ou un tableau vide si une clarification est indispensable ou si les résultats fournis couvrent déjà le besoin), legal_issues (1 à 8 sous-questions courtes), extracted_facts (0 à 12 faits avec preuve textuelle), clarification_needed (question ou null)."
     )
+    public_planner_system = system
     if settings.juris_legal_playbooks_enabled:
         system += defense_strategy_guidance(context, planning=True)
         if any(item.get("source_type") == "LEGIFRANCE_CETAT_FULL_TEXT"
@@ -1418,7 +1419,7 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
             # Public first-pass planning needs only the public question and
             # versant. Never forward employer, conversation or case context to Groq.
             groq_messages = [
-                {"role": "system", "content": system},
+                {"role": "system", "content": public_planner_system},
                 {"role": "user", "content": json.dumps({"question": question,
                     "employer": "NATIONAL",
                     "deterministic_scope_hints_not_legal_evidence": {"versant_fonction_publique": "FPT"}},
