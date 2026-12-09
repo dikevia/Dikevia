@@ -48,6 +48,8 @@ async def test_groq_fallback_is_bounded_and_uses_separate_credentials(groq_confi
         body = json.loads(request.content)
         assert body["model"] == "openai/gpt-oss-120b"
         assert body["response_format"] == {"type": "json_object"}
+        assert body["include_reasoning"] is False
+        assert "reasoning_format" not in body
         assert body["messages"] == [{"role": "user", "content": "Question publique"}]
         return httpx.Response(200, json={"model": body["model"]})
 
@@ -107,7 +109,9 @@ async def test_public_synthesis_groq_first_then_gemini(groq_config, monkeypatch,
         import json
         calls.append("groq")
         assert request.headers["Authorization"] == "Bearer groq-test"
-        assert json.loads(request.content)["reasoning_format"] == "hidden"
+        body = json.loads(request.content)
+        assert body["include_reasoning"] is False
+        assert "reasoning_format" not in body
         return httpx.Response(groq_status, json={})
 
     monkeypatch.setattr(provider, "_post_chat_completion", primary)
@@ -133,3 +137,21 @@ async def test_entailment_prefers_gemini_even_after_groq_generation(groq_config,
             payload={"messages": [{"role": "user", "content": "Question publique"}]},
             budget_seconds=5, allow_groq=True, preferred_model=provider._GROQ_MODEL,
         )
+
+
+def test_groq_routing_diagnostics_do_not_log_document_or_question(groq_config, caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger=provider.logger.name)
+    question = "Une question publique de test"
+    sources = [{"source_type": "LEGIFRANCE_API", "excerpt": "EXTRAIT_SANS_JOURNAL"}]
+    period = {"groq_public_benchmark": True}
+    assert provider._log_groq_route(question, sources, period)
+    assert "provider=groq reason=ELIGIBLE" in caplog.text
+    assert not provider._log_groq_route(question, sources, period, history_present=True)
+    assert "provider=gemini reason=OUTSIDE_PUBLIC_TRIAL" in caplog.text
+    assert not provider._log_groq_route(question, [{"source_type": "INSTITUTIONAL_GUIDANCE"}], period)
+    assert "provider=gemini reason=SOURCE_NOT_ELIGIBLE" in caplog.text
+    assert question not in caplog.text
+    assert "EXTRAIT_SANS_JOURNAL" not in caplog.text
+    assert "groq-test" not in caplog.text

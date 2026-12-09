@@ -736,6 +736,35 @@ def groq_public_benchmark_allowed(question, sources, facts_period, *, allow_loca
     )
 
 
+def _log_groq_route(question, sources, period, *, allow_local_documents=False,
+                    history_present=False, employer="NATIONAL"):
+    """Diagnose the public trial without logging text, credentials or identities."""
+    allowed = (
+        not history_present and employer == "NATIONAL"
+        and groq_public_benchmark_allowed(
+            question, sources, period, allow_local_documents=allow_local_documents,
+        )
+    )
+    if settings.groq_public_benchmark_enabled:
+        if allowed:
+            reason = "ELIGIBLE"
+        elif not settings.groq_api_key.strip():
+            reason = "MISSING_KEY"
+        elif not _is_gemini_provider():
+            reason = "PRIMARY_PROVIDER_MISMATCH"
+        elif history_present or employer != "NATIONAL" or allow_local_documents or not _as_mapping(period).get("groq_public_benchmark") is True:
+            reason = "OUTSIDE_PUBLIC_TRIAL"
+        elif not isinstance(question, str) or not 0 < len(question.strip()) <= 500 or redact_direct_identifiers(question) != question:
+            reason = "QUESTION_NOT_ELIGIBLE"
+        elif not sources:
+            reason = "NO_SOURCES"
+        else:
+            reason = "SOURCE_NOT_ELIGIBLE"
+        logger.info("AI_PROVIDER_ROUTE stage=synthesis provider=%s reason=%s source_count=%s",
+                    "groq" if allowed else "gemini", reason, len(sources) if isinstance(sources, (list, tuple)) else 0)
+    return allowed
+
+
 async def _post_mandatory_completion(client, url, *, headers, payload,
                                      budget_seconds, allow_groq=False, preferred_model=None,
                                      groq_first=False):
@@ -769,7 +798,8 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
             "temperature": 0,
             "response_format": {"type": "json_object"},
             "reasoning_effort": "low",
-            "reasoning_format": "hidden",
+            # GPT-OSS uses include_reasoning, not reasoning_format.
+            "include_reasoning": False,
             "max_completion_tokens": 3072,
         }
         logger.info("AI_PROVIDER_%s provider=groq model=%s",
@@ -1522,8 +1552,9 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
             response = await _post_mandatory_completion(
                 client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=16.0,
-                allow_groq=not history_records and employer == "NATIONAL" and groq_public_benchmark_allowed(
+                allow_groq=_log_groq_route(
                     question, sources, period, allow_local_documents=allow_local_documents,
+                    history_present=bool(history_records), employer=employer,
                 ),
                 groq_first=True,
             )
