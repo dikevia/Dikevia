@@ -2246,6 +2246,45 @@ def filter_irrelevant_sources_for_display(sources: list[dict]) -> list[dict]:
 
 
 
+def _public_relevance_trial_candidates(sources: list[dict]) -> list[dict]:
+    """Public, intact, in-scope evidence only; never grant a new legal role."""
+    return [
+        source for source in sources
+        if _is_public_documentary_source(source)
+        and source.get("analysis_eligible") is True
+        and _citation_is_valid(source)
+        and (
+            _ai_source_temporally_eligible(source)
+            or (source.get("source_type") == "CGFP_SNAPSHOT"
+                and source.get("reference_role") == "CGFP_SNAPSHOT_FALLBACK_EVIDENCE"
+                and source.get("general_info_eligible") is True)
+        )
+        and (source.get("claim_eligible") is not False
+             or source.get("reference_role") in {
+                 "NON_NORMATIVE_CONTEXT_ONLY", "INTERPRETIVE_CONTEXT_ONLY",
+             })
+        and any(str(source.get(key) or "").strip()
+                for key in ("analysis_excerpt", "excerpt", "text", "full_text"))
+    ]
+
+
+def _reopen_ranked_public_candidates(sources: list[dict], ranked: list[dict]) -> list[dict]:
+    """Admit ranked candidates for review, not as confirmed legal conclusions."""
+    ranked_objects = {id(source) for source in ranked}
+    reopened = []
+    for source in sources:
+        if id(source) in ranked_objects and source.get("research_axis_relevant") is False:
+            candidate = {**source, "research_axis_relevant": True,
+                         "semantic_relevance": "UNASSESSED", "relevance_trial_candidate": True}
+            # Unknown axis binding is not evidence that every axis is supported.
+            # The existing per-claim citation and entailment checks still decide.
+            candidate.pop("research_axis_matches", None)
+            reopened.append(candidate)
+        else:
+            reopened.append(source)
+    return reopened
+
+
 def _semantic_hard_topic_exclusion(
     question: str, source: dict, target_versant: str = "FPT",
     *, research_axes: list[str] | None = None,
@@ -3517,6 +3556,17 @@ class LegalOrchestrator:
             and founder_cross_encoder_access and request.public_service == "FPT"
             and solon_benchmark_mode in (None, "AUTO")
         )
+        public_relevance_trial = bool(
+            settings.juris_public_relevance_trial_enabled
+            and settings.legal_cross_encoder_enabled
+            and founder_cross_encoder_access
+            and request.public_service == "FPT"
+            and solon_benchmark_mode is None
+            and not allow_local_documents and not additional_local_sources
+            and not request.local_document_ids
+            and not request.confirm_local_document_ai_transfer
+        )
+        trial_order: dict[str, int] = {}
         semantic_plan_active = False
         pipeline_started_at = time.perf_counter()
         pipeline_work_limit = JURIS_PIPELINE_WORK_BUDGET_SECONDS
@@ -5077,7 +5127,7 @@ class LegalOrchestrator:
                     result["scope_evidence"] = scope["evidence"]
                     result["analysis_eligible"] = scope["analysis_eligible"]
                     result["claim_eligible"] = scope.get("claim_eligible", scope["analysis_eligible"])
-                    if not scope["analysis_eligible"] or (not semantic_plan_active and not _source_relevant_for_target(research_queries, result, request.public_service)):
+                    if not scope["analysis_eligible"] or (not public_relevance_trial and not semantic_plan_active and not _source_relevant_for_target(research_queries, result, request.public_service)):
                         logger.info(
                             "Décision CETAT écartée du dossier IA : périmètre ou thème non confirmé (source=%s, scope=%s)",
                             result.get("source_id"), scope["scope"],
@@ -5534,7 +5584,7 @@ class LegalOrchestrator:
                 }
                 # Relevance must be checked against the actual article text,
                 # not only the short discovery-index excerpt.
-                if not semantic_plan_active and not _source_relevant_for_target(
+                if not public_relevance_trial and not semantic_plan_active and not _source_relevant_for_target(
                     research_queries, candidate, request.public_service,
                 ):
                     continue
@@ -5760,10 +5810,33 @@ class LegalOrchestrator:
         _log_source_exclusions(sources, "pre_display_filter", request_id)
         documentary_pool = _verified_documentary_candidates(sources, request_id=request_id)
         _log_documentary_stage(request_id, "documentary_pool", documentary_pool)
-        # Hide topic-mismatched hits before early returns and user-facing rendering.
+        # Retain the original documentary fallback, independent of the experiment.
+        baseline_sources = filter_irrelevant_sources_for_display(sources)
+        if public_relevance_trial:
+            candidates = _public_relevance_trial_candidates(sources)
+            # Existing deterministic rank is only a shortlist order here, not a veto.
+            candidates = rerank_legal_evidence_sources(
+                candidates, question=contextual_question, research_axes=research_queries,
+            )[:max(2, min(100, settings.legal_cross_encoder_top_k))]
+            ranked = await _bounded_cross_encoder_rerank(
+                candidates, question=contextual_question,
+                budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
+                request_id=request_id,
+            )
+            if ranked is not candidates:
+                trial_order = {str(source.get("source_id")): index for index, source in enumerate(ranked)}
+                sources = _reopen_ranked_public_candidates(sources, ranked)
+                logger.warning(
+                    "JURIS_PUBLIC_RELEVANCE_TRIAL request_id=%s ranked=%d reopened=%d",
+                    request_id, len(ranked),
+                    sum(source.get("relevance_trial_candidate") is True for source in sources),
+                )
+            else:
+                logger.warning("JURIS_PUBLIC_RELEVANCE_TRIAL request_id=%s status=FALLBACK", request_id)
+        # Keep normal topic rejection for all other documents and all other accounts.
         sources = filter_irrelevant_sources_for_display(sources)
         if partial_sources is not None:
-            _save_public_documentary_sources(partial_sources, [*documentary_pool, *sources], request.question)
+            _save_public_documentary_sources(partial_sources, [*documentary_pool, *baseline_sources], request.question)
         permanent_source_ids = {s.get("source_id") for s in permanent_sources if s.get("source_id")}
         usable_permanent = [
             s for s in sources if _is_usable_permanent_source(s, permanent_source_ids)
@@ -6131,7 +6204,11 @@ class LegalOrchestrator:
                             len(base_ai_sources), round(cross_encoder_budget * 1000),
                             settings.legal_cross_encoder_top_k,
                         )
-                        if cross_encoder_allowed:
+                        if trial_order:
+                            base_ai_sources.sort(
+                                key=lambda source: trial_order.get(str(source.get("source_id")), len(trial_order)),
+                            )
+                        elif cross_encoder_allowed:
                             base_ai_sources = await _bounded_cross_encoder_rerank(
                                 base_ai_sources,
                                 question=contextual_question,
@@ -6638,6 +6715,12 @@ class LegalOrchestrator:
                 0,
                 "La réponse IA a été bloquée : au moins une référence juridique n'est pas retrouvée à l'identique dans les sources injectées, ou une citation explicite manque.",
             )
+
+        if not ai_answer and trial_order:
+            # Do not expose experimentally reopened passages as documentary proof
+            # when synthesis or verification fails.
+            sources = baseline_sources
+            ai_sources = [source for source in ai_sources if not source.get("relevance_trial_candidate")]
 
         literal_answer = None
         if (not ai_answer and not period_start and not period_end
