@@ -409,6 +409,14 @@ def _private_bip_cards(rows, axes, target, *, authorized=False, question="", age
             excerpt = excerpt.split(" Page ", 1)[0][:400].strip()
             if len(excerpt) < 30 or excerpt not in full:
                 continue
+            # A broad lexical axis may retrieve a guide with no direct topic
+            # evidence. Require overlap in the actual title or displayed passage,
+            # not a distant occurrence in the full private PDF. Unknown-topic
+            # questions retain the existing recall path.
+            if question_topics and not question_topics.intersection(
+                title_topics | _matched_topic_families(excerpt)
+            ):
+                continue
             cards.append({
                 "_document_identity": identifier,
                 "source_type": "INSTITUTIONAL_GUIDANCE",
