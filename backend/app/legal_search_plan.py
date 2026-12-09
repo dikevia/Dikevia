@@ -795,7 +795,10 @@ _TOPIC_RESEARCH_AXES = (
          "faits commis hors service", "temoignages contre moi"),
         (
             "discipline fonction publique territoriale CGFP garanties disciplinaires droits défense conseil de discipline",
-            "décret 89-677 fonction publique territoriale procédure disciplinaire jurisprudence administrative",
+            # This complementary retrieval lead is not a mandatory answer axis:
+            # check the merits as well as procedural safeguards if AI planning fails.
+            "décret 89-677 fonction publique territoriale sanction disciplinaire jurisprudence administrative "
+            "matérialité des faits qualification juridique proportionnalité sanction vice de procédure garanties de défense",
         ),
     ),
     (

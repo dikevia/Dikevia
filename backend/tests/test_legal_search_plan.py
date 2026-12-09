@@ -1037,3 +1037,19 @@ def test_added_duties_compensation_keeps_own_health_and_unrelated_questions_sepa
     assert not added_duties_compensation_axes("Je travaille en temps partiel, comment payer mes heures supplémentaires ?")
     assert not added_duties_compensation_axes("Après mon arrêt maladie, je reprends des missions en plus, quelle rémunération ?")
     assert added_duties_compensation_axes("Mon chef me donne des missions en plus sans dédommagement.")
+
+
+def test_disciplinary_fallback_searches_merits_without_requiring_new_answer_axis():
+    from app.legal_search_plan import build_official_research_axes
+
+    question = "Je conteste une sanction disciplinaire."
+    queries = build_official_search_queries(question)
+    assert len(queries) == 3
+    assert "droits défense" in queries[1]
+    assert "décret 89-677" in queries[2]
+    assert all(term in queries[2] for term in (
+        "matérialité des faits", "qualification juridique", "proportionnalité",
+        "vice de procédure", "jurisprudence administrative",
+    ))
+    assert build_official_research_axes(question) == []
+    assert len(build_official_search_queries(question, max_queries=2)) == 2
