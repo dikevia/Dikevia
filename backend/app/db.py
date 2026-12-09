@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import socket
+from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,6 @@ try:
     import asyncpg
 except ImportError:  # permits health/read-only unit tests without the optional DB driver installed
     asyncpg = None
-from fastapi import HTTPException
 _pool = None
 _ingest_pool = None
 _platform_admin_pool = None
