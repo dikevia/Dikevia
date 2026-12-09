@@ -497,12 +497,12 @@ def _legal_graph_queries(rows, axes, target, searched=()):
 def _corpus_reference_leads(rows, axes, target, private_cards=()):
     """Use relevant, hash-bound passages from all accessible national collections."""
     passages = list(private_cards)
-    seen = set()
+    seen_passages = set()
     for batch in rows:
         for item in batch:
             identifier = item.get("source_id")
             if (
-                not identifier or identifier in seen or _is_private_test_source(item)
+                not identifier or _is_private_test_source(item)
                 or item.get("content_kind") != "FULL_TEXT"
                 or not _citation_is_valid(item)
                 or (item.get("citation_integrity") or {}).get("text_hash_verified") is not True
@@ -511,8 +511,14 @@ def _corpus_reference_leads(rows, axes, target, private_cards=()):
                 continue
             excerpt = item.get("excerpt")
             if isinstance(excerpt, str) and excerpt.strip():
-                seen.add(identifier)
-                passages.append({"excerpt": excerpt[:2500]})
+                # The same document/version can supply different relevant pages.
+                # Deduplicate the bounded literal passage, not the document ID.
+                passage = excerpt[:2500]
+                key = (identifier, passage)
+                if key in seen_passages:
+                    continue
+                seen_passages.add(key)
+                passages.append({"excerpt": passage})
     return _bip_reference_leads(passages)
 
 
