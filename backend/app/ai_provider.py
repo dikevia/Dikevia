@@ -1551,7 +1551,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
             response = await _post_mandatory_completion(
-                client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=16.0,
+                client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=28.0,
                 allow_groq=_log_groq_route(
                     question, sources, period, allow_local_documents=allow_local_documents,
                     history_present=bool(history_records), employer=employer,
@@ -2154,7 +2154,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
             response = await _post_mandatory_completion(
                 client, _provider_api_base() + "/chat/completions", headers=headers, payload=payload,
-                budget_seconds=10.0, preferred_model=preferred_model,
+                budget_seconds=18.0, preferred_model=preferred_model,
                 allow_groq=groq_public_benchmark_allowed(
                     question, sources, period, allow_local_documents=allow_local_documents,
                 ),
