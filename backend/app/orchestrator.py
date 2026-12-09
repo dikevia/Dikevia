@@ -27,7 +27,7 @@ from .legal_coverage import framework_aspects, framework_queries, reserve_framew
 from .evidence_text import normalize_evidence_text, locate_literal_evidence
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
-from .ai_provider import AIAnalysisRefusedNoClaimEvidence
+from .ai_provider import AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import (
@@ -5834,6 +5834,18 @@ class LegalOrchestrator:
         has_supported_condition = False
         deadline_exceeded = False
         diagnostic_reason = "NO_ADMISSIBLE_SOURCE"
+        # Explicit founder-only public trial; never infer permission from a provider error.
+        temporal_context["groq_public_benchmark"] = bool(
+            settings.groq_public_benchmark_enabled and founder_cross_encoder_access
+            and request.public_service == "FPT" and request.employer == "NATIONAL"
+            and question_intent == "GENERAL_INFORMATION" and not history and not provider_history
+            and not current_period_provided and not inherited_period_used and not is_followup
+            and not request.collectivity_id and not request.local_document_ids
+            and not request.confirm_local_document_ai_transfer and not allow_local_documents
+            and not additional_local_sources and not personal_sources and not private_bip_cards
+            and contextual_question == current_question
+            and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()
+        )
         if not (usable_official or usable_permanent or usable_local or usable_snapshot_fallback):
             ai_answer = None
             missing.insert(
@@ -5857,7 +5869,13 @@ class LegalOrchestrator:
             # is unavailable. Permit the existing bounded inference path only
             # for this uncertain status; explicit quota, auth, model and paid
             # plan refusals still block it.
-            if provider_status.get("status") not in {"MODEL_CONFIGURED", "AVAILABLE", "UNAVAILABLE"}:
+            if provider_status.get("status") not in {"MODEL_CONFIGURED", "AVAILABLE", "UNAVAILABLE"} and not (
+                provider_status.get("status") == "QUOTA_OR_RATE_LIMIT"
+                and groq_public_benchmark_allowed(
+                    contextual_question, [*usable_official, *usable_permanent, *usable_snapshot_fallback],
+                    temporal_context, allow_local_documents=allow_local_documents,
+                )
+            ):
                 diagnostic_reason = "PROVIDER_PRECHECK_REFUSAL"
                 ai_answer = None
                 if provider_status.get("status") == "MODEL_DISABLED" and provider_status.get("reason") == "paid_plan_required":
@@ -6132,7 +6150,7 @@ class LegalOrchestrator:
                                     ai_result.ambiguous_source_count or 0,
                                 )
                             ai_usage = {
-                                "provider": "gemini" if settings.ai_api_base_url and "generativelanguage.googleapis.com" in settings.ai_api_base_url else "openai_compatible",
+                                "provider": ai_result.provider or ("gemini" if settings.ai_api_base_url and "generativelanguage.googleapis.com" in settings.ai_api_base_url else "openai_compatible"),
                                 "model": ai_result.model,
                                 "operation": "answer_generation",
                                 "latency_ms": max(0, round((time.perf_counter() - answer_started_at) * 1000)) if answer_started_at is not None else None,

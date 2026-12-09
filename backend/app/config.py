@@ -89,6 +89,8 @@ class Settings(BaseSettings):
     # Enable only for providers whose chat-completions API supports JSON mode.
     ai_supports_json_mode: bool = False
     ai_fallback_models: str = "gemini-3.5-flash-lite"
+    groq_public_benchmark_enabled: bool = False
+    groq_api_key: str = ""
     ai_timeout_seconds: float = 25.0
     ai_local_document_review_enabled: bool = False
     ai_local_documents_in_chat_enabled: bool = False
@@ -258,6 +260,8 @@ def validate_runtime_configuration(config: Settings) -> None:
             raise RuntimeError("AI_API_BASE_URL doit être une origine, /v1 ou /v1beta/openai sans paramètres.")
         if config.app_env == "production" and ai_url.scheme != "https":
             raise RuntimeError("AI_API_BASE_URL doit utiliser HTTPS en production.")
+    if config.groq_public_benchmark_enabled and not config.groq_api_key.strip():
+        raise RuntimeError("GROQ_API_KEY requis pour le benchmark Groq explicitement activé.")
     if not 2 <= config.ai_timeout_seconds <= 120:
         raise RuntimeError("AI_TIMEOUT_SECONDS doit être compris entre 2 et 120.")
     if not 1 <= config.chat_rate_limit_per_minute <= 120:

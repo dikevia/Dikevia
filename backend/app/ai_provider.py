@@ -352,6 +352,7 @@ class AIAnalysisResult:
     reported_model: str | None = None
     citable_source_count: int | None = None
     ambiguous_source_count: int | None = None
+    provider: str | None = None
 
 
 def _nonnegative_token_count(value):
@@ -371,7 +372,8 @@ def _record_provider_usage_event(events, operation: str, started_at: float, data
     if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
         total_tokens = prompt_tokens + completion_tokens
     model = payload.get("model") if isinstance(payload.get("model"), str) else settings.ai_model
-    provider = "gemini" if _is_gemini_provider() else "openai_compatible"
+    provider = ("groq" if payload.get("_dikevia_provider") == "groq"
+                else "gemini" if _is_gemini_provider() else "openai_compatible")
     events.append({
         "operation": operation,
         "provider": provider,
@@ -672,6 +674,88 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
             raise observed_timeout
         raise AIProviderQuotaUnavailable("Quota temporairement indisponible sur les modèles configurés.")
     response.raise_for_status()
+
+
+_GROQ_MODEL = "openai/gpt-oss-120b"
+_GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+_GROQ_PUBLIC_TYPES = frozenset({
+    "LEGIFRANCE_API", "LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "CGFP_SNAPSHOT",
+})
+
+
+def groq_public_benchmark_allowed(question, sources, facts_period, *, allow_local_documents=False):
+    """Defense in depth for the explicitly enabled founder public-only trial.
+
+    A routing label is not anonymization. Never include a local/private source,
+    a question with detected direct identifiers or a non-public benchmark turn.
+    """
+    return bool(
+        settings.groq_public_benchmark_enabled and settings.groq_api_key.strip()
+        and _is_gemini_provider()
+        and _as_mapping(facts_period).get("groq_public_benchmark") is True
+        and not allow_local_documents
+        and isinstance(question, str) and 0 < len(question.strip()) <= 500
+        and redact_direct_identifiers(question) == question
+        and isinstance(sources, (list, tuple)) and sources
+        and all(
+            isinstance(source, dict)
+            and source.get("source_type") in _GROQ_PUBLIC_TYPES
+            and not source.get("private_test_only")
+            and not source.get("transfer_status")
+            and not _as_mapping(source.get("raw_metadata")).get("private_test_only")
+            and not _as_mapping(source.get("raw_payload")).get("private_test_only")
+            for source in sources
+        )
+    )
+
+
+async def _post_mandatory_completion(client, url, *, headers, payload,
+                                     budget_seconds, allow_groq=False, preferred_model=None):
+    """Preserve primary routing; allow one bounded, separately authenticated fallback."""
+    kwargs = {"preferred_model": preferred_model} if preferred_model else {}
+    if not allow_groq:
+        return await _post_chat_completion(
+            client, url, headers=headers, payload=payload,
+            budget_seconds=budget_seconds, **kwargs,
+        )
+    deadline = time.monotonic() + min(budget_seconds, float(settings.ai_timeout_seconds))
+    if preferred_model != _GROQ_MODEL:
+        try:
+            return await _post_chat_completion(
+                client, url, headers=headers, payload=payload,
+                budget_seconds=budget_seconds * 0.6, **kwargs,
+            )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in {429, 500, 502, 503, 504}:
+                raise
+        except (httpx.TransportError, AIProviderQuotaUnavailable):
+            pass
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise httpx.TimeoutException("Budget de repli Groq épuisé.")
+    groq_payload = {
+        "model": _GROQ_MODEL,
+        "messages": payload["messages"],
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "reasoning_effort": "low",
+        "max_completion_tokens": 3072,
+    }
+    logger.info("AI_PROVIDER_FAILOVER provider=groq model=%s", _GROQ_MODEL)
+    try:
+        response = await asyncio.wait_for(
+            client.post(
+                _GROQ_URL,
+                headers={"Authorization": f"Bearer {settings.groq_api_key}", "Content-Type": "application/json"},
+                json=groq_payload,
+            ),
+            timeout=remaining,
+        )
+    except asyncio.TimeoutError as exc:
+        raise httpx.TimeoutException("Budget de repli Groq épuisé.") from exc
+    response.raise_for_status()
+    response.extensions["dikevia_provider"] = "groq"
+    return response
 
 
 def _planner_evidence_records(retrieved_evidence):
@@ -1382,9 +1466,15 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         on_evidence_prepared(sources)
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_chat_completion(client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=16.0)
+            response = await _post_mandatory_completion(
+                client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=16.0,
+                allow_groq=not history_records and employer == "NATIONAL" and groq_public_benchmark_allowed(
+                    question, sources, period, allow_local_documents=allow_local_documents,
+                ),
+            )
             response.raise_for_status()
             data = response.json()
+            provider_used = "groq" if response.extensions.get("dikevia_provider") == "groq" else None
         content = data["choices"][0]["message"]["content"]
         if not isinstance(content, str) or not content.strip():
             raise AIProviderInvalidOutput("Réponse IA vide ou invalide.")
@@ -1436,6 +1526,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 for source in wire_sources
             ),
             ambiguous_source_count=sum(count > 1 for count in wire_ids.values()),
+            provider=provider_used,
         )
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         _log_provider_failure("answer_generation", exc)
@@ -1975,11 +2066,17 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
     data = None
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_chat_completion(client, _provider_api_base() + "/chat/completions",
-                                         headers=headers, payload=payload, budget_seconds=10.0,
-                                         **({"preferred_model": preferred_model} if preferred_model else {}))
+            response = await _post_mandatory_completion(
+                client, _provider_api_base() + "/chat/completions", headers=headers, payload=payload,
+                budget_seconds=10.0, preferred_model=preferred_model,
+                allow_groq=groq_public_benchmark_allowed(
+                    question, sources, period, allow_local_documents=allow_local_documents,
+                ),
+            )
             response.raise_for_status()
             data = response.json()
+            if response.extensions.get("dikevia_provider") == "groq" and isinstance(data, dict):
+                data["_dikevia_provider"] = "groq"
         content = data["choices"][0]["message"]["content"]
         parsed = parse_structured_answer(content)
         parsed = _restore_document_ids(parsed, "verdicts", decode_ids)
