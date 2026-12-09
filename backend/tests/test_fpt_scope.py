@@ -881,3 +881,31 @@ def test_public_debt_interruption_requires_exact_verified_stored_article():
     for modified in ({"source_version_id": "LEGIARTI000000000001"}, {"temporal_status": "TEMPORAL_SCOPE_INCOMPLETE"},
                      {"citation_integrity": {"valid": True}}, {"article": "3"}):
         assert not classify_public_service_scope({**source, **modified}, target_versant="FPT").get("claim_eligible", False)
+
+
+def test_military_recruitment_cannot_be_civil_service_evidence_or_fallback():
+    from app.orchestrator import _fallback_sources_for_display
+
+    military = {
+        "source_id": "military-training",
+        "source_type": "LEGIFRANCE_LODA",
+        "title": "Arrêté autorisant l'ouverture des concours militaires d'accès à la formation au diplôme d'Etat d'aide-soignant à l'école du personnel paramédical des armées",
+        "excerpt": "Le recrutement concerne les candidats des communes et collectivités territoriales.",
+        "research_axis_relevant": True,
+    }
+    scope = classify_public_service_scope(military, "FPT")
+    assert scope["scope"] == "OUT_OF_SCOPE_MILITARY"
+    assert scope["analysis_eligible"] is False
+    assert scope["claim_eligible"] is False
+    military["public_service_scope"] = scope["scope"]
+    civilian = {"source_id": "civilian", "public_service_scope": "FPT", "research_axis_relevant": True}
+    assert _fallback_sources_for_display([military, civilian]) == [civilian]
+
+
+def test_military_mentions_do_not_exclude_explicit_civilian_scope():
+    result = classify_public_service_scope({
+        "title": "Décret relatif aux concours de la fonction publique territoriale et à la reconversion des militaires",
+        "excerpt": "Les collectivités territoriales organisent les concours.",
+    }, "FPT")
+    assert result["scope"] == "FPT"
+    assert result["analysis_eligible"] is True
