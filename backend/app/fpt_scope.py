@@ -301,24 +301,22 @@ def classify_public_service_scope(
     # code location rather than incidental wording in the article text.
     if title_folded.startswith("code general de la fonction publique"):
         if article_ref in {"l714 2", "l714 3"}:
-            official_live_article = source.get("source_type") == "LEGIFRANCE_API"
             return {
                 "scope": "FPE",
                 "evidence": [
                     f"Article {str(source.get('article') or article_ref).upper()} rattaché à la section 2 relative aux régimes indemnitaires de la fonction publique de l'État"
                 ],
                 "analysis_eligible": target_versant == "FPE",
-                "claim_eligible": target_versant == "FPE" and official_live_article,
+                "claim_eligible": target_versant == "FPE" and verified_cgfp_article,
             }
         if article_ref in {f"l714 {number}" for number in range(4, 14)}:
-            official_live_article = source.get("source_type") == "LEGIFRANCE_API"
             return {
                 "scope": "FPT",
                 "evidence": [
                     f"Article {str(source.get('article') or article_ref).upper()} rattaché à la section 3 relative aux régimes indemnitaires de la fonction publique territoriale"
                 ],
                 "analysis_eligible": target_versant == "FPT",
-                "claim_eligible": target_versant == "FPT" and official_live_article,
+                "claim_eligible": target_versant == "FPT" and verified_cgfp_article,
             }
 
     # These disciplinary guarantees concern fonctionnaires, not contract
@@ -331,7 +329,7 @@ def classify_public_service_scope(
                 "Règle réservée aux fonctionnaires : statut de l'agent à vérifier avant toute conclusion individuelle",
             ],
             "analysis_eligible": True,
-            "claim_eligible": source.get("source_type") == "LEGIFRANCE_API" and functionary_status_confirmed,
+            "claim_eligible": verified_cgfp_article and functionary_status_confirmed,
         }
 
     # Article L. 532-9 concerns the referral to the disciplinary board by
@@ -344,7 +342,7 @@ def classify_public_service_scope(
                 "Disposition relative aux fonctionnaires : statut de l'agent à vérifier avant toute conclusion individuelle",
             ],
             "analysis_eligible": target_versant == "FPT",
-            "claim_eligible": source.get("source_type") == "LEGIFRANCE_API" and functionary_status_confirmed,
+            "claim_eligible": target_versant == "FPT" and verified_cgfp_article and functionary_status_confirmed,
         }
 
     # The CGFP chapter L823-1 to L823-6 states the common statutory TPT

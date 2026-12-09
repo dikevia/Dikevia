@@ -155,7 +155,7 @@ def test_l532_9_live_claim_requires_explicit_functionary_status():
 
 
 @pytest.mark.parametrize("number", range(4, 14))
-def test_territorial_indemnity_section_articles_are_fpt_claim_evidence_only_from_live_legifrance(number):
+def test_territorial_indemnity_section_articles_accept_live_legifrance_not_snapshot(number):
     article = f"L714-{number}"
     source = {
         "source_type": "LEGIFRANCE_API",
@@ -214,3 +214,52 @@ def test_common_protection_articles_do_not_require_individual_status(article, pa
     unrelated = classify_public_service_scope({**source, "title": "Code de commerce", "text": "Dispositions commerciales."}, "FPT")
     assert unrelated["scope"] != "COMMON_PUBLIC_SERVICE"
     assert not unrelated.get("claim_eligible", False)
+
+
+@pytest.mark.parametrize("article", ["L714-4", "L714-5", "L714-13", "L532-4", "L532-9"])
+def test_verified_stored_cgfp_versions_match_live_scope_eligibility(article):
+    source = {
+        "source_type": "LEGIFRANCE_LEGI",
+        "source_version_id": "LEGIARTI000000000001",
+        "source_key": "LEGIFRANCE_PISTE",
+        "source_registry_status": "VERIFIED",
+        "source_full_text_ingestion_allowed": True,
+        "document_kind": "CODE",
+        "official_source": True,
+        "content_kind": "FULL_TEXT",
+        "citation_integrity": {
+            "verification_scope": "SOURCE_ID_AND_STORED_VERSION",
+            "valid": True,
+            "text_hash_verified": True,
+        },
+        "version_status": "IN_FORCE",
+        "temporal_status": "IN_FORCE_ON_FACTS_DATE",
+        "title": f"Code général de la fonction publique — article {article}",
+        "article": article,
+        "text": "Disposition du CGFP.",
+    }
+    kwargs = {"target_versant": "FPT", "agent_status": "TITULAIRE_EXPLICIT"}
+    assert classify_public_service_scope(source, **kwargs)["claim_eligible"]
+    for change in (
+        {"temporal_status": "TEMPORAL_SCOPE_INCOMPLETE"},
+        {"version_status": "ABROGE"},
+        {"citation_integrity": {**source["citation_integrity"], "text_hash_verified": False}},
+        {"source_type": "CGFP_SNAPSHOT"},
+    ):
+        assert not classify_public_service_scope({**source, **change}, **kwargs)["claim_eligible"]
+    if article.startswith("L532"):
+        assert not classify_public_service_scope(source, "FPT", agent_status="CONTRACTUEL_EXPLICIT")["claim_eligible"]
+        assert not classify_public_service_scope(source, "FPT")["claim_eligible"]
+
+
+@pytest.mark.parametrize("versant", ["FPE", "FPH"])
+def test_territorial_disciplinary_article_cannot_support_other_versants(versant):
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "title": "Code général de la fonction publique — article L532-9",
+        "article": "L532-9",
+        "text": "L'autorité territoriale saisit le conseil de discipline.",
+    }
+    result = classify_public_service_scope(source, versant, agent_status="TITULAIRE_EXPLICIT")
+    assert not result["analysis_eligible"]
+    assert not result["claim_eligible"]
