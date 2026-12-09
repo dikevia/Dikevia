@@ -2455,8 +2455,22 @@ def _bound_generation_sources(
     eligible = [index for index, source in enumerate(sources) if _can_ground_claim(source)]
     chosen = set([index for index in eligible if sources[index].get("source_id") in exact_ids][:limit])
     # Maximize distinct evidence coverage within the fixed input budget.
-    # Preserve the upstream rank as the tie-breaker, and never broaden
-    # claim eligibility just because a source matches more axes.
+    # At equal coverage, reserve an admissible normative text before case law.
+    # Keep upstream rank within each priority and never broaden eligibility.
+    def normative_priority(index):
+        source = sources[index]
+        return int(
+            source.get("claim_eligible") is True
+            and source.get("research_axis_relevant") is True
+            and source.get("analysis_eligible") is not False
+            and source.get("content_kind") != "METADATA"
+            and not _is_private_test_source(source)
+            and _citation_is_valid(source)
+            and classify_legal_source(source).get("source_family") in {
+                "CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE",
+                "ORDONNANCE", "DECREE", "ORDER",
+            }
+        )
     uncovered = set(axes)
     for index in chosen:
         uncovered.difference_update(sources[index].get("research_axis_matches") or ())
@@ -2465,7 +2479,9 @@ def _bound_generation_sources(
         for index in eligible if index not in chosen
     }
     while uncovered and len(chosen) < limit and matches:
-        match = max(matches, key=lambda index: (len(matches[index] & uncovered), -index))
+        match = max(matches, key=lambda index: (
+            len(matches[index] & uncovered), normative_priority(index), -index,
+        ))
         newly_covered = matches.pop(match) & uncovered
         if not newly_covered:
             break
@@ -2525,12 +2541,27 @@ def _bound_generation_sources(
                 families.get(index) for index in chosen
                 if axis in (sources[index].get("research_axis_matches") or ())
             } - {None}
-            if len(present) != 1:
+            if len(present) > 1:
                 continue
-            missing = "IMPLEMENTING" if "PRIMARY" in present else "PRIMARY"
+            if not present:
+                # A decision covering several axes can outrank narrower texts.
+                # Reserve a relevant norm for that axis if one exists, using
+                # the same two-slot complementary budget.
+                has_case_law = any(
+                    index in eligible
+                    and sources[index].get("research_axis_relevant") is True
+                    and axis in (sources[index].get("research_axis_matches") or ())
+                    and classify_legal_source(sources[index]).get("source_family") == "ADMIN_CASELAW"
+                    for index in chosen
+                )
+                if not has_case_law:
+                    continue
+                missing = {"PRIMARY", "IMPLEMENTING"}
+            else:
+                missing = {"IMPLEMENTING" if "PRIMARY" in present else "PRIMARY"}
             for index in eligible:
                 if (
-                    index not in chosen and families.get(index) == missing
+                    index not in chosen and families.get(index) in missing
                     and axis in (sources[index].get("research_axis_matches") or ())
                 ):
                     chosen.add(index)

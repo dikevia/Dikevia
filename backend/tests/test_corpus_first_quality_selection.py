@@ -105,3 +105,36 @@ def test_generation_preserves_mandatory_axes_before_complementary_family():
     second = {**first, "source_id": "second", "research_axis_matches": ["b"]}
     decree = {**first, "source_id": "decree", "document_kind": "DECREE"}
     assert _bound_generation_sources([first, second, decree], ["a", "b"], limit=2) == [first, second]
+
+
+def test_generation_prefers_relevant_norm_to_case_law_at_equal_axis_coverage():
+    def source(identifier, family, axes, **extra):
+        return dict({
+            "source_id": identifier, "document_kind": family,
+            "source_type": "LEGIFRANCE_LEGI" if family == "CODE" else "LEGIFRANCE_CETAT_FULL_TEXT",
+            "content_kind": "FULL_TEXT", "claim_eligible": True, "analysis_eligible": True,
+            "research_axis_relevant": True, "citation_integrity": {"valid": True},
+            "research_axis_matches": axes,
+        }, **extra)
+    decision = source("decision", "ADMIN_CASELAW", ["a"])
+    invalid = source("invalid", "CODE", ["a"], claim_eligible=False)
+    unrelated = source("unrelated", "CODE", ["b"])
+    article = source("article", "CODE", ["a"])
+    assert _bound_generation_sources(
+        [decision, invalid, unrelated, article], ["a"], limit=1,
+    ) == [article]
+
+
+def test_multi_axis_case_law_retains_matching_norm_when_budget_permits():
+    decision = {
+        "source_id": "decision", "source_type": "LEGIFRANCE_CETAT_FULL_TEXT",
+        "document_kind": "ADMIN_CASELAW", "content_kind": "FULL_TEXT",
+        "claim_eligible": True, "analysis_eligible": True, "research_axis_relevant": True,
+        "citation_integrity": {"valid": True}, "research_axis_matches": ["a", "b"],
+    }
+    duplicate = {**decision, "source_id": "second-decision"}
+    article = {**decision, "source_id": "article", "source_type": "LEGIFRANCE_LEGI",
+               "document_kind": "CODE", "research_axis_matches": ["a"]}
+    sources = [decision, duplicate, article]
+    assert _bound_generation_sources(sources, ["a", "b"], limit=1) == [decision]
+    assert _bound_generation_sources(sources, ["a", "b"], limit=2) == [decision, article]
