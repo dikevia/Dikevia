@@ -1,3 +1,22 @@
+import asyncio
+import logging
+import socket
+
+logger = logging.getLogger(__name__)
+
+
+async def _connect_with_dns_retry(*args, **kwargs):
+    """Retry transient DNS during connection establishment only; never replay SQL."""
+    for attempt in range(3):
+        try:
+            return await asyncpg.connect(*args, **kwargs)
+        except socket.gaierror as exc:
+            if exc.errno != socket.EAI_AGAIN or attempt == 2:
+                raise
+            logger.warning("DIKEVIA_DB_DNS_RETRY attempt=%d", attempt + 1)
+            await asyncio.sleep(0.25 * (attempt + 1))
+
+
 try:
     import asyncpg
 except ImportError:  # permits health/read-only unit tests without the optional DB driver installed
@@ -12,7 +31,8 @@ async def open_pool(database_url: str, ingest_database_url: str = "", platform_a
     if (database_url or ingest_database_url or platform_admin_database_url) and asyncpg is None:
         raise RuntimeError("Le pilote PostgreSQL asyncpg est requis pour ouvrir les pools de base de données.")
     if database_url:
-        _pool = await asyncpg.create_pool(database_url, min_size=1, max_size=10, command_timeout=10)
+        _pool = await asyncpg.create_pool(database_url, min_size=1, max_size=10,
+                                          command_timeout=25, connect=_connect_with_dns_retry)
     if ingest_database_url:
         _ingest_pool = await asyncpg.create_pool(ingest_database_url, min_size=1, max_size=3, command_timeout=30)
     if platform_admin_database_url:
