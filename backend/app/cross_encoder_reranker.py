@@ -200,7 +200,7 @@ def rerank_sources_with_cross_encoder(
     except Exception as exc:
         raise CrossEncoderUnavailable("Échec de l'inférence ONNX du cross-encoder.") from exc
 
-    logger.info("JURIS_CROSS_ENCODER_INFERENCE candidates=%d elapsed_ms=%d",
+    logger.warning("JURIS_CROSS_ENCODER_INFERENCE candidates=%d elapsed_ms=%d",
                 len(candidate_indices), int((time.perf_counter() - started) * 1000))
     return _rank_with_scores(records, candidate_indices, scores)
 
