@@ -1076,3 +1076,22 @@ def test_schedule_consultation_does_not_remove_explicit_union_rights():
     assert any("L253-5 R253-7" in q for q in axes)
     assert any("CGFP livre II droit syndical" in q for q in axes)
     assert any("droit syndical" in q for q in build_official_search_queries("Quels sont mes droits syndicaux ?"))
+
+
+def test_schedule_consultation_qualification_and_exact_discovery_leads():
+    from app.legal_qualification import qualify_legal_question
+    from app.orchestrator import (
+        _build_targeted_cgfp_article_queries,
+        _build_targeted_regulatory_queries,
+        _cgfp_discovery_leads,
+    )
+
+    question = "Je suis fonctionnaire territorial titulaire. Mon employeur veut modifier mes horaires sans consulter le CST. Que peut faire mon syndicat ?"
+    qualification = qualify_legal_question(question)
+    assert qualification["topic"] == "WORKING_TIME"
+    assert qualification["agent_status"] == "TITULAIRE_EXPLICIT"
+    assert _build_targeted_cgfp_article_queries(question) == ["article L253-5", "article R253-7"]
+    assert _cgfp_discovery_leads(question, "FPT", semantic_plan_active=True) == ["article L253-5", "article R253-7"]
+    assert any("2001-623" in q and "article 4" in q for q in _build_targeted_regulatory_queries(question))
+    assert _build_targeted_cgfp_article_queries(question, "FPE") == []
+    assert not any("2001-623" in q for q in _build_targeted_regulatory_queries(question, "FPH"))
