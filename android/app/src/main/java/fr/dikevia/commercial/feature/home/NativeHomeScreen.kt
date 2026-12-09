@@ -84,6 +84,7 @@ import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkMetrics
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkMode
 import fr.dikevia.commercial.core.benchmark.NativeFptBenchmark
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -499,6 +500,10 @@ fun NativeHomeScreen(
     var instanceAgenda by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var sessionTitle by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var sessionDate by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
+    val sessionDateValid = sessionDate.isBlank() || runCatching {
+        val raw = sessionDate.trim()
+        raw.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) && LocalDate.parse(raw).year in 1..9999
+    }.getOrDefault(false)
     var sessionMinutes by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var requestedPreparation by remember(authenticated, selectedOrganizationId) {
         mutableStateOf<Triple<String, String, String>?>(null)
@@ -1260,8 +1265,7 @@ fun NativeHomeScreen(
                                                 color = Color(0xFF62768A),
                                                 style = MaterialTheme.typography.bodySmall
                                             )
-                                            if (selectedInstance == "CST" || selectedInstance == "F3SCT") {
-                                                OutlinedTextField(
+                                            OutlinedTextField(
                                                     value = sessionDate,
                                                     onValueChange = {
                                                         sessionDate = it
@@ -1271,9 +1275,14 @@ fun NativeHomeScreen(
                                                     enabled = authenticated && selectedOrganizationId != null && !preparingInstance,
                                                     label = { Text("Date de séance (facultatif)") },
                                                     placeholder = { Text("AAAA-MM-JJ") },
+                                                    isError = !sessionDateValid,
                                                     singleLine = true,
                                                     shape = RoundedCornerShape(14.dp)
                                                 )
+                                            if (!sessionDateValid) {
+                                                Text("Saisissez une date réelle au format AAAA-MM-JJ.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            if (selectedInstance == "CST" || selectedInstance == "F3SCT") {
                                                 Text(
                                                     "La date permet de calculer les délais réglementaires de réunion du CST ou de la formation spécialisée.",
                                                     color = Color(0xFF62768A),
@@ -1290,7 +1299,7 @@ fun NativeHomeScreen(
                                                     }
                                                 },
                                                 enabled = authenticated && selectedOrganizationId != null &&
-                                                    (instanceObjet.isNotBlank() || instanceAgenda.isNotBlank()) && !preparingInstance,
+                                                    (instanceObjet.isNotBlank() || instanceAgenda.isNotBlank()) && sessionDateValid && !preparingInstance,
                                                 modifier = Modifier.fillMaxWidth(),
                                                 colors = ButtonDefaults.buttonColors(containerColor = SteelBlue),
                                                 shape = RoundedCornerShape(14.dp)
@@ -1301,7 +1310,7 @@ fun NativeHomeScreen(
                                             Text("Dossier de séance", modifier = Modifier.fillMaxWidth(), color = Navy, fontWeight = FontWeight.SemiBold)
                                             OutlinedTextField(
                                                 value = sessionTitle,
-                                                onValueChange = { sessionTitle = it },
+                                                onValueChange = { sessionTitle = it.take(200) },
                                                 modifier = Modifier.fillMaxWidth(),
                                                 label = { Text("Intitulé du dossier") },
                                                 placeholder = { Text("Ex. : séance CST – organisation du temps de travail") },
@@ -1335,7 +1344,8 @@ fun NativeHomeScreen(
                                                     onSaveSession(code, title, sessionDate, sessionMinutes, preparationToSave)
                                                 },
                                                 enabled = authenticated && selectedOrganizationId != null &&
-                                                    (sessionTitle.trim().length >= 3 || instanceObjet.trim().length >= 3 || instanceAgenda.trim().length >= 3) && !savingSession && !preparingInstance,
+                                                    (sessionTitle.isBlank() || sessionTitle.trim().length >= 3) &&
+                                                    (sessionTitle.trim().length >= 3 || instanceObjet.trim().length >= 3 || instanceAgenda.trim().length >= 3) && sessionDateValid && !savingSession && !preparingInstance,
                                                 modifier = Modifier.fillMaxWidth(),
                                                 colors = ButtonDefaults.buttonColors(containerColor = SteelBlue),
                                                 shape = RoundedCornerShape(14.dp)
