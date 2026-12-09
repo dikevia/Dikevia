@@ -155,3 +155,52 @@ def test_groq_routing_diagnostics_do_not_log_document_or_question(groq_config, c
     assert question not in caplog.text
     assert "EXTRAIT_SANS_JOURNAL" not in caplog.text
     assert "groq-test" not in caplog.text
+
+
+def test_literal_quote_repair_preserves_claims_and_rejects_unoffered_quotes():
+    passage = "Le comité rend son avis avant la décision. Le dossier contient les modalités prévues."
+    payload = {"claims": [
+        {"text": "Un avis intervient avant la décision.", "source_id": "source-A", "axis": "AXE_1", "quote": "citation inventée qui ne figure pas dans le texte"},
+        {"text": "Le dossier contient les modalités prévues.", "source_id": "source-A", "axis": "AXE_2", "quote": "Le dossier contient les modalités prévues."},
+    ]}
+    sources = [{"identifiant_source": "source-A", "admissible_pour_citation": True, "extrait": passage}]
+    targets = provider._literal_quote_repair_candidates(payload, sources)
+    assert targets == {0: passage}
+    assert provider._apply_literal_quote_repairs(payload, {"repairs": [
+        {"index": 1, "quote": "Le comité rend son avis avant la décision."},
+        {"index": 0, "quote": "Un passage absent de la source officielle."},
+    ]}, targets) == 0
+    before = dict(payload["claims"][0])
+    assert provider._apply_literal_quote_repairs(payload, {"repairs": [
+        {"index": 0, "quote": "Le comité rend son avis avant la décision.", "text": "Ne pas reprendre ce texte."},
+    ]}, targets) == 1
+    assert payload["claims"][0] == {**before, "quote": "Le comité rend son avis avant la décision."}
+    assert provider._literal_quote_repair_candidates(payload, sources) == {}
+    assert provider._literal_quote_repair_candidates({"claims": [before]}, sources * 2) == {}
+
+
+@pytest.mark.asyncio
+async def test_db_dns_retry_only_for_transient_resolution(monkeypatch):
+    import socket
+    from types import SimpleNamespace
+    from app import db
+
+    calls = []
+    async def connect(*args, **kwargs):
+        calls.append(1)
+        if len(calls) < 3:
+            raise socket.gaierror(socket.EAI_AGAIN, "temporary")
+        return "connected"
+    async def no_wait(_):
+        pass
+    monkeypatch.setattr(db, "asyncpg", SimpleNamespace(connect=connect))
+    monkeypatch.setattr(db.asyncio, "sleep", no_wait)
+    assert await db._connect_with_dns_retry("test") == "connected"
+    assert len(calls) == 3
+    async def permanent_failure(*args, **kwargs):
+        calls.append(1)
+        raise socket.gaierror(socket.EAI_NONAME, "permanent")
+    monkeypatch.setattr(db.asyncpg, "connect", permanent_failure)
+    with pytest.raises(socket.gaierror):
+        await db._connect_with_dns_retry("test")
+    assert len(calls) == 4
