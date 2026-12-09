@@ -75,3 +75,54 @@ async def test_live_synthesis_without_provider_is_not_success(diagnostic, case_r
                                         stage="SYNTHESIS", trial=1)
     assert trace["status"] == "PROVIDER_NOT_CONFIGURED"
     assert "evidence_validation" not in trace
+
+@pytest.fixture
+def regulatory_records(diagnostic):
+    # Synthetic records exercise the harness only; not source verification.
+    rows = []
+    for identifier, number, kind, anchor, _ in diagnostic.REGULATORY_SPECS:
+        text = ("Le comité social territorial est saisi pour avis : 17° " + anchor + "."
+                if kind == "LEGIFRANCE_API" else
+                "L'organe délibérant de la collectivité " + anchor + ".")
+        rows.append({
+            "source_id": identifier, "source_type": kind, "article": number,
+            "official_number": number, "title": "Texte synthétique de test",
+            "full_text": text, "version_status": "IN_FORCE",
+            "applicability_verified_for_date": True,
+            "raw_version_payload": {
+                "requested_date": diagnostic.REGULATORY_DATE.isoformat(),
+                "matching_consulted_id": identifier,
+                "api_method": "/consult/getArticle" if kind == "LEGIFRANCE_API" else "/consult/legiPart",
+            },
+        })
+    return rows
+
+
+def test_multisource_fixed_replay_retains_both_independent_rules(diagnostic, regulatory_records):
+    sources = [diagnostic.regulatory_source(spec, row)[0]
+               for spec, row in zip(diagnostic.REGULATORY_SPECS, regulatory_records)]
+    claims = diagnostic.regulatory_claims(sources)
+    payload = {"claims": claims, "uncovered_axes": []}
+    transmitted = {s["source_id"]: s["full_text"] for s in sources}
+    checked = diagnostic.check_regulatory_claims(payload, sources, transmitted)
+    assert len(checked["claims"]) == 2, checked["invalid_claims"]
+    assert checked["uncovered_axes"] == []
+    # Swapping the first source cannot be rescued by the presence of the right text elsewhere.
+    swapped = {**claims[0], "source_id": sources[1]["source_id"]}
+    rejected = diagnostic.check_regulatory_claims(
+        {"claims": [swapped, claims[1]]}, sources, transmitted)
+    assert len(rejected["claims"]) == 1
+    assert rejected["claims"][0]["source_id"] == sources[1]["source_id"]
+
+
+def test_regulatory_source_requires_identity_date_status_and_frozen_digest(diagnostic, regulatory_records):
+    spec, row = diagnostic.REGULATORY_SPECS[0], regulatory_records[0]
+    _, digest = diagnostic.regulatory_source(spec, row)
+    for altered in (
+        {**row, "source_id": "wrong"},
+        {**row, "version_status": "UNKNOWN", "applicability_verified_for_date": False},
+        {**row, "raw_version_payload": {**row["raw_version_payload"], "requested_date": "2025-01-01"}},
+        {**row, "full_text": row["full_text"] + " Tampered."},
+    ):
+        with pytest.raises(ValueError):
+            diagnostic.regulatory_source(spec, altered, expected_digest=digest)
