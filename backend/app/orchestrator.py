@@ -3237,17 +3237,17 @@ def _provider_context_history(
     return history
 
 
-CHAT_REQUEST_DEADLINE_SECONDS = 65.0
-PISTE_SEARCH_TIMEOUT_SECONDS = 18.0
+CHAT_REQUEST_DEADLINE_SECONDS = 135.0
+PISTE_SEARCH_TIMEOUT_SECONDS = 30.0
 # Leave time to validate source identifiers, render the documentary fallback,
-# and persist the response before the 65s request safety ceiling.
-JURIS_PIPELINE_WORK_BUDGET_SECONDS = 56.0
-JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS = 5.0
-JURIS_AI_GENERATION_TIMEOUT_SECONDS = 16.0
-JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS = 10.0
-JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS = 14.0
-JURIS_CGFP_DISCOVERY_TIMEOUT_SECONDS = 4.0
-JURIS_CROSS_ENCODER_TIMEOUT_SECONDS = 1.0
+# and persist the response before the 135s request safety ceiling.
+JURIS_PIPELINE_WORK_BUDGET_SECONDS = 120.0
+JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS = 8.0
+JURIS_AI_GENERATION_TIMEOUT_SECONDS = 30.0
+JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS = 20.0
+JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS = 25.0
+JURIS_CGFP_DISCOVERY_TIMEOUT_SECONDS = 7.0
+JURIS_CROSS_ENCODER_TIMEOUT_SECONDS = 3.0
 _CROSS_ENCODER_JOB_LOCK = Lock()
 
 
@@ -5015,13 +5015,14 @@ class LegalOrchestrator:
                 # Case-law consultation is optional retrieval, not a second
                 # unrestricted network stage. Reserve generation and validation time.
                 consultation_budget = max(
-                    0.0, remaining_stage_budget(JURIS_PIPELINE_WORK_BUDGET_SECONDS) - 22.0,
+                    0.0, remaining_stage_budget(JURIS_PIPELINE_WORK_BUDGET_SECONDS)
+                    - JURIS_AI_GENERATION_TIMEOUT_SECONDS - JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS,
                 )
                 consultation_results = await _bounded_case_law_consultations(
                     [item["source_id"]
                      for item in case_law_sources[:min(6, len(research_queries))]
                      if item.get("source_id")],
-                    budget_seconds=min(4.0, consultation_budget),
+                    budget_seconds=min(8.0, consultation_budget),
                 )
                 for result in consultation_results:
                     if isinstance(result, BaseException):
