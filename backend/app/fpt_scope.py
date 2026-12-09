@@ -797,7 +797,8 @@ _TOPIC_FAMILIES = {
     "WORKING_TIME": (
         "temps de travail", "duree du travail", "heures supplementaires",
         "travaux supplementaires", "ihts", "astreinte", "annualisation",
-        "repos compensateur", "cycle de travail",
+        "repos compensateur", "cycle de travail", "cycles de travail",
+        "horaires de travail", "horaire de travail", "horaires collectifs", "horaires individuels",
     ),
     "PART_TIME": (
         "temps partiel", "decret 2004 777",
