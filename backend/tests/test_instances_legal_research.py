@@ -399,3 +399,52 @@ def test_android_instance_preparation_sends_meeting_date_for_deadline_checks():
     assert 'data.optJSONObject("instance_meeting_deadlines")' in home
     assert 'meetingDeadlines.optString("convocation_target_date")' in home
     assert 'meetingDeadlines.optString("documents_target_date")' in home
+
+
+@pytest.mark.parametrize("instance", ["CST", "CAP", "CCP", "FS"])
+def test_every_registered_instance_topic_has_a_bounded_search_context(instance):
+    from app.instances import INSTANCE_RULES, _instance_search_context
+
+    for code in INSTANCE_RULES[instance]:
+        terms = _instance_search_context(instance, [{"code": code, "libelle": "NOM_PRIVE"}])
+        assert terms and len(terms) <= 180, (instance, code)
+        assert "NOM_PRIVE" not in terms
+    assert _instance_search_context(instance, [
+        {"code": "qualification_a_completer", "libelle": "NOM_PRIVE"},
+        {"code": "unknown", "libelle": "NOM_PRIVE"},
+        {"code": []},
+    ]) == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("instance", "objet", "expected"), [
+    ("CAP", "Réintégration après disponibilité", "Réintégration après disponibilité"),
+    ("CAP", "Refus de titularisation", "Refus de titularisation"),
+    ("CCP", "Licenciement après période d'essai", "Licenciement d'un agent contractuel"),
+])
+async def test_specific_instance_topics_reach_piste_without_disclosing_raw_case(
+    instance, objet, expected,
+):
+    legal = FakeLegifrance()
+    case_law = FakeCaseLaw()
+    await prepare_instance_with_legal_sources(
+        instance, objet + " NOM_PRIVE test@example.com",
+        legifrance_connector=legal, case_law_connector=case_law,
+        effective_date=date(2026, 11, 28),
+    )
+    for query in (legal.code_queries[0][0], case_law.queries[0][0]):
+        assert expected in query
+        assert "NOM_PRIVE" not in query
+        assert "test@example.com" not in query
+
+
+def test_multi_topic_instance_search_keeps_both_topics():
+    from app.instances import _instance_search_context
+
+    context = _instance_search_context("CAP", [
+        {"code": "availability_reintegration"},
+        {"code": "refus_titularisation"},
+    ])
+    assert "Réintégration après disponibilité" in context
+    assert "Refus de titularisation" in context
+    assert len(context) <= 180

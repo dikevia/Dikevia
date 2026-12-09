@@ -700,12 +700,25 @@ _INSTANCE_TOPIC_TERMS: dict[str, dict[str, str]] = {
 
 def _instance_search_context(instance: str, points: list[dict[str, Any]]) -> str:
     topic_map = _INSTANCE_TOPIC_TERMS.get(instance, {})
-    topics = [
-        topic_map[point["code"]]
-        for point in points
-        if isinstance(point, dict) and point.get("code") in topic_map
-    ]
-    return " ".join(dict.fromkeys(topics))[:180]
+    # Only use the static rule registry, never the submitted agenda or a
+    # caller-provided label (which may identify an individual agent).
+    rules = INSTANCE_RULES.get(instance, {})
+    topics = []
+    for point in points:
+        if not isinstance(point, dict):
+            continue
+        code = point.get("code")
+        if not isinstance(code, str) or code not in rules:
+            continue
+        term = topic_map.get(code) or rules[code]["label"]
+        if term not in topics:
+            topics.append(term)
+    # Give each recognized topic a share of the existing query budget so
+    # a long first label cannot entirely displace a second issue.
+    if not topics:
+        return ""
+    share = max(1, (180 - len(topics) + 1) // len(topics))
+    return " ".join(term[:share].strip() for term in topics)[:180]
 
 
 def _compact_instance_source(source: dict[str, Any], family: str) -> dict[str, Any]:
