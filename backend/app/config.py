@@ -91,7 +91,7 @@ class Settings(BaseSettings):
     ai_fallback_models: str = "gemini-3.5-flash-lite"
     groq_public_benchmark_enabled: bool = False
     groq_api_key: str = ""
-    ai_timeout_seconds: float = 25.0
+    ai_timeout_seconds: float = 35.0
     ai_local_document_review_enabled: bool = False
     ai_local_documents_in_chat_enabled: bool = False
     startup_external_diagnostics_enabled: bool = False
@@ -107,7 +107,7 @@ class Settings(BaseSettings):
         default="", validation_alias=AliasChoices("LEGIFRANCE_CLIENT_SECRET", "PISTE_CLIENT_SECRET")
     )
     legifrance_scope: str = "openid"
-    legifrance_timeout_seconds: float = 20.0
+    legifrance_timeout_seconds: float = 30.0
     legifrance_code_name: str = "Code général de la fonction publique"
     legifrance_cetat_fulltext_enabled: bool = False
     document_max_size_mb: int = 20
