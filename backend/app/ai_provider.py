@@ -1410,7 +1410,7 @@ def _apply_literal_quote_repairs(payload, corrections, targets):
     return applied
 
 
-async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None) -> AIAnalysisResult | None:
+async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None, generation_budget_seconds: float | None = None) -> AIAnalysisResult | None:
     if not (settings.ai_api_key and settings.ai_model):
         return None
     # Defense in depth: only non-empty retrieved excerpts may reach the provider.
@@ -1474,7 +1474,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 "\nPÉDAGOGIE AGENT PUBLIC : lorsque le Guide de l'agent public ou une fiche Service-Public figure parmi les sources de contexte admises, utilise-les pour comprendre les termes courants et reformuler les règles en français accessible. "
                 "Commence par la réponse utile, explique les termes techniques et les sigles à leur première occurrence, puis les conditions, exceptions et démarches pertinentes. "
                 "Ne reprends pas de règle du guide qui ne soit pas démontrée par les preuves citables ; ne transforme jamais le guide en fondement normatif. "
-                "Adapte la profondeur à la demande explicite : explication simple pour un agent, argumentation structurée si une défense ou une instance est demandée. "
+                "Adapte la profondeur à la demande explicite : explication simple pour un agent, argumentation structurée si une défense ou une instance est demandée. Quand plusieurs droits, conditions, conséquences ou moyens de défense sont demandés, ne t'arrête pas au premier texte trouvé : développe chaque point distinct que les passages citables démontrent, puis indique les limites. "
                 "Les questions_juridiques_indicatives sont les sous-questions proposées par le planificateur sémantique, pas des faits ni des preuves. "
                 "Confronte-les à la demande réelle ; traite celles qui sont pertinentes et documentées, notamment la conséquence concrète et les démarches demandées. "
                 "Ne transforme pas ces indications en axes obligatoires et ne crée pas de nouveaux identifiants axis ; conserve les propositions indépendantes étayées. "
@@ -1632,19 +1632,20 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         # whether each repaired claim is admissible and legally supported.
         parsed_for_repair = parse_structured_answer(bounded_content)
         targets = _literal_quote_repair_candidates(parsed_for_repair, wire_sources)
-        repair_budget = min(10.0, 27.0 - (time.monotonic() - generation_started))
+        repair_budget = min(10.0, min(27.0, (generation_budget_seconds or 0.0) - 1.0)
+                            - (time.monotonic() - generation_started))
         if require_claim_evidence and targets and repair_budget >= 3.0:
             repair_payload = {
                 **payload,
                 "messages": [
                     *payload["messages"],
-                    {"role": "user", "content": json.dumps({
+                    {"role": "user", "content": json.dumps(redact_provider_payload({
                         "instruction": "Pour chaque proposition ci-dessous, retrouve une citation continue exacte dans son extrait déjà fourni, sans modifier la règle. Si aucune citation ne la démontre, omets la proposition. Réponds uniquement en JSON: {\"repairs\":[{\"index\":0,\"quote\":\"citation exacte\"}]}",
                         "propositions_a_verifier": [
                             {"index": i, "claim": parsed_for_repair["claims"][i]}
                             for i in targets
                         ],
-                    }, ensure_ascii=False)},
+                    }), ensure_ascii=False)},
                 ],
             }
             try:
