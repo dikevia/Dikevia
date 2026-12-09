@@ -155,6 +155,20 @@ def classify_public_service_scope(
     text = str(source.get("excerpt") or source.get("text") or source.get("full_text") or "")
     article_ref = _fold(str(source.get("article") or source.get("article_id") or ""))
     title_folded = _fold(title)
+    # A military-only recruitment or training instrument is not civil-service
+    # law, even when its profession or incidental employer terms match a query.
+    # Do not exclude civil-service instruments merely mentioning military staff.
+    if (
+        title_folded.startswith(("arrete ", "decret ", "loi ", "ordonnance "))
+        and re.search(r"\b(?:concours militaires?|recrutement (?:des |de )?militaires|ecole du personnel paramedical des armees)\b", title_folded)
+        and not any(_fold(marker) in title_folded for marker in _FPT_MARKERS + _FPE_MARKERS + _FPH_MARKERS + _COMMON_PUBLIC_SERVICE_MARKERS)
+    ):
+        return {
+            "scope": "OUT_OF_SCOPE_MILITARY",
+            "evidence": ["Instrument de recrutement ou de formation exclusivement militaire"],
+            "analysis_eligible": False,
+            "claim_eligible": False,
+        }
     normalized_agent_status = str(agent_status or "").upper()
     functionary_status_confirmed = normalized_agent_status in {
         "TITULAIRE_EXPLICIT", "STAGIAIRE_EXPLICIT",
