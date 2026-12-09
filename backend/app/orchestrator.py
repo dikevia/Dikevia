@@ -2222,8 +2222,11 @@ def _semantic_hard_topic_exclusion(
         # The semantic model must not restore a document merely because its
         # body incidentally mentions NBI. Reuse the strict NBI instrument
         # allowlist (NBI-titled texts or exact CGFP L712-12/L712-13 articles).
+        # Evaluate this mechanism on its own: a compound question may
+        # also contain a strict sick-leave or other topic guard that would
+        # incorrectly reject genuine NBI evidence before the axis check.
         if not is_topic_relevant_source(
-            question, source, target_versant=target_versant,
+            "NBI", source, target_versant=target_versant,
         ):
             # A NBI-only filter must not erase evidence for a distinct,
             # explicit user topic. Generic remuneration/status query
