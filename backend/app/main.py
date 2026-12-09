@@ -396,7 +396,7 @@ async def lifespan(app: FastAPI):
                     max_length=settings.legal_cross_encoder_max_length,
                     intra_op_threads=settings.legal_cross_encoder_threads,
                 )
-                logger.info("JURIS_CROSS_ENCODER_WARMUP status=ready")
+                logger.warning("JURIS_CROSS_ENCODER_WARMUP status=ready")
             except CrossEncoderUnavailable as exc:
                 logger.warning("JURIS_CROSS_ENCODER_WARMUP status=unavailable reason=%s",
                                type(exc).__name__)
