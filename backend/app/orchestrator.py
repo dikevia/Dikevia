@@ -5934,7 +5934,9 @@ class LegalOrchestrator:
             and not current_period_provided and not inherited_period_used and not is_followup
             and not request.collectivity_id and not request.local_document_ids
             and not request.confirm_local_document_ai_transfer and not allow_local_documents
-            and not additional_local_sources and not personal_sources and not private_bip_cards
+            # Private BIP cards stay local; only independently retrieved public
+            # references may enter the model payload. A local card alone cannot veto it.
+            and not additional_local_sources and not personal_sources
             and contextual_question == current_question
             and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()
         )

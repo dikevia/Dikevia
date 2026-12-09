@@ -874,7 +874,8 @@ def test_targeted_cgfp_leads_are_also_searched_in_local_index():
         Path(__file__).resolve().parents[1] / "app" / "orchestrator.py"
     ).read_text(encoding="utf-8")
     assert "cgfp_discovery_queries = list(dict.fromkeys([" in source
-    assert "*_build_targeted_cgfp_article_queries(" in source
+    assert "*_cgfp_discovery_leads(" in source
+    assert "leads = _build_targeted_cgfp_article_queries(question, public_service)" in source
     # Discovery now delegates to the bounded helper rather than looping inline.
     # Preserve the requirement that the complete combined query list reaches
     # the snapshot search and that each result remains attached to its query.

@@ -67,3 +67,68 @@ async def test_groq_fallback_is_bounded_and_uses_separate_credentials(groq_confi
     assert calls[0] == ("gemini", "Bearer gemini-test")
     if expected_calls == 2:
         assert calls[1] == ("groq", "Bearer groq-test")
+
+
+def test_groq_accepts_only_verified_open_data_case_law(groq_config):
+    period = {"groq_public_benchmark": True}
+    source = {
+        "source_type": "OTHER_OFFICIAL", "source_key": "JUSTICE_ADMIN_OPEN_DATA",
+        "document_kind": "ADMIN_CASELAW", "source_registry_status": "VERIFIED",
+        "source_full_text_ingestion_allowed": True, "content_kind": "FULL_TEXT",
+        "source_license_name": "Licence Ouverte 2.0", "source_status": "OFFICIAL_XML_IMPORTED",
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+    }
+    allowed = lambda row: provider.groq_public_benchmark_allowed(
+        "Quelles sanctions disciplinaires en FPT ?", [row], period,
+    )
+    assert allowed(source)
+    for field, value in (
+        ("source_key", "PRIVATE_BIP"), ("private_test_only", True),
+        ("raw_metadata", {"private_test_only": True}), ("content_kind", "METADATA"),
+        ("citation_integrity", {"valid": True}), ("source_registry_status", "UNKNOWN"),
+        ("source_full_text_ingestion_allowed", False), ("source_license_name", ""),
+    ):
+        assert not allowed({**source, field: value})
+    assert not allowed({**source, "source_type": "PERSONAL_DOCUMENT"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("groq_status, expected", [(200, ["groq"]), (429, ["groq", "gemini"]), (503, ["groq", "gemini"])])
+async def test_public_synthesis_groq_first_then_gemini(groq_config, monkeypatch, groq_status, expected):
+    calls = []
+
+    async def primary(client, url, *, headers, payload, budget_seconds, **kwargs):
+        calls.append("gemini")
+        assert headers["Authorization"] == "Bearer gemini-test"
+        return httpx.Response(200, request=httpx.Request("POST", url), json={})
+
+    def transport(request):
+        import json
+        calls.append("groq")
+        assert request.headers["Authorization"] == "Bearer groq-test"
+        assert json.loads(request.content)["reasoning_format"] == "hidden"
+        return httpx.Response(groq_status, json={})
+
+    monkeypatch.setattr(provider, "_post_chat_completion", primary)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        await provider._post_mandatory_completion(
+            client, "https://example.com", headers={"Authorization": "Bearer gemini-test"},
+            payload={"messages": [{"role": "user", "content": "Question publique"}]},
+            budget_seconds=5, allow_groq=True, groq_first=True,
+        )
+    assert calls == expected
+
+
+@pytest.mark.asyncio
+async def test_entailment_prefers_gemini_even_after_groq_generation(groq_config, monkeypatch):
+    async def primary(client, url, *, headers, payload, budget_seconds, **kwargs):
+        assert "preferred_model" not in kwargs
+        return httpx.Response(200, request=httpx.Request("POST", url), json={})
+
+    monkeypatch.setattr(provider, "_post_chat_completion", primary)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: pytest.fail("Groq called"))) as client:
+        await provider._post_mandatory_completion(
+            client, "https://example.com", headers={"Authorization": "Bearer gemini-test"},
+            payload={"messages": [{"role": "user", "content": "Question publique"}]},
+            budget_seconds=5, allow_groq=True, preferred_model=provider._GROQ_MODEL,
+        )

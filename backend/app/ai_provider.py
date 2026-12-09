@@ -683,6 +683,41 @@ _GROQ_PUBLIC_TYPES = frozenset({
 })
 
 
+def _groq_public_source(source):
+    """Only public legal sources; never infer public status from a generic type."""
+    if not isinstance(source, dict) or any(
+        record.get("private_test_only") or record.get("transfer_status")
+        for record in (source, _as_mapping(source.get("raw_metadata")), _as_mapping(source.get("raw_payload")))
+    ):
+        return False
+    source_type = source.get("source_type")
+    if source_type in _GROQ_PUBLIC_TYPES:
+        return True
+    integrity = _as_mapping(source.get("citation_integrity"))
+    if source.get("content_kind") != "FULL_TEXT" or integrity.get("valid") is not True:
+        return False
+    if source_type == "LEGIFRANCE_CETAT_FULL_TEXT":
+        return True
+    if (
+        source.get("source_registry_status") != "VERIFIED"
+        or source.get("source_full_text_ingestion_allowed") is not True
+        or integrity.get("text_hash_verified") is not True
+    ):
+        return False
+    return (
+        source_type == "OTHER_OFFICIAL"
+        and source.get("source_key") == "JUSTICE_ADMIN_OPEN_DATA"
+        and source.get("document_kind") == "ADMIN_CASELAW"
+        and source.get("source_license_name") == "Licence Ouverte 2.0"
+        and source.get("source_status") == "OFFICIAL_XML_IMPORTED"
+    ) or (
+        source_type == "SERVICE_PUBLIC_PART"
+        and source.get("source_key") == "SERVICE_PUBLIC_DATA"
+        and source.get("source_license_name") == "Licence Ouverte / Open Licence"
+        and source.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY"
+    )
+
+
 def groq_public_benchmark_allowed(question, sources, facts_period, *, allow_local_documents=False):
     """Defense in depth for the explicitly enabled founder public-only trial.
 
@@ -697,65 +732,84 @@ def groq_public_benchmark_allowed(question, sources, facts_period, *, allow_loca
         and isinstance(question, str) and 0 < len(question.strip()) <= 500
         and redact_direct_identifiers(question) == question
         and isinstance(sources, (list, tuple)) and sources
-        and all(
-            isinstance(source, dict)
-            and source.get("source_type") in _GROQ_PUBLIC_TYPES
-            and not source.get("private_test_only")
-            and not source.get("transfer_status")
-            and not _as_mapping(source.get("raw_metadata")).get("private_test_only")
-            and not _as_mapping(source.get("raw_payload")).get("private_test_only")
-            for source in sources
-        )
+        and all(_groq_public_source(source) for source in sources)
     )
 
 
 async def _post_mandatory_completion(client, url, *, headers, payload,
-                                     budget_seconds, allow_groq=False, preferred_model=None):
-    """Preserve primary routing; allow one bounded, separately authenticated fallback."""
-    kwargs = {"preferred_model": preferred_model} if preferred_model else {}
+                                     budget_seconds, allow_groq=False, preferred_model=None,
+                                     groq_first=False):
+    """Two independent providers with one bounded budget and isolated credentials."""
+    kwargs = {"preferred_model": preferred_model} if preferred_model and preferred_model != _GROQ_MODEL else {}
     if not allow_groq:
         return await _post_chat_completion(
             client, url, headers=headers, payload=payload,
             budget_seconds=budget_seconds, **kwargs,
         )
-    deadline = time.monotonic() + min(budget_seconds, float(settings.ai_timeout_seconds))
-    if preferred_model != _GROQ_MODEL:
-        try:
-            return await _post_chat_completion(
-                client, url, headers=headers, payload=payload,
-                budget_seconds=budget_seconds * 0.6, **kwargs,
-            )
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code not in {429, 500, 502, 503, 504}:
-                raise
-        except (httpx.TransportError, AIProviderQuotaUnavailable):
-            pass
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise httpx.TimeoutException("Budget de repli Groq épuisé.")
-    groq_payload = {
-        "model": _GROQ_MODEL,
-        "messages": payload["messages"],
-        "temperature": 0,
-        "response_format": {"type": "json_object"},
-        "reasoning_effort": "low",
-        "max_completion_tokens": 3072,
-    }
-    logger.info("AI_PROVIDER_FAILOVER provider=groq model=%s", _GROQ_MODEL)
-    try:
-        response = await asyncio.wait_for(
-            client.post(
-                _GROQ_URL,
-                headers={"Authorization": f"Bearer {settings.groq_api_key}", "Content-Type": "application/json"},
-                json=groq_payload,
-            ),
-            timeout=remaining,
+    budget = min(budget_seconds, float(settings.ai_timeout_seconds))
+    deadline = time.monotonic() + budget
+    # Leave a margin for the outer stage timeout and JSON parsing.
+    def remaining():
+        return max(0.0, deadline - time.monotonic() - 0.15)
+
+    async def gemini(seconds):
+        if seconds <= 0:
+            raise httpx.TimeoutException("Budget Gemini épuisé.")
+        return await _post_chat_completion(
+            client, url, headers=headers, payload=payload,
+            budget_seconds=seconds, **kwargs,
         )
-    except asyncio.TimeoutError as exc:
-        raise httpx.TimeoutException("Budget de repli Groq épuisé.") from exc
-    response.raise_for_status()
-    response.extensions["dikevia_provider"] = "groq"
-    return response
+
+    async def groq(seconds, *, primary=False):
+        if seconds <= 0:
+            raise httpx.TimeoutException("Budget Groq épuisé.")
+        groq_payload = {
+            "model": _GROQ_MODEL,
+            "messages": payload["messages"],
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            "reasoning_effort": "low",
+            "reasoning_format": "hidden",
+            "max_completion_tokens": 3072,
+        }
+        logger.info("AI_PROVIDER_%s provider=groq model=%s",
+                    "PRIMARY" if primary else "FAILOVER", _GROQ_MODEL)
+        try:
+            response = await asyncio.wait_for(
+                client.post(
+                    _GROQ_URL,
+                    headers={"Authorization": f"Bearer {settings.groq_api_key}", "Content-Type": "application/json"},
+                    json=groq_payload,
+                ),
+                timeout=seconds,
+            )
+        except asyncio.TimeoutError as exc:
+            raise httpx.TimeoutException("Budget Groq épuisé.") from exc
+        response.raise_for_status()
+        response.extensions["dikevia_provider"] = "groq"
+        logger.info("AI_PROVIDER_COMPLETED provider=groq model=%s", _GROQ_MODEL)
+        return response
+
+    def retryable(exc):
+        return not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code in {429, 500, 502, 503, 504}
+
+    if groq_first:
+        try:
+            return await groq(min(remaining(), budget * 0.6), primary=True)
+        except (httpx.HTTPStatusError, httpx.TransportError, AIProviderQuotaUnavailable) as exc:
+            if not retryable(exc):
+                raise
+            logger.info("AI_PROVIDER_FAILOVER provider=gemini reason=%s", type(exc).__name__)
+        return await gemini(remaining())
+
+    # Gemini remains the independent verification provider. Groq is a rescue,
+    # never an automatic preference just because it generated the answer.
+    try:
+        return await gemini(min(remaining(), budget * 0.6))
+    except (httpx.HTTPStatusError, httpx.TransportError, AIProviderQuotaUnavailable) as exc:
+        if not retryable(exc):
+            raise
+    return await groq(remaining())
 
 
 def _planner_evidence_records(retrieved_evidence):
@@ -1471,6 +1525,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 allow_groq=not history_records and employer == "NATIONAL" and groq_public_benchmark_allowed(
                     question, sources, period, allow_local_documents=allow_local_documents,
                 ),
+                groq_first=True,
             )
             response.raise_for_status()
             data = response.json()
