@@ -73,3 +73,20 @@ def test_definition_shortcut_does_not_hide_an_independent_requested_deadline():
     assert facets == ["DEFINITION", "DELAI"]
     assert _is_simple_definition_question(definition, requested_facets=["DEFINITION"])
     assert not _is_simple_definition_question(combined, requested_facets=facets)
+
+
+def test_conversational_fallback_does_not_render_raw_search_axes():
+    tree = ast.parse(ORCHESTRATOR.read_text(encoding="utf-8"))
+    values = [node.value for node in ast.walk(tree)
+              if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+    assert not any("Axes de recherche documentaire à vérifier (hypothèses de travail" in v for v in values)
+    assert any("Je n’ai pas pu terminer l’analyse juridique de votre question" in v for v in values)
+    assert any("Sources retrouvées (pistes documentaires" in v for v in values)
+    assert any("Aucune conclusion juridique n’est confirmée à ce stade" in v for v in values)
+
+
+def test_conversational_prompt_keeps_independent_validated_claims():
+    from app.ai_provider import SYSTEM_PROMPT
+    assert "Chaque proposition doit rester compréhensible isolément" in SYSTEM_PROMPT
+    assert "Ne reproduis jamais les requêtes de recherche" in SYSTEM_PROMPT
+    assert "conséquence utile pour l'agent, explication, nuances" in SYSTEM_PROMPT
