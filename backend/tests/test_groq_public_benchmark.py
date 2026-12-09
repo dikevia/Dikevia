@@ -245,3 +245,36 @@ async def test_groq_413_logs_only_size_and_keeps_full_gemini_payload(groq_config
     assert "PUBLIC_TEST_PASSAGE_NOT_IN_LOG" not in caplog.text
     assert "PRIVATE_ERROR_BODY_NOT_IN_LOG" not in caplog.text
     assert "groq-test" not in caplog.text
+
+
+@pytest.mark.parametrize("employer", ["VILLE_SAINT_ETIENNE", "SAINT_ETIENNE_METROPOLE"])
+def test_public_groq_route_drops_only_builtin_employer_metadata(groq_config, employer):
+    from app.orchestrator import _groq_public_employer_context
+
+    question = "Quelles règles régissent les cycles de travail dans la FPT ?"
+    context = {
+        "contexte_conversationnel_juridique": {
+            "employeur_selectionne": employer, "agent_status_declare": "TITULAIRE",
+        },
+        "employer_document_scope": "LOCAL_EMPLOYER_SELECTED",
+        "research_priorities": ["CODE_GENERAL_FONCTION_PUBLIQUE", "VALIDATED_LOCAL_COLLECTIVITY_ACTS_AND_DOCUMENTS"],
+        "axes_recherche_documentaire": ["cycles de travail", "consultation du CST"],
+    }
+    public_context = _groq_public_employer_context(employer, question, context)
+    assert public_context is not None
+    assert public_context["contexte_conversationnel_juridique"]["employeur_selectionne"] is None
+    assert public_context["contexte_conversationnel_juridique"]["agent_status_declare"] == "TITULAIRE"
+    assert public_context["employer_document_scope"] == "NATIONAL_CORPUS_ONLY"
+    assert public_context["research_priorities"] == ["CODE_GENERAL_FONCTION_PUBLIQUE"]
+    assert public_context["axes_recherche_documentaire"] == context["axes_recherche_documentaire"]
+    assert context["contexte_conversationnel_juridique"]["employeur_selectionne"] == employer
+    assert provider._log_groq_route(
+        question, [{"source_type": "LEGIFRANCE_API"}],
+        {"groq_public_benchmark": True}, employer="NATIONAL",
+    )
+    assert _groq_public_employer_context(employer, "Quel règlement à Saint-Étienne ?", context) is None
+    assert _groq_public_employer_context(
+        employer, question, {**context, "axes_recherche_documentaire": ["arrêté de Saint-Étienne"]},
+    ) is None
+    assert _groq_public_employer_context("CUSTOM_EMPLOYER", question, context) is None
+    assert _groq_public_employer_context("NATIONAL", question, context) is context
