@@ -585,3 +585,36 @@ def test_instance_corpus_source_keeps_requested_date():
         "source_type": "CGFP_SNAPSHOT", "excerpt": "Passage documentaire",
     }, "corpus_interne")
     assert row["requested_effective_date"] == "2026-11-28"
+
+
+@pytest.mark.parametrize(("instance", "codes", "expected"), [
+    ("CAP", ["discipline"], "décret n° 89-677"),
+    ("CAP", ["availability_reintegration"], "décret n° 86-68"),
+    ("CAP", ["reclassement_inaptitude"], "décret n° 85-1054"),
+    ("CCP", ["dismissal_after_trial"], "décret n° 88-145"),
+    ("CCP", ["discipline", "physical_unfitness"], "décret n° 88-145"),
+    ("CAP", ["discipline", "availability_reintegration"], "décret n° 89-229"),
+    ("CAP", ["discipline", "refus_titularisation"], "décret n° 89-229"),
+    ("CST", ["organisation_travail"], "décret n° 2021-571"),
+    ("FS", ["duerp_programme"], "décret n° 85-603"),
+    ("CCP", ["qualification_a_completer"], "décret n° 2016-1858"),
+])
+def test_instance_regulatory_lead_is_specific_only_when_unambiguous(instance, codes, expected):
+    from app.instances import _instance_regulatory_query
+
+    query = _instance_regulatory_query(instance, [
+        {"code": code, "libelle": "NOM_PRIVE"} for code in codes
+    ])
+    assert query.startswith(expected)
+    assert "NOM_PRIVE" not in query
+
+
+@pytest.mark.asyncio
+async def test_instance_discipline_search_uses_existing_exact_number_connector_once():
+    legal = FakeLegifrance()
+    result = await prepare_instance_with_legal_sources(
+        "CAP", "Sanction disciplinaire NOM_PRIVE", legifrance_connector=legal,
+        case_law_connector=FakeCaseLaw(), effective_date=date(2026, 11, 28),
+    )
+    assert legal.regulatory_queries == [("décret n° 89-677", date(2026, 11, 28), 3)]
+    assert result["legal_conclusion"] is False

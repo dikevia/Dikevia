@@ -698,6 +698,45 @@ _INSTANCE_TOPIC_TERMS: dict[str, dict[str, str]] = {
 }
 
 
+# References already identified in the preparation rules. These are retrieval
+# leads, not a determination that the instrument or any article is applicable.
+_INSTANCE_TOPIC_REGULATORY_LEADS = {
+    "CAP": {
+        "discipline": "décret n° 89-677",
+        "availability_reintegration": "décret n° 86-68",
+        "reclassement_inaptitude": "décret n° 85-1054",
+    },
+    "CCP": {
+        "dismissal_after_trial": "décret n° 88-145",
+        "return_after_leave": "décret n° 88-145",
+        "dismissal_after_unpaid_leave": "décret n° 88-145",
+        "physical_unfitness": "décret n° 88-145",
+        "discipline": "décret n° 88-145",
+    },
+}
+
+
+def _instance_regulatory_query(instance: str, points: list[dict[str, Any]]) -> str:
+    """Choose one known instrument without additional upstream calls.
+
+    The exact-number LODA connector only searches the first number. Use a
+    specific lead only when every recognized topic has the same known lead;
+    for ambiguous or unmapped topics retain the existing instance query.
+    """
+    default = _INSTANCE_LEGAL_PROFILES[instance]["regulatory"]
+    rules = INSTANCE_RULES[instance]
+    mapped = _INSTANCE_TOPIC_REGULATORY_LEADS.get(instance, {})
+    codes = {
+        point["code"] for point in points
+        if isinstance(point, dict) and isinstance(point.get("code"), str)
+        and point["code"] in rules
+    }
+    leads = {mapped.get(code) for code in codes}
+    if len(leads) == 1 and None not in leads:
+        return next(iter(leads))
+    return default
+
+
 def _instance_search_context(instance: str, points: list[dict[str, Any]]) -> str:
     topic_map = _INSTANCE_TOPIC_TERMS.get(instance, {})
     # Only use the static rule registry, never the submitted agenda or a
@@ -854,7 +893,7 @@ async def prepare_instance_with_legal_sources(
     profile = _INSTANCE_LEGAL_PROFILES[key]
     topic_context = _instance_search_context(key, result["points"])
     code_query = f"{profile['code']} {topic_context}".strip()[:500]
-    regulatory_query = profile["regulatory"]
+    regulatory_query = _instance_regulatory_query(key, result["points"])
     case_law_query = f"{profile['case_law']} {topic_context}".strip()[:500]
 
     piste_configured = bool(getattr(legifrance_connector, "configured", False))
