@@ -2516,7 +2516,7 @@ def _bound_generation_sources(
                     reserved += 1
                     break
 
-    # In a defense/recourse question, retain one admissible decision that
+    # In a defense/recourse question, retain up to two admissible decisions that
     # addresses an axis already covered by a norm. This is complementary
     # evidence, not an inferred link or a prediction of the dispute's outcome.
     if reserve_defense_case_law and axes and len(chosen) < limit:
@@ -2556,6 +2556,41 @@ def _bound_generation_sources(
                 decisions.append(index)
         if decisions and not chosen.intersection(decisions):
             chosen.add(decisions[0])
+
+        # Reserve a second distinct decision only after mandatory axes and
+        # complementary norms. Prefer a different covered axis; never infer
+        # whether a ruling supports either party from its jurisdiction or title.
+        selected_decisions = chosen.intersection(decisions)
+        if len(selected_decisions) == 1 and len(chosen) < limit:
+            first = sources[next(iter(selected_decisions))]
+
+            def decision_keys(source):
+                metadata = source.get("raw_metadata") or {}
+                metadata = metadata if isinstance(metadata, dict) else {}
+                keys = set()
+                for value in (source.get("ecli"), metadata.get("ecli")):
+                    if isinstance(value, str) and value.strip():
+                        keys.add(("ecli", value.strip().casefold()))
+                for value in (source.get("source_id"), source.get("official_source_id")):
+                    if isinstance(value, str) and value.strip():
+                        keys.add(("id", value.strip().casefold()))
+                return keys
+
+            first_keys = decision_keys(first)
+            first_axes = set(first.get("research_axis_matches") or ())
+            alternatives = [
+                index for index in decisions
+                if index not in chosen and not first_keys.intersection(decision_keys(sources[index]))
+            ]
+            if alternatives:
+                second = max(
+                    alternatives,
+                    key=lambda index: (
+                        len((set(sources[index].get("research_axis_matches") or ()) & norm_axes) - first_axes),
+                        -index,
+                    ),
+                )
+                chosen.add(second)
 
     # Preserve one relevant, explicitly non-normative public guide when
     # sufficient slots remain after reserving complementary legal evidence. It improves explanation without giving the

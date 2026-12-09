@@ -1314,3 +1314,34 @@ def test_defense_generation_reserves_admissible_decision_after_complementary_nor
     assert orchestrator._bound_generation_sources(
         sources, [axis], limit=2, reserve_defense_case_law=True,
     ) == [norm, decree]
+
+
+def test_defense_generation_reserves_distinct_decisions_without_displacing_norms():
+    axis = "contestation sanction"
+    passage = "Le juge examine les faits reprochés et la proportionnalité de la sanction."
+    norm = {
+        "source_id": "code", "source_type": "LEGIFRANCE_API", "document_kind": "CODE",
+        "claim_eligible": True, "analysis_eligible": True, "research_axis_relevant": True,
+        "citation_integrity": {"valid": True}, "research_axis_matches": [axis],
+    }
+    decree = dict(norm, source_id="decree", source_type="LEGIFRANCE_LODA", document_kind="DECREE")
+    first = {
+        "source_id": "CETATEXT000012345678", "source_type": "LEGIFRANCE_CETAT_FULL_TEXT",
+        "document_kind": "ADMIN_CASELAW", "content_kind": "FULL_TEXT",
+        "claim_eligible": True, "analysis_eligible": True, "research_axis_relevant": True,
+        "citation_integrity": {"valid": True}, "research_axis_matches": [axis],
+        "public_service_scope": "FPT", "temporal_status": "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
+        "full_text": passage, "excerpt": passage, "ecli": "ECLI:FR:CE:2025:TEST1",
+    }
+    duplicate = dict(first, source_id="CETATEXT000012345679", ecli="ecli:fr:ce:2025:test1")
+    second = dict(first, source_id="CETATEXT000012345680", ecli="ECLI:FR:CAA:2025:TEST2")
+    fillers = [dict(norm, source_id=f"filler-{i}") for i in range(5)]
+    sources = [norm, *fillers, decree, first, duplicate, second]
+    result = orchestrator._bound_generation_sources(sources, [axis], limit=4, reserve_defense_case_law=True)
+    assert result == [norm, decree, first, second]
+    assert orchestrator._bound_generation_sources(
+        sources, [axis], limit=3, reserve_defense_case_law=True,
+    ) == [norm, decree, first]
+    assert orchestrator._bound_generation_sources(
+        sources, [axis], limit=2, reserve_defense_case_law=True,
+    ) == [norm, decree]
