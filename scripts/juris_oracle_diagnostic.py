@@ -313,7 +313,35 @@ def check_regulatory_claims(payload, sources, transmitted):
                                    public_service="FPT", transmitted_excerpts=transmitted)
 
 
-async def run_regulatory(*, live, frozen=None):
+def compare_ellipsis_candidates(parsed, sources, transmitted):
+    """Paired evidence validation, using actual transmitted excerpts only."""
+    from copy import deepcopy
+    from app.ai_provider import _ellipsis_quote_candidate
+
+    baseline = check_regulatory_claims(parsed, sources, transmitted)
+    candidate = deepcopy(parsed)
+    repaired = []
+    if not isinstance(candidate, dict) or not isinstance(candidate.get("claims"), list):
+        return baseline, baseline, repaired
+    rejected = set(baseline["invalid_claims"])
+    for index, claim in enumerate(candidate["claims"]):
+        if not isinstance(claim, dict) or f"claim_{index}:quote_not_in_transmitted_excerpt" not in rejected:
+            continue
+        excerpt = transmitted.get(claim.get("source_id"))
+        quote = _ellipsis_quote_candidate(claim.get("quote"), excerpt)
+        if quote is not None:
+            claim["quote"] = quote
+            repaired.append(index)
+    checked = check_regulatory_claims(candidate, sources, transmitted)
+    # A comparison may not sacrifice an independently validated claim.
+    old = {c["claim_index"]: c for c in baseline["claims"]}
+    new = {c["claim_index"]: c for c in checked["claims"]}
+    if any(new.get(index) != claim for index, claim in old.items()):
+        raise RuntimeError("paired replay changed an accepted claim")
+    return baseline, checked, repaired
+
+
+async def run_regulatory(*, live, frozen=None, test_ellipsis=False):
     from app.legifrance import connector
     from app.evidence_text import build_legal_evidence_text
 
@@ -378,6 +406,15 @@ async def run_regulatory(*, live, frozen=None):
                     trace["generated"] = parsed
                     trace["model"] = generated.reported_model or generated.model
                     checked = check_regulatory_claims(parsed, sources, generated.transmitted_excerpts)
+                    # These are fixed public texts only. Preserve the actual wire
+                    # excerpts for reproducibility, not a reconstruction.
+                    trace["transmitted_excerpts"] = generated.transmitted_excerpts
+                    if test_ellipsis:
+                        _, candidate, repaired = compare_ellipsis_candidates(
+                            parsed, sources, generated.transmitted_excerpts,
+                        )
+                        trace["ellipsis_candidate"] = {"attempted_indices": repaired,
+                                                       "evidence_validation": candidate}
                 trace["evidence_validation"] = checked
                 if checked["claims"]:
                     verdict = await asyncio.wait_for(verify_claim_entailment(
@@ -385,6 +422,16 @@ async def run_regulatory(*, live, frozen=None):
                         public_service="FPT",
                     ), timeout=20)
                     trace["verdict"] = verdict
+                if "ellipsis_candidate" in trace:
+                    candidate = trace["ellipsis_candidate"]
+                    if candidate["attempted_indices"] and candidate["evidence_validation"]["claims"]:
+                        candidate["verdict"] = await asyncio.wait_for(verify_claim_entailment(
+                            question=REGULATORY_QUESTION,
+                            claims=candidate["evidence_validation"]["claims"],
+                            sources=sources, public_service="FPT",
+                        ), timeout=20)
+                    else:
+                        candidate["status"] = "NO_REPAIR_CANDIDATE"
                 trace["status"] = "RETURNED" if checked["claims"] else "NO_VALIDATED_CLAIMS"
             except (AIProviderUnavailable, AIAnalysisRefusedNoSources, asyncio.TimeoutError) as exc:
                 trace["status"] = type(exc).__name__
@@ -400,10 +447,13 @@ def main():
     parser.add_argument("--live", action="store_true", help="Explicitly allow actual provider operations")
     parser.add_argument("--regulatory", action="store_true", help="Run the fixed two-text FPT pilot")
     parser.add_argument("--frozen", type=Path, help="Reuse a previous regulatory report's public sources")
+    parser.add_argument("--test-ellipsis", action="store_true", help="Compare candidate quote repair on the same live outputs")
     args = parser.parse_args()
+    if args.test_ellipsis and not (args.regulatory and args.live):
+        parser.error("--test-ellipsis requires --regulatory --live")
     if args.frozen and not args.regulatory:
         parser.error("--frozen requires --regulatory")
-    report = asyncio.run(run_regulatory(live=args.live, frozen=args.frozen)
+    report = asyncio.run(run_regulatory(live=args.live, frozen=args.frozen, test_ellipsis=args.test_ellipsis)
                          if args.regulatory else run(live=args.live))
     # Do not log full court texts or provider prompts. Store only the bounded traces.
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -418,7 +468,10 @@ def main():
             "trials": [{"stage": t["stage"], "trial": t["trial"], "status": t["status"],
                         "accepted": len(t.get("evidence_validation", {}).get("claims", [])),
                         "supported": len(t.get("verdict", {}).get("supported_claim_indices", [])),
-                        "rejections": t.get("verdict", {}).get("invalid", [])}
+                        "rejections": t.get("verdict", {}).get("invalid", []),
+                        "candidate_repaired": t.get("ellipsis_candidate", {}).get("attempted_indices", []),
+                        "candidate_accepted": len(t.get("ellipsis_candidate", {}).get("evidence_validation", {}).get("claims", [])),
+                        "candidate_supported": len(t.get("ellipsis_candidate", {}).get("verdict", {}).get("supported_claim_indices", []))}
                        for t in report["trials"]],
         }, ensure_ascii=False))
     else:
