@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     # available RAM/CPU have been validated on the target runtime.
     juris_short_citation_ids_enabled: bool = False
     juris_literal_ellipsis_repair_enabled: bool = False
+    # Founder-only public relevance ablation; legal and privacy checks are unchanged.
+    juris_public_relevance_trial_enabled: bool = False
     juris_article_links_enabled: bool = False
     juris_legal_graph_enabled: bool = False
     juris_persistent_graph_enabled: bool = False
