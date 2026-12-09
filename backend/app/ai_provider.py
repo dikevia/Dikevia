@@ -1368,6 +1368,46 @@ def _decision_reasoning_guidance(context: dict) -> str:
     )
 
 
+def _ellipsis_quote_candidate(quote, excerpt):
+    """Diagnostic candidate only; never certify a legal claim.
+
+    Resolve explicit editorial omissions against one transmitted source.
+    Preserve the full continuous span when bounded. For a longer span, return
+    the unique longest literal fragment as a candidate for independent checking.
+    Never remove negations, join fragments, guess missing words or cross a
+    synthetic evidence boundary. The unchanged claim still needs both validators.
+    """
+    if not isinstance(quote, str) or not isinstance(excerpt, str):
+        return None
+    original = normalize_evidence_text(quote)
+    evidence = normalize_evidence_text(excerpt)
+    if not original or original in evidence:
+        return None
+    fragments = [part.strip() for part in re.split(r"\[\s*\.\.\.\s*\]|\(\s*\.\.\.\s*\)", original)]
+    if not 2 <= len(fragments) <= 5 or any(len(part) < 12 for part in fragments):
+        return None
+    positions = []
+    for part in fragments:
+        start = evidence.find(part)
+        if start < 0 or evidence.find(part, start + 1) >= 0:
+            return None
+        if positions and start < positions[-1][1]:
+            return None
+        positions.append((start, start + len(part)))
+    continuous = evidence[positions[0][0]:positions[-1][1]]
+    if any(marker in continuous for marker in (
+        "[Passage intermédiaire non transmis]", "[Autres passages du texte officiel]",
+        "[Texte officiel continu]",
+    )):
+        return None
+    if 20 <= len(continuous) <= 1000:
+        return continuous
+    ranked = sorted(fragments, key=len, reverse=True)
+    if len(ranked[0]) == len(ranked[1]) or not 20 <= len(ranked[0]) <= 1000:
+        return None
+    return ranked[0]
+
+
 def _literal_quote_repair_candidates(payload, wire_sources):
     """Find only quote mismatches on unambiguous, already offered citable sources."""
     if not isinstance(payload, dict) or not isinstance(payload.get("claims"), list):
