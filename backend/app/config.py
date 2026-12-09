@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     # Optional local-only ONNX cross-encoder. Disabled until model files and
     # available RAM/CPU have been validated on the target runtime.
     juris_short_citation_ids_enabled: bool = False
+    juris_literal_ellipsis_repair_enabled: bool = False
     juris_article_links_enabled: bool = False
     juris_legal_graph_enabled: bool = False
     juris_persistent_graph_enabled: bool = False
