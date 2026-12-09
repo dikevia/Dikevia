@@ -1482,7 +1482,7 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
             leads.append("article L533-1")
         return leads
     if settings.juris_article_links_enabled and re.search(
-        r"\b(?:retrograd\w*|sanction disciplinaire|conseil de discipline)\b", folded,
+        r"\b(?:retrograd\w*|sanctions? disciplinaires?|conseil de discipline)\b", folded,
     ):
         return ["article L532-5", "article L533-1", "article L532-4"]
     nbi_markers = (
@@ -1537,6 +1537,21 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     if re.search(r"\b(?:remuner\w*|paie|paiement|pay\w*|traitement|salaire)\b", folded):
         return ["article L822-3", "article L822-2", "article L822-4", "article L822-1", "article L822-5"]
     return [f"article L822-{number}" for number in range(1, 6)]
+
+
+def _cgfp_discovery_leads(question: str, public_service: str, *, semantic_plan_active: bool = False) -> list[str]:
+    """Preserve already configured disciplinary article leads alongside semantic search.
+
+    In semantic mode these are optional retrieval queries, not required axes,
+    inferred rights or a bypass of date, citation and relevance checks.
+    """
+    leads = _build_targeted_cgfp_article_queries(question, public_service)
+    if not semantic_plan_active:
+        return leads
+    discipline_leads = {"article L532-5", "article L533-1", "article L532-4"}
+    # Only the existing complete opt-in disciplinary lead group is preserved.
+    # Do not introduce the rest of the deterministic topic registry into this arm.
+    return leads if set(leads) == discipline_leads else []
 
 
 def _indexed_research_queries(question: str, public_service: str, axes: list[str]) -> list[str]:
@@ -3992,15 +4007,13 @@ class LegalOrchestrator:
             # query is dominated by unrelated administrative documents.
             cgfp_discovery_queries = refinement_queries
             if cgfp_discovery_queries is None:
-                if semantic_plan_active:
-                    cgfp_discovery_queries = list(dict.fromkeys(research_queries))[:12]
-                else:
-                    cgfp_discovery_queries = list(dict.fromkeys([
-                        *_build_targeted_cgfp_article_queries(
-                            contextual_question, request.public_service,
-                        ),
-                        *research_queries,
-                    ]))[:12]
+                cgfp_discovery_queries = list(dict.fromkeys([
+                    *_cgfp_discovery_leads(
+                        contextual_question, request.public_service,
+                        semantic_plan_active=semantic_plan_active,
+                    ),
+                    *research_queries,
+                ]))[:12]
             results_by_query = await _bounded_cgfp_discovery(
                 cgfp_discovery_queries,
                 budget_seconds=remaining_stage_budget(JURIS_CGFP_DISCOVERY_TIMEOUT_SECONDS),
@@ -4296,8 +4309,9 @@ class LegalOrchestrator:
             # additional budget for up to three exact CGFP article lookups.
             # Exact article calls are essential when lexical discovery identifies
             # a provision whose title/body does not repeat the user's wording.
-            targeted_cgfp_articles = [] if semantic_plan_active else _build_targeted_cgfp_article_queries(
+            targeted_cgfp_articles = _cgfp_discovery_leads(
                 contextual_question, request.public_service,
+                semantic_plan_active=semantic_plan_active,
             )
             # Keep one exact graph identity within the existing query cap.
             # Ordinary research axes still keep their slots.
@@ -4584,6 +4598,13 @@ class LegalOrchestrator:
             initial_document_queries = _indexed_research_queries(
                 contextual_question, request.public_service, initial_document_queries,
             )
+        else:
+            initial_document_queries = list(dict.fromkeys([
+                *(f"Code général de la fonction publique — {query}" for query in _cgfp_discovery_leads(
+                    contextual_question, request.public_service, semantic_plan_active=True,
+                )),
+                *initial_document_queries,
+            ]))
         stored_by_query: list[list[dict]] = []
 
         async def bounded_initial_index_search():

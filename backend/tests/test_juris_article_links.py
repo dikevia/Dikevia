@@ -154,3 +154,20 @@ def test_advisory_completeness_does_not_strip_unmatched_prefix():
     claims = [{"condition": "vous êtes titulaire",
                "text": "Un recours gracieux peut être adressé à l'autorité compétente."}]
     assert juris._unconfirmed_answer_facets(["RECOURS", "DEMARCHE"], claims) == []
+
+
+def test_semantic_disciplinary_discovery_keeps_exact_leads_for_rephrased_question(monkeypatch):
+    monkeypatch.setattr(juris.settings, "juris_article_links_enabled", True)
+    expected = ["article L532-5", "article L533-1", "article L532-4"]
+    for question in (
+        "Quelles sont les sanctions disciplinaires applicables aux fonctionnaires territoriaux titulaires ?",
+        "Dans la fonction publique territoriale, quelles sont les conditions permettant de contester une sanction disciplinaire ? Distingue les vices de procédure, les erreurs de droit, la matérialité des faits et la disproportion de la sanction. Cite les textes applicables.",
+    ):
+        assert juris._cgfp_discovery_leads(question, "FPT", semantic_plan_active=True) == expected
+        assert juris._cgfp_discovery_leads(question, "FPH", semantic_plan_active=True) == []
+        assert juris._build_code_research_queries(
+            ["analyse de la question"] * 2, expected, max_queries=8,
+        ) == ["analyse de la question", *expected]
+    assert juris._cgfp_discovery_leads("C'est quoi la NBI ?", "FPT", semantic_plan_active=True) == []
+    monkeypatch.setattr(juris.settings, "juris_article_links_enabled", False)
+    assert juris._cgfp_discovery_leads("Je conteste une sanction disciplinaire.", "FPT", semantic_plan_active=True) == []
