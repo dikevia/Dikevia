@@ -909,3 +909,21 @@ def test_normalized_topic_markers_preserve_original_matching():
             expected.add("LEAVE")
         assert _matched_topic_families(value) == expected
         assert _matched_topic_families(value, folded=folded) == expected
+
+
+@pytest.mark.parametrize("source_type", ["LEGIFRANCE_API", "LEGIFRANCE_LEGI", "CGFP_SNAPSHOT"])
+@pytest.mark.parametrize(("article", "passage"), [
+    ("L. 712-12", "Le fonctionnaire occupant un emploi comportant une responsabilité ou une technicité particulières peut se voir attribuer à ce titre une nouvelle bonification indiciaire."),
+    ("L. 712-13", "Les modalités d'application du présent chapitre sont déterminées par décret."),
+])
+@pytest.mark.parametrize("number_field", ["article", "article_number", "official_number"])
+def test_nbi_cgfp_relevance_independent_of_ingestion_format(source_type, article, passage, number_field):
+    source = {
+        "source_type": source_type,
+        "title": f"Code général de la fonction publique — article {article}",
+        number_field: article,
+        "text": passage,
+    }
+    assert is_topic_relevant_source("Puis-je toucher la NBI ?", source)
+    unrelated = {**source, "title": "Code de commerce"}
+    assert not is_topic_relevant_source("Puis-je toucher la NBI ?", unrelated)

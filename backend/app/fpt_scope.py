@@ -934,6 +934,19 @@ def _matched_topic_families(value: str, *, folded: str | None = None) -> set[str
     return matched
 
 
+def _nbi_cgfp_article(source: dict[str, Any], title_folded: str) -> bool:
+    # Topic relevance is not proof of authenticity or temporal applicability.
+    # Require the code identity as well as the article number, independent of
+    # whether the text came from live PISTE, LEGI or a contextual snapshot.
+    if not title_folded.startswith("code general de la fonction publique"):
+        return False
+    article = _fold(str(
+        source.get("article") or source.get("article_id")
+        or source.get("article_number") or source.get("official_number") or ""
+    ))
+    return re.sub(r"[^a-z0-9]", "", article) in {"l71212", "l71213"}
+
+
 class SourceTopicEvidence:
     """Reuse document classification within a turn across its search axes."""
 
@@ -968,6 +981,8 @@ class SourceTopicEvidence:
         source_article_number_match = re.search(r"\b(14|15)\b", _fold(source_article_number_raw))
         source_article_number = source_article_number_match.group(1) if source_article_number_match else ""
         source_title_folded = _fold(str(source.get("title") or ""))
+        if _nbi_cgfp_article(source, source_title_folded):
+            source_topics.add("NBI")
         if (
             source_title_folded.startswith("code general de la fonction publique")
             and source_article_ref in {f"l822 {number}" for number in range(1, 6)}
@@ -1104,14 +1119,7 @@ def is_topic_relevant_source(
             "nouvelle bonification indiciaire" in source_title_folded
             or re.search(r"\bnbi\b", source_title_folded) is not None
         )
-        article_ref_folded = re.sub(
-            r"[^a-z0-9]", "",
-            _fold(str(source.get("article") or source.get("article_id") or source.get("article_number") or "")),
-        )
-        nbi_cgfp_article = (
-            source.get("source_type") in {"LEGIFRANCE_LEGI", "CGFP", "CODE"}
-            and article_ref_folded in {"l71212", "l71213"}
-        )
+        nbi_cgfp_article = _nbi_cgfp_article(source, source_title_folded)
         nbi_specific_decree = any(
             marker in source_title_folded
             for marker in ("decret n 93 863", "decret 93 863", "decret n 2006 779",
