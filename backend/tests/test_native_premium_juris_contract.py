@@ -198,3 +198,21 @@ def test_native_dossier_retry_preserves_original_operation_and_export_cancel():
     assert "load(item, lastLoadWasCreation)" in workspace
     assert 'if (id != null) exportStatus = "Export annulé."' in workspace
     assert "exportTarget = null" in workspace
+
+
+def test_double_tap_workspace_exposes_four_direct_instance_routes():
+    home = NATIVE.read_text(encoding="utf-8")
+    menu = (PREMIUM.parent / "JurisWorkspaceMenu.kt").read_text(encoding="utf-8")
+    assert 'listOf("CST" to "▤", "CAP" to "▦", "CCP" to "▧", "F3SCT" to "✚")' in menu
+    assert "instanceActions.forEachIndexed" in menu
+    assert "instanceActions.chunked(2)" in menu
+    assert menu.count("{ onSelectInstance(code) }") == 2
+    assert "WorkspaceAction.entries.filter { it != WorkspaceAction.INSTANCES }" in menu
+    handler = home.split("onSelectInstance = { code ->", 1)[1].split("onSelect = { action ->", 1)[0]
+    assert "authenticated && selectedOrganizationId != null && !sending" in handler
+    assert "instances.any { it.acronym == code }" in handler
+    assert "if (selectedInstance != code)" in handler
+    assert "workspaceMenuOpen = false" in handler
+    assert "instancePanelOpen = true" in handler
+    for forbidden in ("onSendQuestion(", "onNewChat(", "attachments =", "onConfirmLocalDocumentAiTransferChange("):
+        assert forbidden not in handler

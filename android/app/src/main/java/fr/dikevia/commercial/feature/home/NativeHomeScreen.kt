@@ -1052,6 +1052,21 @@ fun NativeHomeScreen(
             canWork = authenticated && selectedOrganizationId != null && !sending,
             canAttach = attachments.size < 8,
             onDismiss = { workspaceMenuOpen = false },
+            onSelectInstance = { code ->
+                if (authenticated && selectedOrganizationId != null && !sending &&
+                    instances.any { it.acronym == code }) {
+                    if (selectedInstance != code) {
+                        selectedInstance = code
+                        instanceObjet = ""
+                        instanceAgenda = ""
+                        sessionTitle = ""
+                        sessionDate = ""
+                        sessionMinutes = ""
+                    }
+                    workspaceMenuOpen = false
+                    instancePanelOpen = true
+                }
+            },
             onSelect = { action ->
                 workspaceMenuOpen = false
                 // Recheck the live access state; selecting a shortcut must

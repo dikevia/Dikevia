@@ -49,7 +49,7 @@ internal enum class WorkspaceAction(val label: String, val symbol: String) {
 }
 
 @Composable
-private fun WorkspaceTile(action: WorkspaceAction, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun WorkspaceTile(label: String, symbol: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
     Surface(
         modifier = modifier,
         onClick = onClick,
@@ -62,8 +62,8 @@ private fun WorkspaceTile(action: WorkspaceAction, enabled: Boolean, onClick: ()
             modifier = Modifier.padding(vertical = 7.dp, horizontal = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(action.symbol, color = if (enabled) JurisVisuals.Accent else JurisVisuals.Muted, fontSize = 21.sp)
-            Text(action.label, color = if (enabled) JurisVisuals.Text else JurisVisuals.Muted,
+            Text(symbol, color = if (enabled) JurisVisuals.Accent else JurisVisuals.Muted, fontSize = 21.sp)
+            Text(label, color = if (enabled) JurisVisuals.Text else JurisVisuals.Muted,
                 fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
         }
     }
@@ -75,11 +75,13 @@ internal fun JurisWorkspaceMenu(
     canWork: Boolean,
     canAttach: Boolean,
     onDismiss: () -> Unit,
+    onSelectInstance: (String) -> Unit,
     onSelect: (WorkspaceAction) -> Unit
 ) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) { progress.animateTo(1f, tween(240)) }
-    val actions = WorkspaceAction.entries
+    val actions = WorkspaceAction.entries.filter { it != WorkspaceAction.INSTANCES }
+    val instanceActions = listOf("CST" to "▤", "CAP" to "▦", "CCP" to "▧", "F3SCT" to "✚")
     fun available(action: WorkspaceAction): Boolean = when (action) {
         WorkspaceAction.CONTEXT -> true
         WorkspaceAction.DOCUMENTS -> canWork && canAttach
@@ -99,30 +101,31 @@ internal fun JurisWorkspaceMenu(
             ) {
                 Text("ESPACE DE TRAVAIL", color = JurisVisuals.Text, fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold)
+                Text("INSTANCES SYNDICALES", color = JurisVisuals.Muted, fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium)
                 BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (maxWidth >= 290.dp) {
-                        val positions = listOf(0 to -113, 96 to -57, 96 to 57,
-                            0 to 113, -96 to 57, -96 to -57)
-                        Box(Modifier.width(290.dp).height(298.dp), contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.width(220.dp).height(246.dp).alpha(progress.value)) {
+                        val positions = listOf(-96 to -65, 96 to -65, -96 to 65, 96 to 65)
+                        Box(Modifier.width(290.dp).height(222.dp), contentAlignment = Alignment.Center) {
+                            Canvas(Modifier.width(220.dp).height(220.dp).alpha(progress.value)) {
                                 drawCircle(JurisVisuals.Stroke, radius = 105.dp.toPx(),
                                     style = Stroke(width = 1.dp.toPx()))
                             }
                             InteractiveJurisOrb(state = state, diameter = 92.dp, onDoubleTap = onDismiss)
-                            actions.forEachIndexed { index, action ->
+                            instanceActions.forEachIndexed { index, (code, symbol) ->
                                 val (x, y) = positions[index]
-                                WorkspaceTile(action, available(action), { onSelect(action) },
+                                WorkspaceTile(code, symbol, canWork, { onSelectInstance(code) },
                                     Modifier.offset(x = x.dp * progress.value, y = y.dp * progress.value)
                                         .width(94.dp).alpha(progress.value))
                             }
                         }
                     } else {
-                        // Compact screen / enlarged text: keep an accessible list of real actions.
+                        // Compact screen: keep every direct instance reachable without a second picker.
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            actions.chunked(2).forEach { pair ->
+                            instanceActions.chunked(2).forEach { pair ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    pair.forEach { action ->
-                                        WorkspaceTile(action, available(action), { onSelect(action) },
+                                    pair.forEach { (code, symbol) ->
+                                        WorkspaceTile(code, symbol, canWork, { onSelectInstance(code) },
                                             Modifier.weight(1f))
                                     }
                                 }
@@ -130,7 +133,20 @@ internal fun JurisWorkspaceMenu(
                         }
                     }
                 }
-                Text("Dossiers, rédaction et bibliothèque : rechercher, consulter et préparer le travail juridique.",
+                Text("AUTRES OUTILS", color = JurisVisuals.Muted, fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium)
+                actions.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        pair.forEach { action ->
+                            WorkspaceTile(action.label, action.symbol, available(action), { onSelect(action) },
+                                Modifier.weight(1f))
+                        }
+                        if (pair.size == 1) {
+                            Box(Modifier.weight(1f))
+                        }
+                    }
+                }
+                Text("Choisissez une instance pour préparer son travail juridique, ou ouvrez un autre outil.",
                     color = JurisVisuals.Muted, textAlign = TextAlign.Center, fontSize = 12.sp)
                 TextButton(onClick = onDismiss) { Text("Fermer", color = JurisVisuals.Accent) }
             }
