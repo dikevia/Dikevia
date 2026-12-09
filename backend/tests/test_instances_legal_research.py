@@ -618,3 +618,29 @@ async def test_instance_discipline_search_uses_existing_exact_number_connector_o
     )
     assert legal.regulatory_queries == [("décret n° 89-677", date(2026, 11, 28), 3)]
     assert result["legal_conclusion"] is False
+
+
+def test_native_instance_handoff_keeps_bounded_references_and_contradictory_mission():
+    from pathlib import Path
+
+    native = Path(__file__).resolve().parents[2] / (
+        "android/app/src/main/java/fr/dikevia/commercial/feature/home/NativeHomeScreen.kt"
+    )
+    source = native.read_text(encoding="utf-8")
+    prompt = source.split("private fun buildJurisInstancePrompt(", 1)[1].split(
+        "private val instances =", 1
+    )[0]
+    for code in ('"CST" ->', '"CAP" ->', '"CCP" ->', '"FS", "F3SCT" ->'):
+        assert code in prompt
+    assert "boundedPreparationSection(data.optString(\"objet\"), 1150)" in prompt
+    assert "boundedPreparationSection(pointText, 550)" in prompt
+    assert "boundedPreparationSection(documentText, 280)" in prompt
+    assert "boundedPreparationSection(qualificationText, 280)" in prompt
+    assert "minOf(sources.length(), 8)" in prompt
+    assert "RÉFÉRENCES À REVÉRIFIER (pas des preuves acquises)" in prompt
+    assert "objections plausibles de l'administration" in prompt
+    assert "ne les présente pas comme réellement formulées" in prompt
+    assert "contre-arguments et les limites" in prompt
+    assert "context.take(3800)" not in prompt
+    assert 'source.optString("excerpt")' not in prompt
+    assert ".take(5000)" in prompt

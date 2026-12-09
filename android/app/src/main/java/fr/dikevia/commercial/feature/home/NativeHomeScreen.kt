@@ -322,28 +322,37 @@ private fun InstancePreparationContent(raw: String) {
     }
 }
 
+private fun boundedPreparationSection(value: String, limit: Int): String {
+    val clean = value.trim()
+    val notice = "\n[Section abrégée : vérifier les éléments non repris dans le dossier complet.]"
+    return if (clean.length <= limit) clean else clean.take(limit - notice.length) + notice
+}
+
 private fun buildJurisInstancePrompt(rawPreparation: String): String {
     val data = runCatching { JSONObject(rawPreparation) }.getOrNull()
-        ?: return "Je souhaite approfondir avec JURIS la préparation de l'instance suivante : $rawPreparation"
-
+        ?: return "Préparation non structurée : vérifier le contexte avant toute conclusion.\n" +
+            boundedPreparationSection(rawPreparation, 3000)
+    val instance = data.optString("instance")
+    val mission = when (instance) {
+        "CST" -> "Analyse le projet soumis au CST : impacts sur les agents et services, justifications de l'administration, alternatives et propositions d'amendements ou de garanties à discuter."
+        "CAP" -> "Prépare la défense du fonctionnaire : statut, décision, matérialité des faits, qualification juridique, procédure, proportionnalité si pertinente et voies de contestation à vérifier."
+        "CCP" -> "Prépare la défense du contractuel : nature et fondement du contrat, motifs, renouvellement ou rupture, garanties de procédure et voies de contestation à vérifier."
+        "FS", "F3SCT" -> "Prépare le travail de la formation spécialisée : exposition, faits et risques constatés, mesures immédiates ou de prévention à examiner, propositions, responsables et suivi."
+        else -> "Identifie d'abord l'instance compétente et son rôle dans la situation décrite."
+    }
     val points = data.optJSONArray("points")
     val pointText = buildString {
         if (points != null) {
             for (index in 0 until minOf(points.length(), 8)) {
                 val point = points.optJSONObject(index) ?: continue
-                append("- ").append(point.optString("libelle")).append("\n")
-                append("  Questions : ")
+                append("- ").append(point.optString("libelle").take(100))
                 val questions = point.optJSONArray("questions")
-                if (questions != null) {
-                    append((0 until minOf(questions.length(), 5)).joinToString(" ; ") { questions.optString(it) })
-                }
-                append("\n  Documents : ")
-                val documents = point.optJSONArray("documents")
-                if (documents != null) {
-                    append((0 until minOf(documents.length(), 5)).joinToString(" ; ") { documents.optString(it) })
+                if (questions != null && questions.length() > 0) {
+                    append(" : ").append(questions.optString(0).take(130))
                 }
                 append("\n")
             }
+            if (points.length() > 8) append("Autres pistes : consulter le dossier complet.\n")
         }
     }
 
@@ -353,51 +362,54 @@ private fun buildJurisInstancePrompt(rawPreparation: String): String {
         if (sources != null) {
             for (index in 0 until minOf(sources.length(), 8)) {
                 val source = sources.optJSONObject(index) ?: continue
-                append("- ").append(source.optString("title", "Source sans titre"))
-                val article = source.optString("article")
-                val number = source.optString("official_number")
-                val date = source.optString("decision_date")
-                if (article.isNotBlank()) append(" — ").append(article)
-                if (number.isNotBlank()) append(" — ").append(number)
-                if (date.isNotBlank()) append(" — décision du ").append(date)
-                append(" — texte intégral récupéré : ").append(source.optBoolean("full_text_retrieved"))
-                val url = source.optString("official_url")
-                if (url.isNotBlank()) append(" — ").append(url)
-                val excerpt = source.optString("excerpt")
-                if (excerpt.isNotBlank()) append("\n  Extrait : ").append(excerpt.take(500))
-                append("\n")
+                // Keep one bounded reference per selected source. The chat
+                // must retrieve its own evidence, not rely on copied excerpts.
+                val reference = listOf("article", "official_number", "case_number", "source_id")
+                    .map { source.optString(it).take(55) }
+                    .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                val status = if (source.optBoolean("full_text_retrieved")) "texte récupéré" else "extrait/métadonnées"
+                append("- ").append(reference).append(" ")
+                    .append(source.optString("title", "Source sans titre").take(72))
+                    .append(" [").append(status).append("]\n")
             }
         }
     }
-    val qualifications = listOf(
-        "cst_qualification",
-        "fs_qualification",
-        "fs_operational_qualification",
-        "cst_fs_competence_routing",
-        "cst_agenda_request",
-        "instance_meeting_deadlines",
-        "annual_meeting_frequency",
-        "fs_agenda_preparation"
+    val documents = data.optJSONArray("documents_a_demander")
+    val documentText = if (documents == null) "" else
+        (0 until minOf(documents.length(), 8)).joinToString(" ; ") { documents.optString(it).take(100) }
+    val qualificationText = listOf(
+        "cst_qualification", "fs_qualification", "fs_operational_qualification",
+        "cst_fs_competence_routing", "cst_agenda_request", "instance_meeting_deadlines",
+        "annual_meeting_frequency", "fs_agenda_preparation"
     ).mapNotNull { key ->
-        data.optJSONObject(key)?.let { "$key : ${it.toString().take(700)}" }
+        data.optJSONObject(key)?.let { "$key : ${it.optString("status", "à vérifier").take(70)}" }
     }.joinToString("\n")
 
-    val context = buildString {
-        append("Je souhaite approfondir la préparation de mon instance avec JURIS, dans cette conversation.\n\n")
-        append("INSTANCE : ").append(if (data.optString("instance") == "FS") "F3SCT (FS)" else data.optString("instance")).append("\n")
-        append("OBJET : ").append(data.optString("objet")).append("\n\n")
-        append("PISTES DE PRÉPARATION :\n").append(pointText.ifBlank { "Aucune règle de checklist déclenchée ; analyser le sujet à partir des faits et des sources." })
-        val notice = data.optString("notice")
-        if (notice.isNotBlank()) append("\nNOTICE : ").append(notice.take(500))
-        if (qualifications.isNotBlank()) append("\n\nQUALIFICATIONS ET CONTRÔLES DÉCLARATIFS :\n").append(qualifications)
+    // Keep independently bounded sections instead of silently cutting the
+    // concatenated context before the references or the mission.
+    return buildString {
+        append("Préparer un argumentaire syndical contradictoire avec JURIS.\n")
+        append("INSTANCE : ").append(if (instance == "FS") "F3SCT (FS)" else instance.take(20)).append("\n")
+        append("OBJET DÉCLARÉ : ").append(boundedPreparationSection(data.optString("objet"), 1150)).append("\n")
+        append("\nPISTES DE PRÉPARATION :\n").append(boundedPreparationSection(pointText, 550))
+        append("\nPIÈCES À RÉUNIR :\n").append(boundedPreparationSection(documentText, 280))
+        append("\nCONTRÔLES INDICATIFS :\n").append(boundedPreparationSection(qualificationText, 280))
         if (research != null) {
-            append("\n\nRECHERCHE JURIDIQUE : ").append(research.optString("status", "non précisée"))
-            append(" ; date de référence : ").append(research.optString("requested_date", "non précisée"))
+            append("\nRECHERCHE : ").append(research.optString("status").take(40))
+                .append(" ; date de recherche : ").append(research.optString("requested_date").take(20))
         }
-        if (sourceText.isNotBlank()) append("\nSOURCES RETOURNÉES :\n").append(sourceText)
-    }
-    val mission = "MISSION JURIS : approfondis cette préparation. Vérifie la compétence de l'instance, les textes et leur version applicable à la date des faits, ainsi que la jurisprudence pertinente. Distingue les faits déclarés des faits établis, les sources intégralement récupérées des simples métadonnées et les hypothèses des conclusions. Identifie les informations manquantes, pose les questions de clarification nécessaires, prépare des questions argumentées pour la séance et un plan d'action syndical. N'invente aucune source et ne conclus pas sans éléments suffisants."
-    return (context.take(3800) + "\n\n" + mission).take(5000)
+        append("\nRÉFÉRENCES À REVÉRIFIER (pas des preuves acquises) :\n")
+            .append(sourceText)
+        append("\nMISSION JURIS : ").append(mission)
+        append("\nVérifie la compétence, le statut, les dates des faits et les sources officielles applicables. ")
+        append("Distingue les faits déclarés, les faits documentés, les hypothèses et les conclusions. ")
+        append("Présente les arguments syndicaux étayés, les objections plausibles de l'administration ")
+        append("(ne les présente pas comme réellement formulées), les contre-arguments et les limites. ")
+        append("Distingue les irrégularités démontrées des pistes à vérifier. ")
+        append("Prépare les questions à poser, les pièces manquantes et les actions prioritaires. ")
+        append("Les dates et références ci-dessus sont des pistes à contrôler à nouveau dans le corpus et PISTE. ")
+        append("N'invente aucun fait, délai, avis, source ou droit ; ne garantis pas l'issue d'un recours.")
+    }.take(5000)
 }
 
 
