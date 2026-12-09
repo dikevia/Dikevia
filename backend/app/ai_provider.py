@@ -1368,6 +1368,48 @@ def _decision_reasoning_guidance(context: dict) -> str:
     )
 
 
+def _literal_quote_repair_candidates(payload, wire_sources):
+    """Find only quote mismatches on unambiguous, already offered citable sources."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("claims"), list):
+        return {}
+    ids = Counter(s.get("identifiant_source") for s in wire_sources)
+    excerpts = {s["identifiant_source"]: s["extrait"] for s in wire_sources
+                if s.get("admissible_pour_citation") is True
+                and ids[s.get("identifiant_source")] == 1
+                and isinstance(s.get("identifiant_source"), str)
+                and isinstance(s.get("extrait"), str)}
+    targets = {}
+    for index, claim in enumerate(payload["claims"][:12]):
+        if not isinstance(claim, dict):
+            continue
+        identifier, citation = claim.get("source_id"), claim.get("quote")
+        if not isinstance(identifier, str) or identifier not in excerpts or not isinstance(citation, str):
+            continue
+        literal = normalize_evidence_text(citation)
+        if not literal or literal not in normalize_evidence_text(excerpts[identifier]):
+            targets[index] = excerpts[identifier]
+    return targets
+
+
+def _apply_literal_quote_repairs(payload, corrections, targets):
+    """Replace only the citation, never the rule, source, condition, axis or dependencies."""
+    if not isinstance(corrections, dict) or not isinstance(corrections.get("repairs"), list):
+        return 0
+    applied, seen = 0, set()
+    for repair in corrections["repairs"][:12]:
+        if not isinstance(repair, dict):
+            continue
+        index, quote_text = repair.get("index"), repair.get("quote")
+        if type(index) is not int or index not in targets or index in seen or not isinstance(quote_text, str):
+            continue
+        seen.add(index)
+        normalized = normalize_evidence_text(quote_text)
+        if 20 <= len(quote_text.strip()) <= 1000 and normalized and normalized in normalize_evidence_text(targets[index]):
+            payload["claims"][index]["quote"] = quote_text
+            applied += 1
+    return applied
+
+
 async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None) -> AIAnalysisResult | None:
     if not (settings.ai_api_key and settings.ai_model):
         return None
@@ -1551,15 +1593,16 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
     headers = {"Authorization": f"Bearer {settings.ai_api_key}", "Content-Type": "application/json"}
     if on_evidence_prepared is not None:
         on_evidence_prepared(sources)
+    generation_started = time.monotonic()
+    allow_groq = _log_groq_route(
+        question, sources, period, allow_local_documents=allow_local_documents,
+        history_present=bool(history_records), employer=employer,
+    )
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
             response = await _post_mandatory_completion(
                 client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=28.0,
-                allow_groq=_log_groq_route(
-                    question, sources, period, allow_local_documents=allow_local_documents,
-                    history_present=bool(history_records), employer=employer,
-                ),
-                groq_first=True,
+                allow_groq=allow_groq, groq_first=True,
             )
             response.raise_for_status()
             data = response.json()
@@ -1584,6 +1627,54 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             if isinstance(source.get("identifiant_source"), str)
         )
         bounded_content = content.strip()[:24000]
+        # One bounded repair pass, using only the already transmitted evidence.
+        # The main validator and independent entailment verifier still decide
+        # whether each repaired claim is admissible and legally supported.
+        parsed_for_repair = parse_structured_answer(bounded_content)
+        targets = _literal_quote_repair_candidates(parsed_for_repair, wire_sources)
+        repair_budget = min(10.0, 27.0 - (time.monotonic() - generation_started))
+        if require_claim_evidence and targets and repair_budget >= 3.0:
+            repair_payload = {
+                **payload,
+                "messages": [
+                    *payload["messages"],
+                    {"role": "user", "content": json.dumps({
+                        "instruction": "Pour chaque proposition ci-dessous, retrouve une citation continue exacte dans son extrait déjà fourni, sans modifier la règle. Si aucune citation ne la démontre, omets la proposition. Réponds uniquement en JSON: {\"repairs\":[{\"index\":0,\"quote\":\"citation exacte\"}]}",
+                        "propositions_a_verifier": [
+                            {"index": i, "claim": parsed_for_repair["claims"][i]}
+                            for i in targets
+                        ],
+                    }, ensure_ascii=False)},
+                ],
+            }
+            try:
+                async with httpx.AsyncClient(timeout=repair_budget) as client:
+                    repaired_response = await asyncio.wait_for(
+                        _post_mandatory_completion(
+                            client, base + "/chat/completions", headers=headers,
+                            payload=repair_payload, budget_seconds=repair_budget,
+                            allow_groq=allow_groq, groq_first=provider_used == "groq",
+                        ), timeout=repair_budget,
+                    )
+                repaired_response.raise_for_status()
+                repair_data = repaired_response.json()
+                corrections = parse_structured_answer(repair_data["choices"][0]["message"]["content"])
+                repaired_count = _apply_literal_quote_repairs(parsed_for_repair, corrections, targets)
+                if repaired_count:
+                    bounded_content = json.dumps(parsed_for_repair, ensure_ascii=False, separators=(",", ":"))
+                logger.warning("JURIS_QUOTE_REPAIR attempted=%d repaired=%d", len(targets), repaired_count)
+                repair_usage = _as_mapping(repair_data.get("usage"))
+                for key, original in (("prompt_tokens", prompt_tokens), ("completion_tokens", completion_tokens), ("total_tokens", total_tokens)):
+                    extra = _nonnegative_token_count(repair_usage.get(key))
+                    combined = original + extra if original is not None and extra is not None else None
+                    if key == "prompt_tokens":
+                        prompt_tokens = combined
+                    elif key == "completion_tokens":
+                        completion_tokens = combined
+                    else:
+                        total_tokens = combined
+            except (AIProviderUnavailable, asyncio.TimeoutError, httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+                logger.warning("JURIS_QUOTE_REPAIR status=fallback reason=%s", type(exc).__name__)
         if decode_ids:
             parsed = parse_structured_answer(bounded_content)
             if parsed is not None:
