@@ -114,6 +114,17 @@ private fun preparationMatchesInstance(rawPreparation: String, selectedInstance:
     return prepared.equals(expected, ignoreCase = true)
 }
 
+private fun instancePreparationInput(objet: String, agenda: String): String = buildString {
+    if (objet.isNotBlank()) append("OBJET ET CONTEXTE :\n").append(objet.trim())
+    if (agenda.isNotBlank()) {
+        if (isNotEmpty()) append("\n\n")
+        append("ORDRE DU JOUR :\n").append(agenda.trim())
+    }
+}
+
+private fun preparationMatchesObject(rawPreparation: String, input: String): Boolean =
+    runCatching { JSONObject(rawPreparation).optString("objet") == input.trim() }.getOrDefault(false)
+
 private fun preparationLabel(key: String): String = when (key) {
     "instance" -> "Instance"
     "objet" -> "Objet examiné"
@@ -458,7 +469,7 @@ fun NativeHomeScreen(
     onDeleteChatHistory: (DikeviaConversation) -> Unit,
     onNewChat: () -> Unit,
     savingSession: Boolean,
-    onSaveSession: (String, String, String, String) -> Unit,
+    onSaveSession: (String, String, String, String, String) -> Unit,
     onRefreshSessions: () -> Unit,
     onPrepareInstance: (String, String, String?) -> Unit,
     onSendQuestion: (String, List<JurisChatAttachment>) -> Unit,
@@ -489,6 +500,16 @@ fun NativeHomeScreen(
     var sessionTitle by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var sessionDate by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var sessionMinutes by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
+    var requestedPreparation by remember(authenticated, selectedOrganizationId) {
+        mutableStateOf<Triple<String, String, String>?>(null)
+    }
+    val currentPreparationInput = instancePreparationInput(instanceObjet, instanceAgenda)
+    val currentPreparationMatches = !preparingInstance && instancePreparation.isNotBlank() &&
+        preparationMatchesInstance(instancePreparation, selectedInstance) &&
+        preparationMatchesObject(instancePreparation, currentPreparationInput) &&
+        requestedPreparation == selectedInstance?.let {
+            Triple(it, currentPreparationInput, sessionDate.trim())
+        }
     var openedSession by remember(authenticated, selectedOrganizationId) { mutableStateOf<DikeviaInstanceSession?>(null) }
     var instancePanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var workspaceMenuOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
@@ -724,6 +745,7 @@ fun NativeHomeScreen(
                             drawerScope.launch { drawerState.close() }
                         },
                         onInstance = { code ->
+                            requestedPreparation = null
                             selectedInstance = code
                             instanceObjet = ""
                             instanceAgenda = ""
@@ -1068,6 +1090,7 @@ fun NativeHomeScreen(
                 if (authenticated && selectedOrganizationId != null && !sending &&
                     instances.any { it.acronym == code }) {
                     if (selectedInstance != code) {
+                        requestedPreparation = null
                         selectedInstance = code
                         instanceObjet = ""
                         instanceAgenda = ""
@@ -1153,6 +1176,7 @@ fun NativeHomeScreen(
                     instances.forEach { instance ->
                         TextButton(onClick = {
                             if (selectedInstance != instance.acronym) {
+                                requestedPreparation = null
                                 selectedInstance = instance.acronym
                                 instanceObjet = ""
                                 instanceAgenda = ""
@@ -1201,7 +1225,10 @@ fun NativeHomeScreen(
                                             )
                                             OutlinedTextField(
                                                 value = instanceObjet,
-                                                onValueChange = { instanceObjet = it.take(5900) },
+                                                onValueChange = {
+                                                    instanceObjet = it.take(5900)
+                                                    requestedPreparation = null
+                                                },
                                                 modifier = Modifier.fillMaxWidth(),
                                                 enabled = authenticated && selectedOrganizationId != null && !preparingInstance,
                                                 label = { Text("Objet et contexte de la séance") },
@@ -1212,7 +1239,10 @@ fun NativeHomeScreen(
                                             Spacer(Modifier.height(8.dp))
                                             OutlinedTextField(
                                                 value = instanceAgenda,
-                                                onValueChange = { instanceAgenda = it.take(5900) },
+                                                onValueChange = {
+                                                    instanceAgenda = it.take(5900)
+                                                    requestedPreparation = null
+                                                },
                                                 modifier = Modifier.fillMaxWidth(),
                                                 enabled = authenticated && selectedOrganizationId != null && !preparingInstance,
                                                 label = { Text("Ordre du jour et points à examiner") },
@@ -1228,7 +1258,10 @@ fun NativeHomeScreen(
                                             if (selectedInstance == "CST" || selectedInstance == "F3SCT") {
                                                 OutlinedTextField(
                                                     value = sessionDate,
-                                                    onValueChange = { sessionDate = it },
+                                                    onValueChange = {
+                                                        sessionDate = it
+                                                        requestedPreparation = null
+                                                    },
                                                     modifier = Modifier.fillMaxWidth(),
                                                     enabled = authenticated && selectedOrganizationId != null && !preparingInstance,
                                                     label = { Text("Date de séance (facultatif)") },
@@ -1245,14 +1278,11 @@ fun NativeHomeScreen(
                                             Spacer(Modifier.height(8.dp))
                                             Button(
                                                 onClick = {
-                                                    val preparationInput = buildString {
-                                                        if (instanceObjet.isNotBlank()) append("OBJET ET CONTEXTE :\n").append(instanceObjet.trim())
-                                                        if (instanceAgenda.isNotBlank()) {
-                                                            if (isNotEmpty()) append("\n\n")
-                                                            append("ORDRE DU JOUR :\n").append(instanceAgenda.trim())
-                                                        }
+                                                    val preparationInput = currentPreparationInput
+                                                    selectedInstance?.let {
+                                                        requestedPreparation = Triple(it, preparationInput, sessionDate.trim())
+                                                        onPrepareInstance(it, preparationInput, sessionDate.trim().ifBlank { null })
                                                     }
-                                                    selectedInstance?.let { onPrepareInstance(it, preparationInput, sessionDate.trim().ifBlank { null }) }
                                                 },
                                                 enabled = authenticated && selectedOrganizationId != null &&
                                                     (instanceObjet.isNotBlank() || instanceAgenda.isNotBlank()) && !preparingInstance,
@@ -1286,10 +1316,21 @@ fun NativeHomeScreen(
                                                 onClick = {
                                                     val code = selectedInstance ?: return@Button
                                                     val title = sessionTitle.ifBlank { "$code — ${instanceObjet.take(150)}" }
-                                                    onSaveSession(code, title, sessionDate, sessionMinutes)
+                                                    // Save a draft if no matching preparation exists, never the previous dossier.
+                                                    val preparationToSave = if (currentPreparationMatches) {
+                                                        instancePreparation
+                                                    } else {
+                                                        JSONObject()
+                                                            .put("instance", if (code == "F3SCT") "FS" else code)
+                                                            .put("objet", currentPreparationInput.ifBlank { title })
+                                                            .put("legal_conclusion", false)
+                                                            .put("notice", "Brouillon : préparation juridique non effectuée ou à actualiser.")
+                                                            .toString()
+                                                    }
+                                                    onSaveSession(code, title, sessionDate, sessionMinutes, preparationToSave)
                                                 },
                                                 enabled = authenticated && selectedOrganizationId != null &&
-                                                    (sessionTitle.length >= 3 || instanceObjet.length >= 3) && !savingSession,
+                                                    (sessionTitle.length >= 3 || instanceObjet.length >= 3) && !savingSession && !preparingInstance,
                                                 modifier = Modifier.fillMaxWidth(),
                                                 colors = ButtonDefaults.buttonColors(containerColor = SteelBlue),
                                                 shape = RoundedCornerShape(14.dp)
@@ -1333,7 +1374,14 @@ fun NativeHomeScreen(
                                                 }
                                             }
                                         }
-                    if (instancePreparation.isNotBlank() && preparationMatchesInstance(instancePreparation, selectedInstance)) {
+                    if (!preparingInstance && instancePreparation.isNotBlank() && !currentPreparationMatches) {
+                        Text(
+                            "La préparation précédente ne correspond plus au dossier actuel. Relancez la préparation avant de l'approfondir avec JURIS.",
+                            color = Color(0xFF8A5A16),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (currentPreparationMatches) {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -1345,8 +1393,10 @@ fun NativeHomeScreen(
                                 InstancePreparationContent(instancePreparation)
                                 Button(
                                     onClick = {
-                                        onSendQuestion(buildJurisInstancePrompt(instancePreparation), emptyList())
-                                        instancePanelOpen = false
+                                        if (currentPreparationMatches) {
+                                            onSendQuestion(buildJurisInstancePrompt(instancePreparation), emptyList())
+                                            instancePanelOpen = false
+                                        }
                                     },
                                     enabled = authenticated && selectedOrganizationId != null && !sending,
                                     modifier = Modifier.fillMaxWidth(),

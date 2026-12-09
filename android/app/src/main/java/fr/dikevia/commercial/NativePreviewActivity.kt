@@ -587,7 +587,7 @@ class NativePreviewActivity : FragmentActivity() {
         }
     }
 
-    private fun saveInstanceSession(instance: String, title: String, meetingDate: String, minutes: String) {
+    private fun saveInstanceSession(instance: String, title: String, meetingDate: String, minutes: String, rawPreparation: String) {
         if (BuildConfig.FLAVOR == "admin") return
         val session = credentials
         val organizationId = selectedOrganizationId
@@ -595,7 +595,12 @@ class NativePreviewActivity : FragmentActivity() {
             chatStatus = "Authentifiez-vous et sélectionnez une organisation avant d'enregistrer une séance."
             return
         }
-        val preparation = runCatching { org.json.JSONObject(instancePreparation) }.getOrElse { org.json.JSONObject() }
+        val preparation = runCatching { org.json.JSONObject(rawPreparation) }.getOrNull()
+        val expectedInstance = if (instance == "F3SCT") "FS" else instance
+        if (preparation == null || preparation.optString("instance") != expectedInstance) {
+            chatStatus = "Le dossier ne correspond pas à l'instance sélectionnée. Relancez sa préparation."
+            return
+        }
         savingSession = true
         chatStatus = "Enregistrement du dossier de séance…"
         io.execute {

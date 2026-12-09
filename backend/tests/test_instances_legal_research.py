@@ -644,3 +644,25 @@ def test_native_instance_handoff_keeps_bounded_references_and_contradictory_miss
     assert "context.take(3800)" not in prompt
     assert 'source.optString("excerpt")' not in prompt
     assert ".take(5000)" in prompt
+
+
+def test_native_instance_preparation_is_bound_to_object_date_and_explicit_save():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "android/app/src/main/java/fr/dikevia/commercial"
+    home = (root / "feature/home/NativeHomeScreen.kt").read_text(encoding="utf-8")
+    activity = (root / "NativePreviewActivity.kt").read_text(encoding="utf-8")
+    assert "preparationMatchesObject(instancePreparation, currentPreparationInput)" in home
+    assert "requestedPreparation == selectedInstance?.let" in home
+    assert "Triple(it, currentPreparationInput, sessionDate.trim())" in home
+    assert "requestedPreparation = Triple(it, preparationInput, sessionDate.trim())" in home
+    assert "if (currentPreparationMatches)" in home
+    assert "val preparationToSave = if (currentPreparationMatches)" in home
+    assert 'Brouillon : préparation juridique non effectuée ou à actualiser.' in home
+    assert "onSaveSession(code, title, sessionDate, sessionMinutes, preparationToSave)" in home
+    save = activity.split("private fun saveInstanceSession(", 1)[1].split(
+        "private fun prepareInstance(", 1
+    )[0]
+    assert "org.json.JSONObject(rawPreparation)" in save
+    assert "org.json.JSONObject(instancePreparation)" not in save
+    assert 'preparation.optString("instance") != expectedInstance' in save
