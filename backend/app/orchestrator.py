@@ -3256,7 +3256,7 @@ async def _bounded_cross_encoder_rerank(
     request_id: str = "untracked",
 ) -> list[dict]:
     if budget_seconds <= 0 or len(sources) < 2:
-        logger.info("JURIS_CROSS_ENCODER status=skipped request_id=%s reason=%s candidates=%d",
+        logger.warning("JURIS_CROSS_ENCODER status=skipped request_id=%s reason=%s candidates=%d",
                     request_id, "budget_exhausted" if budget_seconds <= 0 else "insufficient_candidates",
                     len(sources))
         return sources
@@ -3265,7 +3265,7 @@ async def _bounded_cross_encoder_rerank(
         # An inference already running in a thread survives cancellation of its
         # asyncio waiter. Keep the CPU slot occupied until that inference exits.
         if not _CROSS_ENCODER_JOB_LOCK.acquire(blocking=False):
-            logger.info("JURIS_CROSS_ENCODER status=skipped request_id=%s reason=busy", request_id)
+            logger.warning("JURIS_CROSS_ENCODER status=skipped request_id=%s reason=busy", request_id)
             return sources
         try:
             return rerank_sources_with_cross_encoder(
@@ -3283,11 +3283,11 @@ async def _bounded_cross_encoder_rerank(
     try:
         result = await asyncio.wait_for(asyncio.to_thread(rerank_if_idle), timeout=budget_seconds)
         if result is not sources:
-            logger.info("JURIS_CROSS_ENCODER status=completed request_id=%s sources=%d reordered=%s",
+            logger.warning("JURIS_CROSS_ENCODER status=completed request_id=%s sources=%d reordered=%s",
                         request_id, len(result), any(a is not b for a, b in zip(sources, result)))
         return result
     except (CrossEncoderUnavailable, asyncio.TimeoutError) as exc:
-        logger.info("JURIS_CROSS_ENCODER status=fallback request_id=%s reason=%s", request_id, type(exc).__name__)
+        logger.warning("JURIS_CROSS_ENCODER status=fallback request_id=%s reason=%s", request_id, type(exc).__name__)
         return sources
 
 
@@ -6104,7 +6104,7 @@ class LegalOrchestrator:
                             globally_enabled=settings.legal_cross_encoder_enabled,
                             founder_entitled=founder_cross_encoder_access,
                         )
-                        logger.info(
+                        logger.warning(
                             "JURIS_CROSS_ENCODER_DECISION request_id=%s enabled=%s entitled=%s "
                             "allowed=%s candidates=%d budget_ms=%d top_k=%d",
                             request_id, settings.legal_cross_encoder_enabled,
