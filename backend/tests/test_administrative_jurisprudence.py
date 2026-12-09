@@ -929,3 +929,27 @@ def test_short_case_law_is_not_truncated_or_reordered():
 
     full = "Le tribunal examine les faits. La requête est rejetée."
     assert _case_law_relevant_excerpt(full, "recours", []) == full
+
+
+@pytest.mark.parametrize("source_type,document_kind", [
+    ("LEGIFRANCE_CETAT_FULL_TEXT", None),
+    ("OTHER_OFFICIAL", "ADMIN_CASELAW"),
+])
+def test_later_case_law_has_same_interpretive_role_for_live_and_stored_sources(source_type, document_kind):
+    from app.orchestrator import _generation_reference_role, _can_ground_claim, _ai_source_temporally_eligible
+
+    source = {
+        "source_type": source_type, "document_kind": document_kind,
+        "public_service_scope": "FPT", "claim_eligible": True,
+        "temporal_status": "DECISION_POSTERIOR_TO_FACTS",
+    }
+    context = _generation_reference_role(source)
+    assert context["reference_role"] == "INTERPRETIVE_CONTEXT_ONLY"
+    assert context["claim_eligible"] is False
+    assert _ai_source_temporally_eligible(context)
+    assert not _can_ground_claim(context)
+    assert source["claim_eligible"] is True
+    assert "reference_role" not in source
+    before_facts = {**source, "temporal_status": "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS"}
+    assert _generation_reference_role(before_facts) == before_facts
+    assert _can_ground_claim(before_facts)

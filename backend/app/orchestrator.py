@@ -2103,6 +2103,22 @@ _AI_ELIGIBLE_TEMPORAL_STATUSES = frozenset({
 })
 
 
+def _generation_reference_role(source: dict) -> dict:
+    """Apply identical temporal limits to live and stored case-law context.
+
+    The role is a presentation/admissibility restriction, never a new proof of
+    applicability. Do not mutate the source used by other retrieval stages.
+    """
+    if source.get("public_service_scope") == "GENERAL_PUBLIC_SERVICE":
+        return {**source, "reference_role": "GENERAL_PUBLIC_SERVICE_CONTEXT_ONLY"}
+    if (
+        source.get("source_type") == "LEGIFRANCE_CETAT_FULL_TEXT"
+        or source.get("document_kind") == "ADMIN_CASELAW"
+    ) and source.get("temporal_status") == "DECISION_POSTERIOR_TO_FACTS":
+        return {**source, "reference_role": "INTERPRETIVE_CONTEXT_ONLY", "claim_eligible": False}
+    return source
+
+
 def _ai_source_temporally_eligible(source: dict) -> bool:
     """Keep corpus versions proven applicable on the facts date in the AI evidence set."""
     if not isinstance(source, dict):
@@ -5927,22 +5943,7 @@ class LegalOrchestrator:
                     # guide. Keep its explicit context-only record once.
                     guidance_records = {id(source) for source in context_guidance_sources}
                     verified_sources = [
-                        (
-                            {
-                                **s,
-                                "reference_role": "GENERAL_PUBLIC_SERVICE_CONTEXT_ONLY",
-                            }
-                            if s.get("public_service_scope") == "GENERAL_PUBLIC_SERVICE"
-                            else {
-                                **s,
-                                "reference_role": "INTERPRETIVE_CONTEXT_ONLY",
-                            }
-                            if (
-                                s.get("source_type") == "LEGIFRANCE_CETAT_FULL_TEXT"
-                                and s.get("temporal_status") == "DECISION_POSTERIOR_TO_FACTS"
-                            )
-                            else s
-                        )
+                        _generation_reference_role(s)
                         for s in sources
                         if id(s) not in guidance_records
                         and s.get("source_type") not in {"LEGIFRANCE_CETAT_SEARCH", "CGFP_SNAPSHOT"}
