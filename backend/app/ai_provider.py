@@ -752,7 +752,7 @@ def _log_groq_route(question, sources, period, *, allow_local_documents=False,
             reason = "MISSING_KEY"
         elif not _is_gemini_provider():
             reason = "PRIMARY_PROVIDER_MISMATCH"
-        elif history_present or employer != "NATIONAL" or allow_local_documents or not _as_mapping(period).get("groq_public_benchmark") is True:
+        elif history_present or employer != "NATIONAL" or allow_local_documents or _as_mapping(period).get("groq_public_benchmark") is not True:
             reason = "OUTSIDE_PUBLIC_TRIAL"
         elif not isinstance(question, str) or not 0 < len(question.strip()) <= 500 or redact_direct_identifiers(question) != question:
             reason = "QUESTION_NOT_ELIGIBLE"
