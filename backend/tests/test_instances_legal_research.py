@@ -666,3 +666,20 @@ def test_native_instance_preparation_is_bound_to_object_date_and_explicit_save()
     assert "org.json.JSONObject(rawPreparation)" in save
     assert "org.json.JSONObject(instancePreparation)" not in save
     assert 'preparation.optString("instance") != expectedInstance' in save
+
+
+def test_native_instance_session_form_accepts_agenda_only_and_validates_all_dates():
+    from pathlib import Path
+
+    home = (Path(__file__).resolve().parents[2] / "android/app/src/main/java/fr/dikevia/commercial/feature/home/NativeHomeScreen.kt").read_text(encoding="utf-8")
+    form = home.split("Les deux champs sont transmis ensemble", 1)[1].split('Text("Mes dossiers de séance"', 1)[0]
+    # The date field is rendered before the CST/FS-only regulatory explanation.
+    assert form.index('Text("Date de séance (facultatif)")') < form.index('if (selectedInstance == "CST" || selectedInstance == "F3SCT")')
+    assert "LocalDate.parse(raw).year in 1..9999" in home
+    assert "isError = !sessionDateValid" in form
+    assert form.count("sessionDateValid && !") == 2
+    assert "instanceAgenda.trim().length >= 3" in form
+    assert "instanceObjet.trim().ifBlank { instanceAgenda.trim() }" in form
+    assert "sessionTitle = it.take(200)" in form
+    assert "visibleSessions.take(20).forEach" in home
+    assert 'saved.instanceCode.equals("FS", ignoreCase = true)' in home
