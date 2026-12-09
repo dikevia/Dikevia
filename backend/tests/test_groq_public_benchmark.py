@@ -96,7 +96,7 @@ def test_groq_accepts_only_verified_open_data_case_law(groq_config):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("groq_status, expected", [(200, ["groq"]), (429, ["groq", "gemini"]), (503, ["groq", "gemini"])])
+@pytest.mark.parametrize("groq_status, expected", [(200, ["groq"]), (429, ["groq", "gemini"]), (503, ["groq", "gemini"]), (413, ["groq", "gemini"])])
 async def test_public_synthesis_groq_first_then_gemini(groq_config, monkeypatch, groq_status, expected):
     calls = []
 
@@ -221,3 +221,27 @@ def test_entailment_diagnostics_separate_model_and_validator_without_private_tex
     assert model == {"SUPPORTED": 1, "INSUFFICIENT": 1, "INVALID": 1}
     assert rejected == {"support_quote_not_in_transmitted_excerpt": 1, "not_supported": 1, "OTHER": 1}
     assert "SECRET" not in repr((model, rejected))
+
+
+@pytest.mark.asyncio
+async def test_groq_413_logs_only_size_and_keeps_full_gemini_payload(groq_config, monkeypatch, caplog):
+    messages = [{"role": "user", "content": "PUBLIC_TEST_PASSAGE_NOT_IN_LOG"}]
+    async def primary(client, url, *, headers, payload, budget_seconds, **kwargs):
+        assert payload["messages"] == messages
+        return httpx.Response(200, request=httpx.Request("POST", url), json={})
+
+    monkeypatch.setattr(provider, "_post_chat_completion", primary)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(
+        413, headers={"x-ratelimit-limit-tokens": "8000"},
+        json={"error": {"message": "PRIVATE_ERROR_BODY_NOT_IN_LOG"}},
+    ))) as client:
+        await provider._post_mandatory_completion(
+            client, "https://example.com", headers={"Authorization": "Bearer gemini-test"},
+            payload={"messages": messages}, budget_seconds=5, allow_groq=True, groq_first=True,
+        )
+    assert "AI_GROQ_REQUEST_TOO_LARGE" in caplog.text
+    assert "token_limit=8000" in caplog.text
+    assert "http_status=413" in caplog.text
+    assert "PUBLIC_TEST_PASSAGE_NOT_IN_LOG" not in caplog.text
+    assert "PRIVATE_ERROR_BODY_NOT_IN_LOG" not in caplog.text
+    assert "groq-test" not in caplog.text
