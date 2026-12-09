@@ -163,7 +163,8 @@ async def test_administrative_connector_rejects_judicial_juritext_identifiers():
 
 
 @pytest.mark.asyncio
-async def test_orchestrator_uses_only_consulted_cetat_full_text_when_feature_enabled(monkeypatch):
+@pytest.mark.parametrize("long_decision", [False, True])
+async def test_orchestrator_uses_only_consulted_cetat_full_text_when_feature_enabled(monkeypatch, long_decision):
     import json
     import app.orchestrator as module
     from app.orchestrator import LegalOrchestrator
@@ -219,12 +220,24 @@ async def test_orchestrator_uses_only_consulted_cetat_full_text_when_feature_ena
         "applicables à la fonction publique territoriale. "
     ) * 4
 
+    decision_title = "Décision concernant un agent territorial"
+    if long_decision:
+        # The FPT marker is present only in the omitted middle of the
+        # display excerpt. The legal issue itself remains visible.
+        decision_title = "Décision du Conseil d'État"
+        decision_text = (
+            "Vu la procédure et les pièces du dossier. " * 240
+            + decision_text
+            + "Les indemnités horaires pour travaux supplémentaires sont contestées. "
+            + "Considérant les éléments du litige. " * 120
+        )
+
     async def case_search(*args, **kwargs):
         captured_dates["case_law"].append(args[1])
         return [{
             "source_type": "LEGIFRANCE_CETAT_SEARCH",
             "source_id": decision_id,
-            "title": "Décision concernant un agent territorial",
+            "title": decision_title,
             "decision_date": "2025-02-10",
             "text": "Extrait de recherche non probant.",
             "full_text_retrieved": False,
@@ -235,7 +248,7 @@ async def test_orchestrator_uses_only_consulted_cetat_full_text_when_feature_ena
         return {
             "source_type": "LEGIFRANCE_CETAT_FULL_TEXT",
             "source_id": decision_id,
-            "title": "Décision concernant un agent territorial",
+            "title": decision_title,
             "decision_date": "2025-02-10",
             "case_number": "123456",
             "jurisdiction": "Conseil d'État",
@@ -298,6 +311,8 @@ async def test_orchestrator_uses_only_consulted_cetat_full_text_when_feature_ena
         and source.get("content_kind") == "FULL_TEXT"
         and source.get("citation_integrity", {}).get("valid") is True
         and source.get("temporal_status") == "DECISION_POSTERIOR_TO_FACTS"
+        and source.get("reference_role") == "INTERPRETIVE_CONTEXT_ONLY"
+        and source.get("public_service_scope") == "FPT"
         for source in ai_sources
     )
     assert not any(

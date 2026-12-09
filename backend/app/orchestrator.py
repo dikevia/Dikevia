@@ -4915,8 +4915,10 @@ class LegalOrchestrator:
                     else:
                         result["excerpt"] = decision_text[:9000] + "\n\n[Passages intermédiaires non transmis]\n\n" + decision_text[-3000:]
                         result["retrieval_scope"] = "BEGINNING_AND_FINAL_PASSAGES_FROM_VERIFIED_FULL_TEXT"
+                    # Determine the jurisdictional scope from the verified
+                    # decision itself, not the shortened display excerpt.
                     scope = classify_public_service_scope(
-                        result, target_versant=request.public_service,
+                        {**result, "excerpt": None}, target_versant=request.public_service,
                         agent_status=legal_context.get("agent_status"),
                         agent_working_time_status=legal_context.get("agent_working_time_status"),
                         allow_general_framework_claims=general_tpt_framework_question,
