@@ -1345,3 +1345,22 @@ def test_defense_generation_reserves_distinct_decisions_without_displacing_norms
     assert orchestrator._bound_generation_sources(
         sources, [axis], limit=2, reserve_defense_case_law=True,
     ) == [norm, decree]
+
+
+@pytest.mark.asyncio
+async def test_cross_encoder_skip_trace_is_correlated_and_excludes_question(caplog):
+    import logging
+
+    sources = [{"source_id": "first"}, {"source_id": "second"}]
+    with caplog.at_level(logging.INFO, logger=orchestrator.__name__):
+        assert await orchestrator._bounded_cross_encoder_rerank(
+            sources, question="SENSITIVE_TEST_TEXT", budget_seconds=0,
+            request_id="synthetic-budget-audit",
+        ) is sources
+        assert await orchestrator._bounded_cross_encoder_rerank(
+            sources[:1], question="SENSITIVE_TEST_TEXT", budget_seconds=1,
+            request_id="synthetic-candidate-audit",
+        ) == sources[:1]
+    assert "request_id=synthetic-budget-audit reason=budget_exhausted" in caplog.text
+    assert "request_id=synthetic-candidate-audit reason=insufficient_candidates" in caplog.text
+    assert "SENSITIVE_TEST_TEXT" not in caplog.text
