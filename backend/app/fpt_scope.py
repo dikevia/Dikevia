@@ -274,21 +274,24 @@ def classify_public_service_scope(
         }
 
     # These CGFP provisions expressly establish rights for all public agents.
-    # Only a live Légifrance article may support a current legal claim; the
-    # bundled snapshot remains contextual and cannot certify current wording.
+    # Live articles and verified stored normative versions may support claims;
+    # the bundled snapshot remains contextual and cannot certify current wording.
     common_cgfp_articles = {
         "l111 1": "Article L. 111-1 du CGFP : liberté d'opinion garantie aux agents publics",
         "l114 1": "Article L. 114-1 du CGFP : les agents publics exercent le droit de grève dans le cadre des lois qui le réglementent",
+        "l133 1": "Article L. 133-1 du CGFP : protection des agents publics contre le harcèlement sexuel",
+        "l133 2": "Article L. 133-2 du CGFP : protection des agents publics contre le harcèlement moral",
+        "l134 5": "Article L. 134-5 du CGFP : protection fonctionnelle contre les attaques, sous les conditions du texte",
+        "l134 6": "Article L. 134-6 du CGFP : mesures conservatoires en cas de risque manifeste d'atteinte grave à l'intégrité physique",
         "l137 1": "Article L. 137-1 du CGFP : composition du dossier individuel de l'agent public",
         "l137 4": "Article L. 137-4 du CGFP : droit d'accès de tout agent public à son dossier individuel",
     }
     if title_folded.startswith("code general de la fonction publique") and article_ref in common_cgfp_articles:
-        official_live_article = source.get("source_type") == "LEGIFRANCE_API"
         return {
             "scope": "COMMON_PUBLIC_SERVICE",
             "evidence": [common_cgfp_articles[article_ref]],
             "analysis_eligible": True,
-            "claim_eligible": official_live_article,
+            "claim_eligible": verified_cgfp_article,
         }
 
     # CGFP chapter IV separates State indemnity provisions (L714-2 to
