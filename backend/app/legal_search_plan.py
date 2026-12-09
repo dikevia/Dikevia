@@ -500,8 +500,55 @@ def career_decision_dispute_axes(question: str) -> list[str]:
     return axes
 
 
+_WORK_SCHEDULE_TERMS = (
+    "horaire de travail", "horaires de travail", "mes horaires", "nos horaires",
+    "horaires du service", "planning de travail", "planning du service",
+    "mon planning", "nos plannings", "cycles de travail", "cycle de travail",
+    "organisation du temps de travail", "organisation des horaires",
+)
+
+_WORK_SCHEDULE_CHANGE_TERMS = (
+    "modifier", "modifie", "modification", "changer", "change", "changement",
+    "nouveaux", "nouvelles", "imposer", "impose", "reorganisation",
+    "reorganiser", "decaler", "decalage", "revoir",
+)
+
+def _is_schedule_consultation_question(question: str) -> bool:
+    folded = _fold(question)
+    return (
+        any(_contains_trigger(folded, term) for term in _WORK_SCHEDULE_TERMS)
+        and any(_contains_trigger(folded, term) for term in _WORK_SCHEDULE_CHANGE_TERMS)
+        and any(_contains_trigger(folded, term) for term in (
+            "cst", "comite social territorial", "formation specialisee", "f3sct",
+            "consultation des representants", "consultation du personnel",
+        ))
+    )
+
+
+def _redundant_schedule_topic(question: str, triggers: tuple[str, ...], axes: tuple[str, ...]) -> bool:
+    if not _is_schedule_consultation_question(question):
+        return False
+    if "CGFP livre II titre V articles R251" in axes[0]:
+        return True
+    if "CGFP livre II droit syndical" in axes[0]:
+        # A union mentioned as a means of defence is not necessarily a
+        # separate question about exercising statutory union rights.
+        folded = _fold(question)
+        return not any(
+            _contains_trigger(folded, term) for term in triggers
+            if term not in {"syndicat", "representant du personnel", "representants du personnel",
+                            "representant syndical", "representants syndicaux"}
+        )
+    return False
+
+
 def _focused_procedure_axes(question: str) -> list[tuple[str, ...]]:
     result = []
+    if _is_schedule_consultation_question(question):
+        result.extend((
+            ("décret 2001-623 article 4 décret 2000-815 article 4 fonction publique territoriale cycles de travail modification horaires délibération",),
+            ("CGFP L253-5 R253-7 comité social territorial consultation préalable réorganisation services modification horaires collectifs individuels",),
+        ))
     if is_annual_leave_report_question(question):
         result.append((
             "décret 85-1250 articles 5-1 et 5-2 congés annuels report congé santé maternité responsabilités parentales familiales fonction publique territoriale",
@@ -1055,6 +1102,8 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
     )
     union_assistance_convocation = _is_union_assistance_convocation_question(original)
     for triggers, axes in _TOPIC_RESEARCH_AXES:
+        if _redundant_schedule_topic(original, triggers, axes):
+            continue
         if is_annual_leave_report_question(original) and "conges annuels" in triggers:
             continue
         if is_medical_council_appeal_question(original) and "conseil medical" in triggers and not therapeutic_part_time_present:
@@ -1341,6 +1390,8 @@ def build_official_research_axes(question: str) -> list[str]:
     therapeutic_part_time_present = _is_therapeutic_part_time_question(original)
     union_assistance_convocation = _is_union_assistance_convocation_question(original)
     for triggers, axes in _TOPIC_RESEARCH_AXES:
+        if _redundant_schedule_topic(original, triggers, axes):
+            continue
         if is_annual_leave_report_question(original) and "conges annuels" in triggers:
             continue
         if is_medical_council_appeal_question(original) and "conseil medical" in triggers and not therapeutic_part_time_present:
