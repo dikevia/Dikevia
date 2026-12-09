@@ -1053,3 +1053,26 @@ def test_disciplinary_fallback_searches_merits_without_requiring_new_answer_axis
     ))
     assert build_official_research_axes(question) == []
     assert len(build_official_search_queries(question, max_queries=2)) == 2
+
+
+def test_schedule_consultation_prioritizes_legal_mechanism_over_union_assistance():
+    for question in (
+        "Je suis fonctionnaire territorial titulaire. Mon employeur souhaite modifier mes horaires de travail sans consulter le CST. Quels sont mes droits et quels arguments mon syndicat peut-il opposer à l'administration ?",
+        "La mairie impose de nouveaux horaires de travail sans avis du comité social territorial.",
+        "On veut changer mon planning sans consulter le CST.",
+    ):
+        queries = build_official_search_queries(question)
+        axes = build_official_research_axes(question)
+        assert any("2001-623 article 4" in q for q in queries)
+        assert any("L253-5 R253-7" in q for q in queries)
+        assert any("2001-623 article 4" in q for q in axes)
+        assert any("L253-5 R253-7" in q for q in axes)
+        assert not any("CGFP livre II droit syndical" in q for q in axes)
+
+
+def test_schedule_consultation_does_not_remove_explicit_union_rights():
+    question = "La mairie veut modifier nos horaires sans consulter le CST. Quels sont mes droits syndicaux ?"
+    axes = build_official_research_axes(question)
+    assert any("L253-5 R253-7" in q for q in axes)
+    assert any("CGFP livre II droit syndical" in q for q in axes)
+    assert any("droit syndical" in q for q in build_official_search_queries("Quels sont mes droits syndicaux ?"))
