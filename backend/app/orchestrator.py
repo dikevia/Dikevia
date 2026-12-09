@@ -6286,6 +6286,7 @@ class LegalOrchestrator:
                                     legal_context=legal_context,
                                     allow_local_documents=allow_local_documents,
                                     require_claim_evidence=True,
+                                    generation_budget_seconds=generation_budget,
                                     on_evidence_prepared=lambda prepared: _log_documentary_stage(
                                         request_id, "provider_payload", prepared,
                                     ),
@@ -6699,6 +6700,10 @@ class LegalOrchestrator:
                     )
             cited_sources_for_status = _sources_cited_in_answer(ai_answer, claim_sources)
             ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
+            covered_final_axes = {claim.get("axis") for claim in final_validated_claims}
+            if any(axis not in covered_final_axes for axis in required_claim_axes):
+                ai_answer += ("\n\nJe peux confirmer les éléments ci-dessus à partir des sources retenues. "
+                              "En revanche, je n’ai pas encore pu vérifier tous les points de votre question.")
             answer = ai_answer + "\n\n---\n" + _build_answer_status_note(cited_sources_for_status)
             answer = _append_temporal_reservations_to_answer(answer, missing)
         else:
