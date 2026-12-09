@@ -78,9 +78,10 @@ def test_groq_accepts_only_verified_open_data_case_law(groq_config):
         "source_license_name": "Licence Ouverte 2.0", "source_status": "OFFICIAL_XML_IMPORTED",
         "citation_integrity": {"valid": True, "text_hash_verified": True},
     }
-    allowed = lambda row: provider.groq_public_benchmark_allowed(
-        "Quelles sanctions disciplinaires en FPT ?", [row], period,
-    )
+    def allowed(row):
+        return provider.groq_public_benchmark_allowed(
+            "Quelles sanctions disciplinaires en FPT ?", [row], period,
+        )
     assert allowed(source)
     for field, value in (
         ("source_key", "PRIVATE_BIP"), ("private_test_only", True),
