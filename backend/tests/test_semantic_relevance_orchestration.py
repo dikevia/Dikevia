@@ -345,3 +345,62 @@ async def test_semantic_relevance_candidates_diversify_legal_families_within_eac
     assert all(f"case-{index}" in candidate_ids for index in range(3))
     # Diversifying the semantic review must not delete any source from the dossier.
     assert len(sources) == 40
+
+
+def test_public_relevance_trial_reopens_only_ranked_intact_public_candidates():
+    from app.orchestrator import (
+        _public_relevance_trial_candidates, _reopen_ranked_public_candidates,
+    )
+
+    public = {
+        "source_id": "public", "source_type": "LEGIFRANCE_API",
+        "content_kind": "FULL_TEXT", "analysis_eligible": True,
+        "claim_eligible": True, "citation_integrity": {"valid": True},
+        "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
+        "text": "Un passage officiel complet sur un sujet juridique.",
+        "research_axis_relevant": False, "research_axis_matches": [],
+        "semantic_relevance": "BLOCKED_BY_TOPIC_GUARD",
+    }
+    private = {**public, "source_id": "private", "private_test_only": True}
+    out_of_scope = {**public, "source_id": "scope", "analysis_eligible": False}
+    bad_citation = {**public, "source_id": "citation", "citation_integrity": {"valid": False}}
+    wrong_date = {**public, "source_id": "date", "temporal_status": "REPEALED"}
+    metadata = {**public, "source_id": "metadata", "content_kind": "METADATA"}
+    no_claim = {**public, "source_id": "claim", "claim_eligible": False}
+    unranked = {**public, "source_id": "unranked"}
+    records = [public, private, out_of_scope, bad_citation, wrong_date, metadata, no_claim, unranked]
+    assert _public_relevance_trial_candidates(records) == [public, unranked]
+    result = _reopen_ranked_public_candidates(records, [public])
+    restored = result[0]
+    assert restored["research_axis_relevant"] is True
+    assert restored["relevance_trial_candidate"] is True
+    assert restored["semantic_relevance"] == "UNASSESSED"
+    assert "research_axis_matches" not in restored
+    assert restored["citation_integrity"] == public["citation_integrity"]
+    assert restored["temporal_status"] == public["temporal_status"]
+    assert restored["claim_eligible"] is public["claim_eligible"]
+    assert result[1:] == records[1:]
+    assert public["research_axis_relevant"] is False
+    assert public["research_axis_matches"] == []
+
+
+def test_public_relevance_trial_preserves_context_only_role():
+    from app.orchestrator import (
+        _public_relevance_trial_candidates, _reopen_ranked_public_candidates,
+        _can_ground_claim,
+    )
+
+    context = {
+        "source_id": "decision", "source_type": "LEGIFRANCE_CETAT_FULL_TEXT",
+        "content_kind": "FULL_TEXT", "analysis_eligible": True,
+        "claim_eligible": False, "citation_integrity": {"valid": True},
+        "temporal_status": "DECISION_POSTERIOR_TO_FACTS",
+        "reference_role": "INTERPRETIVE_CONTEXT_ONLY",
+        "text": "Un passage officiel qui éclaire une question de droit.",
+        "research_axis_relevant": False,
+    }
+    candidates = _public_relevance_trial_candidates([context])
+    assert candidates == [context]
+    restored = _reopen_ranked_public_candidates([context], candidates)[0]
+    assert restored["reference_role"] == "INTERPRETIVE_CONTEXT_ONLY"
+    assert not _can_ground_claim(restored)
