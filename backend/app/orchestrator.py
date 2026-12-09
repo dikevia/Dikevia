@@ -1914,6 +1914,38 @@ def _effective_employer_for_versant(public_service: str, employer: str) -> str:
     return str(employer or "NATIONAL") if str(public_service or "").upper() == "FPT" else "NATIONAL"
 
 
+def _groq_public_employer_context(employer: str, question: str, legal_context: dict) -> dict | None:
+    """A UI employer selection is not itself a local-document transfer.
+
+    Only the existing built-in selectors may use the national public trial
+    without sending the employer metadata. Explicit local questions and
+    arbitrary employer labels retain the existing provider restriction.
+    """
+    if employer == "NATIONAL":
+        return legal_context
+    if employer not in {"VILLE_SAINT_ETIENNE", "SAINT_ETIENNE_METROPOLE"}:
+        return None
+    if _question_mentions_saint_etienne(question.replace("_", " ")):
+        return None
+    public_context = dict(legal_context)
+    state = public_context.get("contexte_conversationnel_juridique")
+    if isinstance(state, dict):
+        public_context["contexte_conversationnel_juridique"] = {
+            **state, "employeur_selectionne": None,
+        }
+    public_context["employer_document_scope"] = "NATIONAL_CORPUS_ONLY"
+    public_context["research_priorities"] = [
+        priority for priority in public_context.get("research_priorities", [])
+        if priority != "VALIDATED_LOCAL_COLLECTIVITY_ACTS_AND_DOCUMENTS"
+    ]
+    # A model-generated research axis can still contain the local employer.
+    # Do not silently rewrite that axis or send it to the public trial.
+    serialized = json.dumps(public_context, ensure_ascii=False, default=str)
+    if _question_mentions_saint_etienne(serialized.replace("_", " ")):
+        return None
+    return public_context
+
+
 def _france_today() -> date:
     return datetime.now(ZoneInfo("Europe/Paris")).date()
 
@@ -6081,10 +6113,13 @@ class LegalOrchestrator:
         # Explicit founder-only public trial; never infer permission from a provider error.
         # Report exclusions individually without revealing any question or
         # private-document content. Do not broaden consent to case files.
+        groq_public_context = _groq_public_employer_context(
+            conversation_employer, contextual_question, legal_context,
+        )
         groq_scope_checks = {
             "enabled": settings.groq_public_benchmark_enabled,
             "founder": founder_cross_encoder_access,
-            "fpt_national": request.public_service == "FPT" and request.employer == "NATIONAL",
+            "fpt_public_scope": request.public_service == "FPT" and groq_public_context is not None,
             "general_information": question_intent == "GENERAL_INFORMATION",
             "no_history": not history and not provider_history,
             "no_personal_period": not current_period_provided and not inherited_period_used,
@@ -6092,7 +6127,7 @@ class LegalOrchestrator:
             "no_local_documents": not request.collectivity_id and not request.local_document_ids
                                   and not request.confirm_local_document_ai_transfer and not allow_local_documents,
             # Private BIP cards stay local; a local-only card cannot veto public evidence.
-            "no_private_payload": not additional_local_sources and not personal_sources,
+            "no_private_payload": not additional_local_sources and not personal_sources and not local_sources,
             "standalone_question": contextual_question == current_question,
             "no_attachments": "PIÈCES JOINTES TRANSMISES" not in current_question.upper(),
         }
@@ -6376,12 +6411,14 @@ class LegalOrchestrator:
                             ai_result = await asyncio.wait_for(
                                 analyze_question(
                                     question=contextual_question,
-                                    employer=_effective_employer_for_versant(request.public_service, conversation_employer),
+                                    employer=("NATIONAL" if temporal_context["groq_public_benchmark"]
+                                              else _effective_employer_for_versant(request.public_service, conversation_employer)),
                                     facts_date=effective_date.isoformat(),
                                     facts_period=temporal_context,
                                     sources=ai_sources,
                                     conversation_history=provider_history,
-                                    legal_context=legal_context,
+                                    legal_context=(groq_public_context if temporal_context["groq_public_benchmark"]
+                                                   else legal_context),
                                     allow_local_documents=allow_local_documents,
                                     require_claim_evidence=True,
                                     generation_budget_seconds=generation_budget,
