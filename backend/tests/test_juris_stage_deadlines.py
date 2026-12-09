@@ -99,8 +99,21 @@ def test_juris_stage_budgets_leave_time_for_documentary_fallback():
     assert orchestrator.JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS < (
         orchestrator.PISTE_SEARCH_TIMEOUT_SECONDS
     )
-    assert orchestrator.JURIS_AI_GENERATION_TIMEOUT_SECONDS <= 20
-    assert orchestrator.JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS <= 12
+    assert orchestrator.CHAT_REQUEST_DEADLINE_SECONDS == 135.0
+    assert orchestrator.JURIS_PIPELINE_WORK_BUDGET_SECONDS == 120.0
+    assert orchestrator.JURIS_AI_GENERATION_TIMEOUT_SECONDS == 30.0
+    assert orchestrator.JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS == 20.0
+    assert orchestrator.JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS == 25.0
+    assert orchestrator.PISTE_SEARCH_TIMEOUT_SECONDS == 30.0
+    assert orchestrator.JURIS_CROSS_ENCODER_TIMEOUT_SECONDS == 3.0
+    assert (
+        orchestrator.JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS
+        + orchestrator.PISTE_SEARCH_TIMEOUT_SECONDS
+        + orchestrator.JURIS_CROSS_ENCODER_TIMEOUT_SECONDS
+        + orchestrator.JURIS_AI_GENERATION_TIMEOUT_SECONDS
+        + orchestrator.JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS
+        < orchestrator.JURIS_PIPELINE_WORK_BUDGET_SECONDS
+    )
 
 
 def test_concurrent_retrieval_and_ai_boundaries_have_explicit_timeouts():
