@@ -189,3 +189,43 @@ def test_runtime_ellipsis_fallback_disabled_by_default():
     from app.config import Settings
 
     assert Settings.model_fields["juris_literal_ellipsis_repair_enabled"].default is False
+
+
+def test_groq_compact_pilot_preserves_all_wire_values(diagnostic):
+    import copy
+
+    compact = importlib.import_module("juris_groq_compact_diagnostic")
+    wire = {
+        "question_actuelle": diagnostic.REGULATORY_QUESTION,
+        "employeur": "NATIONAL",
+        "contexte_questions_utilisateur": [],
+        "qualification_juridique_pre_recherche": {"axes_recherche_documentaire": ["AXE_1", "AXE_2"]},
+        "extraits_documentaires_valides": [
+            {"type_source": "LEGIFRANCE_API", "extrait": "Texte A. Exception : sauf disposition contraire.",
+             "identifiant_source": "A", "admissible_pour_citation": True, "valide_du": "2026-01-01"},
+            {"type_source": "LEGIFRANCE_LODA", "extrait": "Texte B. Disposition complémentaire.",
+             "identifiant_source": "B", "admissible_pour_citation": True, "valide_au": None},
+        ],
+    }
+    payload = {"model": "configured", "messages": [
+        {"role": "system", "content": "Instruction initiale." * 300},
+        {"role": "user", "content": json.dumps(wire, ensure_ascii=False)},
+    ]}
+    original = copy.deepcopy(payload)
+    result = compact.compact_payload(payload)
+    assert payload == original
+    assert json.loads(result["messages"][1]["content"]) == wire
+    assert result["model"] == payload["model"]
+    assert len(result["messages"][0]["content"]) < len(payload["messages"][0]["content"])
+    for changed in (
+        {**wire, "question_actuelle": "Dossier individuel"},
+        {**wire, "employeur": "LOCAL"},
+        {**wire, "contexte_questions_utilisateur": [{"content": "Historique"}]},
+        {**wire, "extraits_documentaires_valides": [
+            wire["extraits_documentaires_valides"][0], {"type_source": "PERSONAL_DOCUMENT"},
+        ]},
+    ):
+        with pytest.raises(ValueError):
+            compact.compact_payload({**payload, "messages": [
+                payload["messages"][0], {"role": "user", "content": json.dumps(changed)},
+            ]})
