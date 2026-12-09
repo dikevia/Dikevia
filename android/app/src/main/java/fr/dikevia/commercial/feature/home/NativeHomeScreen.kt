@@ -510,6 +510,11 @@ fun NativeHomeScreen(
         requestedPreparation == selectedInstance?.let {
             Triple(it, currentPreparationInput, sessionDate.trim())
         }
+    val visibleSessions = savedSessions.filter { saved ->
+        val selected = selectedInstance
+        selected == null || saved.instanceCode.equals(selected, ignoreCase = true) ||
+            (selected == "F3SCT" && saved.instanceCode.equals("FS", ignoreCase = true))
+    }
     var openedSession by remember(authenticated, selectedOrganizationId) { mutableStateOf<DikeviaInstanceSession?>(null) }
     var instancePanelOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     var workspaceMenuOpen by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
@@ -1315,7 +1320,7 @@ fun NativeHomeScreen(
                                             Button(
                                                 onClick = {
                                                     val code = selectedInstance ?: return@Button
-                                                    val title = sessionTitle.ifBlank { "$code — ${instanceObjet.take(150)}" }
+                                                    val title = sessionTitle.trim().ifBlank { "$code — ${instanceObjet.trim().ifBlank { instanceAgenda.trim() }.take(150)}" }
                                                     // Save a draft if no matching preparation exists, never the previous dossier.
                                                     val preparationToSave = if (currentPreparationMatches) {
                                                         instancePreparation
@@ -1330,7 +1335,7 @@ fun NativeHomeScreen(
                                                     onSaveSession(code, title, sessionDate, sessionMinutes, preparationToSave)
                                                 },
                                                 enabled = authenticated && selectedOrganizationId != null &&
-                                                    (sessionTitle.length >= 3 || instanceObjet.length >= 3) && !savingSession && !preparingInstance,
+                                                    (sessionTitle.trim().length >= 3 || instanceObjet.trim().length >= 3 || instanceAgenda.trim().length >= 3) && !savingSession && !preparingInstance,
                                                 modifier = Modifier.fillMaxWidth(),
                                                 colors = ButtonDefaults.buttonColors(containerColor = SteelBlue),
                                                 shape = RoundedCornerShape(14.dp)
@@ -1348,10 +1353,10 @@ fun NativeHomeScreen(
                                                 Text("Mes dossiers de séance", color = Navy, fontWeight = FontWeight.SemiBold)
                                                 TextButton(onClick = onRefreshSessions) { Text("Actualiser", color = SteelBlue) }
                                             }
-                                            if (savedSessions.isEmpty()) {
-                                                Text("Aucun dossier de séance enregistré dans cette organisation.", color = Color(0xFF62768A), style = MaterialTheme.typography.bodySmall)
+                                            if (visibleSessions.isEmpty()) {
+                                                Text("Aucun dossier de séance enregistré pour cette instance dans cette organisation.", color = Color(0xFF62768A), style = MaterialTheme.typography.bodySmall)
                                             } else {
-                                                savedSessions.take(20).forEach { saved ->
+                                                visibleSessions.take(20).forEach { saved ->
                                                     Card(
                                                         onClick = { openedSession = saved },
                                                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
