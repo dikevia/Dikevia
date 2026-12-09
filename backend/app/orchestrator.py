@@ -660,6 +660,24 @@ def _public_claim_review_links(answer: str, claims: list[dict], sources: list[di
     return rows
 
 
+def _case_law_relevant_excerpt(
+    full_text: str, question: str, research_axes: list[str],
+) -> str:
+    """Select a continuous passage from a long decision using existing evidence ranking.
+
+    This selects text, not the outcome or legal applicability of the case.
+    The full decision remains available for beginning/end context and quotation checks.
+    """
+    if len(full_text) <= 12000:
+        return full_text
+    passages = split_text(full_text, size=5000, overlap=600)
+    ranked = rerank_legal_evidence_sources(
+        [{"excerpt": passage} for passage in passages],
+        question=question, research_axes=research_axes,
+    )
+    return ranked[0]["excerpt"] if ranked else full_text[:5000]
+
+
 def _documentary_excerpt(source: dict) -> str | None:
     excerpt = source.get("excerpt")
     if (
@@ -4913,8 +4931,10 @@ class LegalOrchestrator:
                         result["excerpt"] = decision_text
                         result["retrieval_scope"] = "FULL_TEXT"
                     else:
-                        result["excerpt"] = decision_text[:9000] + "\n\n[Passages intermédiaires non transmis]\n\n" + decision_text[-3000:]
-                        result["retrieval_scope"] = "BEGINNING_AND_FINAL_PASSAGES_FROM_VERIFIED_FULL_TEXT"
+                        result["excerpt"] = _case_law_relevant_excerpt(
+                            decision_text, contextual_question, research_axes or research_queries,
+                        )
+                        result["retrieval_scope"] = "RELEVANT_LITERAL_PASSAGE_FROM_VERIFIED_FULL_TEXT"
                     # Determine the jurisdictional scope from the verified
                     # decision itself, not the shortened display excerpt.
                     scope = classify_public_service_scope(

@@ -899,3 +899,33 @@ def test_admin_case_law_source_cards_show_ecli_and_source_update_date():
     assert "Mise à jour indiquée par la source le" in html
     assert "src.first_seen_at" in html
     assert "src.document_kind==='ADMIN_CASELAW'" in html
+
+
+def test_long_case_law_selects_literal_relevant_middle_and_preserves_disposition():
+    from app.evidence_text import build_legal_evidence_text
+    from app.orchestrator import _case_law_relevant_excerpt
+
+    reasoning = (
+        "Le fonctionnaire conteste le refus de versement des indemnités horaires "
+        "pour travaux supplémentaires. Le juge examine les heures supplémentaires "
+        "effectivement réalisées et leur rémunération."
+    )
+    disposition = "DÉCIDE : Article 1er : La requête est rejetée."
+    full = ("Vu les pièces du dossier. " * 480 + "\n\n" + reasoning
+            + "\n\n" + "Considérant la procédure. " * 240 + "\n\n" + disposition)
+    question = "Comment obtenir le paiement des heures supplémentaires ?"
+    excerpt = _case_law_relevant_excerpt(full, question, ["Indemnités horaires pour travaux supplémentaires"])
+    assert reasoning in excerpt
+    assert excerpt in full
+    assert len(excerpt) <= 5000
+    evidence = build_legal_evidence_text(full, excerpt)
+    assert reasoning in evidence
+    assert disposition in evidence
+    assert len(evidence) <= 12000
+
+
+def test_short_case_law_is_not_truncated_or_reordered():
+    from app.orchestrator import _case_law_relevant_excerpt
+
+    full = "Le tribunal examine les faits. La requête est rejetée."
+    assert _case_law_relevant_excerpt(full, "recours", []) == full
