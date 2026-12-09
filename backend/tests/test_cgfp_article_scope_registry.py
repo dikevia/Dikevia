@@ -190,3 +190,27 @@ def test_state_indemnity_section_articles_are_not_fpt_evidence(number):
     assert fpt_result["claim_eligible"] is False
     assert fpe_result["analysis_eligible"] is True
     assert fpe_result["claim_eligible"] is True
+
+
+@pytest.mark.parametrize(("article", "passage"), [
+    ("L133-1", "Aucun agent public ne doit subir des faits de harcèlement sexuel."),
+    ("L133-2", "Aucun agent public ne doit subir les agissements répétés de harcèlement moral."),
+    ("L134-5", "La collectivité publique est tenue de protéger l'agent public contre les menaces et les diffamations."),
+    ("L134-6", "La collectivité publique prend des mesures d'urgence en cas de risque manifeste d'atteinte grave à l'intégrité physique de l'agent public."),
+])
+@pytest.mark.parametrize("status", ["NOT_SPECIFIED", "TITULAIRE_EXPLICIT", "CONTRACTUEL_EXPLICIT"])
+def test_common_protection_articles_do_not_require_individual_status(article, passage, status):
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "title": f"Code général de la fonction publique — article {article}",
+        "article": article,
+        "text": passage,
+    }
+    result = classify_public_service_scope(source, "FPT", agent_status=status)
+    assert result["scope"] == "COMMON_PUBLIC_SERVICE"
+    assert result["analysis_eligible"] is True
+    assert result["claim_eligible"] is True
+    assert classify_public_service_scope({**source, "source_type": "CGFP_SNAPSHOT"}, "FPT")["claim_eligible"] is False
+    unrelated = classify_public_service_scope({**source, "title": "Code de commerce", "text": "Dispositions commerciales."}, "FPT")
+    assert unrelated["scope"] != "COMMON_PUBLIC_SERVICE"
+    assert not unrelated.get("claim_eligible", False)
