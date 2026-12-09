@@ -126,3 +126,37 @@ def test_regulatory_source_requires_identity_date_status_and_frozen_digest(diagn
     ):
         with pytest.raises(ValueError):
             diagnostic.regulatory_source(spec, altered, expected_digest=digest)
+
+
+@pytest.mark.parametrize("marker", ["[...]", "(...)", "[…]", "(…)"])
+def test_ellipsis_candidate_only_uses_literal_ordered_unique_spans(marker):
+    from app.ai_provider import _ellipsis_quote_candidate
+
+    prefix = "Le comité compétent est saisi pour avis :"
+    suffix = "Des projets de décision relatifs au temps de travail des agents territoriaux."
+    quote = f"{prefix} {marker} {suffix}"
+    short = prefix + " Autre disposition. " + suffix
+    assert _ellipsis_quote_candidate(quote, short) == short
+    long = prefix + " " + "Disposition intermédiaire. " * 60 + suffix
+    assert _ellipsis_quote_candidate(quote, long) == suffix
+    assert _ellipsis_quote_candidate(quote, suffix + " " + prefix) is None
+    assert _ellipsis_quote_candidate(quote, short + " " + suffix) is None
+    assert _ellipsis_quote_candidate(quote, prefix + " [Passage intermédiaire non transmis] " + suffix) is None
+    assert _ellipsis_quote_candidate(quote, short.replace("territoriaux", "hospitaliers")) is None
+    assert _ellipsis_quote_candidate(short, short) is None
+
+
+def test_paired_ellipsis_replay_preserves_previously_accepted_claim(diagnostic, regulatory_records):
+    sources = [diagnostic.regulatory_source(spec, row)[0]
+               for spec, row in zip(diagnostic.REGULATORY_SPECS, regulatory_records)]
+    claims = diagnostic.regulatory_claims(sources)
+    prefix = "Le comité social territorial est saisi pour avis :"
+    claims[0]["quote"] = prefix + " [...] " + claims[0]["quote"]
+    payload = {"claims": claims, "uncovered_axes": []}
+    transmitted = {s["source_id"]: s["full_text"] for s in sources}
+    old, new, repaired = diagnostic.compare_ellipsis_candidates(payload, sources, transmitted)
+    assert len(old["claims"]) == 1
+    assert len(new["claims"]) == 2, new["invalid_claims"]
+    assert repaired == [0]
+    assert "[...]" in payload["claims"][0]["quote"]
+    assert old["claims"][0] == new["claims"][1]
