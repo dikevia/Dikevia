@@ -745,23 +745,24 @@ def _log_groq_route(question, sources, period, *, allow_local_documents=False,
             question, sources, period, allow_local_documents=allow_local_documents,
         )
     )
-    if settings.groq_public_benchmark_enabled:
-        if allowed:
-            reason = "ELIGIBLE"
-        elif not settings.groq_api_key.strip():
-            reason = "MISSING_KEY"
-        elif not _is_gemini_provider():
-            reason = "PRIMARY_PROVIDER_MISMATCH"
-        elif history_present or employer != "NATIONAL" or allow_local_documents or _as_mapping(period).get("groq_public_benchmark") is not True:
-            reason = "OUTSIDE_PUBLIC_TRIAL"
-        elif not isinstance(question, str) or not 0 < len(question.strip()) <= 500 or redact_direct_identifiers(question) != question:
-            reason = "QUESTION_NOT_ELIGIBLE"
-        elif not sources:
-            reason = "NO_SOURCES"
-        else:
-            reason = "SOURCE_NOT_ELIGIBLE"
-        logger.info("AI_PROVIDER_ROUTE stage=synthesis provider=%s reason=%s source_count=%s",
-                    "groq" if allowed else "gemini", reason, len(sources) if isinstance(sources, (list, tuple)) else 0)
+    if not settings.groq_public_benchmark_enabled:
+        reason = "DISABLED"
+    elif allowed:
+        reason = "ELIGIBLE"
+    elif not settings.groq_api_key.strip():
+        reason = "MISSING_KEY"
+    elif not _is_gemini_provider():
+        reason = "PRIMARY_PROVIDER_MISMATCH"
+    elif history_present or employer != "NATIONAL" or allow_local_documents or _as_mapping(period).get("groq_public_benchmark") is not True:
+        reason = "OUTSIDE_PUBLIC_TRIAL"
+    elif not isinstance(question, str) or not 0 < len(question.strip()) <= 500 or redact_direct_identifiers(question) != question:
+        reason = "QUESTION_NOT_ELIGIBLE"
+    elif not sources:
+        reason = "NO_SOURCES"
+    else:
+        reason = "SOURCE_NOT_ELIGIBLE"
+    logger.warning("AI_PROVIDER_ROUTE stage=synthesis provider=%s reason=%s source_count=%s",
+                "groq" if allowed else "gemini", reason, len(sources) if isinstance(sources, (list, tuple)) else 0)
     return allowed
 
 
