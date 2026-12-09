@@ -209,20 +209,222 @@ async def run(*, live):
     return report
 
 
+
+# Fixed multi-source pilot, independent of production retrieval and ranking.
+# The two legal rules are a documentary test reference, not a human-certified
+# answer to a real employment dispute. Never change live eligibility here.
+REGULATORY_DATE = date(2026, 12, 9)
+REGULATORY_QUESTION = (
+    "Un fonctionnaire territorial titulaire est concerné par un projet de modification "
+    "de ses horaires de travail. Quels textes encadrent la consultation du CST et "
+    "quels éléments le syndicat doit-il vérifier avant de contester la procédure ?"
+)
+REGULATORY_AXES = ["Consultation du CST pour les projets relatifs au temps de travail",
+                   "Compétence et avis préalable pour la mise en place des cycles de travail"]
+REGULATORY_SPECS = (
+    ("LEGIARTI000054087794", "R253-7", "LEGIFRANCE_API",
+     "Des projets de décision relatifs au temps de travail et au compte épargne-temps des agents publics territoriaux",
+     "Le CST est saisi pour avis des projets de décision relatifs au temps de travail des agents publics territoriaux."),
+    ("LEGITEXT000054089774", "2001-623", "LEGIFRANCE_LODA",
+     "détermine, après avis du comité social territorial compétent, les conditions de mise en place des cycles de travail",
+     "La mise en place des cycles de travail relève de l'organe délibérant après avis du comité social territorial compétent."),
+)
+
+
+def regulatory_source(spec, raw, *, expected_digest=None):
+    """Only dated, identity-matched public PISTE results with an actual status."""
+    from app.evidence_text import normalize_evidence_text
+    from app.legal_assurance import assess_temporal_applicability
+
+    identifier, number, kind, anchor, _ = spec
+    if raw.get("source_id") != identifier or raw.get("source_type") != kind:
+        raise ValueError("regulatory identity mismatch")
+    if kind == "LEGIFRANCE_API" and raw.get("article") != number:
+        raise ValueError("article number mismatch")
+    if kind == "LEGIFRANCE_LODA" and raw.get("official_number") != number:
+        raise ValueError("instrument number mismatch")
+    provenance = raw.get("raw_version_payload") or {}
+    if (provenance.get("requested_date") != REGULATORY_DATE.isoformat()
+            or provenance.get("matching_consulted_id") != identifier
+            or provenance.get("api_method") != ("/consult/getArticle" if kind == "LEGIFRANCE_API" else "/consult/legiPart")):
+        raise ValueError("dated consultation mismatch")
+    if raw.get("applicability_verified_for_date") is not True and raw.get("version_status") != "IN_FORCE":
+        raise ValueError("independent version status unverified")
+    full = raw.get("full_text") or raw.get("text")
+    if not isinstance(full, str) or not full:
+        raise ValueError("source text missing")
+    digest = hashlib.sha256(full.encode("utf-8")).hexdigest()
+    if expected_digest is not None and digest != expected_digest:
+        raise ValueError("frozen source digest mismatch")
+    if normalize_evidence_text(anchor).casefold() not in normalize_evidence_text(full).casefold():
+        raise ValueError("expected legal passage absent")
+    # Use the actual complete text, not an assistant-written reconstruction.
+    # Scope is an explicit oracle input confined to this fixed FPT pilot.
+    source = {
+        "source_id": identifier + "_V" + REGULATORY_DATE.strftime("%Y%m%d"),
+        "official_source_id": identifier, "official_source": True,
+        "source_type": kind, "document_kind": "CODE" if kind == "LEGIFRANCE_API" else "DECREE",
+        "title": raw.get("title"), "article": raw.get("article"),
+        "official_number": raw.get("official_number"),
+        "source_status": raw.get("source_status"),
+        "source_version_id": identifier, "content_kind": "FULL_TEXT",
+        "text": full, "full_text": full, "excerpt": full,
+        "public_service_scope": "FPT", "analysis_eligible": True,
+        "claim_eligible": True, "citation_integrity": {"valid": True},
+        "requested_effective_date": REGULATORY_DATE.isoformat(),
+        "valid_from": raw.get("valid_from"), "valid_to": raw.get("valid_to"),
+        "version_status": raw.get("version_status"),
+        "applicability_verified_for_date": raw.get("applicability_verified_for_date"),
+        "temporal_status": "VERSION_RETRIEVED_AT_REQUESTED_DATE",
+        "raw_version_payload": provenance,
+        "research_axis_matches": [REGULATORY_AXES[0 if kind == "LEGIFRANCE_API" else 1]],
+    }
+    if assess_temporal_applicability(source).get("applicable") is not True:
+        raise ValueError("dated applicability guard rejected source")
+    return source, digest
+
+
+def regulatory_claims(sources):
+    from app.evidence_text import normalize_evidence_text
+
+    claims = []
+    for spec, source, axis in zip(REGULATORY_SPECS, sources, REGULATORY_AXES):
+        # Recover an exact span from the actual source's normalized text,
+        # preserving capitalization and all legal terms. For the decree,
+        # include the actor before the anchor so competence can be checked.
+        full = normalize_evidence_text(source["full_text"])
+        anchor = normalize_evidence_text(spec[3])
+        start = full.casefold().find(anchor.casefold())
+        if start < 0:
+            raise ValueError("literal anchor missing")
+        end = start + len(anchor)
+        if spec[2] == "LEGIFRANCE_LODA":
+            actor = full.rfind("L'organe délibérant", max(0, start - 150), start)
+            if actor < 0:
+                raise ValueError("decree actor not found")
+            start = actor
+        claims.append({"text": spec[4], "source_id": source["source_id"],
+                       "axis": axis, "quote": full[start:end]})
+    return claims
+
+
+def check_regulatory_claims(payload, sources, transmitted):
+    return validate_claim_evidence(payload, sources, required_axes=REGULATORY_AXES,
+                                   public_service="FPT", transmitted_excerpts=transmitted)
+
+
+async def run_regulatory(*, live, frozen=None):
+    from app.legifrance import connector
+    from app.evidence_text import build_legal_evidence_text
+
+    snapshots, sources = [], []
+    if frozen is not None:
+        previous = json.loads(frozen.read_text(encoding="utf-8"))
+        if previous.get("pilot") != "FPT_CST_MULTISOURCE_V1" or previous.get("reference_date") != REGULATORY_DATE.isoformat():
+            raise ValueError("wrong frozen pilot")
+        snapshots = previous["public_source_snapshots"]
+        if len(snapshots) != len(REGULATORY_SPECS):
+            raise ValueError("incomplete frozen source set")
+        for spec, snapshot in zip(REGULATORY_SPECS, snapshots):
+            source, _ = regulatory_source(spec, snapshot["record"], expected_digest=snapshot["sha256"])
+            sources.append(source)
+    else:
+        async with connector.connection_pool():
+            code = await connector.search_code_articles("article R253-7", REGULATORY_DATE)
+            loda = await connector.search_regulatory_texts("décret 2001-623 article 4", REGULATORY_DATE, limit=3)
+        for spec, rows in zip(REGULATORY_SPECS, (code, loda)):
+            matching = [row for row in rows if row.get("source_id") == spec[0]]
+            if len(matching) != 1:
+                raise ValueError("fixed public source missing or ambiguous: " + spec[0])
+            source, digest = regulatory_source(spec, matching[0])
+            sources.append(source)
+            snapshots.append({"record": matching[0], "sha256": digest})
+    fixed_claims = regulatory_claims(sources)
+    fixed = check_regulatory_claims(
+        {"claims": fixed_claims, "uncovered_axes": []}, sources,
+        {s["source_id"]: build_legal_evidence_text(s["full_text"], s["excerpt"]) for s in sources},
+    )
+    report = {
+        "pilot": "FPT_CST_MULTISOURCE_V1", "reference_date": REGULATORY_DATE.isoformat(),
+        "legal_review_status": "PENDING", "question": REGULATORY_QUESTION,
+        "axes": REGULATORY_AXES, "public_source_snapshots": snapshots,
+        "fixed_claim_validation": fixed, "trials": [],
+        "provider_model": settings.ai_model if live else None,
+    }
+    if not live:
+        return report
+    # Fixed positive controls test the checker without relying on generation.
+    # Generated controls test synthesis and then independently replay its claims.
+    for stage in ("FIXED_VERIFIER", "SYNTHESIS"):
+        for trial in range(1, 4):
+            started = time.monotonic()
+            trace = {"stage": stage, "trial": trial, "status": "NOT_RUN"}
+            try:
+                if stage == "FIXED_VERIFIER":
+                    checked = fixed
+                else:
+                    generated = await asyncio.wait_for(analyze_question(
+                        question=REGULATORY_QUESTION, employer="NATIONAL",
+                        facts_date=REGULATORY_DATE.isoformat(), sources=sources,
+                        require_claim_evidence=True, generation_budget_seconds=30.0,
+                        legal_context={"versant_fonction_publique": "FPT",
+                                       "axes_recherche_documentaire": REGULATORY_AXES},
+                    ), timeout=30)
+                    if generated is None or generated.transmitted_excerpts is None:
+                        trace["status"] = "NO_PROVIDER_OR_TRANSMISSION_TRACE"
+                        report["trials"].append(trace)
+                        continue
+                    parsed = parse_generated_claims(generated.content, generated.research_axis_labels)
+                    trace["generated"] = parsed
+                    trace["model"] = generated.reported_model or generated.model
+                    checked = check_regulatory_claims(parsed, sources, generated.transmitted_excerpts)
+                trace["evidence_validation"] = checked
+                if checked["claims"]:
+                    verdict = await asyncio.wait_for(verify_claim_entailment(
+                        question=REGULATORY_QUESTION, claims=checked["claims"], sources=sources,
+                        public_service="FPT",
+                    ), timeout=20)
+                    trace["verdict"] = verdict
+                trace["status"] = "RETURNED" if checked["claims"] else "NO_VALIDATED_CLAIMS"
+            except (AIProviderUnavailable, AIAnalysisRefusedNoSources, asyncio.TimeoutError) as exc:
+                trace["status"] = type(exc).__name__
+            trace["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+            report["trials"].append(trace)
+    return report
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--live", action="store_true", help="Explicitly allow 12 logical provider operations")
+    parser.add_argument("--live", action="store_true", help="Explicitly allow actual provider operations")
+    parser.add_argument("--regulatory", action="store_true", help="Run the fixed two-text FPT pilot")
+    parser.add_argument("--frozen", type=Path, help="Reuse a previous regulatory report's public sources")
     args = parser.parse_args()
-    report = asyncio.run(run(live=args.live))
+    if args.frozen and not args.regulatory:
+        parser.error("--frozen requires --regulatory")
+    report = asyncio.run(run_regulatory(live=args.live, frozen=args.frozen)
+                         if args.regulatory else run(live=args.live))
     # Do not log full court texts or provider prompts. Store only the bounded traces.
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("x", encoding="utf-8") as handle:
-        json.dump(report, handle, ensure_ascii=False, indent=2)
+        json.dump(report, handle, ensure_ascii=False, indent=2, default=str)
         handle.write("\n")
-    print(json.dumps({"cases": len(report["cases"]), "live": args.live,
-                      "stored": [c["stored"] for c in report["cases"]],
-                      "oracle": [c["oracle_scope"] for c in report["cases"]]}, ensure_ascii=False))
+    if args.regulatory:
+        print(json.dumps({
+            "pilot": report["pilot"],
+            "fixed_claims": len(report["fixed_claim_validation"]["claims"]),
+            "fixed_rejections": report["fixed_claim_validation"]["invalid_claims"],
+            "trials": [{"stage": t["stage"], "trial": t["trial"], "status": t["status"],
+                        "accepted": len(t.get("evidence_validation", {}).get("claims", [])),
+                        "supported": len(t.get("verdict", {}).get("supported_claim_indices", [])),
+                        "rejections": t.get("verdict", {}).get("invalid", [])}
+                       for t in report["trials"]],
+        }, ensure_ascii=False))
+    else:
+        print(json.dumps({"cases": len(report["cases"]), "live": args.live,
+                          "stored": [c["stored"] for c in report["cases"]],
+                          "oracle": [c["oracle_scope"] for c in report["cases"]]}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
