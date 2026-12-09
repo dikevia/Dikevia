@@ -160,3 +160,32 @@ def test_paired_ellipsis_replay_preserves_previously_accepted_claim(diagnostic, 
     assert repaired == [0]
     assert "[...]" in payload["claims"][0]["quote"]
     assert old["claims"][0] == new["claims"][1]
+
+
+def test_runtime_ellipsis_fallback_preserves_valid_citations_and_claim_fields():
+    from copy import deepcopy
+    from app.ai_provider import _recover_unrepaired_ellipses
+
+    head = "L'autorité territoriale consulte le comité :"
+    tail = "Les projets relatifs à la durée du travail sont examinés."
+    text = head + " Une disposition intermédiaire. " + tail
+    wire = [{"identifiant_source": "D1", "admissible_pour_citation": True, "extrait": text}]
+    payload = {"claims": [
+        {"text": "Une règle à vérifier.", "source_id": "D1", "quote": head + " [...] " + tail,
+         "condition": "le projet est soumis au comité", "axis": "AXE_1", "depends_on": []},
+        {"text": "Une autre règle.", "source_id": "D1", "quote": tail},
+        {"text": "Une règle non citable.", "source_id": "D2", "quote": head + " (...) " + tail},
+    ], "uncovered_axes": []}
+    original = deepcopy(payload)
+    assert _recover_unrepaired_ellipses(payload, wire) == 1
+    assert payload["claims"][0] == {**original["claims"][0], "quote": text}
+    assert payload["claims"][1:] == original["claims"][1:]
+    assert payload["uncovered_axes"] == original["uncovered_axes"]
+    assert _recover_unrepaired_ellipses(payload, wire) == 0
+    assert _recover_unrepaired_ellipses(original, wire * 2) == 0
+
+
+def test_runtime_ellipsis_fallback_disabled_by_default():
+    from app.config import Settings
+
+    assert Settings.model_fields["juris_literal_ellipsis_repair_enabled"].default is False
