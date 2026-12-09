@@ -5985,19 +5985,28 @@ class LegalOrchestrator:
         deadline_exceeded = False
         diagnostic_reason = "NO_ADMISSIBLE_SOURCE"
         # Explicit founder-only public trial; never infer permission from a provider error.
-        temporal_context["groq_public_benchmark"] = bool(
-            settings.groq_public_benchmark_enabled and founder_cross_encoder_access
-            and request.public_service == "FPT" and request.employer == "NATIONAL"
-            and question_intent == "GENERAL_INFORMATION" and not history and not provider_history
-            and not current_period_provided and not inherited_period_used and not is_followup
-            and not request.collectivity_id and not request.local_document_ids
-            and not request.confirm_local_document_ai_transfer and not allow_local_documents
-            # Private BIP cards stay local; only independently retrieved public
-            # references may enter the model payload. A local card alone cannot veto it.
-            and not additional_local_sources and not personal_sources
-            and contextual_question == current_question
-            and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()
-        )
+        # Report exclusions individually without revealing any question or
+        # private-document content. Do not broaden consent to case files.
+        groq_scope_checks = {
+            "enabled": settings.groq_public_benchmark_enabled,
+            "founder": founder_cross_encoder_access,
+            "fpt_national": request.public_service == "FPT" and request.employer == "NATIONAL",
+            "general_information": question_intent == "GENERAL_INFORMATION",
+            "no_history": not history and not provider_history,
+            "no_personal_period": not current_period_provided and not inherited_period_used,
+            "not_followup": not is_followup,
+            "no_local_documents": not request.collectivity_id and not request.local_document_ids
+                                  and not request.confirm_local_document_ai_transfer and not allow_local_documents,
+            # Private BIP cards stay local; a local-only card cannot veto public evidence.
+            "no_private_payload": not additional_local_sources and not personal_sources,
+            "standalone_question": contextual_question == current_question,
+            "no_attachments": "PIÈCES JOINTES TRANSMISES" not in current_question.upper(),
+        }
+        temporal_context["groq_public_benchmark"] = all(groq_scope_checks.values())
+        if settings.groq_public_benchmark_enabled:
+            logger.warning("JURIS_GROQ_SCOPE request_id=%s eligible=%s exclusions=%s",
+                           request_id, temporal_context["groq_public_benchmark"],
+                           ",".join(key for key, passed in groq_scope_checks.items() if not passed) or "none")
         if not (usable_official or usable_permanent or usable_local or usable_snapshot_fallback):
             ai_answer = None
             missing.insert(
@@ -6022,7 +6031,9 @@ class LegalOrchestrator:
             # for this uncertain status; explicit quota, auth, model and paid
             # plan refusals still block it.
             if provider_status.get("status") not in {"MODEL_CONFIGURED", "AVAILABLE", "UNAVAILABLE"} and not (
-                provider_status.get("status") == "QUOTA_OR_RATE_LIMIT"
+                (provider_status.get("status") == "QUOTA_OR_RATE_LIMIT"
+                 or (provider_status.get("status") == "HTTP_ERROR"
+                     and provider_status.get("http_status") in {500, 502, 503, 504}))
                 and groq_public_benchmark_allowed(
                     contextual_question, [*usable_official, *usable_permanent, *usable_snapshot_fallback],
                     temporal_context, allow_local_documents=allow_local_documents,
