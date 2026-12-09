@@ -1675,8 +1675,14 @@ async def prepare_social_instance(
     ):
         raise HTTPException(422, "Les deux effectifs de représentants titulaires sont nécessaires.")
     try:
-        if legifrance.configured:
-            await enforce_legal_connector_rate_limit(ctx)
+        # Preserve the shared request quota for both documentary branches.
+        await enforce_legal_connector_rate_limit(ctx)
+
+        async def instance_corpus_search(query: str, requested_date: date) -> list[dict]:
+            # Isolate a database timeout/error from the surrounding tenant transaction.
+            async with ctx.conn.transaction():
+                return await search_legal_corpus(ctx.conn, query, requested_date, limit=12)
+
         result = await prepare_instance_with_legal_sources(
             instance,
             objet,
@@ -1684,6 +1690,7 @@ async def prepare_social_instance(
             case_law_connector=AdministrativeCaseLawConnector(legifrance),
             effective_date=datetime.now(ZoneInfo("Europe/Paris")).date(),
             formation_specialisee_exists=formation_specialisee_exists,
+            corpus_search=instance_corpus_search,
         )
         if result.get("instance") == "CST" and agenda_context_supplied:
             result["cst_agenda_request"] = assess_cst_agenda_request(

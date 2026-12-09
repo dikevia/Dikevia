@@ -448,3 +448,70 @@ def test_multi_topic_instance_search_keeps_both_topics():
     assert "Réintégration après disponibilité" in context
     assert "Refus de titularisation" in context
     assert len(context) <= 180
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configured", [True, False])
+async def test_instance_corpus_survives_piste_unavailability(configured, monkeypatch):
+    from app import instances, orchestrator, fpt_scope
+
+    class Unavailable:
+        async def search_code_articles(self, *args, **kwargs):
+            raise RuntimeError("PISTE indisponible")
+        async def search_regulatory_texts(self, *args, **kwargs):
+            raise RuntimeError("PISTE indisponible")
+        async def search(self, *args, **kwargs):
+            raise RuntimeError("PISTE indisponible")
+
+    legal = Unavailable()
+    legal.configured = configured
+    source = {
+        "source_type": "LEGIFRANCE_LODA", "source_id": "public",
+        "title": "Règles territoriales", "content_kind": "FULL_TEXT",
+        "excerpt": "Passage officiel", "full_text": "Passage officiel",
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+        "temporal_status": "IN_FORCE_ON_REQUESTED_DATE",
+    }
+    monkeypatch.setattr(orchestrator, "_is_public_documentary_source", lambda row: True)
+    monkeypatch.setattr(fpt_scope, "classify_public_service_scope", lambda *args, **kwargs: {
+        "scope": "FPT", "analysis_eligible": True, "claim_eligible": True,
+    })
+
+    async def corpus_search(query, requested_date):
+        assert "fin contrat" in query
+        assert "NOM_PRIVE" not in query
+        assert requested_date == date(2026, 11, 28)
+        return [
+            {**source, "source_id": "BIP:private", "raw_metadata": {"private_test_only": True}},
+            {**source, "source_id": "local", "source_type": "LOCAL_DOCUMENT"},
+            {**source, "source_id": "bad", "citation_integrity": {"valid": False}},
+            source, source,
+        ]
+
+    result = await instances.prepare_instance_with_legal_sources(
+        "CCP", "Non-renouvellement NOM_PRIVE", legifrance_connector=legal,
+        case_law_connector=legal, effective_date=date(2026, 11, 28), corpus_search=corpus_search,
+    )
+    assert result["legal_conclusion"] is False
+    research = result["legal_research"]
+    assert research["status"] == "PARTIAL"
+    assert research["provider"] == ("CORPUS_INTERNE_ET_PISTE" if configured else "CORPUS_INTERNE")
+    assert [row["source_id"] for row in research["sources"]] == ["public"]
+    assert research["sources"][0]["family"] == "corpus_interne"
+    assert research["sources"][0]["temporal_status"] == "IN_FORCE_ON_REQUESTED_DATE"
+
+
+@pytest.mark.asyncio
+async def test_instance_corpus_failure_does_not_remove_piste_results():
+    async def unavailable(*args):
+        raise RuntimeError("corpus unavailable")
+
+    result = await prepare_instance_with_legal_sources(
+        "CAP", "Refus de titularisation",
+        legifrance_connector=FakeLegifrance(), case_law_connector=FakeCaseLaw(),
+        effective_date=date(2026, 11, 28), corpus_search=unavailable,
+    )
+    assert result["legal_research"]["status"] == "PARTIAL"
+    assert result["legal_research"]["searches"][0]["status"] == "ERROR"
+    assert len(result["legal_research"]["sources"]) == 3
+    assert result["legal_conclusion"] is False

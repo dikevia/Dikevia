@@ -770,6 +770,50 @@ def _compact_instance_source(source: dict[str, Any], family: str) -> dict[str, A
     }
 
 
+def _compact_instance_corpus_sources(rows: list[dict]) -> list[dict]:
+    """Reuse Juris' public-document gate before returning excerpts to the UI.
+
+    Instance preparations can be copied into a conversation. Never expose
+    private BIP, local or personal material in this automatic handoff.
+    """
+    from .orchestrator import _is_public_documentary_source
+
+    result = []
+    seen = set()
+    for source in rows:
+        if not isinstance(source, dict):
+            continue
+        integrity = source.get("citation_integrity") or {}
+        metadata = source.get("raw_metadata") or {}
+        if (
+            not isinstance(integrity, dict) or integrity.get("valid") is not True
+            or integrity.get("text_hash_verified") is not True
+            or source.get("content_kind") != "FULL_TEXT"
+            or source.get("private_test_only") or source.get("transfer_status")
+            or not isinstance(metadata, dict) or metadata.get("private_test_only") or metadata.get("transfer_status")
+            or source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}
+            or not _is_public_documentary_source(source)
+        ):
+            continue
+        identifier = source.get("source_id")
+        if not isinstance(identifier, str) or not identifier or identifier in seen:
+            continue
+        compact = _compact_instance_source(source, "corpus_interne")
+        if compact["scope_assessment"].get("analysis_eligible") is not True or not compact["excerpt"]:
+            continue
+        compact["verification_note"] = (
+            "Extrait du corpus interne dont l'intégrité textuelle a été contrôlée ; "
+            "la version applicable, le champ et la pertinence restent à confirmer. "
+            "Ce résultat n'est pas une conclusion juridique."
+        )
+        compact["temporal_status"] = source.get("temporal_status")
+        seen.add(identifier)
+        result.append(compact)
+        if len(result) >= 4:
+            break
+    return result
+
+
 async def prepare_instance_with_legal_sources(
     instance: str,
     objet: str,
@@ -778,6 +822,7 @@ async def prepare_instance_with_legal_sources(
     case_law_connector: Any,
     effective_date: date,
     formation_specialisee_exists: bool | None = None,
+    corpus_search: Any = None,
 ) -> dict[str, Any]:
     """Build the checklist and enrich it with bounded official-source searches.
 
@@ -794,7 +839,8 @@ async def prepare_instance_with_legal_sources(
     regulatory_query = profile["regulatory"]
     case_law_query = f"{profile['case_law']} {topic_context}".strip()[:500]
 
-    if not getattr(legifrance_connector, "configured", False):
+    piste_configured = bool(getattr(legifrance_connector, "configured", False))
+    if not piste_configured and corpus_search is None:
         result["legal_research"] = {
             "provider": "PISTE_LEGIFRANCE",
             "status": "NOT_CONFIGURED",
@@ -805,13 +851,21 @@ async def prepare_instance_with_legal_sources(
         }
         return result
 
-    calls = await asyncio.gather(
-        legifrance_connector.search_code_articles(code_query, effective_date),
-        legifrance_connector.search_regulatory_texts(regulatory_query, effective_date, limit=3),
-        case_law_connector.search(case_law_query, effective_date),
-        return_exceptions=True,
-    )
-    families = ("CGFP", "TEXTES_REGLEMENTAIRES", "JURISPRUDENCE_ADMINISTRATIVE")
+    # The corpus branch is independent of PISTE availability. Queries use
+    # only trusted static topic terms, not the submitted personal situation.
+    families = []
+    pending = []
+    if corpus_search is not None:
+        families.append("CORPUS_INTERNE")
+        pending.append(asyncio.wait_for(corpus_search(code_query, effective_date), timeout=5.0))
+    if piste_configured:
+        families.extend(("CGFP", "TEXTES_REGLEMENTAIRES", "JURISPRUDENCE_ADMINISTRATIVE"))
+        pending.extend((
+            legifrance_connector.search_code_articles(code_query, effective_date),
+            legifrance_connector.search_regulatory_texts(regulatory_query, effective_date, limit=3),
+            case_law_connector.search(case_law_query, effective_date),
+        ))
+    calls = await asyncio.gather(*pending, return_exceptions=True)
     compact_sources: list[dict[str, Any]] = []
     searches: list[dict[str, Any]] = []
     failed = 0
@@ -835,20 +889,23 @@ async def prepare_instance_with_legal_sources(
                 "result_count": 0,
             })
             continue
+        if family == "CORPUS_INTERNE":
+            selected = _compact_instance_corpus_sources(value)
+        else:
+            selected = [
+                _compact_instance_source(item, family.lower())
+                for item in value[:5] if isinstance(item, dict)
+            ]
         searches.append({
             "family": family,
-            "status": "OK" if value else "NO_RESULT",
+            "status": "OK" if selected else "NO_RESULT",
             "result_count": len(value),
         })
-        compact_sources.extend(
-            _compact_instance_source(item, family.lower())
-            for item in value[:5]
-            if isinstance(item, dict)
-        )
+        compact_sources.extend(selected)
 
     if failed == len(families):
         status = "UNAVAILABLE"
-    elif failed:
+    elif failed or (not piste_configured and compact_sources):
         status = "PARTIAL"
     elif compact_sources:
         status = "SEARCHED"
@@ -856,14 +913,18 @@ async def prepare_instance_with_legal_sources(
         status = "NO_RESULT"
 
     result["legal_research"] = {
-        "provider": "PISTE_LEGIFRANCE",
+        "provider": (
+            "CORPUS_INTERNE_ET_PISTE" if corpus_search is not None and piste_configured
+            else "CORPUS_INTERNE" if corpus_search is not None else "PISTE_LEGIFRANCE"
+        ),
         "status": status,
         "requested_date": effective_date.isoformat(),
         "searches": searches,
         "sources": compact_sources[:12],
         "notice": (
-            "Les résultats sont des pistes documentaires officielles, pas une conclusion juridique. "
-            "La version temporelle, le statut de l'agent, le champ FPT et les conditions de saisine "
+            "Les résultats sont des pistes documentaires, pas une conclusion juridique. "
+            + ("PISTE n'est pas configurée ; seul le corpus interne a été interrogé. " if not piste_configured else "")
+            + "La version temporelle, le statut de l'agent, le champ FPT et les conditions de saisine "
             "doivent être vérifiés pour le dossier. Les résultats de jurisprudence peuvent ne contenir "
             "que des métadonnées et extraits, pas le texte intégral."
         ),
