@@ -104,3 +104,26 @@ async def test_exact_cgfp_title_does_not_spend_lexical_budget_on_unrelated_artic
     await search_legal_corpus(conn, "congé maladie rémunération", date(2026, 12, 4))
     assert conn.args[8] is False
     assert "LEFT JOIN exact_documents exact ON exact.id=d.id" in conn.query
+
+
+@pytest.mark.asyncio
+async def test_trial_disables_only_lexical_topic_anchor():
+    conn = CaptureConn()
+    question = "Je souhaite un aménagement RQTH"
+    await search_legal_corpus(conn, question, date(2026, 12, 9))
+    baseline_sql, baseline_args = conn.query, conn.args
+    assert baseline_args[-1] is False
+
+    await search_legal_corpus(conn, question, date(2026, 12, 9), disable_topic_anchor=True)
+    assert conn.query == baseline_sql
+    assert conn.args[:-1] == baseline_args[:-1]
+    assert conn.args[-1] is True
+    assert "CASE WHEN NOT $11::boolean" in conn.query
+    assert conn.query.count("current_setting('app.private_cig_corpus',true) = 'on'") == 2
+    assert "v.valid_from" in conn.query and "v.valid_to" in conn.query
+
+    await search_legal_corpus(conn, "LEGIARTI000054087794", date(2026, 12, 9),
+                              disable_topic_anchor=True)
+    assert len(conn.args) == 4
+    assert "d.source_id=$1" in conn.query
+    assert "topic_anchor_query" not in conn.query
