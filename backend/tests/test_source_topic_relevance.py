@@ -950,3 +950,49 @@ def test_contract_article_relevance_uses_code_location(number_field):
         "text": "Disposition relative à une vacance temporaire d'emploi.",
     }
     assert is_topic_relevant_source("Quelles sont les règles pour un agent contractuel ?", source)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remaining_budget", [0.0, None])
+async def test_nbi_guard_preserves_independent_explicit_sick_leave_axis(monkeypatch, remaining_budget):
+    import app.orchestrator as orchestrator
+
+    question = "Puis-je toucher la NBI et quel est mon traitement en congé de maladie ordinaire ?"
+    axes = ["Conditions de la NBI", "Traitement en congé de maladie ordinaire"]
+    sources = [
+        {"source_id": "cmo", "title": "Code général de la fonction publique — article L822-3",
+         "article": "L822-3", "text": "Dispositions relatives au congé de maladie ordinaire.",
+         "research_axis_relevant": True},
+        {"source_id": "nbi", "title": "Décret n° 2006-779 — NBI territoriale",
+         "text": "Nouvelle bonification indiciaire des fonctionnaires territoriaux.",
+         "research_axis_relevant": True},
+        {"source_id": "unrelated", "title": "Régime indemnitaire des fonctionnaires",
+         "text": "Rémunération et prime.", "research_axis_relevant": True},
+    ]
+
+    async def direct(**kwargs):
+        return {source["source_id"]: "DIRECT" for source in sources}
+
+    monkeypatch.setattr(orchestrator, "evaluate_source_relevance", direct)
+    await apply_semantic_source_relevance(
+        question=question, research_axes=axes, sources=sources,
+        remaining_budget=remaining_budget,
+    )
+    assert sources[0]["research_axis_relevant"]
+    assert sources[1]["research_axis_relevant"]
+    assert not sources[2]["research_axis_relevant"]
+    assert sources[2]["semantic_relevance"] == "BLOCKED_BY_TOPIC_GUARD"
+
+
+def test_nbi_only_question_cannot_be_bypassed_by_invented_or_generic_research_axis():
+    from app.orchestrator import _semantic_hard_topic_exclusion
+
+    question = "Comment calculer ma NBI ?"
+    sources = [
+        {"title": "Régime indemnitaire", "text": "Rémunération et prime."},
+        {"title": "Congé de maladie ordinaire", "text": "Congé de maladie ordinaire."},
+    ]
+    for source in sources:
+        assert _semantic_hard_topic_exclusion(
+            question, source, research_axes=["Rémunération", "Congé de maladie ordinaire"],
+        )

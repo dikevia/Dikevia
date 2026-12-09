@@ -2176,6 +2176,7 @@ def filter_irrelevant_sources_for_display(sources: list[dict]) -> list[dict]:
 
 def _semantic_hard_topic_exclusion(
     question: str, source: dict, target_versant: str = "FPT",
+    *, research_axes: list[str] | None = None,
 ) -> bool:
     """Prevent a model relevance verdict from crossing explicit legal-mechanism boundaries."""
     # A CET entitlement is not a right to carry over annual leave after a
@@ -2224,7 +2225,26 @@ def _semantic_hard_topic_exclusion(
         if not is_topic_relevant_source(
             question, source, target_versant=target_versant,
         ):
-            return True
+            # A NBI-only filter must not erase evidence for a distinct,
+            # explicit user topic. Generic remuneration/status query
+            # expansions cannot bypass it; require a concrete topic in both
+            # the original question and an independent research axis.
+            generic_topics = {"NBI", "REMUNERATION", "WORKING_TIME", "CONTRACTUAL_STATUS"}
+            independent_topics = question_topics - generic_topics
+            evidence = SourceTopicEvidence(source)
+            evidence_topics = evidence.features[0]
+            independent_match = any(
+                "NBI" not in axis_topics
+                and bool(axis_topics & independent_topics & evidence_topics)
+                and is_topic_relevant_source(
+                    axis, source, target_versant=target_versant, topic_evidence=evidence,
+                )
+                for axis in (research_axes or [])
+                if isinstance(axis, str)
+                for axis_topics in [_matched_topic_families(axis)]
+            )
+            if not independent_match:
+                return True
 
     # CITIS (service-related incapacity) is not evidence for ordinary sick leave.
     return (
@@ -2541,7 +2561,9 @@ async def apply_semantic_source_relevance(
             source["research_axis_relevant"] = _source_relevant_for_target(
                 research_axes, source, target_versant,
             )
-        if not semantic_priority and _semantic_hard_topic_exclusion(question, source, target_versant=target_versant):
+        if not semantic_priority and _semantic_hard_topic_exclusion(
+            question, source, target_versant=target_versant, research_axes=research_axes,
+        ):
             source["research_axis_relevant"] = False
             source["semantic_relevance"] = "BLOCKED_BY_TOPIC_GUARD"
     timeout = JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS
@@ -2584,7 +2606,7 @@ async def apply_semantic_source_relevance(
                 continue
             if verdict in {"DIRECT", "CONTEXTUAL"}:
                 if _semantic_hard_topic_exclusion(
-                    question, source, target_versant=target_versant,
+                    question, source, target_versant=target_versant, research_axes=research_axes,
                 ):
                     source["research_axis_relevant"] = False
                     source["semantic_relevance"] = "BLOCKED_BY_TOPIC_GUARD"
