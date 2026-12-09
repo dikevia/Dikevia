@@ -204,3 +204,20 @@ async def test_db_dns_retry_only_for_transient_resolution(monkeypatch):
     with pytest.raises(socket.gaierror):
         await db._connect_with_dns_retry("test")
     assert len(calls) == 4
+
+
+def test_entailment_diagnostics_separate_model_and_validator_without_private_text():
+    parsed = {"verdicts": [
+        {"verdict": "SUPPORTED", "support_quote": "SECRET_EXCERPT"},
+        {"verdict": "INSUFFICIENT"},
+        {"verdict": "SECRET_PAYLOAD"},
+    ]}
+    validation = {"invalid": [
+        "verdict_0:support_quote_not_in_transmitted_excerpt",
+        "verdict_1:not_supported",
+        "verdict_2:SECRET_PAYLOAD",
+    ]}
+    model, rejected = provider._entailment_diagnostic_counts(parsed, validation)
+    assert model == {"SUPPORTED": 1, "INSUFFICIENT": 1, "INVALID": 1}
+    assert rejected == {"support_quote_not_in_transmitted_excerpt": 1, "not_supported": 1, "OTHER": 1}
+    assert "SECRET" not in repr((model, rejected))
