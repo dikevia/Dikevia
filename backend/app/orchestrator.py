@@ -3253,16 +3253,19 @@ _CROSS_ENCODER_JOB_LOCK = Lock()
 
 async def _bounded_cross_encoder_rerank(
     sources: list[dict], *, question: str, budget_seconds: float,
+    request_id: str = "untracked",
 ) -> list[dict]:
     if budget_seconds <= 0 or len(sources) < 2:
-        logger.info("JURIS_CROSS_ENCODER status=skipped reason=budget_or_candidates")
+        logger.info("JURIS_CROSS_ENCODER status=skipped request_id=%s reason=%s candidates=%d",
+                    request_id, "budget_exhausted" if budget_seconds <= 0 else "insufficient_candidates",
+                    len(sources))
         return sources
 
     def rerank_if_idle() -> list[dict]:
         # An inference already running in a thread survives cancellation of its
         # asyncio waiter. Keep the CPU slot occupied until that inference exits.
         if not _CROSS_ENCODER_JOB_LOCK.acquire(blocking=False):
-            logger.info("JURIS_CROSS_ENCODER status=skipped reason=busy")
+            logger.info("JURIS_CROSS_ENCODER status=skipped request_id=%s reason=busy", request_id)
             return sources
         try:
             return rerank_sources_with_cross_encoder(
@@ -3280,11 +3283,11 @@ async def _bounded_cross_encoder_rerank(
     try:
         result = await asyncio.wait_for(asyncio.to_thread(rerank_if_idle), timeout=budget_seconds)
         if result is not sources:
-            logger.info("JURIS_CROSS_ENCODER status=completed sources=%d reordered=%s",
-                        len(result), any(a is not b for a, b in zip(sources, result)))
+            logger.info("JURIS_CROSS_ENCODER status=completed request_id=%s sources=%d reordered=%s",
+                        request_id, len(result), any(a is not b for a, b in zip(sources, result)))
         return result
     except (CrossEncoderUnavailable, asyncio.TimeoutError) as exc:
-        logger.info("JURIS_CROSS_ENCODER status=fallback reason=%s", type(exc).__name__)
+        logger.info("JURIS_CROSS_ENCODER status=fallback request_id=%s reason=%s", request_id, type(exc).__name__)
         return sources
 
 
@@ -6095,14 +6098,25 @@ class LegalOrchestrator:
                         # Optional local cross-encoder: scores question/document pairs
                         # on CPU. It only changes order; deterministic eligibility,
                         # temporal and citation-integrity gates remain authoritative.
-                        if should_run_cross_encoder(
+                        cross_encoder_budget = optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS)
+                        cross_encoder_allowed = should_run_cross_encoder(
                             globally_enabled=settings.legal_cross_encoder_enabled,
                             founder_entitled=founder_cross_encoder_access,
-                        ):
+                        )
+                        logger.info(
+                            "JURIS_CROSS_ENCODER_DECISION request_id=%s enabled=%s entitled=%s "
+                            "allowed=%s candidates=%d budget_ms=%d top_k=%d",
+                            request_id, settings.legal_cross_encoder_enabled,
+                            founder_cross_encoder_access, cross_encoder_allowed,
+                            len(base_ai_sources), round(cross_encoder_budget * 1000),
+                            settings.legal_cross_encoder_top_k,
+                        )
+                        if cross_encoder_allowed:
                             base_ai_sources = await _bounded_cross_encoder_rerank(
                                 base_ai_sources,
                                 question=contextual_question,
-                                budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
+                                budget_seconds=cross_encoder_budget,
+                                request_id=request_id,
                             )
                     _log_documentary_stage(request_id, "generation_reranked", base_ai_sources)
                     # Extend synthesis budget only after normal retrieval and relevance.
