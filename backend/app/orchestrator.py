@@ -6684,30 +6684,12 @@ class LegalOrchestrator:
             answer = _append_temporal_reservations_to_answer(answer, missing)
         else:
             lines = [
-                "Je n'ai pas pu établir une réponse suffisamment fiable à la question précise à partir des éléments retrouvés.",
-                "Je préfère vous le signaler plutôt que de recopier des articles de loi ou de présenter une source simplement voisine comme une réponse.",
+                "Je n’ai pas encore suffisamment d’éléments vérifiés pour vous répondre avec certitude.",
+                "Je préfère vous le signaler plutôt que de recopier des articles qui ne répondent pas précisément à votre question.",
             ]
-            if parsed_date is None:
-                if question_intent == "PERSONAL_CASE":
-                    lines.append(
-                        "L'absence de date des faits n'empêche pas de présenter les règles actuellement documentées. "
-                        "Une version historique sera distinguée uniquement si la période concernée est nécessaire pour identifier la rédaction applicable."
-                    )
-                else:
-                    lines.append(
-                        "Une date personnelle n'est pas nécessaire pour cette question générale. "
-                        "La recherche porte sur les règles actuelles ; une version historique ne sera vérifiée que si elle devient déterminante."
-                    )
-            # Display the actual research queries, not inferred legal conclusions.
-            # Keep these explicitly separate from validated citations.
-            documentary_axes = list(dict.fromkeys(
-                " ".join(query.split())[:250]
-                for query in research_queries
-                if isinstance(query, str) and query.strip()
-            ))[:5]
-            if documentary_axes:
-                lines.append("\nAxes de recherche documentaire à vérifier (hypothèses de travail, non conclusions juridiques) :")
-                lines.extend(f"• {axis}" for axis in documentary_axes)
+            # Keep raw retrieval queries in the existing diagnostics/coverage
+            # metadata, not in the agent-facing conversation. They are search
+            # instructions, not legal conclusions or questions for the agent.
             technical_failure = diagnostic_reason == "PROVIDER_PRECHECK_REFUSAL" or diagnostic_reason.endswith(
                 ("_UNAVAILABLE", "_QUOTA", "_TIMEOUT"),
             )
@@ -6750,16 +6732,16 @@ class LegalOrchestrator:
                     fallback_ids.add(card.get("source_id"))
             if technical_failure:
                 lines[0:2] = [
-                    "La synthèse juridique est temporairement indisponible.",
-                    "Les références éventuellement affichées servent à poursuivre la recherche.",
+                    "Je n’ai pas pu terminer l’analyse juridique de votre question en raison d’un problème technique.",
+                    "Je peux toutefois vous montrer les textes retrouvés, en distinguant ce qui reste à vérifier.",
                 ]
             if excerpts:
                 lines[0:2] = [
                     (
-                        "La synthèse juridique est indisponible."
+                        "Je n’ai pas pu terminer l’analyse juridique."
                         if technical_failure else
-                        "Aucune conclusion juridique n'a pu être validée."
-                    ) + " Voici les extraits officiels dont la version a été contrôlée pour la date interrogée.",
+                        "Je ne peux pas encore tirer de conclusion juridique."
+                    ) + " J’ai toutefois pu vérifier la version des extraits suivants pour la date recherchée.",
                     "Ces extraits sont destinés à la consultation. Leur application à votre situation reste à établir.",
                 ]
             if fallback_sources:
@@ -6786,9 +6768,8 @@ class LegalOrchestrator:
             else:
                 lines.append("Aucune source documentaire pertinente n'a été conservée pour cette recherche.")
             lines.append(
-                "\nAucune conclusion juridique n'est formulée. Vous pouvez préciser le mécanisme ou le point exact "
-                "qui vous intéresse ; les sources doivent ensuite être vérifiées au regard de leur version, "
-                "de leur champ d'application et, si nécessaire, des règles locales."
+                "\nAucune conclusion juridique n’est confirmée à ce stade. Il reste à vérifier les textes applicables "
+                "avant de vous conseiller sur vos droits ou vos démarches."
             )
             mechanism_guidance = (_mechanism_guidance(request, excerpts, effective_date=effective_date)
                                   if mechanism_guidance_allowed else "")
