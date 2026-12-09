@@ -4192,7 +4192,7 @@ class LegalOrchestrator:
                             ))
                             if exact_cgfp_title or exact_legi_id:
                                 result = await bounded_search(
-                                    conn, query, effective_date, limit=4, stage_cap=2.0,
+                                    conn, query, effective_date, limit=4, stage_cap=6.0,
                                 )
                                 # No lexical substitute for an absent exact article.
                                 if isinstance(result, list):
@@ -4250,7 +4250,7 @@ class LegalOrchestrator:
                     for index, (query, use_vector) in enumerate(jobs)
                 ))
             vector_completed = bool(vector_requested and completed and completed[0])
-            logger.info(
+            logger.warning(
                 "JURIS_VECTOR_RETRIEVAL request_id=%s requested=%s completed=%s",
                 request_id, vector_requested, vector_completed,
             )
