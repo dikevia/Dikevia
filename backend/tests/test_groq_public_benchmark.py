@@ -7,6 +7,7 @@ from app.config import settings
 
 @pytest.fixture
 def groq_config(monkeypatch):
+    monkeypatch.setattr(provider, "_groq_quota_cooldowns", {})
     monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
     monkeypatch.setattr(settings, "ai_api_key", "gemini-test")
     monkeypatch.setattr(settings, "ai_model", "gemini-test")
@@ -278,3 +279,49 @@ def test_public_groq_route_drops_only_builtin_employer_metadata(groq_config, emp
     ) is None
     assert _groq_public_employer_context("CUSTOM_EMPLOYER", question, context) is None
     assert _groq_public_employer_context("NATIONAL", question, context) is context
+
+
+@pytest.mark.asyncio
+async def test_groq_quota_skips_future_calls_and_recovers(groq_config, monkeypatch):
+    calls = []
+
+    async def primary(client, url, *, headers, payload, budget_seconds, **kwargs):
+        calls.append("gemini")
+        return httpx.Response(200, request=httpx.Request("POST", url), json={})
+
+    def transport(request):
+        calls.append("groq")
+        if calls.count("groq") == 1:
+            return httpx.Response(429, headers={"Retry-After": "120"}, json={})
+        return httpx.Response(200, json={})
+
+    monkeypatch.setattr(provider, "_post_chat_completion", primary)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        kwargs = dict(headers={"Authorization": "Bearer gemini-test"},
+                      payload={"messages": [{"role": "user", "content": "Question publique"}]},
+                      budget_seconds=5, allow_groq=True, groq_first=True)
+        await provider._post_mandatory_completion(client, "https://example.com", **kwargs)
+        assert provider._groq_quota_cooldowns[provider._GROQ_MODEL] > provider.time.monotonic() + 100
+        await provider._post_mandatory_completion(client, "https://example.com", **kwargs)
+        assert calls == ["groq", "gemini", "gemini"]
+        provider._groq_quota_cooldowns[provider._GROQ_MODEL] = provider.time.monotonic() - 1
+        response = await provider._post_mandatory_completion(client, "https://example.com", **kwargs)
+        assert response.extensions["dikevia_provider"] == "groq"
+        assert calls == ["groq", "gemini", "gemini", "groq"]
+
+
+@pytest.mark.asyncio
+async def test_both_quotas_unavailable_do_not_retry_groq(groq_config, monkeypatch):
+    provider._groq_quota_cooldowns[provider._GROQ_MODEL] = provider.time.monotonic() + 120
+
+    async def primary(*args, **kwargs):
+        raise provider.AIProviderQuotaUnavailable("Gemini quota exhausted")
+
+    monkeypatch.setattr(provider, "_post_chat_completion", primary)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: pytest.fail("Groq called during cooldown"))) as client:
+        with pytest.raises(provider.AIProviderQuotaUnavailable):
+            await provider._post_mandatory_completion(
+                client, "https://example.com", headers={"Authorization": "Bearer gemini-test"},
+                payload={"messages": [{"role": "user", "content": "Question publique"}]},
+                budget_seconds=5, allow_groq=True, groq_first=True,
+            )

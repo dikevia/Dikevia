@@ -680,6 +680,29 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
 
 _GROQ_MODEL = "openai/gpt-oss-120b"
 _GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+_groq_quota_cooldowns: dict[str, float] = {}
+_groq_quota_lock = threading.Lock()
+
+
+def _groq_model_cooling_down() -> bool:
+    with _groq_quota_lock:
+        if _groq_quota_cooldowns.get(_GROQ_MODEL, 0.0) > time.monotonic():
+            return True
+        _groq_quota_cooldowns.pop(_GROQ_MODEL, None)
+        return False
+
+
+def _record_groq_quota_cooldown(response) -> None:
+    # The existing HTTP Retry-After parser also handles HTTP dates, invalid
+    # hints and a bounded 60-second default. Do not retain response bodies.
+    seconds = _gemini_retry_after_seconds(response)
+    with _groq_quota_lock:
+        _groq_quota_cooldowns[_GROQ_MODEL] = max(
+            _groq_quota_cooldowns.get(_GROQ_MODEL, 0.0), time.monotonic() + seconds,
+        )
+    logger.warning("AI_PROVIDER_RATE_LIMIT provider=groq model=%s cooldown_seconds=%d",
+                   _GROQ_MODEL, round(seconds))
+
 _GROQ_PUBLIC_TYPES = frozenset({
     "LEGIFRANCE_API", "LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "CGFP_SNAPSHOT",
 })
@@ -773,7 +796,9 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
                                      groq_first=False):
     """Two independent providers with one bounded budget and isolated credentials."""
     kwargs = {"preferred_model": preferred_model} if preferred_model and preferred_model != _GROQ_MODEL else {}
-    if not allow_groq:
+    if not allow_groq or _groq_model_cooling_down():
+        if allow_groq:
+            logger.info("AI_PROVIDER_QUOTA_COOLDOWN provider=groq model=%s", _GROQ_MODEL)
         return await _post_chat_completion(
             client, url, headers=headers, payload=payload,
             budget_seconds=budget_seconds, **kwargs,
@@ -793,6 +818,8 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
         )
 
     async def groq(seconds, *, primary=False):
+        if _groq_model_cooling_down():
+            raise AIProviderQuotaUnavailable("Quota Groq temporairement indisponible.")
         if seconds <= 0:
             raise httpx.TimeoutException("Budget Groq épuisé.")
         groq_payload = {
@@ -818,6 +845,8 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
             )
         except asyncio.TimeoutError as exc:
             raise httpx.TimeoutException("Budget Groq épuisé.") from exc
+        if response.status_code == 429:
+            _record_groq_quota_cooldown(response)
         if response.status_code == 413:
             # Size and numeric limits only: never log request or response content.
             limit = response.headers.get("x-ratelimit-limit-tokens", "")
