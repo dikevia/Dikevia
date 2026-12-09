@@ -325,7 +325,8 @@ def _fallback_sources_for_display(sources: list[dict], limit: int = 3) -> list[d
         if not isinstance(source, dict):
             continue
         if (
-            source.get("semantic_relevance") == "IRRELEVANT"
+            source.get("public_service_scope") == "OUT_OF_SCOPE_MILITARY"
+            or source.get("semantic_relevance") == "IRRELEVANT"
             or source.get("research_axis_relevant") is False
             or source.get("topic_relevant") is False
             or source.get("ihts_relevant") is False
