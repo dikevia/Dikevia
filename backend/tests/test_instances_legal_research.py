@@ -515,3 +515,73 @@ async def test_instance_corpus_failure_does_not_remove_piste_results():
     assert result["legal_research"]["searches"][0]["status"] == "ERROR"
     assert len(result["legal_research"]["sources"]) == 3
     assert result["legal_conclusion"] is False
+
+
+def test_instance_sources_interleave_all_available_families_before_truncation():
+    from app.instances import _interleave_instance_source_families
+
+    groups = [
+        [{"family": family, "source_id": f"{family}-{index}", "full_text_retrieved": index != 0}
+         for index in range(count)]
+        for family, count in (("corpus_interne", 4), ("cgfp", 5),
+                              ("textes_reglementaires", 3), ("jurisprudence_administrative", 5))
+    ]
+    selected = _interleave_instance_source_families(groups)
+    assert len(selected) == 12
+    assert [row["family"] for row in selected[:4]] == [group[0]["family"] for group in groups]
+    assert set(row["family"] for row in selected[:8]) == {group[0]["family"] for group in groups}
+    assert [row["source_id"] for row in selected if row["family"] == "jurisprudence_administrative"] == [
+        "jurisprudence_administrative-0", "jurisprudence_administrative-1", "jurisprudence_administrative-2",
+    ]
+    assert selected[3] is groups[3][0]
+    assert selected[3]["full_text_retrieved"] is False
+    assert _interleave_instance_source_families([[], groups[3]]) == groups[3]
+    assert _interleave_instance_source_families([]) == []
+
+
+@pytest.mark.asyncio
+async def test_instance_preparation_preserves_case_law_when_corpus_and_code_are_full(monkeypatch):
+    from app import instances
+
+    class ManyResults(FakeLegifrance):
+        async def search_code_articles(self, *args, **kwargs):
+            rows = await super().search_code_articles(*args, **kwargs)
+            return [{**rows[0], "source_id": f"code-{i}"} for i in range(5)]
+
+        async def search_regulatory_texts(self, *args, **kwargs):
+            rows = await super().search_regulatory_texts(*args, **kwargs)
+            return [{**rows[0], "source_id": f"reg-{i}"} for i in range(3)]
+
+    class ManyDecisions(FakeCaseLaw):
+        async def search(self, *args, **kwargs):
+            rows = await super().search(*args, **kwargs)
+            return [{**rows[0], "source_id": f"case-{i}"} for i in range(5)]
+
+    async def corpus_search(*args):
+        return [{}] * 4
+
+    monkeypatch.setattr(instances, "_compact_instance_corpus_sources", lambda rows: [
+        {"family": "corpus_interne", "source_id": f"corpus-{i}"} for i in range(4)
+    ])
+    result = await instances.prepare_instance_with_legal_sources(
+        "CCP", "Non-renouvellement d'un agent contractuel",
+        legifrance_connector=ManyResults(), case_law_connector=ManyDecisions(),
+        effective_date=date(2026, 11, 28), corpus_search=corpus_search,
+    )
+    selected = result["legal_research"]["sources"]
+    assert len(selected) == 12
+    assert len({item["family"] for item in selected[:8]}) == 4
+    assert [item["source_id"] for item in selected if item["family"] == "jurisprudence_administrative"] == [
+        "case-0", "case-1", "case-2",
+    ]
+    assert result["legal_conclusion"] is False
+
+
+def test_instance_corpus_source_keeps_requested_date():
+    from app.instances import _compact_instance_source
+
+    row = _compact_instance_source({
+        "title": "Code général de la fonction publique", "requested_date": "2026-11-28",
+        "source_type": "CGFP_SNAPSHOT", "excerpt": "Passage documentaire",
+    }, "corpus_interne")
+    assert row["requested_effective_date"] == "2026-11-28"

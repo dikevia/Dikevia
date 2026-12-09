@@ -750,6 +750,7 @@ def _compact_instance_source(source: dict[str, Any], family: str) -> dict[str, A
         "requested_effective_date": (
             source.get("requested_effective_date")
             or source.get("effective_date_requested")
+            or source.get("requested_date")
         ),
         "valid_from": source.get("valid_from"),
         "valid_to": source.get("valid_to"),
@@ -814,6 +815,23 @@ def _compact_instance_corpus_sources(rows: list[dict]) -> list[dict]:
     return result
 
 
+def _interleave_instance_source_families(groups: list[list[dict]], limit: int = 12) -> list[dict]:
+    """Preserve each available source family in a bounded preparation.
+
+    The native Juris handoff reads only the first eight sources. Interleaving
+    keeps jurisprudence visible alongside the corpus and normative searches
+    without raising any source's authority or altering its verification note.
+    """
+    result = []
+    for position in range(max((len(group) for group in groups), default=0)):
+        for group in groups:
+            if position < len(group):
+                result.append(group[position])
+                if len(result) >= limit:
+                    return result
+    return result
+
+
 async def prepare_instance_with_legal_sources(
     instance: str,
     objet: str,
@@ -866,7 +884,7 @@ async def prepare_instance_with_legal_sources(
             case_law_connector.search(case_law_query, effective_date),
         ))
     calls = await asyncio.gather(*pending, return_exceptions=True)
-    compact_sources: list[dict[str, Any]] = []
+    source_groups: list[list[dict]] = []
     searches: list[dict[str, Any]] = []
     failed = 0
     for family, value in zip(families, calls):
@@ -901,8 +919,9 @@ async def prepare_instance_with_legal_sources(
             "status": "OK" if selected else "NO_RESULT",
             "result_count": len(value),
         })
-        compact_sources.extend(selected)
+        source_groups.append(selected)
 
+    compact_sources = _interleave_instance_source_families(source_groups)
     if failed == len(families):
         status = "UNAVAILABLE"
     elif failed or (not piste_configured and compact_sources):
@@ -920,7 +939,7 @@ async def prepare_instance_with_legal_sources(
         "status": status,
         "requested_date": effective_date.isoformat(),
         "searches": searches,
-        "sources": compact_sources[:12],
+        "sources": compact_sources,
         "notice": (
             "Les résultats sont des pistes documentaires, pas une conclusion juridique. "
             + ("PISTE n'est pas configurée ; seul le corpus interne a été interrogé. " if not piste_configured else "")
