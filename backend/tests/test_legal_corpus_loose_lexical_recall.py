@@ -93,9 +93,12 @@ async def test_exact_cgfp_title_does_not_spend_lexical_budget_on_unrelated_artic
     await search_legal_corpus(
         conn, "Code général de la fonction publique — article L822-3", date(2026, 12, 4), limit=4,
     )
-    assert conn.args[8] is True
-    assert "AND (NOT $9::boolean OR exact.id IS NOT NULL)" in conn.query
-    assert "JOIN exact_documents exact ON exact.id=d.id" in conn.query
+    assert conn.args == ("Code général de la fonction publique — article L822-3", date(2026, 12, 4), 4, None)
+    assert "lower(public.unaccent(btrim(d.title))) = lower(public.unaccent($1))" in conn.query
+    assert "lexical_candidates" not in conn.query
+    assert "vector_ranked" not in conn.query
+    assert "EXISTS (SELECT 1 FROM legal_chunks" in conn.query
+    assert "c.content_kind='FULL_TEXT'" in conn.query
     assert "v.valid_from" in conn.query and "v.valid_to" in conn.query
     assert "current_setting('app.private_cig_corpus',true) = 'on'" in conn.query
     await search_legal_corpus(conn, "congé maladie rémunération", date(2026, 12, 4))
