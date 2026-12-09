@@ -2086,6 +2086,34 @@ def validate_entailment_verdicts(payload, claims, sources, *, transmitted_excerp
     }
 
 
+def _entailment_diagnostic_counts(parsed, validation):
+    model_counts = Counter()
+    rejection_counts = Counter()
+    if isinstance(parsed, dict) and isinstance(parsed.get("verdicts"), list):
+        for row in parsed["verdicts"]:
+            label = row.get("verdict") if isinstance(row, dict) else None
+            model_counts[label if isinstance(label, str) and label in {
+                "SUPPORTED", "CONTRADICTED", "INSUFFICIENT"
+            } else "INVALID"] += 1
+    allowed = {
+        "missing_or_invalid_verdicts", "missing_or_invalid_claims",
+        "verdict_count_mismatch", "index_mismatch", "index_out_of_range",
+        "duplicate_verdict", "missing_verdict", "invalid_claim_source_id",
+        "source_id_mismatch", "not_supported", "source_missing_or_ambiguous",
+        "support_quote_missing", "support_quote_not_in_transmitted_excerpt",
+        "support_quote_not_in_source", "support_quote_not_relevantly_aligned",
+        "support_quote_missing_claim_facts", "unsupported_evidence_dependency",
+        "source_has_no_text", "missing_evidence_dependency",
+    }
+    for value in validation.get("invalid", []):
+        if not isinstance(value, str):
+            rejection_counts["OTHER"] += 1
+            continue
+        code = value.rsplit(":", 1)[-1]
+        rejection_counts[code if code in allowed else "OTHER"] += 1
+    return dict(sorted(model_counts.items())), dict(sorted(rejection_counts.items()))
+
+
 async def verify_claim_entailment(*, question: str, claims: list[dict], sources: list[dict], public_service: str = "FPT", allow_local_documents: bool = False, facts_period: dict | None = None, usage_events: list[dict] | None = None, preferred_model: str | None = None) -> dict:
     """Ask the configured model for a conservative second-stage entailment check.
 
@@ -2275,6 +2303,11 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
         if preflight_invalid:
             verdicts["valid"] = False
             verdicts["invalid"] = preflight_invalid + verdicts["invalid"]
+        # Observability only: distinguish model decisions from the exact-span
+        # validator. Never log claim text, quotes, axes or provider payloads.
+        model_counts, rejection_counts = _entailment_diagnostic_counts(parsed, verdicts)
+        logger.warning("JURIS_ENTAILMENT_DIAGNOSTICS model_verdicts=%s validation_rejections=%s",
+                       model_counts, rejection_counts)
         _record_provider_usage_event(usage_events, "claim_entailment", started_at, data)
         return verdicts
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
