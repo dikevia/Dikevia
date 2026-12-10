@@ -193,3 +193,51 @@ def test_more_than_twelve_claims_no_longer_discards_the_valid_leading_ones():
     assert "too_many_claims" not in result["invalid_claims"]
     assert result["claim_count"] <= MAX_GENERATED_CLAIMS
     assert any(item.startswith("claims_beyond_limit_ignored:3") for item in result["invalid_claims"])
+
+
+def test_reasoning_entailment_reuses_existing_budget_and_binds_final_premises():
+    from app.legal_assurance import prepare_reasoning_entailment, retain_verified_reasoning
+
+    claims = _claims()
+    steps = [
+        {"kind": "APPLICATION", "claim_refs": [0],
+         "text": "Le temps partiel thérapeutique doit être examiné au regard des faits déclarés."},
+        {"kind": "CONDITION", "claim_refs": [2, 0],
+         "text": "La période de 3 mois renouvelable doit être confrontée aux conditions du temps partiel thérapeutique."},
+        {"kind": "RESERVE", "claim_refs": [],
+         "text": "Des pièces complémentaires restent à examiner."},
+        {"kind": "APPLICATION", "claim_refs": [1],
+         "text": "Cette application repose sur une proposition écartée."},
+    ]
+    batch = prepare_reasoning_entailment(steps, claims, _sources())
+    assert len(batch) == 2
+    assert batch[0][1]["claim_index"] == 3
+    assert batch[1][1]["claim_index"] == 4
+    assert batch[1][1]["depends_on"] == [0, 2]
+    assert batch[0][1]["quote"] == claims[0]["quote"]
+    assert retain_verified_reasoning(batch, [], 2, claims) == []
+    assert retain_verified_reasoning(batch, [0, 2], 2, claims) == [batch[0][0]]
+    assert retain_verified_reasoning(batch, [0, 2, 3], 2, claims[:1]) == [batch[0][0]]
+    assert retain_verified_reasoning(batch, [2, 3], 2, claims) == [entry[0] for entry in batch]
+    full = [{**claims[0], "claim_index": i} for i in range(MAX_GENERATED_CLAIMS)]
+    assert prepare_reasoning_entailment(steps, full, _sources()) == []
+
+
+def test_reasoning_verdict_cannot_use_another_passage_as_support():
+    from app.ai_provider import validate_entailment_verdicts
+
+    quote = "Le conseil de discipline rend un avis sur la sanction envisagée."
+    other = "La sanction disciplinaire est motivée par l'autorité compétente."
+    sources = [{"source_id": "s", "text": quote + " " + other}]
+    claims = [
+        {"claim_index": 0, "source_id": "s", "text": quote, "quote": quote},
+        {"claim_index": 1, "source_id": "s", "text": other, "quote": quote,
+         "reasoning_kind": "APPLICATION", "depends_on": [0]},
+    ]
+    payload = {"verdicts": [
+        {"claim_index": 0, "source_id": "s", "verdict": "SUPPORTED", "support_quote": quote},
+        {"claim_index": 1, "source_id": "s", "verdict": "SUPPORTED", "support_quote": other},
+    ]}
+    result = validate_entailment_verdicts(payload, claims, sources)
+    assert result["supported_claim_indices"] == [0]
+    assert "verdict_1:support_quote_not_in_reasoning_premise" in result["invalid"]

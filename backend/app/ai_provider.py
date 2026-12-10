@@ -2252,6 +2252,9 @@ def validate_entailment_verdicts(payload, claims, sources, *, transmitted_excerp
             matched[0].get("analysis_excerpt") or matched[0].get("excerpt"),
         )
         normalized_quote = _normalize_entailment_text(support_quote)
+        if claim.get("reasoning_kind") and normalized_quote not in _normalize_entailment_text(claim.get("quote")):
+            invalid.append(f"verdict_{index}:support_quote_not_in_reasoning_premise")
+            continue
         if transmitted_excerpts is not None and normalized_quote not in _normalize_entailment_text(
             transmitted_excerpts.get(source_id)
         ):
@@ -2424,6 +2427,8 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
             **({"defense_role": claim["defense_role"]} if isinstance(claim.get("defense_role"), str)
                and claim["defense_role"] in ("MOYEN", "OBJECTION_POSSIBLE", "REPONSE_POSSIBLE") else {}),
             **({"research_axis": claim["axis"]} if claim.get("axis") else {}),
+            **({"reasoning_kind": claim["reasoning_kind"]}
+               if claim.get("reasoning_kind") in ("APPLICATION", "CONDITION", "RESERVE", "QUESTION") else {}),
             **({"depends_on": [original_to_wire_indices[position] for position in dependencies]}
                if dependencies else {}),
         })
@@ -2470,6 +2475,15 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                 "Une source de contexte ou une proximité de vocabulaire ne suffit pas. Si une prémisse ou le lien manque, "
                 "réponds INSUFFICIENT. Le champ support_quote reste une citation exacte de la source principale."
                 if any(item.get("depends_on") for item in items_to_verify) else ""
+            ) + (
+                "\nPour reasoning_kind, traite cette entrée comme une application, condition, réserve ou question "
+                "issue des seules prémisses désignées par depends_on. Utilise leurs propositions, conditions et "
+                "citations exactes, et uniquement les faits explicitement déclarés dans la question. "
+                "Ne valide aucun ajout de règle, d'exception, de liste exhaustive, de fait acquis ou de conclusion "
+                "qui ne découle pas de ces prémisses. Même une question peut contenir un présupposé non démontré. "
+                "Le support_quote doit être un extrait continu de candidate_exact_quote de cette entrée. "
+                "Un échec de raisonnement n'invalide pas une proposition principale indépendamment étayée."
+                if any(item.get("reasoning_kind") for item in items_to_verify) else ""
             )},
             {"role": "user", "content": json.dumps(wire_input, ensure_ascii=False)},
         ],

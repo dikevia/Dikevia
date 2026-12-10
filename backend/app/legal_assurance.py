@@ -1300,6 +1300,56 @@ def validate_reasoning_section(
     return result
 
 
+def prepare_reasoning_entailment(analysis: Any, claims: list[dict], sources: list[dict], *,
+                                  question: str = "") -> list[tuple[dict, dict]]:
+    """Reuse the claim verifier without increasing its existing item ceiling.
+
+    Only mechanically valid, source-bound steps enter the batch. They depend
+    on all their named premises, never the reverse. Unbound questions/reserves
+    are omitted from this optional section rather than presumed harmless.
+    """
+    budget = min(4, max(0, MAX_GENERATED_CLAIMS - len(claims)))
+    if not budget or not claims:
+        return []
+    by_index = {claim["claim_index"]: claim for claim in claims
+                if type(claim.get("claim_index")) is int}
+    if not by_index or len(by_index) != len(claims):
+        return []
+    next_index = max(by_index) + 1
+    allowed_sources = {source.get("source_id") for source in sources}
+    checked = validate_reasoning_section(analysis, claims, sources, question=question)
+    batch = []
+    for step in checked["steps"]:
+        refs = step["claim_refs"]
+        if not refs:
+            continue
+        premise = by_index[refs[0]]
+        source_id, quote = premise.get("source_id"), premise.get("quote")
+        if source_id not in allowed_sources or not isinstance(quote, str) or len(quote.strip()) < 20:
+            continue
+        batch.append((step, {
+            "claim_index": next_index + len(batch),
+            "text": step["text"],
+            "source_id": source_id,
+            "quote": quote,
+            "depends_on": sorted(refs),
+            "reasoning_kind": step["kind"],
+        }))
+        if len(batch) >= budget:
+            break
+    return batch
+
+
+def retain_verified_reasoning(batch: list[tuple[dict, dict]], supported_indices: list[int],
+                             primary_count: int, final_claims: list[dict]) -> list[dict]:
+    """Require an explicit positive verdict and every finally retained premise."""
+    confirmed = {claim.get("claim_index") for claim in final_claims}
+    supported = {index for index in supported_indices if type(index) is int}
+    return [step for offset, (step, _) in enumerate(batch)
+            if primary_count + offset in supported
+            and set(step["claim_refs"]) <= confirmed]
+
+
 # ---------------------------------------------------------------------------
 # Déduplication corpus/PISTE : même article, même version -> un seul enregistrement.
 # ---------------------------------------------------------------------------

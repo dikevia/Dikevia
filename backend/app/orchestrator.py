@@ -38,7 +38,10 @@ from .legal_corpus import (
     is_verified_stored_normative_version, is_verified_stored_normative_text, split_text,
 )
 from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence, prepare_claim_sources
-from .legal_assurance import dedupe_versioned_sources, validate_reasoning_section
+from .legal_assurance import (
+    dedupe_versioned_sources, validate_reasoning_section,
+    prepare_reasoning_entailment, retain_verified_reasoning,
+)
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .personal_documents import search_personal_document_hits
 from .article_lookup import exact_temporal_cgfp_candidates, missing_direct_article_reference
@@ -6445,6 +6448,9 @@ class LegalOrchestrator:
         ai_sources: list[dict] = []
         supporting_quotes: dict[str, str] = {}
         final_validated_claims: list[dict] = []
+        reasoning_batch: list[tuple[dict, dict]] = []
+        reasoning_supported_indices: list[int] = []
+        reasoning_primary_count = 0
         ai_usage = None
         has_supported_condition = False
         deadline_exceeded = False
@@ -6951,11 +6957,20 @@ class LegalOrchestrator:
                                 "remaining_budget_ms=%d",
                                 request_id, round(entailment_budget * 1000),
                             )
+                            if settings.juris_reasoning_section_enabled:
+                                reasoning_batch = prepare_reasoning_entailment(
+                                    (structured_answer or {}).get("analysis"),
+                                    claims_to_verify, claim_sources, question=contextual_question,
+                                )
+                                reasoning_primary_count = len(claims_to_verify)
+                            verification_batch = [
+                                *claims_to_verify, *(candidate for _, candidate in reasoning_batch),
+                            ]
                             with measure_stage("claim_entailment"):
                                 entailment_validation = await asyncio.wait_for(
                                     verify_claim_entailment(
                                         question=contextual_question,
-                                        claims=claims_to_verify, sources=ai_sources,
+                                        claims=verification_batch, sources=ai_sources,
                                         public_service=request.public_service,
                                         allow_local_documents=allow_local_documents,
                                         facts_period=temporal_context,
@@ -6966,7 +6981,21 @@ class LegalOrchestrator:
                                     # persist the fallback when the checker is slow.
                                     timeout=entailment_budget,
                                 )
-                            supported_indices = entailment_validation.get("supported_claim_indices", [])
+                            explicit_indices = entailment_validation.get("supported_claim_indices", [])
+                            explicit_indices = explicit_indices if isinstance(explicit_indices, list) else []
+                            reasoning_supported_indices = [
+                                index for index in explicit_indices if type(index) is int
+                                and len(claims_to_verify) <= index < len(verification_batch)
+                            ]
+                            supported_indices = [
+                                index for index in explicit_indices if type(index) is int
+                                and 0 <= index < len(claims_to_verify)
+                            ]
+                            if reasoning_batch:
+                                logger.warning(
+                                    "JURIS_REASONING_ENTAILMENT request_id=%s checked=%d supported=%d",
+                                    request_id, len(reasoning_batch), len(reasoning_supported_indices),
+                                )
                             logger.warning(
                                 "JURIS_CLAIM_ENTAILMENT request_id=%s checked=%d supported=%d",
                                 request_id, len(claims_to_verify), len(supported_indices),
@@ -7200,16 +7229,22 @@ class LegalOrchestrator:
                         request_id, ",".join(unconfirmed_facets),
                     )
             if settings.juris_reasoning_section_enabled and final_validated_claims:
-                # Appended after every claim-level control and never part of them: a
-                # rejected reasoning step cannot erase a validated proposition.
+                # Revalidate against final premises, then keep only explicit
+                # positive entailment verdicts from the shared verification batch.
                 reasoning = validate_reasoning_section(
                     (locals().get("structured_answer") or {}).get("analysis"),
                     final_validated_claims, claim_sources, question=contextual_question,
                 )
+                verified_steps = retain_verified_reasoning(
+                    reasoning_batch, reasoning_supported_indices,
+                    reasoning_primary_count, final_validated_claims,
+                )
+                kept_steps = [step for step in reasoning["steps"] if step in verified_steps]
                 logger.warning("JURIS_REASONING_SECTION request_id=%s kept=%d dropped=%d",
-                               request_id, len(reasoning["steps"]), len(reasoning["dropped"]))
-                if reasoning["steps"]:
-                    ai_answer += "\n\n" + _render_reasoning_section(reasoning["steps"])
+                               request_id, len(kept_steps),
+                               len(reasoning["dropped"]) + len(reasoning["steps"]) - len(kept_steps))
+                if kept_steps:
+                    ai_answer += "\n\n" + _render_reasoning_section(kept_steps)
             cited_sources_for_status = _sources_cited_in_answer(ai_answer, claim_sources)
             ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
             covered_final_axes = {claim.get("axis") for claim in final_validated_claims}
