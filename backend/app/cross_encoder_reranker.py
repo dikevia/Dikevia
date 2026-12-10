@@ -265,13 +265,21 @@ def annotate_cross_encoder_scores(
     return protected
 
 
-def order_by_cross_encoder_scores(sources: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
-    """Stable reorder using already-recorded scores; None when fewer than two are recorded."""
+def order_by_cross_encoder_scores(
+    sources: list[dict[str, Any]], *, preserve_unscored_positions: bool = False,
+) -> list[dict[str, Any]] | None:
+    """Reuse available scores and optionally keep positions without a comparable score."""
     scored = [i for i, s in enumerate(sources)
               if isinstance(s, dict) and isinstance(s.get(CROSS_ENCODER_SCORE_KEY), (int, float))]
     if len(scored) < 2:
         return None
-    return _rank_with_scores(list(sources), scored, [float(sources[i][CROSS_ENCODER_SCORE_KEY]) for i in scored])
+    ranked = _rank_with_scores(sources, scored, [float(sources[i][CROSS_ENCODER_SCORE_KEY]) for i in scored])
+    if not preserve_unscored_positions:
+        return ranked
+    result = list(sources)
+    for position, source in zip(scored, ranked):
+        result[position] = source
+    return result
 
 
 def warm_cross_encoder(*, onnx_model_path: str, tokenizer_path: str,

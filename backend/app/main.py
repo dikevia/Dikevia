@@ -378,6 +378,19 @@ async def lifespan(app: FastAPI):
     await open_pool(settings.database_url, settings.legal_corpus_ingest_database_url, settings.platform_admin_database_url)
     if settings.app_env != "test":
         logger.warning(
+            "JURIS_QUALITY_SETTINGS conversational=%s reasoning=%s structured_facts=%s "
+            "structured_documentary=%s completeness=%s corpus_crosscheck=%s source_dedup=%s "
+            "vector=%s cross_encoder=%s cross_encoder_all_users=%s cross_encoder_early=%s "
+            "groq_public_trial=%s groq_configured=%s capacity_failover=%s",
+            settings.juris_conversational_answer_enabled, settings.juris_reasoning_section_enabled,
+            settings.juris_structured_case_facts_enabled, settings.juris_structured_documentary_fallback_enabled,
+            settings.juris_answer_completeness_enabled, settings.juris_corpus_crosscheck_enabled,
+            settings.juris_source_dedup_enabled, settings.vector_search_enabled, settings.legal_cross_encoder_enabled,
+            settings.legal_cross_encoder_all_users, settings.juris_cross_encoder_early_enabled,
+            settings.groq_public_benchmark_enabled, bool(settings.groq_api_key.strip()),
+            settings.ai_public_capacity_failover_enabled,
+        )
+        logger.warning(
             "DIKEVIA_PISTE_CONFIGURATION environment=%s configured=%s cetat_fulltext=%s startup_probes=%s",
             legifrance.environment, legifrance.configured, settings.legifrance_cetat_fulltext_enabled,
             settings.startup_external_diagnostics_enabled,

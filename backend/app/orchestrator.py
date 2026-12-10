@@ -17,7 +17,6 @@ from .config import settings
 from .cross_encoder_reranker import (
     CrossEncoderUnavailable, rerank_sources_with_cross_encoder, should_run_cross_encoder,
     score_sources_with_cross_encoder, annotate_cross_encoder_scores, order_by_cross_encoder_scores,
-    CROSS_ENCODER_SCORE_KEY,
 )
 from .cgfp import get_cgfp_article
 from .solon_budget import benchmark_request_deadline, benchmark_synthesis_work_limit, EXPLICIT_SOLON_MAX_SECONDS, SOLON_MAX_SECONDS
@@ -46,7 +45,7 @@ from .local_corpus import search_local_documents, local_document_temporal_status
 from .personal_documents import search_personal_document_hits
 from .article_lookup import exact_temporal_cgfp_candidates, missing_direct_article_reference
 from .case_facts import extract_case_facts, institutional_scope_candidate, semantic_plan_should_degrade
-from .documentary_fallback import render_documentary_evidence, render_defense_documentary_support
+from .documentary_fallback import documentary_next_step, render_documentary_evidence, render_defense_documentary_support
 from .mechanism_cards import load_cards, match_validated_cards, render_card_guidance
 from .legal_search_plan import (
     PUBLIC_PAY_CLAIM_LAW_QUERY,
@@ -67,7 +66,7 @@ from .legal_search_plan import (
 )
 from .legal_qualification import (
     qualify_legal_question, build_contextual_research_context,
-    build_legal_conversation_state, CONVERSATION_HISTORY_MESSAGE_LIMIT, _current_turn_request_text,
+    build_legal_conversation_state, CONVERSATION_HISTORY_MESSAGE_LIMIT, _current_turn_request_text, fpt_response_mode,
 )
 
 
@@ -108,6 +107,18 @@ def _is_general_tpt_framework_question(question: str, question_intent: str) -> b
         "mi-temps therapeutique",
         "tpt",
     ))
+
+
+def _provider_catalog_allows_inference(status: dict, *, allow_public_rescue: bool) -> bool:
+    code = status.get("status")
+    if code in {"MODEL_CONFIGURED", "AVAILABLE", "UNAVAILABLE"}:
+        return True
+    transient_http = code == "HTTP_ERROR" and status.get("http_status") in {500, 502, 503, 504}
+    if transient_http and settings.ai_public_capacity_failover_enabled:
+        # A server error on the read-only catalog does not establish that the
+        # configured completion endpoint is down. Its own budget still applies.
+        return True
+    return allow_public_rescue and (transient_http or code == "QUOTA_OR_RATE_LIMIT")
 
 
 def _unconfirmed_answer_facets(aspects: list[str], claims: list[dict]) -> list[str]:
@@ -1018,21 +1029,22 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
 
 def _literal_complementary_documentary_cards(
     sources: list[dict], literal_sources: list[dict], question: str, axes: list[str],
+    *, limit: int | None = None,
 ) -> list[dict]:
-    """Retain independently relevant, date-checked passages after a literal answer.
+    """Retain independently relevant, date-checked passages for uncovered parts.
 
     The additional cards are consultation leads, not validated legal claims.
     Keep the existing three-card documentary budget and never discard a literal
     rule to make room for a supplemental reference.
     """
-    budget = 3 - len(literal_sources)
+    budget = 3 - len(literal_sources) if limit is None else limit
     if budget <= 0:
         return []
     covered_ids = {source.get("source_id") for source in literal_sources}
-    uncovered = set(axes) - {
-        axis for source in literal_sources
-        for axis in (source.get("research_axis_matches") or ())
-    }
+    covered_axes = {
+        axis for source in literal_sources for axis in (source.get("research_axis_matches") or ())
+    } if limit is None else set()
+    uncovered = set(axes) - covered_axes
     if not uncovered:
         return []
     candidates = [
@@ -4103,6 +4115,11 @@ class LegalOrchestrator:
                 "Ne pas déduire le statut ou la quotité de travail de l'utilisateur et ne pas "
                 "conclure à son éligibilité individuelle."
             )
+        if (settings.juris_answer_completeness_enabled and request.public_service == "FPT"
+                and "requested_response_mode" not in legal_context):
+            legal_context["requested_response_mode"] = fpt_response_mode(
+                current_question, requested_facets, personal_case=question_intent == "PERSONAL_CASE",
+            )
         mismatch_versant = legal_context.get("explicit_self_versant_mismatch")
         if mismatch_versant:
             labels = {
@@ -6592,15 +6609,14 @@ class LegalOrchestrator:
             # is unavailable. Permit the existing bounded inference path only
             # for this uncertain status; explicit quota, auth, model and paid
             # plan refusals still block it.
-            if provider_status.get("status") not in {"MODEL_CONFIGURED", "AVAILABLE", "UNAVAILABLE"} and not (
-                (provider_status.get("status") == "QUOTA_OR_RATE_LIMIT"
-                 or (provider_status.get("status") == "HTTP_ERROR"
-                     and provider_status.get("http_status") in {500, 502, 503, 504}))
+            allow_public_rescue = (
+                provider_status.get("status") in {"QUOTA_OR_RATE_LIMIT", "HTTP_ERROR"}
                 and groq_public_benchmark_allowed(
                     contextual_question, [*usable_official, *usable_permanent, *usable_snapshot_fallback],
                     temporal_context, allow_local_documents=allow_local_documents,
                 )
-            ):
+            )
+            if not _provider_catalog_allows_inference(provider_status, allow_public_rescue=allow_public_rescue):
                 diagnostic_reason = "PROVIDER_PRECHECK_REFUSAL"
                 ai_answer = None
                 if provider_status.get("status") == "MODEL_DISABLED" and provider_status.get("reason") == "paid_plan_required":
@@ -6699,21 +6715,13 @@ class LegalOrchestrator:
                                 key=lambda source: trial_order.get(str(source.get("source_id")), len(trial_order)),
                             )
                         elif cross_encoder_allowed:
-                            # One inference per turn: reuse the early scores when they
-                            # cover the survivors the generation step would rerank.
-                            already_scored = sum(
-                                1 for item in base_ai_sources
-                                if isinstance(item.get(CROSS_ENCODER_SCORE_KEY), (int, float))
-                            )
-                            reordered = (
-                                order_by_cross_encoder_scores(base_ai_sources)
-                                if already_scored >= min(settings.legal_cross_encoder_top_k, len(base_ai_sources))
-                                else None
-                            )
+                            # Reuse a partial early batch when relevance filtering
+                            # removed some scored sources. Unscored sources keep
+                            # their hybrid rank and remain available for coverage.
+                            reordered = order_by_cross_encoder_scores(base_ai_sources, preserve_unscored_positions=True)
                             if reordered is not None:
                                 base_ai_sources = reordered
-                                logger.warning("JURIS_CROSS_ENCODER status=reused_early_scores request_id=%s scored=%d",
-                                               request_id, already_scored)
+                                logger.warning("JURIS_CROSS_ENCODER status=reused_early_scores request_id=%s", request_id)
                             else:
                                 base_ai_sources = await _bounded_cross_encoder_rerank(
                                     base_ai_sources,
@@ -7268,6 +7276,10 @@ class LegalOrchestrator:
             and current_question == contextual_question
             and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()
         )
+        next_step = (
+            documentary_next_step(legal_context, defense_already_covered=bool(defense_documentary_support))
+            if settings.juris_answer_completeness_enabled and not ai_answer else ""
+        )
         if literal_answer:
             answer, literal_sources = literal_answer
             mechanism_guidance = (_mechanism_guidance(request, literal_sources, effective_date=effective_date)
@@ -7293,7 +7305,7 @@ class LegalOrchestrator:
                 diagnostic_reason="VERIFIED_LITERAL_DOCUMENTARY",
                 deadline_exceeded=deadline_exceeded,
                 answer=answer + _practical_evidence_note(legal_context.get("aspects_demandes", []), literal_sources)
-                + mechanism_guidance + defense_documentary_support + _approved_local_documentary_section(sources),
+                + mechanism_guidance + defense_documentary_support + next_step + _approved_local_documentary_section(sources),
                 sources=_merge_approved_local_cards([*literal_sources, *complementary_cards], local_cards),
                 missing_information=missing,
                 ai_usage=ai_usage,
@@ -7303,6 +7315,7 @@ class LegalOrchestrator:
         if ai_answer and parsed_date is None and is_ihts_question(request.question):
             missing.append("La délibération de la collectivité et le dispositif local de compensation restent à vérifier.")
 
+        completion_cards = []
         if ai_answer:
             if settings.juris_article_links_enabled:
                 unconfirmed_facets = _unconfirmed_answer_facets(
@@ -7338,11 +7351,28 @@ class LegalOrchestrator:
             cited_sources_for_status = _sources_cited_in_answer(ai_answer, claim_sources)
             ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
             covered_final_axes = {claim.get("axis") for claim in final_validated_claims}
-            if any(axis not in covered_final_axes for axis in required_claim_axes):
-                ai_answer += ("\n\nJe peux confirmer les éléments ci-dessus à partir des sources retenues. "
-                              "En revanche, je n’ai pas encore pu vérifier tous les points de votre question.")
+            uncovered_final_axes = list(dict.fromkeys(axis for axis in required_claim_axes if axis not in covered_final_axes))
+            if uncovered_final_axes:
+                if settings.juris_answer_completeness_enabled and request.public_service == "FPT":
+                    ai_answer += "\n\nPoints qui restent à vérifier\n" + "\n".join(
+                        f"• {axis}" for axis in uncovered_final_axes
+                    )
+                    completion_cards = _literal_complementary_documentary_cards(
+                        documentary_pool, cited_sources_for_status, contextual_question, uncovered_final_axes, limit=2,
+                    )
+                    logger.info("JURIS_COMPLETENESS request_id=%s uncovered_axes=%d documentary_leads=%d",
+                                request_id, len(uncovered_final_axes), len(completion_cards))
+                else:
+                    ai_answer += ("\n\nJe peux confirmer les éléments ci-dessus à partir des sources retenues. "
+                                  "En revanche, je n’ai pas encore pu vérifier tous les points de votre question.")
             answer = ai_answer + "\n\n---\n" + _build_answer_status_note(cited_sources_for_status)
             answer = _append_temporal_reservations_to_answer(answer, missing)
+            if completion_cards:
+                answer += ("\n\nPassages officiels à examiner pour les points restants. "
+                           "Leur application à votre situation reste à vérifier.\n" + "\n".join(
+                               render_documentary_evidence(card, verified_version=True)
+                               for card in completion_cards
+                           ))
         else:
             lines = [
                 "Je n’ai pas encore suffisamment d’éléments vérifiés pour vous répondre avec certitude.",
@@ -7434,7 +7464,7 @@ class LegalOrchestrator:
             )
             mechanism_guidance = (_mechanism_guidance(request, excerpts, effective_date=effective_date)
                                   if mechanism_guidance_allowed else "")
-            answer = "\n".join(lines) + mechanism_guidance + defense_documentary_support
+            answer = "\n".join(lines) + mechanism_guidance + defense_documentary_support + next_step
             clarification_question = clarification_for_hierarchical_report(contextual_question)
             if clarification_question:
                 answer = clarification_question
@@ -7473,7 +7503,7 @@ class LegalOrchestrator:
             if ai_answer and (settings.juris_structured_dossier_review_enabled
                               or settings.juris_union_dossier_workspace_enabled) else []
         )
-        sources = _merge_approved_local_cards(sources, approved_local_cards)
+        sources = _merge_approved_local_cards([*sources, *completion_cards], approved_local_cards)
 
         # Keep full texts server-side for checks/analysis, but return only bounded
         # excerpts to the browser and conversation history.

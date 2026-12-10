@@ -277,3 +277,12 @@ def test_provider_history_excludes_turns_before_the_active_user_topic():
     ]
     assert _scope_provider_history(records, 2) == records[2:]
     assert _scope_provider_history(records, 0) == []
+
+
+def test_partial_early_scores_reorder_only_comparable_sources():
+    sources = [{"source_id": "norme non notée"},
+               {"source_id": "moins pertinent", CROSS_ENCODER_SCORE_KEY: -1.0},
+               {"source_id": "source complémentaire non notée"},
+               {"source_id": "plus pertinent", CROSS_ENCODER_SCORE_KEY: 2.0}]
+    result = order_by_cross_encoder_scores(sources, preserve_unscored_positions=True)
+    assert result == [sources[0], sources[3], sources[2], sources[1]]

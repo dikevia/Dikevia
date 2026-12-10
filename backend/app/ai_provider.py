@@ -874,7 +874,12 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
                 ),
                 timeout=seconds,
             )
-        except asyncio.TimeoutError as exc:
+        except (asyncio.TimeoutError, httpx.TimeoutException) as exc:
+            # A short remainder on an optional stage is not evidence that
+            # Groq is slow for the next turn.
+            if settings.ai_public_capacity_failover_enabled and seconds >= 5:
+                _record_groq_cooldown(15.0)
+                logger.info("AI_PROVIDER_TIMEOUT_COOLDOWN provider=groq model=%s seconds=15", _GROQ_MODEL)
             raise httpx.TimeoutException("Budget Groq épuisé.") from exc
         if response.status_code == 429:
             cooldown_seconds = _gemini_retry_after_seconds(response)

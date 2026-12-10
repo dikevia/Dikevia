@@ -241,6 +241,26 @@ def _current_turn_request_text(question: str) -> str:
     return "\n".join(request_lines)
 
 
+def fpt_response_mode(question: str, aspects: list[str], *, personal_case: bool) -> str:
+    """Choose the work the user is asking for, using the current request only."""
+    text = _fold(_current_turn_request_text(question).split("PIÈCES JOINTES TRANSMISES", 1)[0])
+    if re.search(r"\b(?:analys\w*|compar\w*|confront\w*|relis|relire|examin\w*)\b.{0,80}"
+                 r"\b(?:pieces?|documents?|courriers?|rapports?|comptes? rendus?)\b", text):
+        return "DOCUMENT_ANALYSIS"
+    if re.search(r"\b(?:prepar\w*|ordre du jour|seance|questions? a poser)\b", text) and re.search(
+        r"\b(?:cst|cap|ccp|f3sct|comite social territorial|formation specialisee|commission administrative paritaire|"
+        r"commission consultative paritaire)\b", text,
+    ):
+        return "INSTANCE_PREPARATION"
+    if "RECOURS" in aspects:
+        if re.search(r"\b(?:defendre|defense|argumentaire|griefs?|objections?)\b", text):
+            return "DEFENSE_PREPARATION"
+        return "ADMINISTRATIVE_CHALLENGE"
+    if personal_case:
+        return "INDIVIDUAL_ASSESSMENT"
+    return "LEGAL_EXPLANATION"
+
+
 _SUBJECTLESS_WORDS = {
     "combien", "de", "du", "des", "la", "le", "les", "un", "une",
     "jour", "jours", "mois", "an", "ans", "annee", "annees",

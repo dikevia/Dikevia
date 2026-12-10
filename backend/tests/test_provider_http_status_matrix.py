@@ -269,3 +269,22 @@ async def test_http_429_records_longer_retry_after_and_does_not_repeat_primary()
         "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite",
     ]
     assert ai_provider._gemini_quota_cooldowns["gemini-2.5-flash"] >= before + 180
+
+
+@pytest.mark.parametrize("status,http_status,public,allowed", [
+    ("HTTP_ERROR", 503, False, True), ("HTTP_ERROR", 403, True, False),
+    ("QUOTA_OR_RATE_LIMIT", 429, False, False), ("QUOTA_OR_RATE_LIMIT", 429, True, True),
+    ("AUTH_ERROR", 401, True, False), ("MODEL_DISABLED", None, True, False),
+    ("MODEL_NOT_FOUND", None, True, False), ("UNAVAILABLE", None, False, True),
+])
+def test_configured_provider_catalog_5xx_does_not_discard_admissible_evidence(
+    monkeypatch, status, http_status, public, allowed,
+):
+    from app.orchestrator import _provider_catalog_allows_inference
+
+    result = {"status": status, "http_status": http_status}
+    monkeypatch.setattr(settings, "ai_public_capacity_failover_enabled", True)
+    assert _provider_catalog_allows_inference(result, allow_public_rescue=public) is allowed
+    if status == "HTTP_ERROR" and http_status == 503:
+        monkeypatch.setattr(settings, "ai_public_capacity_failover_enabled", False)
+        assert not _provider_catalog_allows_inference(result, allow_public_rescue=False)

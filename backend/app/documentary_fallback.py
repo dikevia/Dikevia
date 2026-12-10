@@ -136,3 +136,26 @@ def render_defense_documentary_support(context: dict, *, current_question: str) 
     # This first implementation deliberately uses a practical review, not a
     # new automatic clarification question.
     return "\n\n".join(lines)
+
+
+# Preparation steps are optional and never determine a right, deadline or competence.
+_DOCUMENTARY_NEXT_STEP = {
+    "DOCUMENT_ANALYSIS": ("Pour poursuivre, relevez dans chaque pièce l’auteur, la date et le passage exact qui pose question. "
+                          "Distinguez ce que la pièce indique de ce qu’elle permet de vérifier."),
+    "INSTANCE_PREPARATION": ("Pour préparer la séance, partez de l’ordre du jour et de la note soumise à l’instance. "
+                             "Repérez les points qui appellent un échange et vérifiez la compétence avant de conclure."),
+    "DEFENSE_PREPARATION": ("Pour préparer la défense, séparez les griefs, les éléments admis et ceux qui sont contestés. "
+                            "Rattachez chaque point à une pièce ou à une précision à obtenir."),
+    "ADMINISTRATIVE_CHALLENGE": ("Identifiez l’acte que vous souhaitez faire revoir, sa date et la façon dont il vous a été communiqué. "
+                                 "Ces éléments serviront à vérifier la démarche et le point de départ d’un éventuel délai."),
+    "INDIVIDUAL_ASSESSMENT": ("Pour examiner votre situation, rapprochez le statut de l’agent et les dates figurant dans les pièces "
+                             "du champ d’application et de la version des textes retrouvés."),
+}
+
+
+def documentary_next_step(context: dict, *, defense_already_covered: bool) -> str:
+    mode = context.get("requested_response_mode")
+    if context.get("versant_fonction_publique") != "FPT" or defense_already_covered:
+        return ""
+    step = _DOCUMENTARY_NEXT_STEP.get(mode)
+    return "\n\n" + step if step else ""

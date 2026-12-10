@@ -533,3 +533,31 @@ async def test_public_generation_reserves_relay_before_outer_deadline(groq_confi
         with pytest.raises(asyncio.TimeoutError):
             await asyncio.wait_for(generation, timeout=1.0)
         assert calls == ["api.groq.com"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget,calls_expected", [(12, ["groq", "gemini", "gemini"]),
+                                                  (5, ["groq", "gemini", "groq", "gemini"])])
+async def test_public_groq_timeout_fails_over_and_skips_only_after_a_material_budget(
+    groq_config, monkeypatch, budget, calls_expected,
+):
+    monkeypatch.setattr(settings, "ai_public_capacity_failover_enabled", True)
+    calls = []
+
+    async def gemini(*args, **kwargs):
+        calls.append("gemini")
+        return httpx.Response(200, request=httpx.Request("POST", "https://example.test"), json={})
+
+    def timeout(request):
+        calls.append("groq")
+        raise httpx.ReadTimeout("Transport synthétique", request=request)
+
+    monkeypatch.setattr(provider, "_post_chat_completion", gemini)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(timeout)) as client:
+        for _ in range(2):
+            assert (await provider._post_mandatory_completion(
+                client, "https://example.test", headers={"Authorization": "Bearer gemini-test"},
+                payload={"messages": [{"role": "user", "content": "Question publique"}]},
+                budget_seconds=budget, allow_groq=True, groq_first=True,
+            )).status_code == 200
+    assert calls == calls_expected

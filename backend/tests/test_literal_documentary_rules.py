@@ -256,3 +256,20 @@ def test_literal_complement_retains_only_uncovered_verified_axes():
     assert not _literal_complementary_documentary_cards(
         [extra], [literal, duplicate_axis, unrelated], QUESTION, ["compensation", "procedure"],
     )
+
+
+def test_partial_synthesis_gets_date_checked_leads_for_missing_axes_only():
+    from app.orchestrator import _literal_complementary_documentary_cards
+
+    cited = {**source(), "research_axis_matches": ["compensation", "procedure"]}
+    more = {**source(), "source_id": "CORPUS_VERSION_more", "research_axis_matches": ["procedure"]}
+    unrelated = {**source(), "source_id": "CORPUS_VERSION_other", "research_axis_matches": ["other"]}
+    invalid = {**more, "source_id": "CORPUS_VERSION_bad", "temporal_status": "TEMPORAL_SCOPE_INCOMPLETE"}
+    # A claim about compensation does not cover procedure by virtue of its
+    # source having retrieved hits for both axes.
+    cards = _literal_complementary_documentary_cards(
+        [cited, invalid, unrelated, more], [cited], QUESTION, ["procedure"], limit=2,
+    )
+    assert [card["source_id"] for card in cards] == ["CORPUS_VERSION_more"]
+    assert cards[0]["claim_eligible"] is False
+    assert cards[0]["analysis_eligible"] is False
