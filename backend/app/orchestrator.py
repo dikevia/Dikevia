@@ -2003,6 +2003,57 @@ def _effective_employer_for_versant(public_service: str, employer: str) -> str:
     return str(employer or "NATIONAL") if str(public_service or "").upper() == "FPT" else "NATIONAL"
 
 
+_GROQ_BUILTIN_EMPLOYER_NAMES = frozenset({
+    "ville saint etienne", "ville de saint etienne", "saint etienne metropole",
+})
+
+
+def _groq_public_local_selection(employer: str, question: str, collectivity_id) -> bool:
+    """A selected tenant is not permission to transfer its records.
+
+    Permit the known selector only for a national FPT question. Actual local
+    document transfer, history and private payload checks remain independent.
+    """
+    if not collectivity_id:
+        return True
+    if not settings.juris_corpus_crosscheck_enabled:
+        return False
+    if _fold(str(employer or "")) not in _GROQ_BUILTIN_EMPLOYER_NAMES:
+        return False
+    return bool(re.search(
+        r"\b(?:fpt|fonction publique territoriale|fonctionnaires? territoria(?:l|le|ux|les)|agents? territoria(?:l|le|ux|les))\b",
+        _fold(str(question or "")),
+    )) and not _groq_question_requires_local_context(question)
+
+
+def _groq_question_requires_local_context(question: str) -> bool:
+    text = _fold(str(question or ""))
+    return _question_mentions_saint_etienne(question) or bool(re.search(
+        r"\b(?:reglement interieur|deliberation locale|accord local|actes locaux|"
+        r"(?:ma|mon|notre|cette|cet) (?:collectivite|mairie|commune|employeur|metropole))\b",
+        text,
+    ))
+
+
+def _groq_only_local_documentary_cards(sources: list[dict]) -> bool:
+    if not sources:
+        return True
+    if not settings.juris_corpus_crosscheck_enabled:
+        return False
+    return all(
+        source.get("source_type") == "LOCAL_DOCUMENT"
+        and source.get("founder_approved_text") is True
+        and source.get("reference_role") == "FACTUAL_CONTEXT_ONLY"
+        and source.get("analysis_eligible") is False
+        and source.get("claim_eligible") is False
+        and not source.get("transfer_status")
+        and _citation_is_valid(source)
+        and (source.get("citation_integrity") or {}).get("verification_scope")
+            == "TENANT_FOUNDER_APPROVED_EXTRACTED_TEXT_HASH_BOUND"
+        for source in sources
+    )
+
+
 def _groq_public_employer_context(employer: str, question: str, legal_context: dict) -> dict | None:
     """A UI employer selection is not itself a local-document transfer.
 
@@ -2012,9 +2063,9 @@ def _groq_public_employer_context(employer: str, question: str, legal_context: d
     """
     if employer == "NATIONAL":
         return legal_context
-    if employer not in {"VILLE_SAINT_ETIENNE", "SAINT_ETIENNE_METROPOLE"}:
+    if _fold(str(employer or "")) not in _GROQ_BUILTIN_EMPLOYER_NAMES:
         return None
-    if _question_mentions_saint_etienne(question.replace("_", " ")):
+    if _groq_question_requires_local_context(question):
         return None
     public_context = dict(legal_context)
     state = public_context.get("contexte_conversationnel_juridique")
@@ -4132,7 +4183,8 @@ class LegalOrchestrator:
             and request.public_service == "FPT" and question_intent == "GENERAL_INFORMATION"
             and not history and not provider_history and not is_followup
             and not current_period_provided and not inherited_period_used
-            and not request.collectivity_id and not request.local_document_ids
+            and _groq_public_local_selection(conversation_employer, contextual_question, request.collectivity_id)
+            and not request.local_document_ids
             and not request.confirm_local_document_ai_transfer and not allow_local_documents
             and not additional_local_sources and contextual_question == current_question
             and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()
@@ -6026,7 +6078,14 @@ class LegalOrchestrator:
             and _ai_source_temporally_eligible(source)
         ]
         covered_axes = {axis for source in statutory_sources for axis in (source.get("research_axis_matches") or [])}
-        groq_relevance_scope = groq_public_request and not personal_sources and not local_sources
+        groq_relevance_scope = (
+            groq_public_request and not personal_sources
+            and _groq_only_local_documentary_cards(local_sources)
+            and _groq_public_employer_context(
+                conversation_employer, contextual_question,
+                {**legal_context, "relevance_axes": research_axes or research_queries},
+            ) is not None
+        )
         semantic_budget = (
             optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)
             if (not gemini_primary_in_cooldown() or groq_optional_available(
@@ -6404,10 +6463,14 @@ class LegalOrchestrator:
             "no_history": not history and not provider_history,
             "no_personal_period": not current_period_provided and not inherited_period_used,
             "not_followup": not is_followup,
-            "no_local_documents": not request.collectivity_id and not request.local_document_ids
-                                  and not request.confirm_local_document_ai_transfer and not allow_local_documents,
-            # Private BIP cards stay local; a local-only card cannot veto public evidence.
-            "no_private_payload": not additional_local_sources and not personal_sources and not local_sources,
+            "no_local_documents": _groq_public_local_selection(
+                conversation_employer, contextual_question, request.collectivity_id,
+            ) and not request.local_document_ids
+              and not request.confirm_local_document_ai_transfer and not allow_local_documents,
+            # Private BIP and hash-bound local cards stay local. The provider
+            # independently rejects any private or unapproved source in its payload.
+            "no_private_payload": not additional_local_sources and not personal_sources
+                                  and _groq_only_local_documentary_cards(local_sources),
             "standalone_question": contextual_question == current_question,
             "no_attachments": "PIÈCES JOINTES TRANSMISES" not in current_question.upper(),
         }

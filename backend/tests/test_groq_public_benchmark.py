@@ -369,3 +369,68 @@ def test_optional_groq_requires_explicit_public_scope(groq_config):
     assert not provider.groq_optional_available("Contact test@example.com", public_request=True)
     provider._groq_quota_cooldowns[provider._GROQ_MODEL] = provider.time.monotonic() + 120
     assert not provider.groq_optional_available("Définir la NBI", public_request=True)
+
+
+@pytest.mark.parametrize("employer", ["Ville de Saint-Étienne", "Saint-Étienne Métropole"])
+def test_public_groq_scope_accepts_resolved_builtin_display_names(groq_config, employer):
+    from app.orchestrator import _groq_public_employer_context
+
+    question = "Quels sont les droits d'un fonctionnaire territorial ?"
+    context = {
+        "contexte_conversationnel_juridique": {"employeur_selectionne": employer},
+        "employer_document_scope": "LOCAL_EMPLOYER_SELECTED",
+        "research_priorities": ["CODE_GENERAL_FONCTION_PUBLIQUE", "VALIDATED_LOCAL_COLLECTIVITY_ACTS_AND_DOCUMENTS"],
+    }
+    result = _groq_public_employer_context(employer, question, context)
+    assert result is not None
+    assert result["contexte_conversationnel_juridique"]["employeur_selectionne"] is None
+    assert result["employer_document_scope"] == "NATIONAL_CORPUS_ONLY"
+    assert employer not in str(result)
+    assert context["contexte_conversationnel_juridique"]["employeur_selectionne"] == employer
+    for local_question in (
+        "Quels sont les droits dans ma collectivité ?",
+        "Que prévoit le règlement intérieur de la FPT ?",
+        "Quelles règles applique Saint-Étienne ?",
+    ):
+        assert _groq_public_employer_context(employer, local_question, context) is None
+
+
+def test_selected_collectivity_does_not_veto_national_question_when_pilot_enabled(monkeypatch):
+    from app.orchestrator import _groq_public_local_selection
+
+    national = "Quels sont les droits d'un fonctionnaire territorial ?"
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", False)
+    assert not _groq_public_local_selection("Ville de Saint-Étienne", national, "selected")
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", True)
+    assert _groq_public_local_selection("Ville de Saint-Étienne", national, "selected")
+    assert not _groq_public_local_selection("Ville de Saint-Étienne", "Quels sont mes droits ?", "selected")
+    assert not _groq_public_local_selection("Ville de Saint-Étienne", "Quel règlement intérieur en FPT ?", "selected")
+    assert not _groq_public_local_selection("Autre collectivité", national, "selected")
+    assert not _groq_public_local_selection("NATIONAL", national, "selected")
+    assert _groq_public_local_selection("NATIONAL", national, None)
+
+
+def test_local_card_exception_never_authorizes_provider_transfer(groq_config, monkeypatch):
+    from app.orchestrator import _groq_only_local_documentary_cards
+
+    card = {
+        "source_type": "LOCAL_DOCUMENT", "founder_approved_text": True,
+        "reference_role": "FACTUAL_CONTEXT_ONLY",
+        "analysis_eligible": False, "claim_eligible": False,
+        "citation_integrity": {"valid": True,
+                               "verification_scope": "TENANT_FOUNDER_APPROVED_EXTRACTED_TEXT_HASH_BOUND"},
+        "excerpt": "ARCHIVE_SYNTHETIQUE_NON_TRANSMISSIBLE",
+    }
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", True)
+    assert _groq_only_local_documentary_cards([card])
+    assert not provider._groq_public_source(card)
+    for changes in (
+        {"transfer_status": "TRANSMITTED_FOR_THIS_REQUEST"},
+        {"founder_approved_text": False}, {"analysis_eligible": True},
+        {"claim_eligible": True}, {"source_type": "PERSONAL_DOCUMENT"},
+        {"citation_integrity": {"valid": False}},
+    ):
+        assert not _groq_only_local_documentary_cards([{**card, **changes}])
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", False)
+    assert not _groq_only_local_documentary_cards([card])
+    assert _groq_only_local_documentary_cards([])
