@@ -9,6 +9,9 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -847,6 +850,7 @@ fun NativeHomeScreen(
             Surface(
                 modifier = modifier
                     .fillMaxSize()
+                    .background(if (administrationEdition) Glacier else JurisVisuals.Background)
                     // Respect Android status/navigation bars and display cutouts on every device.
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     // Keep the composer visible when the software keyboard is open.
@@ -946,18 +950,14 @@ fun NativeHomeScreen(
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         )
 
-                        val composerShape = RoundedCornerShape(26.dp)
+                        val composerShape = RoundedCornerShape(22.dp)
+                        val canCompose = authenticated && selectedOrganizationId != null && !sending
                         Column(
                             modifier = Modifier.fillMaxWidth()
-                                .background(
-                                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                                        listOf(JurisVisuals.Panel, Color(0xFF0A2444))
-                                    ),
-                                    shape = composerShape
-                                )
+                                .background(JurisVisuals.Panel, composerShape)
                                 .border(1.dp, JurisVisuals.Stroke, composerShape)
-                                .padding(11.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             if (attachmentError.isNotBlank()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1052,53 +1052,32 @@ fun NativeHomeScreen(
                                     }
                                 }
                             }
-                            OutlinedTextField(
-                                value = question,
-                                onValueChange = { question = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                enabled = authenticated && selectedOrganizationId != null && !sending,
-                                placeholder = {
-                                    Text(
-                                        if (authenticated) "Posez votre question juridique…"
-                                        else "Connectez-vous pour interroger JURIS",
-                                        color = JurisVisuals.Muted
-                                    )
-                                },
-                                shape = RoundedCornerShape(20.dp),
-                                minLines = 1,
-                                maxLines = 4,
-                                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = JurisVisuals.Text,
-                                    unfocusedTextColor = JurisVisuals.Text,
-                                    disabledTextColor = JurisVisuals.Muted,
-                                    focusedContainerColor = JurisVisuals.Raised,
-                                    unfocusedContainerColor = JurisVisuals.Raised,
-                                    disabledContainerColor = JurisVisuals.Panel,
-                                    focusedBorderColor = JurisVisuals.Accent,
-                                    unfocusedBorderColor = JurisVisuals.Stroke,
-                                    disabledBorderColor = JurisVisuals.Stroke,
-                                    cursorColor = JurisVisuals.Accent
-                                )
-                            )
+                            var composerToolsOpen by remember { mutableStateOf(false) }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                IconButton(
-                                    onClick = { filePicker.launch(arrayOf("*/*")) },
-                                    enabled = authenticated && !sending && attachments.size < 8,
-                                    modifier = Modifier.size(40.dp).semantics {
-                                        contentDescription = "Joindre un document"
-                                    },
-                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = JurisVisuals.Raised,
-                                        contentColor = JurisVisuals.Accent,
-                                        disabledContainerColor = JurisVisuals.Panel
-                                    )
-                                ) { Text("+", fontSize = 23.sp) }
-                                IconButton(
-                                    onClick = {
+                                Box {
+                                    TextButton(
+                                        onClick = { composerToolsOpen = true },
+                                        enabled = canCompose,
+                                        modifier = Modifier.semantics { contentDescription = "Ajouter des pièces ou ouvrir les outils de saisie" },
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Text("+", fontSize = 24.sp, color = if (canCompose) JurisVisuals.Accent else JurisVisuals.Muted)
+                                    }
+                                    DropdownMenu(expanded = composerToolsOpen, onDismissRequest = { composerToolsOpen = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Joindre un fichier") },
+                                            enabled = canCompose && attachments.size < 8,
+                                            onClick = { composerToolsOpen = false; filePicker.launch(arrayOf("*/*")) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Photographier un document") },
+                                            enabled = canCompose && attachments.size < 8,
+                                            onClick = {
+                                                composerToolsOpen = false
                                         runCatching {
                                             val directory = File(context.cacheDir, "camera").apply { mkdirs() }
                                             val file = File(directory, "juris_" + System.currentTimeMillis() + ".jpg")
@@ -1107,37 +1086,43 @@ fun NativeHomeScreen(
                                             )
                                             pendingPhotoUri?.let { camera.launch(it) }
                                         }
-                                    },
-                                    enabled = authenticated && !sending && attachments.size < 8,
-                                    modifier = Modifier.size(40.dp).semantics {
-                                        contentDescription = "Photographier un document"
-                                    },
-                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = JurisVisuals.Raised,
-                                        contentColor = JurisVisuals.Accent
-                                    )
-                                ) { Text("▣", fontSize = 19.sp) }
-                                IconButton(
-                                    onClick = {
-                                        voiceMode = !voiceMode
-                                        if (voiceMode) {
-                                            lastAutoSpoken = chatTranscript.lastOrNull()?.content.orEmpty()
-                                        } else {
-                                            onStopReading()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (voiceMode) "Désactiver la lecture vocale" else "Activer la lecture vocale") },
+                                            enabled = canCompose,
+                                            onClick = {
+                                                composerToolsOpen = false
+                                                voiceMode = !voiceMode
+                                                if (voiceMode) lastAutoSpoken = chatTranscript.lastOrNull()?.content.orEmpty()
+                                                else onStopReading()
+                                            }
+                                        )
+                                    }
+                                }
+                                BasicTextField(
+                                    value = question,
+                                    onValueChange = { question = it },
+                                    modifier = Modifier.weight(1f).padding(vertical = 8.dp)
+                                        .semantics { contentDescription = "Question juridique" },
+                                    enabled = canCompose,
+                                    textStyle = TextStyle(color = JurisVisuals.Text, fontSize = 15.sp, lineHeight = 21.sp),
+                                    cursorBrush = SolidColor(JurisVisuals.Accent),
+                                    minLines = 1,
+                                    maxLines = 4,
+                                    decorationBox = { inner ->
+                                        Box(Modifier.fillMaxWidth()) {
+                                            if (question.isEmpty()) {
+                                                Text(if (sending) "Analyse en cours…" else if (authenticated) "Poser une question…" else "Connectez-vous",
+                                                    color = JurisVisuals.Muted, fontSize = 15.sp)
+                                            }
+                                            inner()
                                         }
-                                    },
-                                    enabled = authenticated && !sending,
-                                    modifier = Modifier.size(40.dp).semantics {
-                                        contentDescription = if (voiceMode) "Désactiver le mode vocal"
-                                            else "Activer la lecture vocale"
-                                    },
-                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = if (voiceMode) JurisVisuals.User else JurisVisuals.Raised,
-                                        contentColor = JurisVisuals.Accent
-                                    )
-                                ) { Text("◖))", fontSize = 12.sp) }
-                                IconButton(
-                                    onClick = {
+                                    }
+                                )
+                                if (question.isBlank() && attachments.isEmpty()) {
+                                    TextButton(
+                                        onClick = {
                                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                             putExtra(
                                                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -1149,50 +1134,49 @@ fun NativeHomeScreen(
                                         voiceListening = true
                                         runCatching { voiceInput.launch(intent) }
                                             .onFailure { voiceListening = false }
-                                    },
-                                    enabled = authenticated && !sending,
-                                    modifier = Modifier.size(40.dp).semantics {
-                                        contentDescription = "Dicter une question à JURIS"
-                                    },
-                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = JurisVisuals.Raised,
-                                        contentColor = JurisVisuals.Accent
-                                    )
-                                ) { Text("🎙", fontSize = 17.sp) }
-                                Spacer(Modifier.weight(1f))
-                                Button(
-                                    onClick = {
-                                        val value = question.trim()
-                                        if (value.isNotEmpty() || attachments.isNotEmpty()) {
-                                            onSendQuestion(
-                                                if (value.isBlank()) {
-                                                    "JURIS, analyse les pièces jointes transmises et explique ce qu'elles établissent."
-                                                } else value,
-                                                attachments.toList()
-                                            )
-                                            question = ""
-                                            attachments = emptyList()
-                                        }
-                                    },
-                                    enabled = authenticated && selectedOrganizationId != null &&
-                                        (question.isNotBlank() || attachments.isNotEmpty()) &&
-                                        (attachments.isEmpty() || confirmLocalDocumentAiTransfer) &&
-                                        !sending,
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = JurisVisuals.Accent,
-                                        contentColor = JurisVisuals.Background
-                                    )
-                                ) { Text("Envoyer", fontWeight = FontWeight.SemiBold) }
+                                        },
+                                        enabled = canCompose,
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                                        modifier = Modifier.semantics { contentDescription = "Dicter une question à JURIS" }
+                                    ) { Text("Dicter", color = if (canCompose) JurisVisuals.Accent else JurisVisuals.Muted, fontSize = 12.sp) }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            val value = question.trim()
+                                            if (value.isNotEmpty() || attachments.isNotEmpty()) {
+                                                onSendQuestion(
+                                                    if (value.isBlank()) {
+                                                        "JURIS, analyse les pièces jointes transmises et explique ce qu'elles établissent."
+                                                    } else value,
+                                                    attachments.toList()
+                                                )
+                                                question = ""
+                                                attachments = emptyList()
+                                            }
+                                        },
+                                        enabled = authenticated && selectedOrganizationId != null &&
+                                            (question.isNotBlank() || attachments.isNotEmpty()) &&
+                                            (attachments.isEmpty() || confirmLocalDocumentAiTransfer) &&
+                                            !sending,
+                                        shape = RoundedCornerShape(18.dp),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = JurisVisuals.Accent,
+                                            contentColor = JurisVisuals.Background,
+                                            disabledContainerColor = JurisVisuals.Raised,
+                                            disabledContentColor = JurisVisuals.Muted
+                                        ),
+                                        modifier = Modifier.semantics { contentDescription = "Envoyer la question" }
+                                    ) { Text("↑", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+                                }
                             }
+                        }
+                        if (!sending && chatStatus.isNotBlank()) {
                             Text(
-                                chatStatus.ifBlank {
-                                    if (sending) "Traitement en cours…" else "Sources juridiques à vérifier"
-                                },
-                                color = JurisVisuals.Muted,
-                                fontSize = 11.sp,
-                                maxLines = 2,
-                                modifier = Modifier.padding(start = 5.dp)
+                                chatStatus.replace("PARTIELLEMENT_VERIFIE", "Partiellement vérifié")
+                                    .replace("NON_VERIFIE", "Non vérifié"),
+                                color = JurisVisuals.Muted, fontSize = 10.sp, maxLines = 2,
+                                modifier = Modifier.padding(horizontal = 4.dp)
                             )
                         }
                         if (!authenticated) {

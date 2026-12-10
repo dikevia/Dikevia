@@ -418,16 +418,14 @@ private fun MessageCard(
     }
     if (fromUser) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Card(
-                modifier = Modifier.fillMaxWidth(0.88f),
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
-                colors = CardDefaults.cardColors(containerColor = JurisVisuals.User)
+            Column(
+                Modifier.fillMaxWidth(0.94f).background(Color(0xFF151C28), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Vous", color = JurisVisuals.Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    SelectionContainer {
-                        Text(display, color = JurisVisuals.Text, fontSize = 16.sp, lineHeight = 25.sp)
-                    }
+                Text("Vous", color = JurisVisuals.Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                SelectionContainer {
+                    Text(display, color = JurisVisuals.Text, fontSize = 15.sp, lineHeight = 23.sp)
                 }
             }
         }
@@ -443,8 +441,27 @@ private fun MessageCard(
                 }
                 Text("Juris", color = JurisVisuals.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
+            // Presentation only: preserve the original answer for copy, speech and export.
+            val readingDisplay = buildAnnotatedString {
+                val paragraphLabels = Regex("""(?<=\S)[ \t]+(?=(?:Moyen de défense à examiner|Objection éventuelle)(?:\s|\())""")
+                for (part in jurisAnswerParts(message.content, message.sources)) {
+                    if (part.url == null) {
+                        val readable = part.text.replace(paragraphLabels, "\n\n")
+                        if (length > 0 && readable.trimStart().let {
+                                it.startsWith("Moyen de défense à examiner") || it.startsWith("Objection éventuelle")
+                            } && readable.startsWith(" ")) {
+                            append("\n\n")
+                            append(readable.trimStart())
+                        } else append(readable)
+                    } else {
+                        val style = SpanStyle(color = JurisVisuals.Accent, fontSize = 13.sp,
+                            textDecoration = TextDecoration.Underline)
+                        withLink(LinkAnnotation.Url(part.url, TextLinkStyles(style = style))) { append(part.text) }
+                    }
+                }
+            }
             SelectionContainer {
-                Text(display, color = JurisVisuals.Text, fontSize = 16.sp, lineHeight = 25.sp)
+                Text(readingDisplay, color = JurisVisuals.Text, fontSize = 16.sp, lineHeight = 27.sp)
             }
             AnswerReferences(message)
             Box(Modifier.fillMaxWidth().height(1.dp).background(JurisVisuals.Stroke))

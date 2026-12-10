@@ -153,8 +153,15 @@ class NativePreviewActivity : FragmentActivity() {
         // The native Juris edition is dark; system bar icons must remain readable.
         // Administration retains its neutral system bars.
         if (BuildConfig.FLAVOR != "admin") {
-            window.statusBarColor = android.graphics.Color.rgb(5, 11, 23)
-            window.navigationBarColor = android.graphics.Color.rgb(5, 11, 23)
+            val dark = android.graphics.Color.rgb(5, 11, 23)
+            window.decorView.setBackgroundColor(dark)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = dark
+            window.navigationBarColor = dark
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                window.isStatusBarContrastEnforced = false
+                window.isNavigationBarContrastEnforced = false
+            }
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = false
                 isAppearanceLightNavigationBars = false

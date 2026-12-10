@@ -240,7 +240,7 @@ def test_workspace_ergonomics_explains_tools_without_changing_actions():
     assert "Retour à Juris" in menu
     assert "Ouvrir les outils syndicaux" in premium
     assert "double appui sur la sphère" in premium
-    assert "fontSize = 16.sp, lineHeight = 25.sp" in premium
+    assert "fontSize = 16.sp, lineHeight = 27.sp" in premium
     assert "jurisAnswerParts(message.content, message.sources)" in premium
 
 
@@ -295,7 +295,7 @@ def test_chat_layout_prioritizes_readable_answers_and_keeps_reference_rendering(
     premium = PREMIUM.read_text(encoding="utf-8")
     card = premium.split("private fun MessageCard(", 1)[1].split("internal fun PremiumJurisConversation(", 1)[0]
     assert "contentAlignment = Alignment.CenterEnd" in card
-    assert "Modifier.fillMaxWidth(0.88f)" in card
+    assert "Modifier.fillMaxWidth(0.94f).background(Color(0xFF151C28)" in card
     assert "Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp)" in card
     assert "jurisAnswerParts(message.content, message.sources)" in card
     assert "LinkAnnotation.Url(part.url" in card
@@ -401,3 +401,20 @@ def test_radial_menu_explains_blocked_tools_and_offers_recovery_without_bypassin
     assert "else if (organizations.isEmpty()) onRetryOrganizations()" in home
     assert "TextButton(onClick = unavailableAction)" in menu
     assert "canWork = authenticated && selectedOrganizationId != null && !sending" in home
+
+
+def test_compact_composer_and_system_insets_keep_original_actions():
+    home = NATIVE.read_text(encoding="utf-8")
+    premium = PREMIUM.read_text(encoding="utf-8")
+    activity = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/NativePreviewActivity.kt").read_text()
+    assert ".background(if (administrationEdition) Glacier else JurisVisuals.Background)" in home
+    assert "window.decorView.setBackgroundColor(dark)" in activity
+    assert "WindowCompat.setDecorFitsSystemWindows(window, false)" in activity
+    assert "BasicTextField(" in home
+    assert 'Text("Joindre un fichier")' in home
+    assert 'Text("Photographier un document")' in home
+    assert "Dicter une question à JURIS" in home
+    assert "if (question.isBlank() && attachments.isEmpty())" in home
+    assert "Text(readingDisplay" in premium
+    assert "onCopy(display.text)" in premium
+    assert "onExport(display.text)" in premium
