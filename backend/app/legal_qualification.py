@@ -172,7 +172,14 @@ def _explicit_working_time_declaration(question: str) -> str | None:
 
 def _requested_answer_facets(question: str) -> list[str]:
     """Identify independent user requests without inferring missing facts."""
+    from .config import settings
+
     text = _fold(question)
+    defense_actions = r"preparer?|construir(?:e|s)|rediger?|structurer?"
+    if settings.juris_structured_documentary_fallback_enabled:
+        # Shared intent vocabulary, not a topic-specific legal rule. This only
+        # routes an explicit defense request to the existing review path.
+        defense_actions += r"|axer|orienter|organiser|batir"
     return [
         facet for facet, pattern in (
             ("DEFINITION", r"\b(?:c est quoi|qu est ce que|que signifie|definition|que veut dire|ca veut dire quoi)\b"),
@@ -182,8 +189,8 @@ def _requested_answer_facets(question: str) -> list[str]:
             ("PREUVE", r"\b(?:preuves?|prouv\w*|justificatifs?|comment justifier|quoi garder|que dois je conserver|quelles pieces (?:faut il |(?:dois je|doit on|devrais je|devrions nous|devons nous) )?(?:reunir|joindre|fournir|rassembler|conserver))\b"),
             ("DEMARCHE", r"\b(?:que faire(?: maintenant| ensuite| dans ce cas)?$|que (?:puis je|peux je|dois je) faire(?: maintenant| ensuite| dans ce cas)?$|comment (?:l |la |le |les |en )?(?:obtenir|demander|faire|declarer|signal\w*|proceder|beneficier)|demarches?|a qui (?:ecrire|m adresser|s adresser|adresser|transmettre|envoyer|remettre)|(?:quelles?|quels?) (?:formalites|etapes) (?:faut il|dois je|pour|a suivre))\b"),
             ("RECOURS", r"\b(?:recours|contest\w*|saisir|faire appel|comment (?:me|se|nous|le|la|les) defendre|(?:il|elle) (?:nous|me) (?:a demande|demande) de (?:le|la) defendre|(?:que|qu est ce que) (?:puis je|peux je|je peux|faire) (?:faire )?(?:contre|face a)|comment (?:faire annuler|faire revoir|reagir a|repondre aux griefs)|"
-                        r"(?:preparer?|construir(?:e|s)|rediger?|structurer?) (?:ma|sa|notre|la) defense|"
-                        r"(?:preparer?|construir(?:e|s)|rediger?|structurer?) un argumentaire (?:de defense|pour defendre|pour contester)|"
+                        rf"(?:{defense_actions}) (?:ma|sa|notre|la) defense|"
+                        rf"(?:{defense_actions}) un argumentaire (?:de defense|pour defendre|pour contester)|"
                         r"(?:quels? arguments? (?:puis je|peut on|pouvons nous|peut il|peut elle) (?:opposer|invoquer|faire valoir)))\b"),
         )
         if re.search(pattern, text)

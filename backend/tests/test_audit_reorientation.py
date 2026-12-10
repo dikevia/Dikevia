@@ -176,9 +176,30 @@ def test_defense_documentary_support_preserves_literal_limits_without_new_legal_
     assert render_defense_documentary_support(context, current_question=question + "\nPIÈCES JOINTES TRANSMISES") == ""
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("question", [
+    "Comment axer sa défense ?",
+    "Comment orienter notre défense ?",
+    "Comment organiser ma défense ?",
+    "Comment bâtir un argumentaire de défense ?",
+])
+def test_explicit_defense_action_vocabulary_respects_pilot_flag(monkeypatch, enabled, question):
+    from app.config import settings
+    from app.legal_qualification import _requested_answer_facets
+
+    monkeypatch.setattr(settings, "juris_structured_documentary_fallback_enabled", enabled)
+    assert ("RECOURS" in _requested_answer_facets(question)) is enabled
+    assert "RECOURS" not in _requested_answer_facets("Sa défense a été présentée hier.")
+    assert "RECOURS" in _requested_answer_facets("Comment préparer sa défense ?")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [False, True])
-async def test_defense_documentary_fallback_survives_provider_outage_without_sources(monkeypatch, enabled):
+@pytest.mark.parametrize("question", [
+    "Ma collectivité a refusé la révision de mon IFSE, comment contester ce refus ?",
+    "Ma collectivité a refusé la révision de mon IFSE, comment axer ma défense ?",
+])
+async def test_defense_documentary_fallback_survives_provider_outage_without_sources(monkeypatch, enabled, question):
     from app import orchestrator
     from app.schemas import AskRequest
     from app.ai_provider import AIProviderUnavailable
@@ -210,7 +231,7 @@ async def test_defense_documentary_fallback_survives_provider_outage_without_sou
     monkeypatch.setattr(orchestrator, "search_legal_corpus", search)
     monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: False))
     response = await orchestrator.LegalOrchestrator().ask(
-        AskRequest(question="Ma collectivité a refusé la révision de mon IFSE, comment contester ce refus ?"),
+        AskRequest(question=question),
         "00000000-0000-0000-0000-000000000001",
         conn=ScopedReader(),
     )
