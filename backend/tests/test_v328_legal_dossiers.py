@@ -451,3 +451,24 @@ def test_rendered_defense_roles_are_explicit_and_never_inferred():
     ):
         answer, _ = _render_integrated_claims([{**claim, "defense_role": role}])
         assert answer == prefix + claim["text"] + " [source:public-1]"
+
+
+def test_structured_review_preserves_reported_period_and_partial_bounds():
+    messages = [
+        {"role": "user", "content": "Je rapporte une période passée.",
+         "metadata": {"facts_start_date": "2026-03-01", "facts_end_date": "2026-04-15"}},
+        {"role": "user", "content": "La seconde situation se poursuit.",
+         "metadata": {"facts_start_date": "2026-05-01", "situation_ongoing": True}},
+        {"role": "user", "content": "Je connais seulement la date de fin.",
+         "metadata": {"facts_end_date": "2026-06-11"}},
+        {"role": "user", "content": "La période doit être clarifiée.",
+         "metadata": {"facts_start_date": "2026-10-01", "facts_end_date": "2026-03-01"}},
+    ]
+    content = build_dossier_content({"title": "Test"}, messages, structured_review=True)
+    chronology = content["chronology"]
+    assert "période des faits déclarée : début 2026-03-01, fin 2026-04-15" in chronology
+    assert "période déclarée en cours, début : 2026-05-01" in chronology
+    assert "période des faits déclarée : début non précisé, fin 2026-06-11" in chronology
+    assert "dates des faits déclarées incohérentes" in chronology
+    assert chronology.count("Éléments rapportés, non constatés") == len(messages)
+    validate_dossier_content(content)

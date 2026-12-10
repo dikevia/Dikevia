@@ -72,6 +72,29 @@ def _stored_public_passage(source: dict) -> str | None:
     )
 
 
+def _declared_date(value: Any) -> str | None:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        return None
+
+
+def _chronology_date_label(meta: dict) -> str:
+    exact = _declared_date(meta.get("facts_date"))
+    start = _declared_date(meta.get("facts_start_date"))
+    end = _declared_date(meta.get("facts_end_date"))
+    ongoing = meta.get("situation_ongoing") is True
+    if not (start or end or ongoing):
+        return f"date des faits déclarée : {exact or 'non précisée'}"
+    if (start and end and start > end) or (ongoing and end) or (exact and (start or end or ongoing)):
+        return "dates des faits déclarées incohérentes, à clarifier avec l’agent"
+    if ongoing:
+        return f"période déclarée en cours, début : {start or 'non précisé'}"
+    return f"période des faits déclarée : début {start or 'non précisé'}, fin {end or 'non précisée'}"
+
+
 def _review_fields(messages: list[dict]) -> tuple[str, str]:
     """Build a bounded review ledger from the same owner-scoped messages.
 
@@ -93,16 +116,9 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
             continue
         if message.get("role") == "user":
             user_index += 1
-            raw_date = str(meta.get("facts_date") or "")
-            declared = "non précisée"
-            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date):
-                try:
-                    declared = date.fromisoformat(raw_date).isoformat()
-                except ValueError:
-                    pass
             stamp = str(message.get("created_at") or "non renseigné")
             chronology.append(
-                f"Échange {user_index} — date des faits déclarée : {declared} ; "
+                f"Échange {user_index} — {_chronology_date_label(meta)} ; "
                 f"date du message (pas celle des faits) : {stamp}.\n"
                 f"Éléments rapportés, non constatés : {text}"
             )
