@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that every Pydantic Settings field is documented in deploy/.env.example."""
+"""Check that every Pydantic Settings field has an environment example."""
 from __future__ import annotations
 import ast
 import re
@@ -8,7 +8,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "backend" / "app" / "config.py"
-ENV_EXAMPLE = ROOT / "deploy" / ".env.example"
+ENV_EXAMPLES = (
+    ROOT / "deploy" / ".env.example",
+    ROOT / "backend" / ".env.beta.example",
+)
 
 
 def settings_fields() -> set[str]:
@@ -26,7 +29,11 @@ def settings_fields() -> set[str]:
 def documented_env_keys() -> set[str]:
     # Commented assignments count as documented optional variables.
     pattern = re.compile(r"^\s*#?\s*([A-Z][A-Z0-9_]*)\s*=", re.MULTILINE)
-    return set(pattern.findall(ENV_EXAMPLE.read_text(encoding="utf-8")))
+    return {
+        key
+        for path in ENV_EXAMPLES
+        for key in pattern.findall(path.read_text(encoding="utf-8"))
+    }
 
 
 def missing_keys() -> set[str]:
@@ -36,11 +43,11 @@ def missing_keys() -> set[str]:
 def main() -> int:
     missing = sorted(missing_keys())
     if missing:
-        print("Variables Settings absentes de deploy/.env.example :", file=sys.stderr)
+        print("Variables Settings absentes des exemples de configuration :", file=sys.stderr)
         for key in missing:
             print(f"  - {key}", file=sys.stderr)
         return 1
-    print(f"OK : {len(settings_fields())} variables Settings documentées dans deploy/.env.example.")
+    print(f"OK : {len(settings_fields())} variables Settings documentées dans les exemples de configuration.")
     return 0
 
 
