@@ -348,33 +348,45 @@ private fun MessageCard(
             }
         }
     }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = if (fromUser) JurisVisuals.User else JurisVisuals.Panel),
-        border = BorderStroke(1.dp, JurisVisuals.Stroke)
-    ) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text(
-                if (fromUser) "VOUS" else "✦  JURIS",
-                color = JurisVisuals.Accent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
+    if (fromUser) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Card(
+                modifier = Modifier.fillMaxWidth(0.88f),
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
+                colors = CardDefaults.cardColors(containerColor = JurisVisuals.User)
+            ) {
+                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Vous", color = JurisVisuals.Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    SelectionContainer {
+                        Text(display, color = JurisVisuals.Text, fontSize = 16.sp, lineHeight = 25.sp)
+                    }
+                }
+            }
+        }
+    } else {
+        // Keep the entire verified answer and its clickable references.
+        // No surrounding card: long legal explanations use the available width.
+        Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(28.dp).background(JurisVisuals.Raised, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Text("✦", color = JurisVisuals.Accent, fontSize = 18.sp)
+                }
+                Text("Juris", color = JurisVisuals.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
             SelectionContainer {
                 Text(display, color = JurisVisuals.Text, fontSize = 16.sp, lineHeight = 25.sp)
             }
-            if (!fromUser) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TextButton(onClick = { onCopy(display.text) }) { Text("Copier", color = JurisVisuals.Accent) }
-                    TextButton(onClick = { onRead(display.text) }) { Text("Écouter", color = JurisVisuals.Accent) }
-                    TextButton(onClick = { onExport(display.text) }) { Text("PDF", color = JurisVisuals.Accent) }
-                    if (speaking) TextButton(onClick = onStopReading) { Text("Arrêter", color = JurisVisuals.Accent) }
-                }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(JurisVisuals.Stroke))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                TextButton(onClick = { onCopy(display.text) }) { Text("Copier", color = JurisVisuals.Accent, fontSize = 13.sp) }
+                TextButton(onClick = { onRead(display.text) }) { Text("Écouter", color = JurisVisuals.Accent, fontSize = 13.sp) }
+                TextButton(onClick = { onExport(display.text) }) { Text("Exporter PDF", color = JurisVisuals.Accent, fontSize = 13.sp) }
+                if (speaking) TextButton(onClick = onStopReading) { Text("Arrêter", color = JurisVisuals.Accent, fontSize = 13.sp) }
             }
         }
     }
@@ -400,7 +412,7 @@ internal fun PremiumJurisConversation(
     } else {
         Column(
             modifier = modifier.verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Spacer(Modifier.height(6.dp))
             messages.forEach { message ->

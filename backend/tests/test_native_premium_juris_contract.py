@@ -287,3 +287,16 @@ def test_territory_drawer_identifies_workplace_without_claiming_legal_employer()
     assert "Gérer mes préférences" in premium
     assert "remember(scope, choosingDepartment, requestedDepartment, retry)" in setup
     assert "!loading && !failure && entries.any { it.code == commune?.code }" in setup
+
+
+def test_chat_layout_prioritizes_readable_answers_and_keeps_reference_rendering():
+    premium = PREMIUM.read_text(encoding="utf-8")
+    card = premium.split("private fun MessageCard(", 1)[1].split("internal fun PremiumJurisConversation(", 1)[0]
+    assert "contentAlignment = Alignment.CenterEnd" in card
+    assert "Modifier.fillMaxWidth(0.88f)" in card
+    assert "Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp)" in card
+    assert "jurisAnswerParts(message.content, message.sources)" in card
+    assert "LinkAnnotation.Url(part.url" in card
+    assert "SelectionContainer" in card
+    for action in ("onCopy(display.text)", "onRead(display.text)", "onExport(display.text)", "onStopReading"):
+        assert action in card
