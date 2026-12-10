@@ -345,3 +345,17 @@ def test_reference_panel_preserves_inline_citations_and_does_not_invent_public_l
     assert "Lien public non disponible" in panel
     assert "AnswerReferences(message)" in premium
     assert "jurisAnswerParts(message.content, message.sources)" in premium
+
+
+def test_attachment_panel_stays_compact_and_retains_explicit_consent():
+    home = NATIVE.read_text(encoding="utf-8")
+    assert "Pièces en préparation" in home
+    assert "Voir les pièces" in home
+    assert "attachmentSizeLabel(totalBytes)" in home
+    assert "attachmentTypeLabel(attachment.fileName)" in home
+    assert "heightIn(max = 132.dp).verticalScroll" in home
+    assert "attachments = attachments.filterIndexed { idx, _ -> idx != index }" in home
+    assert "onCreateZip(attachments.toList())" in home
+    assert "checked = confirmLocalDocumentAiTransfer" in home
+    assert "onCheckedChange = onConfirmLocalDocumentAiTransferChange" in home
+    assert "(attachments.isEmpty() || confirmLocalDocumentAiTransfer)" in home

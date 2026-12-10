@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -108,6 +109,20 @@ data class JurisChatAttachment(val fileName: String, val mimeType: String, val b
 
 private fun isSupportedChatAttachment(name: String): Boolean =
     name.substringAfterLast('.', "").lowercase() in setOf("pdf", "docx", "jpg", "jpeg", "png", "webp", "zip")
+
+private fun attachmentSizeLabel(bytes: Long): String = when {
+    bytes < 1024L -> "$bytes o"
+    bytes < 1024L * 1024L -> String.format(Locale.FRANCE, "%.1f Ko", bytes / 1024.0)
+    else -> String.format(Locale.FRANCE, "%.1f Mo", bytes / (1024.0 * 1024.0))
+}
+
+private fun attachmentTypeLabel(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+    "pdf" -> "PDF"
+    "docx" -> "Word"
+    "jpg", "jpeg", "png", "webp" -> "Image"
+    "zip" -> "ZIP"
+    else -> "Fichier"
+}
 
 /**
  * Transfers the structured instance preparation into the existing JURIS chat.
@@ -931,33 +946,62 @@ fun NativeHomeScreen(
                                 }
                             }
                             if (attachments.isNotEmpty()) {
-                                Row(
+                                var filesExpanded by remember { mutableStateOf(false) }
+                                val totalBytes = attachments.sumOf { it.bytes.size.toLong() }
+                                Surface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    color = JurisVisuals.Background,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, JurisVisuals.Stroke)
                                 ) {
-                                    Text(
-                                        "PIÈCES JOINTES · " + attachments.size + "/8",
-                                        color = JurisVisuals.Accent,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.weight(1f),
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    TextButton(onClick = { onCreateZip(attachments.toList()) }) {
-                                        Text("Exporter ZIP", color = JurisVisuals.Accent, fontSize = 11.sp)
-                                    }
-                                }
-                                attachments.forEachIndexed { index, attachment ->
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            "📎 " + attachment.fileName,
-                                            modifier = Modifier.weight(1f),
-                                            color = JurisVisuals.Text,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1
-                                        )
-                                        TextButton(onClick = {
-                                            attachments = attachments.filterIndexed { idx, _ -> idx != index }
-                                        }) { Text("Retirer", color = JurisVisuals.Muted) }
+                                    Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("Pièces en préparation · ${attachments.size}/8",
+                                                    color = JurisVisuals.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("${attachmentSizeLabel(totalBytes)} / 60 Mo",
+                                                    color = JurisVisuals.Muted, fontSize = 11.sp)
+                                            }
+                                            TextButton(onClick = { filesExpanded = !filesExpanded }) {
+                                                Text(if (filesExpanded) "Masquer" else "Voir les pièces",
+                                                    color = JurisVisuals.Accent, fontSize = 12.sp)
+                                            }
+                                        }
+                                        if (!filesExpanded) {
+                                            Text(
+                                                attachments.joinToString(" · ") { it.fileName },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                color = JurisVisuals.Text, fontSize = 12.sp, maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (filesExpanded) {
+                                            Column(
+                                                Modifier.fillMaxWidth().heightIn(max = 132.dp).verticalScroll(rememberScrollState()),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                attachments.forEachIndexed { index, attachment ->
+                                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            Text(attachment.fileName, color = JurisVisuals.Text,
+                                                                fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                            Text(attachmentTypeLabel(attachment.fileName) + " · " +
+                                                                attachmentSizeLabel(attachment.bytes.size.toLong()),
+                                                                color = JurisVisuals.Muted, fontSize = 11.sp)
+                                                        }
+                                                        TextButton(onClick = {
+                                                            attachments = attachments.filterIndexed { idx, _ -> idx != index }
+                                                        }, modifier = Modifier.semantics {
+                                                            contentDescription = "Retirer ${attachment.fileName}"
+                                                        }) { Text("Retirer", color = JurisVisuals.Muted, fontSize = 12.sp) }
+                                                    }
+                                                }
+                                            }
+                                            TextButton(onClick = { onCreateZip(attachments.toList()) }) {
+                                                Text("Exporter les pièces en ZIP", color = JurisVisuals.Accent, fontSize = 12.sp)
+                                            }
+                                        }
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -965,12 +1009,19 @@ fun NativeHomeScreen(
                                         checked = confirmLocalDocumentAiTransfer,
                                         onCheckedChange = onConfirmLocalDocumentAiTransferChange
                                     )
-                                    Text(
-                                        "J'autorise l'analyse de ces pièces par le service IA.",
-                                        color = JurisVisuals.Muted,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            "J'autorise l'analyse de ces pièces par le service IA.",
+                                            color = JurisVisuals.Text,
+                                            fontSize = 12.sp
+                                        )
+                                        Text(
+                                            if (confirmLocalDocumentAiTransfer) "Autorisation accordée pour cette demande."
+                                            else "Envoi désactivé tant que cette autorisation n'est pas accordée.",
+                                            color = JurisVisuals.Muted,
+                                            fontSize = 11.sp
+                                        )
+                                    }
                                 }
                             }
                             OutlinedTextField(
