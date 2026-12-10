@@ -135,7 +135,8 @@ internal fun PremiumJurisDrawer(
     onDeleteConversation: (DikeviaConversation) -> Unit,
     onRefreshHistory: () -> Unit,
     territoryLabel: String? = null,
-    organizationLabel: String? = null
+    organizationLabel: String? = null,
+    onTutorial: () -> Unit = {}
 ) {
     ModalDrawerSheet(
         modifier = Modifier.width(320.dp),
@@ -191,6 +192,7 @@ internal fun PremiumJurisDrawer(
             DrawerLink("Nouvelle discussion", null, "+", onClick = onNewChat)
             DrawerLink("Défense individuelle", "Préparer une situation d'agent", "◇", onClick = onDefense)
             DrawerLink("Paramètres", "Employeur, organisation et confidentialité", "◎", onClick = onContext)
+            DrawerLink("Guide de prise en main", "Revoir le tutoriel", "?", onClick = onTutorial)
             if (showBenchmark) {
                 DrawerLink(
                     "Benchmark Juris · 100 questions",

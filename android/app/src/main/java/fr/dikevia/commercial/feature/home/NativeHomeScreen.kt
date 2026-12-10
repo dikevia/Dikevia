@@ -542,6 +542,9 @@ fun NativeHomeScreen(
     var territorySetupOpen by remember(activeTerritoryScope) {
         mutableStateOf(activeTerritoryScope != null && territoryChoice == null)
     }
+    var tutorialOpen by remember(activeTerritoryScope) {
+        mutableStateOf(activeTerritoryScope != null && !tutorialSeen(context, activeTerritoryScope))
+    }
     val clipboard = LocalClipboardManager.current
     var selectedInstance by remember(authenticated, selectedOrganizationId) { mutableStateOf<String?>(null) }
     var instanceObjet by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
@@ -799,6 +802,10 @@ fun NativeHomeScreen(
                         },
                         onContext = {
                             contextPanelOpen = true
+                            drawerScope.launch { drawerState.close() }
+                        },
+                        onTutorial = {
+                            tutorialOpen = true
                             drawerScope.launch { drawerState.close() }
                         },
                         // Always show the entry for signed-in beta users; access is
@@ -1681,6 +1688,17 @@ fun NativeHomeScreen(
                 initial = territoryChoice,
                 onSaved = { territoryChoice = it; territorySetupOpen = false },
                 onDismiss = { territorySetupOpen = false }
+            )
+        }
+    }
+
+    if (tutorialOpen && !territorySetupOpen && !administrationEdition && !contextPanelOpen) {
+        androidx.compose.runtime.key(activeTerritoryScope) {
+            JurisTutorial(
+                onDismiss = {
+                    activeTerritoryScope?.let { markTutorialSeen(context, it) }
+                    tutorialOpen = false
+                }
             )
         }
     }

@@ -359,3 +359,20 @@ def test_attachment_panel_stays_compact_and_retains_explicit_consent():
     assert "checked = confirmLocalDocumentAiTransfer" in home
     assert "onCheckedChange = onConfirmLocalDocumentAiTransferChange" in home
     assert "(attachments.isEmpty() || confirmLocalDocumentAiTransfer)" in home
+
+
+def test_tutorial_is_replayable_local_and_never_submits_real_actions():
+    home = NATIVE.read_text(encoding="utf-8")
+    premium = PREMIUM.read_text(encoding="utf-8")
+    tutorial = (PREMIUM.parent / "JurisTutorial.kt").read_text(encoding="utf-8")
+    assert "!tutorialSeen(context, activeTerritoryScope)" in home
+    assert "tutorialOpen && !territorySetupOpen" in home
+    assert "markTutorialSeen(context, it)" in home
+    assert 'DrawerLink("Guide de prise en main"' in premium
+    assert "onTutorial = {" in home
+    assert "onDoubleTap = { orbOpened = true }" in tutorial
+    assert "Exemple fictif uniquement" in tutorial
+    assert "checked = sampleConsent" in tutorial
+    assert "Aucun dossier réel" in tutorial
+    for forbidden in ("onSendQuestion(", "onPrepareInstance(", "onSaveSession(", "onConfirmLocalDocumentAiTransferChange("):
+        assert forbidden not in tutorial
