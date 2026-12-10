@@ -53,6 +53,8 @@ def render_documentary_evidence(source: dict, *, verified_version: bool = False)
         marker = f" [source:{identifier}]" if established and re.fullmatch(r"[A-Za-z0-9._:-]+", identifier) else ""
         lines.append("  « " + excerpt + " »" + marker
                      + (" (passage tronqué ; consulter le texte complet)" if source.get("excerpt_truncated") else ""))
+    if source.get("public_service_scope") == "FPT_REFERENCE":
+        lines.append("  Cadre de référence de l’État. Son articulation avec les règles territoriales reste à vérifier.")
     if established:
         lines.append("  CONDITIONNEL — vérifier les conditions du texte et les pièces de la situation.")
     return "\n".join(lines)

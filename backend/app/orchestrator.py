@@ -1640,8 +1640,12 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     folded = _fold(str(question or ""))
     if _is_schedule_consultation_question(question):
         return ["article L253-5", "article R253-7"]
-    if added_duties_compensation_axes(question):
-        return ["article L714-4", "article L714-5"]
+    duties = added_duties_compensation_axes(question)
+    if duties:
+        articles = ["article L714-4", "article L714-5"]
+        if any("L712-12" in axis for axis in duties):
+            articles += ["article L712-12", "article L712-13"]
+        return articles
     career_dispute = career_decision_dispute_axes(question)
     if career_dispute:
         leads = ["article L522-28", "article L522-24"]
@@ -1768,13 +1772,19 @@ def _build_targeted_regulatory_queries(
             "décret n° 2001-623 du 12 juillet 2001 article 4 cycles de travail avis comité social territorial",
             "décret n° 2000-815 du 25 août 2000 article 4 organisation cycles de travail",
         ]
-    if public_service == "FPT" and added_duties_compensation_axes(question):
-        return [
+    duties = added_duties_compensation_axes(question) if public_service == "FPT" else []
+    if duties:
+        queries = [
             "décret 91-875 article 2 régime indemnitaire collectivités territoriales conditions attribution",
             "décret 2014-513 article 3 IFSE réexamen changement fonctions régime référence",
-            "décret 2002-60 articles 2 3 4 heures supplémentaires compensation",
-            PUBLIC_PAY_CLAIM_LAW_QUERY,
         ]
+        if any("2006-779" in axis for axis in duties):
+            queries.append("décret 2006-779 fonctions éligibles nouvelle bonification indiciaire")
+        if any("2002-60" in axis for axis in duties):
+            queries.append("décret 2002-60 articles 2 3 4 heures supplémentaires compensation")
+        if PUBLIC_PAY_CLAIM_LAW_QUERY in duties:
+            queries.append(PUBLIC_PAY_CLAIM_LAW_QUERY)
+        return queries
     folded = " ".join(str(question or "").casefold().split())
     queries: list[str] = []
     availability = any(marker in folded for marker in (
@@ -2449,7 +2459,13 @@ def classify_question_intent(question: str) -> str:
         r"\b(?:un|une|l['’])\s*agent(?:e)?\b.{0,100}\b(?:a eu|a reçu|a subi|a été|fait l['’]objet|s['’]est vu|subit|rencontre)\b",
         r"\b(?:un|une|l['’])\s*agent(?:e)?\b.{0,100}\b(?:sa demande|son congé|sa rémunération|sa protection fonctionnelle)\b.{0,50}\b(?:refusé|refusée|rejeté|rejetée|suspendu|suspendue)\b",
     )
-    if describes_personal_document_dispute(question) or any(re.search(pattern, text) for pattern in personal_event_patterns):
+    added_duties_declared = (
+        settings.juris_structured_case_facts_enabled
+        and bool(re.search(r"\bje (?:remplace|reprends|assume|cumule|assure)\b", _fold(text)))
+        and bool(added_duties_compensation_axes(question))
+    )
+    if (added_duties_declared or describes_personal_document_dispute(question)
+            or any(re.search(pattern, text) for pattern in personal_event_patterns)):
         return "PERSONAL_CASE"
 
     # Generic rights framing must not hide an actual individual event described
@@ -2545,6 +2561,15 @@ def _semantic_hard_topic_exclusion(
     *, research_axes: list[str] | None = None,
 ) -> bool:
     """Prevent a model relevance verdict from crossing explicit legal-mechanism boundaries."""
+    duties = added_duties_compensation_axes(question) if str(target_versant).upper() == "FPT" else []
+    number = str(source.get("official_number") or "")
+    if duties and settings.juris_structured_case_facts_enabled:
+        # A reranking score cannot reinstate a mechanism set aside by an
+        # explicit fact or a different question about entitlement.
+        if number == "2002-60" and not any("2002-60" in axis for axis in duties):
+            return True
+        if number == "68-1250" and PUBLIC_PAY_CLAIM_LAW_QUERY not in duties:
+            return True
     # A top-ranked, above-threshold cross-encoder candidate is not removed by a
     # lexical topic rule. Only this relevance guard is lifted: temporal, scope,
     # citation-integrity and privacy gates never read the marker.
@@ -2559,10 +2584,9 @@ def _semantic_hard_topic_exclusion(
             title.startswith("decret") and "2004 878" in title
         ):
             return True
-    if str(target_versant).upper() == "FPT" and added_duties_compensation_axes(question):
+    if duties:
         title = _fold(str(source.get("title") or ""))
         article = _fold(str(source.get("article") or ""))
-        number = str(source.get("official_number") or "")
         if (
             title.startswith("code general de la fonction publique") and re.match(r"^l822\s", article)
             or number in {"87-602", "2004-777"} and not re.search(r"\b(?:ihts|heures supplementaires)\b", title)
@@ -4268,6 +4292,21 @@ class LegalOrchestrator:
         duties_compensation = (
             added_duties_compensation_axes(contextual_question) if request.public_service == "FPT" else []
         )
+        indemnity_definition_axes = []
+        if (settings.juris_answer_completeness_enabled and request.public_service == "FPT"
+                and legal_context.get("requested_response_mode") == "GENERAL_DEFINITION"
+                and re.search(r"\b(?:ifse|rifseep|cia|indemnite de fonctions de sujetions et d expertise)\b",
+                              _fold(current_question))):
+            # Two distinct source roles. The State terms explain the reference
+            # scheme and the territorial provisions establish its local basis.
+            indemnity_definition_axes = [
+                "RIFSEEP et IFSE dans le cadre de référence de l’État décret 2014-513 articles 1 et 2",
+                "Complément indemnitaire annuel CIA à distinguer de l’IFSE décret 2014-513 article 4",
+                "Application territoriale du régime indemnitaire CGFP L714-4 L714-5 décret 91-875 équivalence délibération locale",
+            ]
+            fallback_axes = indemnity_definition_axes
+            fallback_queries = list(fallback_axes)
+            coverage_aspects = ()
         if career_dispute or duties_compensation:
             # Preserve the specific multi-axis plan even if a generic framework matches.
             coverage_aspects = ()
@@ -4285,7 +4324,7 @@ class LegalOrchestrator:
             fallback_axes = [current_question]
         research_plan = None
         planning_started_at = time.perf_counter()
-        deterministic_first = _prefer_deterministic_research(
+        deterministic_first = bool(indemnity_definition_axes) or _prefer_deterministic_research(
             public_service=request.public_service, question_intent=question_intent,
             question=contextual_question, fallback_axes=fallback_axes,
             standalone=not (is_followup or current_period_provided or inherited_period_used
@@ -6163,6 +6202,13 @@ class LegalOrchestrator:
                         [axis], source, request.public_service, topic_evidence=topic_evidence,
                     )
                 ]
+            if indemnity_definition_axes and source.get("public_service_scope") == "FPT_REFERENCE":
+                # A State reference alone cannot cover the separately requested
+                # territorial basis, even if it mentions the public service.
+                regional_axis = indemnity_definition_axes[-1]
+                source["research_axis_matches"] = [
+                    axis for axis in source.get("research_axis_matches", []) if axis != regional_axis
+                ]
             # Cross-encoder protection lifts only the lexical topic exclusion. The
             # temporal, scope, citation and privacy gates below remain authoritative,
             # and per-claim quote and entailment checks still decide what is asserted.
@@ -6581,6 +6627,14 @@ class LegalOrchestrator:
         groq_public_context = _groq_public_employer_context(
             conversation_employer, contextual_question, legal_context,
         )
+        groq_local_checks = {
+            "collectivity_selection": _groq_public_local_selection(
+                conversation_employer, contextual_question, request.collectivity_id,
+            ),
+            "document_selection": not request.local_document_ids,
+            "transfer_consent": not request.confirm_local_document_ai_transfer,
+            "local_document_permission": not allow_local_documents,
+        }
         groq_scope_checks = {
             "enabled": settings.groq_public_benchmark_enabled,
             "founder": founder_cross_encoder_access,
@@ -6589,10 +6643,7 @@ class LegalOrchestrator:
             "no_history": not history and not provider_history,
             "no_personal_period": not current_period_provided and not inherited_period_used,
             "not_followup": not is_followup,
-            "no_local_documents": _groq_public_local_selection(
-                conversation_employer, contextual_question, request.collectivity_id,
-            ) and not request.local_document_ids
-              and not request.confirm_local_document_ai_transfer and not allow_local_documents,
+            "no_local_documents": all(groq_local_checks.values()),
             # Private BIP and hash-bound local cards stay local. The provider
             # independently rejects any private or unapproved source in its payload.
             "no_private_payload": not additional_local_sources and not personal_sources
@@ -6602,9 +6653,10 @@ class LegalOrchestrator:
         }
         temporal_context["groq_public_benchmark"] = all(groq_scope_checks.values())
         if settings.groq_public_benchmark_enabled:
-            logger.warning("JURIS_GROQ_SCOPE request_id=%s eligible=%s exclusions=%s",
+            logger.warning("JURIS_GROQ_SCOPE request_id=%s eligible=%s exclusions=%s local_blockers=%s",
                            request_id, temporal_context["groq_public_benchmark"],
-                           ",".join(key for key, passed in groq_scope_checks.items() if not passed) or "none")
+                           ",".join(key for key, passed in groq_scope_checks.items() if not passed) or "none",
+                           ",".join(key for key, passed in groq_local_checks.items() if not passed) or "none")
         if not (usable_official or usable_permanent or usable_local or usable_snapshot_fallback):
             ai_answer = None
             missing.insert(

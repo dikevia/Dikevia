@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from .case_facts import extract_case_facts
+from .config import settings
 from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC, normalize_administrative_acronyms
 
 
@@ -460,20 +462,47 @@ def added_duties_compensation_axes(question: str) -> list[str]:
     of IFSE group, an employer fault or a right to payment.
     """
     folded = _fold(str(question or ""))
+    fact_aware = settings.juris_structured_case_facts_enabled
     pay = re.search(r"\b(?:compensation financiere|ded+omm?agement|indemnis\w*|indemnit\w*|prime\w*|remuner\w*|pay\w*|paie|salaire|ifse|rifseep|cia)\b", folded)
     duties = re.search(r"\b(?:missions?|taches?|fonctions?|responsabilites?|charge de travail|surcharge de travail)\b", folded)
     addition = re.search(r"\b(?:en plus|supplementair\w*|surcroit|surcharge|remplac\w*|cumul\w*|assum\w*|repris|reprendre|recuper\w*|confie\w*|donne\w*)\b", folded)
     # A separate, explicit question about the agent's own illness remains a
     # compound health case; do not silently suppress it.
     own_health = re.search(r"\b(?:mon (?:arret|conge) maladie|je suis (?:en arret|malade)|j ai (?:ete|eu un) arret maladie|mes droits (?:en|au) conge maladie)\b", folded)
+    if fact_aware and not pay:
+        pay = re.search(r"\b(?:indemnisation|compensation|contrepartie)\b", folded)
+    if fact_aware and not duties:
+        # Taking over for a person can describe extra duties without saying
+        # "missions". An equipment or team replacement is not that signal.
+        duties = re.search(r"\bremplac\w* (?:un|une|mon|ma|le|la) (?:collegue|agent[e]?|binome|responsable)\b", folded)
     if not (pay and duties and addition) or own_health:
         return []
-    return [
+    ifse, overtime, review = [
         "CGFP L714-4 L714-5 FPT régime indemnitaire IFSE changement effectif fonctions responsabilités sujétions CIA délibération locale décret 91-875 décret 2014-513 référence",
         "FPT décret 2002-60 articles 2 3 4 heures supplémentaires IHTS dépassement cycle travail sur demande chef de service compensation repos éligibilité décret 91-875",
         "FPT agent missions supplémentaires remplacement agent absent absence de prime automatique demande réexamen indemnitaire preuve préjudice responsabilité administrative",
-        PUBLIC_PAY_CLAIM_LAW_QUERY,
     ]
+    if not fact_aware:
+        return [ifse, overtime, review, PUBLIC_PAY_CLAIM_LAW_QUERY]
+    nbi = ("CGFP L712-12 L712-13 décret 2006-779 FPT nouvelle bonification indiciaire "
+           "fonctions effectivement exercées fonctions éligibles responsabilité technicité")
+    axes = [ifse, nbi, review]
+    # A separate question about hours or a claim already due remains in scope.
+    # Mask the negative observation before looking for positive overtime cues.
+    current = str(question or "").split("\nContexte antérieur de la situation", 1)[0]
+    overtime_request = current
+    denials = [fact["evidence_quote"] for fact in extract_case_facts(current)["negations"]
+               if fact["subject"] == "REQUESTER"]
+    for quote in denials:
+        overtime_request = overtime_request.replace(quote, " ")
+    if not denials or re.search(
+        r"\b(?:ihts|heures supplementaires|depassement (?:du |de son )?cycle|heures complementaires)\b",
+        _fold(overtime_request),
+    ):
+        axes.append(overtime)
+    if is_public_pay_claim_deadline(current):
+        axes.append(PUBLIC_PAY_CLAIM_LAW_QUERY)
+    return axes
 
 
 def career_decision_dispute_axes(question: str) -> list[str]:

@@ -1231,3 +1231,29 @@ def test_linked_legal_conclusion_requires_each_independent_documentary_premise()
     other = {"claim_index": 3, "source_id": "SOURCE_C"}
     assert retain_claim_dependencies([independent, conclusion, other]) == [independent, conclusion, other]
     assert retain_claim_dependencies([conclusion, other]) == [other]
+
+
+def test_state_reference_can_describe_its_own_regime_but_cannot_supply_a_territorial_right(monkeypatch):
+    from app.config import settings
+    from app.legal_assurance import validate_claim_evidence
+
+    monkeypatch.setattr(settings, "juris_answer_completeness_enabled", True)
+    passage = "Le régime indemnitaire comprend une indemnité de fonctions et un complément indemnitaire annuel."
+    source = _verified_evidence_source(public_service_scope="FPT_REFERENCE", excerpt=passage, text=passage)
+    for wording in (
+        "Vous bénéficiez d'un complément indemnitaire annuel.",
+        "Dans la fonction publique territoriale, le régime indemnitaire comprend un complément indemnitaire annuel.",
+        "Le complément indemnitaire annuel est versé aux agents territoriaux dans le cadre du régime de l'État.",
+    ):
+        result = validate_claim_evidence(_evidence_claim(wording, passage), [source], public_service="FPT")
+        assert "claim_0:state_reference_scope_not_stated" in result["invalid_claims"]
+    wording = "Dans le régime indemnitaire de l'État, le texte prévoit un complément indemnitaire annuel."
+    claims = validate_claim_evidence(_evidence_claim(wording, passage), [source], public_service="FPT")["claims"]
+    assert claims
+    from app.legal_assurance import validate_reasoning_section
+    reasoning = validate_reasoning_section([
+        {"kind": "APPLICATION", "text": "Vous relevez donc de ce complément indemnitaire annuel.", "claim_refs": [0]},
+        {"kind": "EXPLANATION", "text": "Le régime de l'État distingue un complément indemnitaire annuel.", "claim_refs": [0]},
+    ], claims, [source], conversational=True)
+    assert reasoning["dropped"] == ["step_0:state_reference_scope_not_stated"]
+    assert len(reasoning["steps"]) == 1

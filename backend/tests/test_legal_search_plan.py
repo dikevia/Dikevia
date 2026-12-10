@@ -1095,3 +1095,35 @@ def test_schedule_consultation_qualification_and_exact_discovery_leads():
     assert any("2001-623" in q and "article 4" in q for q in _build_targeted_regulatory_queries(question))
     assert _build_targeted_cgfp_article_queries(question, "FPE") == []
     assert not any("2001-623" in q for q in _build_targeted_regulatory_queries(question, "FPH"))
+
+
+def test_replacement_at_ordinary_hours_keeps_ifses_nbi_and_review_ahead_of_overtime(monkeypatch):
+    from app.config import settings
+    from app.legal_search_plan import added_duties_compensation_axes
+    from app.orchestrator import _build_targeted_regulatory_queries, _semantic_hard_topic_exclusion
+
+    monkeypatch.setattr(settings, "juris_structured_case_facts_enabled", True)
+    question = "Je remplace un collègue absent. Je n’effectue aucune heure supplémentaire. Puis-je être indemnisé ?"
+    assert added_duties_compensation_axes(
+        "Je reprends ses tâches en plus des miennes sans dépassement de mes horaires habituels. Quelle contrepartie ?"
+    ) == added_duties_compensation_axes(question)
+    from app.orchestrator import classify_question_intent
+    assert classify_question_intent(question) == "PERSONAL_CASE"
+    axes = added_duties_compensation_axes(question)
+    assert len(axes) == 3
+    assert "IFSE" in axes[0] and "2006-779" in axes[1] and "réexamen" in axes[2]
+    targeted = _build_targeted_regulatory_queries(question)
+    assert any("2006-779" in query for query in targeted)
+    assert not any("68-1250" in query or "2002-60" in query for query in targeted)
+    assert _semantic_hard_topic_exclusion(question, {
+        "official_number": "2002-60", "cross_encoder_guard_protected": True,
+    })
+    assert _semantic_hard_topic_exclusion(question, {"official_number": "68-1250"})
+    assert not _semantic_hard_topic_exclusion(question, {"official_number": "91-875"})
+
+    # A distinct question about work cycles still warrants overtime research.
+    distinct = question + " Comment vérifier le dépassement du cycle de travail et les IHTS ?"
+    assert any("2002-60" in axis for axis in added_duties_compensation_axes(distinct))
+    # A reported third party's hours do not determine the requester's hours.
+    third_party = "Je remplace un collègue qui a assuré ses missions sans dépasser ses horaires. Puis-je être indemnisé ?"
+    assert any("2002-60" in axis for axis in added_duties_compensation_axes(third_party))

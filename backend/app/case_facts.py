@@ -18,8 +18,10 @@ def fold(value: str) -> str:
 _NO_OVERTIME = re.compile(
     r"\bsans\s+(?:jamais\s+)?(?:d[ée]passer\s+(?:(?:mes|mon|les)\s+)?(?:horaires?|heures?)"
     r"|faire\s+d['’ ]heures\s+(?:en\s+plus|suppl[ée]mentaires?))"
-    r"|\b(?:dans|pendant)\s+mes\s+horaires(?:\s+(?:habituels?|normaux))?"
+    r"|\b(?:dans|pendant|durant|sur)\s+mes\s+(?:horaires?|heures?)(?:\s+(?:habituels?|normaux|habituelles?|normales?))?"
+    r"|\bsans\s+d[ée]passement\s+de\s+mes\s+(?:horaires?|heures?)"
     r"|\bje\s+ne\s+d[ée]passe\s+pas\s+mes\s+horaires"
+    r"|\bje\s+n['’ ](?:effectue|fais|travaille)\s+(?:aucune|pas\s+d['’ ])\s*heures?\s+suppl[ée]mentaires?"
     r"|\bpas\s+d['’ ]heures\s+(?:en\s+plus|suppl[ée]mentaires?)",
     re.IGNORECASE,
 )

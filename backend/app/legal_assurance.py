@@ -12,6 +12,7 @@ from collections import Counter
 from datetime import date
 from typing import Any
 
+from .config import settings
 from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
 from .legal_corpus import is_verified_stored_normative_version
 
@@ -908,6 +909,20 @@ def retain_claim_dependencies(claims: list[dict]) -> list[dict]:
     return retained
 
 
+def _state_reference_claim_is_scoped(claim_text: str) -> bool:
+    """A comparison text can describe the State framework, not ground territorial entitlements."""
+    folded = unicodedata.normalize("NFKD", claim_text.casefold())
+    folded = "".join(char for char in folded if not unicodedata.combining(char))
+    folded = re.sub(r"[^a-z0-9]+", " ", folded)
+    return bool(re.search(
+        r"\b(?:fonction publique (?:de l |d )etat|agents? de l etat|fonctionnaires? de l etat|"
+        r"cadre (?:de reference )?de l etat|regime (?:indemnitaire )?de l etat)\b", folded,
+    )) and not re.search(
+        r"\b(?:territoria\w*|intercommuna\w*|communa\w*|communes?|collectivites?|"
+        r"mairies?|fpt|vous|votre|vos)\b", folded,
+    )
+
+
 def validate_claim_evidence(
     payload: Any, sources: list[dict[str, Any]], required_axes: list[str] | None = None,
     facts_period: dict[str, Any] | None = None, public_service: str = "FPT",
@@ -1022,6 +1037,10 @@ def validate_claim_evidence(
         # requested applicability date may come from the retrieval metadata,
         # rather than being repeated inside the quoted legal provision.
         source = matching_sources[0]["source"]
+        if (settings.juris_answer_completeness_enabled and source.get("public_service_scope") == "FPT_REFERENCE"
+                and not _state_reference_claim_is_scoped(claim_text)):
+            invalid.append(f"claim_{index}:state_reference_scope_not_stated")
+            continue
         quote_folded = normalized_quote.casefold()
         period = facts_period or {}
         period_start = period.get("period_start")
@@ -1256,6 +1275,12 @@ def validate_reasoning_section(
             for identifier in (claim.get("source_id"), *claim.get("premise_source_ids", ()))
         }
         bound_sources = [source_by_id[i] for i in bound_ids if i in source_by_id]
+        if (settings.juris_answer_completeness_enabled and bound_sources
+                and all(source.get("public_service_scope") == "FPT_REFERENCE" for source in bound_sources)
+                and kind in {"APPLICATION", "ACTION", "EXPLANATION"}
+                and not _state_reference_claim_is_scoped(text)):
+            result["dropped"].append(f"step_{position}:state_reference_scope_not_stated")
+            continue
         premise_text = _normalized_evidence_text(" ".join(
             str(claim.get(key) or "") for claim in premises for key in ("text", "quote")
         )).casefold()

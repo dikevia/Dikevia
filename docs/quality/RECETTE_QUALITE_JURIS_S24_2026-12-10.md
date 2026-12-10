@@ -60,3 +60,11 @@ Pour une question fictive, joindre les lignes `JURIS_TURN_DURATION`, `JURIS_LITE
 - Propositions absentes ou rejetées. Vérifier les passages exacts, la couverture des sous-questions et les verdicts du contrôle contradictoire.
 
 Les essais de panne simulée Cloud valident la bascule technique et les réserves du mode documentaire. La comparaison de qualité, la latence native et le temps gagné nécessitent des réponses du S24 et une relecture humaine.
+
+## Rejeu ciblé après les essais sur l’appareil
+
+La révision `15174bbe` a répondu en **69,5 s** à une définition de l’IFSE et en **40 s** à un cas de remplacement prolongé sans dépassement déclaré des horaires. La première réponse a mêlé des règles de l’État et le cadre territorial malgré quatre propositions retenues. La seconde a surtout traité les heures supplémentaires et la prescription. Deux axes disposaient de documents admissibles sans proposition retenue. Ces essais se sont déroulés en réseau 5G faible.
+
+Comparer dans les mêmes conditions avant de changer d’autres réglages. Pour l’IFSE, relever séparément la définition de l’IFSE, la distinction avec le CIA et le fondement de l’application territoriale. Pour un remplacement, vérifier les démarches de réexamen du régime indemnitaire, les conditions d’examen de la NBI et l’attribution correcte de la négation à l’agent. Vérifier l’existence d’une règle ou d’un acte applicable avant de qualifier un droit individuel.
+
+Sur une définition nationale ouverte avec un contexte neutre, observer `AI_PROVIDER_ROUTE`, `AI_GROQ_REQUEST_TOO_LARGE` et le fournisseur qui termine la synthèse. Si `no_local_documents` figure dans `JURIS_GROQ_SCOPE`, le champ `local_blockers` précise si l’exclusion tient à la collectivité sélectionnée, aux pièces sélectionnées, au consentement ou à l’autorisation d’utiliser des documents locaux. La décision d’envoi conserve les mêmes conditions de confidentialité.

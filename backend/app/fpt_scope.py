@@ -585,16 +585,6 @@ def classify_public_service_scope(
         marker for marker in _COMMON_PUBLIC_SERVICE_MARKERS
         if _fold(marker) in corpus
     ]
-    # An explicit statement that a provision covers all three branches takes
-    # precedence over a title that names only two of them.
-    if common_scope_hits:
-        return {
-            "scope": "COMMON_PUBLIC_SERVICE",
-            "evidence": common_scope_hits[:3],
-            "analysis_eligible": True,
-            "claim_eligible": True,
-        }
-
     # Narrow FPT reference bridge: decree n° 2014-513 defines the State
     # RIFSEEP framework (including IFSE/CIA), which is a reference for the
     # territorial equivalence mechanism. It is not directly applicable to
@@ -608,7 +598,6 @@ def classify_public_service_scope(
         and any(marker in rifseep_reference_text for marker in (
             "regime indemnitaire tenant compte des fonctions",
             "indemnite de fonctions de sujetions et d expertise",
-            "indemnite de fonctions de sujეტions et d expertise",
             "rifseep",
         ))
     )
@@ -619,6 +608,16 @@ def classify_public_service_scope(
                 "Décret n° 2014-513 : cadre RIFSEEP de l'État utilisé comme référence ; "
                 "ne prouve pas une application directe aux agents territoriaux"
             ],
+            "analysis_eligible": True,
+            "claim_eligible": True,
+        }
+
+    # An explicit statement that a provision covers all three branches takes
+    # precedence over a title that names only two of them.
+    if common_scope_hits:
+        return {
+            "scope": "COMMON_PUBLIC_SERVICE",
+            "evidence": common_scope_hits[:3],
             "analysis_eligible": True,
             "claim_eligible": True,
         }
