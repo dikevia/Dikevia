@@ -314,3 +314,21 @@ def test_dossier_workspace_groups_existing_content_without_altering_workflow():
     assert "onResume(item, question)" in workspace
     assert "dossier = onSaveDossier(current, changes)" in workspace
     assert "onDownloadDossierPdf(id)" in workspace
+
+
+def test_instance_workspace_shows_preparation_before_save_and_preserves_existing_actions():
+    home = NATIVE.read_text(encoding="utf-8")
+    form = home.split("if (instancePanelOpen && !administrationEdition)", 1)[1].split(
+        "if (territorySetupOpen", 1
+    )[0]
+    assert form.index('InstanceStep("1", "Préparer la séance"') < form.index(
+        'InstanceStep("2", "Examiner la préparation"'
+    ) < form.index("InstancePreparationContent(instancePreparation)") < form.index(
+        'InstanceStep("3", "Enregistrer la séance"'
+    )
+    assert "onPrepareInstance(it, preparationInput, sessionDate.trim().ifBlank { null })" in form
+    assert "onSaveSession(code, title, sessionDate, sessionMinutes, preparationToSave)" in form
+    assert "if (currentPreparationMatches)" in form
+    assert "onSendQuestion(buildJurisInstancePrompt(instancePreparation), emptyList())" in form
+    assert "visibleSessions.take(20).forEach" in form
+    assert "Afficher les dossiers" in form

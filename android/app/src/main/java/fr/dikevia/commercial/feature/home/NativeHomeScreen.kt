@@ -179,6 +179,25 @@ private fun preparationLabel(key: String): String = when (key) {
 }
 
 @Composable
+private fun InstanceStep(number: String, title: String, description: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(color = SteelBlue, shape = RoundedCornerShape(10.dp)) {
+            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                Text(number, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = Navy, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(description, color = Color(0xFF52677C), fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
 private fun SessionItemsSection(title: String, items: List<String>) {
     if (items.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1236,7 +1255,15 @@ fun NativeHomeScreen(
     if (instancePanelOpen && !administrationEdition) {
         AlertDialog(
             onDismissRequest = { instancePanelOpen = false },
-            title = { Text(selectedInstance?.let { "Espace $it" } ?: "Instances", color = Navy) },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(selectedInstance?.let { "Espace $it" } ?: "Instances", color = Navy)
+                    instances.firstOrNull { it.acronym == selectedInstance }?.let {
+                        Text(it.title, color = SteelBlue, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(it.description, color = Color(0xFF52677C), fontSize = 12.sp)
+                    }
+                }
+            },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
@@ -1256,12 +1283,7 @@ fun NativeHomeScreen(
                                                     style = MaterialTheme.typography.bodySmall
                                                 )
                                             }
-                                            Text(
-                                                "Préparer $selectedInstance",
-                                                modifier = Modifier.fillMaxWidth(),
-                                                color = Navy,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
+                                            InstanceStep("1", "Préparer la séance", "Contexte, ordre du jour et date de réunion")
                                             OutlinedTextField(
                                                 value = instanceObjet,
                                                 onValueChange = {
@@ -1335,8 +1357,43 @@ fun NativeHomeScreen(
                                             ) {
                                                 Text(if (preparingInstance) "Préparation en cours…" else "Préparer avec JURIS")
                                             }
-                                            Spacer(Modifier.height(12.dp))
-                                            Text("Dossier de séance", modifier = Modifier.fillMaxWidth(), color = Navy, fontWeight = FontWeight.SemiBold)
+                                            InstanceStep("2", "Examiner la préparation", "Résultats, sources et approfondissement avec Juris")
+                                            if (!preparingInstance && !currentPreparationMatches && instancePreparation.isBlank()) {
+                                                Text("Lancez la préparation pour consulter les résultats ici.", color = Color(0xFF52677C),
+                                                    style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            if (!preparingInstance && instancePreparation.isNotBlank() && !currentPreparationMatches) {
+                                                Text(
+                                                    "La préparation précédente ne correspond plus au dossier actuel. Relancez la préparation avant de l'approfondir avec JURIS.",
+                                                    color = Color(0xFF8A5A16),
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
+                                            if (currentPreparationMatches) {
+                                                Card(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                                                    border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                                                    shape = RoundedCornerShape(16.dp)
+                                                ) {
+                                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        Text("Résultat de la préparation", color = Navy, fontWeight = FontWeight.Bold)
+                                                        InstancePreparationContent(instancePreparation)
+                                                        Button(
+                                                            onClick = {
+                                                                if (currentPreparationMatches) {
+                                                                    onSendQuestion(buildJurisInstancePrompt(instancePreparation), emptyList())
+                                                                    instancePanelOpen = false
+                                                                }
+                                                            },
+                                                            enabled = authenticated && selectedOrganizationId != null && !sending,
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            colors = ButtonDefaults.buttonColors(containerColor = SteelBlue)
+                                                        ) { Text(if (sending) "JURIS analyse…" else "Approfondir cette préparation avec JURIS") }
+                                                    }
+                                                }
+                                            }
+                                            InstanceStep("3", "Enregistrer la séance", "Intitulé, notes et dossier de travail")
                                             OutlinedTextField(
                                                 value = sessionTitle,
                                                 onValueChange = { sessionTitle = it.take(200) },
@@ -1384,17 +1441,26 @@ fun NativeHomeScreen(
                                         }
                                         if (authenticated) {
                                             Spacer(Modifier.height(18.dp))
+                                            var sessionsExpanded by remember(selectedInstance) { mutableStateOf(false) }
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
-                                                Text("Mes dossiers de séance", color = Navy, fontWeight = FontWeight.SemiBold)
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("Mes dossiers de séance", color = Navy, fontWeight = FontWeight.SemiBold)
+                                                    Text("${visibleSessions.size} dossier(s) enregistré(s)", color = Color(0xFF52677C), fontSize = 12.sp)
+                                                }
                                                 TextButton(onClick = onRefreshSessions) { Text("Actualiser", color = SteelBlue) }
+                                            }
+                                            if (visibleSessions.isNotEmpty()) {
+                                                TextButton(onClick = { sessionsExpanded = !sessionsExpanded }) {
+                                                    Text(if (sessionsExpanded) "Masquer les dossiers" else "Afficher les dossiers", color = SteelBlue)
+                                                }
                                             }
                                             if (visibleSessions.isEmpty()) {
                                                 Text("Aucun dossier de séance enregistré pour cette instance dans cette organisation.", color = Color(0xFF62768A), style = MaterialTheme.typography.bodySmall)
-                                            } else {
+                                            } else if (sessionsExpanded) {
                                                 visibleSessions.take(20).forEach { saved ->
                                                     Card(
                                                         onClick = { openedSession = saved },
@@ -1418,37 +1484,7 @@ fun NativeHomeScreen(
                                                 }
                                             }
                                         }
-                    if (!preparingInstance && instancePreparation.isNotBlank() && !currentPreparationMatches) {
-                        Text(
-                            "La préparation précédente ne correspond plus au dossier actuel. Relancez la préparation avant de l'approfondir avec JURIS.",
-                            color = Color(0xFF8A5A16),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    if (currentPreparationMatches) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Border),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Résultat de la préparation", color = Navy, fontWeight = FontWeight.Bold)
-                                InstancePreparationContent(instancePreparation)
-                                Button(
-                                    onClick = {
-                                        if (currentPreparationMatches) {
-                                            onSendQuestion(buildJurisInstancePrompt(instancePreparation), emptyList())
-                                            instancePanelOpen = false
-                                        }
-                                    },
-                                    enabled = authenticated && selectedOrganizationId != null && !sending,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = SteelBlue)
-                                ) { Text(if (sending) "JURIS analyse…" else "Approfondir cette préparation avec JURIS") }
-                            }
-                        }
-                    }
+
                 }
             },
             confirmButton = { TextButton(onClick = { instancePanelOpen = false }) { Text("Fermer") }
