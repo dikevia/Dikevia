@@ -554,7 +554,8 @@ def _gemini_retry_after_seconds(response) -> float:
 
 async def _post_chat_completion(client, url: str, *, headers: dict, payload: dict, budget_seconds: float = 6.0,
                                 reserve_fallback_for_answer: bool = False,
-                                preferred_model: str | None = None):
+                                preferred_model: str | None = None,
+                                skip_capacity_retry: bool = False):
     """Retry transient failures and fail over on model-specific capacity/quota errors.
 
     Authentication and unrelated route/request errors are never retried or redirected.
@@ -650,12 +651,11 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 response.raise_for_status()
                 return response
             if response.status_code == 503:
-                if attempt + 1 < max_attempts:
+                if attempt + 1 < max_attempts and not skip_capacity_retry:
                     await asyncio.sleep(0.6)
                     continue
                 if _is_gemini_provider() and model:
-                    # Repeated capacity failures must not consume the next turn's
-                    # budget again. Keep the existing retry and configured fallback.
+                    # Avoid spending the next turn on a model reporting capacity errors.
                     with _gemini_quota_lock:
                         _gemini_quota_cooldowns[model] = max(
                             _gemini_quota_cooldowns.get(model, 0.0), time.monotonic() + 30.0,
@@ -714,16 +714,11 @@ def _groq_model_cooling_down() -> bool:
         return False
 
 
-def _record_groq_quota_cooldown(response) -> None:
-    # The existing HTTP Retry-After parser also handles HTTP dates, invalid
-    # hints and a bounded 60-second default. Do not retain response bodies.
-    seconds = _gemini_retry_after_seconds(response)
+def _record_groq_cooldown(seconds: float) -> None:
     with _groq_quota_lock:
         _groq_quota_cooldowns[_GROQ_MODEL] = max(
             _groq_quota_cooldowns.get(_GROQ_MODEL, 0.0), time.monotonic() + seconds,
         )
-    logger.warning("AI_PROVIDER_RATE_LIMIT provider=groq model=%s cooldown_seconds=%d",
-                   _GROQ_MODEL, round(seconds))
 
 _GROQ_PUBLIC_TYPES = frozenset({
     "LEGIFRANCE_API", "LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "CGFP_SNAPSHOT",
@@ -834,12 +829,12 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
     def remaining():
         return max(0.0, deadline - time.monotonic() - 0.15)
 
-    async def gemini(seconds):
+    async def gemini(seconds, *, skip_capacity_retry=False):
         if seconds <= 0:
             raise httpx.TimeoutException("Budget Gemini épuisé.")
         return await _post_chat_completion(
             client, url, headers=headers, payload=payload,
-            budget_seconds=seconds, **kwargs,
+            budget_seconds=seconds, skip_capacity_retry=skip_capacity_retry, **kwargs,
         )
 
     async def groq(seconds, *, primary=False):
@@ -871,7 +866,13 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
         except asyncio.TimeoutError as exc:
             raise httpx.TimeoutException("Budget Groq épuisé.") from exc
         if response.status_code == 429:
-            _record_groq_quota_cooldown(response)
+            cooldown_seconds = _gemini_retry_after_seconds(response)
+            _record_groq_cooldown(cooldown_seconds)
+            logger.warning("AI_PROVIDER_RATE_LIMIT provider=groq model=%s cooldown_seconds=%d",
+                           _GROQ_MODEL, round(cooldown_seconds))
+        if response.status_code == 503 and settings.ai_public_capacity_failover_enabled:
+            _record_groq_cooldown(30.0)
+            logger.info("AI_PROVIDER_CAPACITY_COOLDOWN provider=groq model=%s seconds=30", _GROQ_MODEL)
         if response.status_code == 413:
             # Size and numeric limits only: never log request or response content.
             limit = response.headers.get("x-ratelimit-limit-tokens", "")
@@ -911,7 +912,10 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
     # Gemini remains the independent verification provider. Groq is a rescue,
     # never an automatic preference just because it generated the answer.
     try:
-        return await gemini(min(remaining(), budget * 0.6))
+        return await gemini(
+            min(remaining(), budget * 0.6),
+            skip_capacity_retry=settings.ai_public_capacity_failover_enabled,
+        )
     except (httpx.HTTPStatusError, httpx.TransportError, AIProviderQuotaUnavailable) as exc:
         if not retryable(exc):
             raise
@@ -1594,6 +1598,7 @@ def _recover_unrepaired_ellipses(payload, wire_sources):
 
 
 async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None, generation_budget_seconds: float | None = None) -> AIAnalysisResult | None:
+    started = time.monotonic()
     if not (settings.ai_api_key and settings.ai_model):
         return None
     # Defense in depth: only non-empty retrieved excerpts may reach the provider.
@@ -1788,10 +1793,15 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         question, sources, period, allow_local_documents=allow_local_documents,
         history_present=bool(history_records), employer=employer,
     )
+    provider_budget = 28.0
+    if allow_groq and settings.ai_public_capacity_failover_enabled and generation_budget_seconds is not None:
+        provider_budget = min(provider_budget, generation_budget_seconds - (time.monotonic() - started))
     try:
+        if provider_budget <= 0:
+            raise httpx.TimeoutException("Budget de génération épuisé.")
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
             response = await _post_mandatory_completion(
-                client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=28.0,
+                client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=provider_budget,
                 allow_groq=allow_groq, groq_first=True,
             )
             response.raise_for_status()

@@ -434,3 +434,102 @@ def test_local_card_exception_never_authorizes_provider_transfer(groq_config, mo
     monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", False)
     assert not _groq_only_local_documentary_cards([card])
     assert _groq_only_local_documentary_cards([])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled, allowed, expected_gemini_calls", [
+    (False, True, 2), (True, True, 1), (True, False, 2),
+])
+async def test_public_capacity_policy_skips_only_eligible_gemini_retries(
+    groq_config, monkeypatch, enabled, allowed, expected_gemini_calls,
+):
+    monkeypatch.setattr(provider, "_gemini_quota_cooldowns", {})
+    monkeypatch.setattr(settings, "ai_public_capacity_failover_enabled", enabled)
+    calls = []
+
+    def transport(request):
+        calls.append(request.url.host)
+        if str(request.url) == provider._GROQ_URL:
+            return httpx.Response(200, json={})
+        return httpx.Response(503, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        kwargs = dict(
+            headers={"Authorization": "Bearer gemini-test"},
+            payload={"model": settings.ai_model, "messages": [{"role": "user", "content": "Question publique"}]},
+            budget_seconds=5, allow_groq=allowed, reserve_fallback_for_answer=True,
+        )
+        if allowed:
+            response = await provider._post_mandatory_completion(client, "https://gemini.test", **kwargs)
+            assert response.extensions["dikevia_provider"] == "groq"
+        else:
+            with pytest.raises(httpx.HTTPStatusError) as error:
+                await provider._post_mandatory_completion(client, "https://gemini.test", **kwargs)
+            assert error.value.response.status_code == 503
+    assert calls == ["gemini.test"] * expected_gemini_calls + (["api.groq.com"] if allowed else [])
+
+
+@pytest.mark.asyncio
+async def test_groq_capacity_cooldown_skips_calls_until_expiry(groq_config, monkeypatch):
+    monkeypatch.setattr(provider, "_gemini_quota_cooldowns", {})
+    monkeypatch.setattr(settings, "ai_public_capacity_failover_enabled", True)
+    calls = []
+
+    def transport(request):
+        calls.append(request.url.host)
+        if str(request.url) == provider._GROQ_URL and calls.count("api.groq.com") == 1:
+            return httpx.Response(503, json={})
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        kwargs = dict(
+            headers={"Authorization": "Bearer gemini-test"},
+            payload={"model": settings.ai_model, "messages": [{"role": "user", "content": "Question publique"}]},
+            budget_seconds=5, allow_groq=True, groq_first=True,
+        )
+        for _ in range(2):
+            await provider._post_mandatory_completion(client, "https://gemini.test", **kwargs)
+        assert calls == ["api.groq.com", "gemini.test", "gemini.test"]
+        provider._groq_quota_cooldowns[provider._GROQ_MODEL] = provider.time.monotonic() - 1
+        response = await provider._post_mandatory_completion(client, "https://gemini.test", **kwargs)
+    assert response.extensions["dikevia_provider"] == "groq"
+    assert calls[-1] == "api.groq.com"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_public_generation_reserves_relay_before_outer_deadline(groq_config, monkeypatch, enabled):
+    import asyncio
+
+    monkeypatch.setattr(provider, "_gemini_quota_cooldowns", {})
+    monkeypatch.setattr(settings, "ai_public_capacity_failover_enabled", enabled)
+    calls = []
+    waiting = asyncio.Event()
+
+    async def transport(request):
+        calls.append(request.url.host)
+        if str(request.url) == provider._GROQ_URL:
+            await waiting.wait()
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"claims":[]}'}}]})
+
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original_client(
+        transport=httpx.MockTransport(transport), **kwargs,
+    ))
+    generation = provider.analyze_question(
+        question="Quels sont les droits des agents territoriaux ?",
+        employer="NATIONAL", facts_date=None, facts_period={"groq_public_benchmark": True},
+        sources=[{
+            "source_type": "LEGIFRANCE_API", "source_id": "PUBLIC",
+            "requested_effective_date": "2026-12-10", "excerpt": "Passage public de test.",
+        }],
+        generation_budget_seconds=1.0,
+    )
+    if enabled:
+        result = await asyncio.wait_for(generation, timeout=1.0)
+        assert result.content == '{"claims":[]}'
+        assert calls == ["api.groq.com", "generativelanguage.googleapis.com"]
+    else:
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(generation, timeout=1.0)
+        assert calls == ["api.groq.com"]

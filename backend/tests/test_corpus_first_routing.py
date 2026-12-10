@@ -1,7 +1,9 @@
 import asyncio
 
+import httpx
 import pytest
 
+from app import ai_provider
 from app.ai_provider import AIProviderUnavailable
 from app.legifrance import LegifranceUnavailable
 from app.schemas import AskRequest
@@ -42,8 +44,11 @@ def test_local_coverage_requires_verified_normative_version(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("piste_failure", [None, "http_429", "timeout", "network"])
-@pytest.mark.parametrize("crosscheck", [False, True])
+@pytest.mark.parametrize("piste_failure,crosscheck", [
+    (failure, crosscheck)
+    for failure in (None, "http_429", "timeout", "network")
+    for crosscheck in (False, True)
+] + [("triple_outage", True)])
 async def test_stored_normative_text_reaches_generation_with_piste_unavailable(monkeypatch, piste_failure, crosscheck):
     passage = "Les agents territoriaux peuvent demander le remboursement des frais de déplacement engagés."
     proof = {
@@ -93,9 +98,39 @@ async def test_stored_normative_text_reaches_generation_with_piste_unavailable(m
     async def available():
         return {"status": "AVAILABLE"}
 
+    provider_hosts = []
+    triple_outage = piste_failure == "triple_outage"
+
     async def generate(**kwargs):
         received.extend(kwargs["sources"])
+        if triple_outage:
+            return await ai_provider.analyze_question(**kwargs)
         raise AIProviderUnavailable("Fournisseur simulé indisponible")
+
+    if triple_outage:
+        from unittest.mock import AsyncMock
+
+        proof["valid_from"] = "2026-01-01"
+        monkeypatch.setattr(orchestrator, "plan_legal_research", AsyncMock(return_value=None))
+
+        def transport(request):
+            provider_hosts.append(request.url.host)
+            return httpx.Response(503, json={})
+
+        async_client = httpx.AsyncClient
+        monkeypatch.setattr(ai_provider.httpx, "AsyncClient", lambda **kwargs: async_client(
+            transport=httpx.MockTransport(transport), **kwargs,
+        ))
+        monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {})
+        monkeypatch.setattr(ai_provider, "_groq_quota_cooldowns", {})
+        monkeypatch.setattr(orchestrator.settings, "ai_api_base_url",
+                            "https://generativelanguage.googleapis.com/v1beta/openai")
+        monkeypatch.setattr(orchestrator.settings, "ai_api_key", "gemini-test")
+        monkeypatch.setattr(orchestrator.settings, "ai_model", "gemini-test")
+        monkeypatch.setattr(orchestrator.settings, "ai_fallback_models", "")
+        monkeypatch.setattr(orchestrator.settings, "groq_api_key", "groq-test")
+        monkeypatch.setattr(orchestrator.settings, "groq_public_benchmark_enabled", True)
+        monkeypatch.setattr(orchestrator.settings, "ai_public_capacity_failover_enabled", True)
 
     monkeypatch.setattr(orchestrator, "search_legal_corpus", local_search)
     monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
@@ -112,7 +147,12 @@ async def test_stored_normative_text_reaches_generation_with_piste_unavailable(m
     result = await orchestrator.LegalOrchestrator().ask(
         AskRequest(question="Quels sont les frais de déplacement remboursés aux agents territoriaux ?"),
         "00000000-0000-0000-0000-000000000001", conn=object(),
+        founder_cross_encoder_access=triple_outage,
     )
+    if triple_outage:
+        assert provider_hosts == [
+            "api.groq.com", "generativelanguage.googleapis.com", "generativelanguage.googleapis.com",
+        ]
     if crosscheck:
         assert parallel_observed
         assert code_calls.count(code_calls[0]) == 1
