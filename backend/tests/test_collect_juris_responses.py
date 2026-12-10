@@ -49,7 +49,11 @@ def test_blind_sheet_hides_labels_and_score_needs_complete_grading():
         a = _run(tmp, "ancien", lambda i: f"réponse ancien {i}")
         b = _run(tmp, "nouveau", lambda i: f"réponse nouveau {i}")
         sheet, key = str(Path(tmp, "sheet.csv")), str(Path(tmp, "key.json"))
-        args = _Args(); args.run = [f"ancien={a}", f"nouveau={b}"]; args.seed = 7; args.out_sheet = sheet; args.out_key = key
+        args = _Args()
+        args.run = [f"ancien={a}", f"nouveau={b}"]
+        args.seed = 7
+        args.out_sheet = sheet
+        args.out_key = key
         assert collector.cmd_pair(args) == 0
         text = Path(sheet).read_text(encoding="utf-8-sig")
         assert "ancien" not in text.split("\n", 1)[0] and "nouveau" not in text.split("\n", 1)[0]
@@ -57,8 +61,12 @@ def test_blind_sheet_hides_labels_and_score_needs_complete_grading():
         mapping = json.loads(Path(key).read_text(encoding="utf-8"))["key"]
         assert len({tuple(v.values()) for v in mapping.values()}) == 2  # les deux ordres apparaissent
 
-        scoring = _Args(); scoring.sheet = sheet; scoring.key = key; scoring.run = []
-        scoring.out = str(Path(tmp, "score.json")); scoring.allow_partial = False
+        scoring = _Args()
+        scoring.sheet = sheet
+        scoring.key = key
+        scoring.run = []
+        scoring.out = str(Path(tmp, "score.json"))
+        scoring.allow_partial = False
         try:
             collector.cmd_score(scoring)
         except SystemExit as exc:
@@ -75,7 +83,8 @@ def test_blind_sheet_hides_labels_and_score_needs_complete_grading():
                 row[f"erreur_materielle_{letter}"] = "NON"
         with open(sheet, "w", encoding="utf-8-sig", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=fields)
-            writer.writeheader(); writer.writerows(rows)
+            writer.writeheader()
+            writer.writerows(rows)
         assert collector.cmd_score(scoring) == 0
         report = json.loads(Path(scoring.out).read_text(encoding="utf-8"))
         assert report["nouveau"]["utile_et_correcte"] == 6 and report["ancien"]["utile_et_correcte"] == 0
