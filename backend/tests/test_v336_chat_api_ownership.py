@@ -355,3 +355,46 @@ def test_dossier_rejects_invalid_revision_before_access(revision):
         asyncio.run(route(str(uuid4()), {"content": content, "expected_updated_at": revision}, context(conn)))
     assert exc.value.status_code == 422
     assert not conn.fetchrow_calls
+
+
+def test_legacy_dossier_can_open_edit_and_reopen_worksheets_without_rewriting_history(monkeypatch):
+    from datetime import datetime, timezone
+    import json
+    from app.config import settings
+
+    revision = datetime(2026, 12, 10, 11, 0, tzinfo=timezone.utc)
+
+    class DossierConnection(HiddenRowsConnection):
+        stored = {"status": "EN_REVISION", "legal_analyses": [{"answer": "Analyse originale"}],
+                  "action_plan": "Suivi déjà renseigné"}
+        async def fetchrow(self, query, *args):
+            self.fetchrow_calls.append((query, args))
+            if query.startswith("UPDATE"):
+                self.stored = json.loads(args[1])
+            return {"id": uuid4(), "content": self.stored.copy(), "created_at": revision, "updated_at": revision}
+
+    conn = DossierConnection()
+    ctx = context(conn)
+    identifier = str(uuid4())
+    path = "/api/v1/chat/conversations/{conversation_id}/dossier"
+    update = endpoint(path, "PUT")
+    get = endpoint(path, "GET")
+    monkeypatch.setattr(settings, "juris_union_dossier_workspace_enabled", True)
+    opened = asyncio.run(get(identifier, ctx))
+    assert opened["followups"] and "defense_matrix" not in conn.stored
+    changed = {"status": "EN_REVISION", "defense_matrix": "Mon moyen à relire", "legal_analyses": []}
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(update(identifier, {"content": changed}, ctx))
+    assert exc.value.status_code == 422
+    payload = {"content": changed, "expected_updated_at": revision.isoformat()}
+    saved = asyncio.run(update(identifier, payload, ctx))
+    assert saved["content"]["defense_matrix"] == "Mon moyen à relire"
+    assert saved["content"]["action_plan"] == "Suivi déjà renseigné"
+    assert saved["content"]["legal_analyses"] == [{"answer": "Analyse originale"}]
+    monkeypatch.setattr(settings, "juris_union_dossier_workspace_enabled", False)
+    reopened = asyncio.run(get(identifier, ctx))
+    assert not reopened["union_workspace_enabled"] and not reopened["followups"]
+    assert reopened["content"]["defense_matrix"] == "Mon moyen à relire"
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(update(identifier, {**payload, "content": {**changed, "defense_matrix": ""}}, ctx))
+    assert exc.value.status_code == 409

@@ -40,6 +40,8 @@ internal fun DossierWorkspace(
     onLoadDossier: suspend (String, Boolean) -> DikeviaLegalDossier?,
     onDownloadDossierPdf: suspend (String) -> ByteArray,
     onSaveDossier: suspend (DikeviaLegalDossier, Map<String, String>) -> DikeviaLegalDossier,
+    canResume: Boolean,
+    onResume: (DikeviaConversation, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var selected by remember { mutableStateOf<DikeviaConversation?>(null) }
@@ -57,12 +59,17 @@ internal fun DossierWorkspace(
     var saving by remember { mutableStateOf(false) }
     var drafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var saveStatus by remember { mutableStateOf("") }
-    val editableFields = listOf(
+    val baseFields = listOf(
         Triple("Titre", "title", 160), Triple("Employeur", "employer", 180),
         Triple("Objectif", "objective", 5000), Triple("Situation de l’agent", "facts_summary", 20000),
         Triple("Chronologie", "chronology", 20000),
         Triple("Préparation de l’instance", "instance_preparation", 20000),
         Triple("Plan d’action", "action_plan", 10000), Triple("Conclusion", "conclusion", 10000)
+    )
+    val worksheetFields = listOf(
+        Triple("Confrontation des pièces", "evidence_comparison", 10000),
+        Triple("Matrice de défense", "defense_matrix", 10000),
+        Triple("Projet de courrier, de recours ou d’observations", "working_draft", 10000)
     )
     val createPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val id = exportTarget
@@ -175,6 +182,7 @@ internal fun DossierWorkspace(
                     }
                     if (current != null) {
                         val content = current.content
+                        val editableFields = baseFields + if (current.unionWorkspaceEnabled) worksheetFields else emptyList()
                         DossierSection("Statut", content.optString("status"))
                         DossierSection("Mise à jour", current.updatedAt)
                         if (!editing && content.optString("status") in setOf("BROUILLON_A_VALIDER", "EN_REVISION")) {
@@ -259,6 +267,18 @@ internal fun DossierWorkspace(
                             "Préparation de l’instance" to "instance_preparation",
                             "Plan d’action" to "action_plan", "Conclusion" to "conclusion"
                         ).forEach { (label, key) -> DossierSection(label, content.optString(key)) }
+                        worksheetFields.forEach { (label, key, _) -> DossierSection(label, content.optString(key)) }
+                        if (!editing && current.unionWorkspaceEnabled && current.followups.isNotEmpty()) {
+                            Text("Reprendre cette discussion avec Juris", color = JurisVisuals.Text, fontWeight = FontWeight.Bold)
+                            Text("Choisissez une question à relire avant envoi. Les notes et les pièces du dossier restent ici.",
+                                color = JurisVisuals.Muted)
+                            current.followups.forEach { (label, question) ->
+                                TextButton(enabled = canResume && !exporting && !saving, onClick = {
+                                    onResume(item, question)
+                                }) { Text(label, color = JurisVisuals.Accent) }
+                            }
+                            if (!canResume) Text("Terminez d’abord le message ou les pièces en préparation.", color = JurisVisuals.Muted)
+                        }
                         val gaps = content.optJSONArray("points_to_verify")
                         if (gaps != null) {
                             for (i in 0 until gaps.length()) DossierSection("Point à vérifier ${i + 1}", gaps.optString(i))
@@ -269,6 +289,20 @@ internal fun DossierWorkspace(
                                 val analysis = analyses.optJSONObject(i) ?: continue
                                 DossierSection("Analyse ${i + 1} · ${analysis.optString("verification_status")}",
                                     analysis.optString("answer"))
+                                val numbers = analysis.optJSONArray("source_numbers")
+                                if (numbers != null && numbers.length() > 0) {
+                                    DossierSection("Sources de cet échange", (0 until numbers.length()).joinToString { numbers.optString(it) })
+                                }
+                            }
+                        }
+                        val sources = content.optJSONArray("legal_sources")
+                        if (sources != null) {
+                            for (i in 0 until sources.length()) {
+                                val source = sources.optJSONObject(i) ?: continue
+                                val details = listOf("title", "article", "case_number", "decision_date", "source_id",
+                                    "version_id", "source_version_id", "temporal_status", "official_url")
+                                    .map { source.optString(it) }.filter { it.isNotBlank() && it != "null" }.distinct()
+                                DossierSection("Source enregistrée ${i + 1}", details.joinToString(" · "))
                             }
                         }
                         Text("Document de travail à relire avant utilisation.", color = JurisVisuals.Muted, fontSize = 12.sp)

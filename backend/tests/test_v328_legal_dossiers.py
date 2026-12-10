@@ -502,3 +502,53 @@ def test_dossier_export_keeps_distinct_snapshots_and_the_status_of_each_exchange
     text = "\n".join(page.extract_text() for page in pdf.pages)
     for expected in ("CONDITIONNEL", "Version v1", "Version v2", "2, 1"):
         assert expected in text
+
+
+def test_union_worksheets_keep_the_role_and_source_of_each_review_item():
+    from app.dossiers import WORKSHEET_FIELDS, dossier_followups, with_union_worksheets
+    answer = "  Hypothèse à instruire. [source:pub]\nPièce mentionnée. [source:piece]"
+    end = answer.index("\n")
+    meta = {"legal_verification_status": "CONDITIONNEL",
+            "sources": [{"source_id": "pub", "title": "Source synthétique"},
+                        {"source_id": "piece", "source_type": "PERSONAL_DOCUMENT",
+                         "excerpt": "Passage confidentiel", "extraction_status": "EXTRACTED"}],
+            "claim_review_links": [{"start": 2, "end": end, "source_ids": ["pub"],
+                                    "defense_role": "OBJECTION_POSSIBLE"}],
+            "missing_information": ["Information confidentielle à contrôler."]}
+    message = {"role": "assistant", "content": answer, "metadata": meta}
+    legacy = build_dossier_content({}, [message])
+    assert not set(WORKSHEET_FIELDS).intersection(legacy)
+    active = build_dossier_content({}, [message], union_workspace=True)
+    assert "Pièce citée à retrouver dans l’analyse 1 · piece · EXTRACTED" in active["evidence_comparison"]
+    assert "Passage confidentiel" not in active["evidence_comparison"]
+    assert "Analyse 1 · CONDITIONNEL · objection éventuelle, non attribuée" in active["defense_matrix"]
+    assert f"caractères 0 à {end-2}" in active["defense_matrix"]
+    for change in ({"sources": []}, {"sources": meta["sources"] * 2}, {"legal_verification_status": "NON_VERIFIE"},
+                   {"claim_review_links": [{**meta["claim_review_links"][0], "end": 7}]}):
+        without = build_dossier_content({}, [{**message, "metadata": {**meta, **change}}], union_workspace=True)
+        assert "Analyse 1 ·" not in without["defense_matrix"]
+    assert active["working_draft"] == ""
+    steps = dossier_followups(active)
+    assert steps[0]["label"] == "Revoir les pièces manquantes"
+    assert all("confidentiel" not in str(step) and "source:" not in str(step) for step in steps)
+    edited = {**active, "defense_matrix": "", "working_draft": "Projet du représentant."}
+    assert with_union_worksheets(edited, True) == edited
+    assert with_union_worksheets(edited, False) == edited
+    assert not set(WORKSHEET_FIELDS).intersection(with_union_worksheets({**legacy, "status": "CLOTURE"}, True))
+    assert not dossier_followups({**active, "status": "VALIDE_HUMAINEMENT"})
+    validate_dossier_content(active)
+    with pytest.raises(ValueError):
+        validate_dossier_content({**active, "working_draft": "x" * 10001})
+
+
+def test_union_workspace_pdf_preserves_working_notes_and_original_status():
+    from io import BytesIO
+    from pypdf import PdfReader
+    from app.dossier_pdf import render_legal_dossier_pdf
+    dossier = build_dossier_content({}, [], union_workspace=True)
+    dossier.update(evidence_comparison="Point contesté A / B", defense_matrix="Objection à instruire",
+                   working_draft="Projet à relire <agent>")
+    pdf = PdfReader(BytesIO(render_legal_dossier_pdf(dossier)))
+    text = "\n".join(page.extract_text() for page in pdf.pages)
+    for expected in ("Point contesté A / B", "Objection à instruire", "Projet à relire <agent>", "BROUILLON_A_VALIDER"):
+        assert expected in text

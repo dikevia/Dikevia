@@ -216,3 +216,16 @@ def test_double_tap_workspace_exposes_four_direct_instance_routes():
     assert "instancePanelOpen = true" in handler
     for forbidden in ("onSendQuestion(", "onNewChat(", "attachments =", "onConfirmLocalDocumentAiTransferChange("):
         assert forbidden not in handler
+
+
+def test_dossier_followup_is_staged_only_after_successful_scoped_restore():
+    home = NATIVE.read_text(encoding="utf-8")
+    activity = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/NativePreviewActivity.kt").read_text()
+    resume = home.split("canResume = ", 1)[1].split("onDismiss =", 1)[0]
+    for guard in ("!sending", "question.isBlank()", "attachments.isEmpty()", "!confirmLocalDocumentAiTransfer"):
+        assert guard in resume
+    assert resume.index("onRestoreDossierChat(conversation)") < resume.index("question = request")
+    assert "onSendQuestion" not in resume and "content.optString" not in resume
+    restore = activity.split("private fun openChatHistory(", 1)[1].split("private fun deleteChatHistory", 1)[0]
+    assert restore.index("conversationEpoch != restoreEpoch") < restore.index("conversationId = item.id") < restore.index("onRestored()")
+    assert "onRestored()" not in restore.split("catch (error: Exception)", 1)[1]

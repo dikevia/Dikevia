@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     juris_institutional_scope_observation_enabled: bool = False
     juris_structured_documentary_fallback_enabled: bool = False
     # Draft-only provenance ledger for new dossiers, no legal validation.
+    juris_union_dossier_workspace_enabled: bool = False
     juris_structured_dossier_review_enabled: bool = False
     juris_instance_research_deadline_enabled: bool = False
     # Optional literal offsets in cited public stored documents only.

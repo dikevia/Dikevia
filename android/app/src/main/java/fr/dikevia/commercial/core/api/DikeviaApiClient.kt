@@ -53,8 +53,25 @@ data class DikeviaLegalDossier(
     val id: String,
     val conversationId: String,
     val content: JSONObject,
-    val updatedAt: String
+    val updatedAt: String,
+    val unionWorkspaceEnabled: Boolean = false,
+    val followups: List<Pair<String, String>> = emptyList()
 )
+
+private fun parseLegalDossier(json: JSONObject, conversationId: String): DikeviaLegalDossier {
+    val steps = json.optJSONArray("followups")
+    return DikeviaLegalDossier(
+        json.getString("id"), conversationId, json.getJSONObject("content"), json.optString("updated_at"),
+        json.optBoolean("union_workspace_enabled"), buildList {
+            for (index in 0 until (steps?.length() ?: 0)) {
+                val step = steps?.optJSONObject(index) ?: continue
+                val label = step.optString("label")
+                val question = step.optString("question")
+                if (label.isNotBlank() && question.isNotBlank()) add(label to question)
+            }
+        }
+    )
+}
 
 data class DikeviaAnswer(
     val conversationId: String?,
@@ -125,9 +142,7 @@ class DikeviaApiClient {
             if (!create && error.statusCode == 404) return null
             throw error
         }
-        return DikeviaLegalDossier(
-            json.getString("id"), safeId, json.getJSONObject("content"), json.optString("updated_at")
-        )
+        return parseLegalDossier(json, safeId)
     }
 
     fun updateLegalDossier(
@@ -139,7 +154,8 @@ class DikeviaApiClient {
         require(status in setOf("BROUILLON_A_VALIDER", "EN_REVISION")) { "Ce dossier n'est pas modifiable depuis cet écran." }
         require(dossier.updatedAt.isNotBlank()) { "Rechargez le dossier avant de le modifier." }
         val allowed = setOf("title", "employer", "objective", "facts_summary", "chronology",
-            "instance_preparation", "action_plan", "conclusion")
+            "instance_preparation", "action_plan", "conclusion") +
+            if (dossier.unionWorkspaceEnabled) setOf("evidence_comparison", "defense_matrix", "working_draft") else emptySet()
         require(fields.isNotEmpty() && fields.keys.all { it in allowed })
         val content = JSONObject().put("status", status)
         fields.forEach { (key, value) -> content.put(key, value) }
@@ -147,8 +163,7 @@ class DikeviaApiClient {
             .put("expected_updated_at", dossier.updatedAt)
         val json = request("/api/v1/chat/conversations/$safeId/dossier", "PUT",
             accessToken, idToken, organizationId, payload) as JSONObject
-        return DikeviaLegalDossier(json.getString("id"), safeId,
-            json.getJSONObject("content"), json.optString("updated_at"))
+        return parseLegalDossier(json, safeId)
     }
 
     fun downloadLegalDossierPdf(

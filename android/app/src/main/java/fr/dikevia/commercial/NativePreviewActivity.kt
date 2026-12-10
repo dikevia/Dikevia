@@ -260,7 +260,8 @@ class NativePreviewActivity : FragmentActivity() {
                 chatHistory = chatHistory,
                 loadingChatHistory = loadingChatHistory,
                 onRefreshChatHistory = { selectedOrganizationId?.let { refreshChatHistory(it) } },
-                onOpenChatHistory = ::openChatHistory,
+                onOpenChatHistory = { openChatHistory(it) },
+                onRestoreDossierChat = ::openChatHistory,
                 onLoadDossier = ::loadLegalDossier,
                 onDownloadDossierPdf = ::downloadDossierPdf,
                 onSaveDossier = ::saveLegalDossier,
@@ -526,7 +527,7 @@ class NativePreviewActivity : FragmentActivity() {
         return dossier
     }
 
-    private fun openChatHistory(item: DikeviaConversation) {
+    private fun openChatHistory(item: DikeviaConversation, onRestored: () -> Unit = {}) {
         val session = credentials ?: return
         val organizationId = selectedOrganizationId ?: return
         // Every navigation action invalidates older pending restores and turns.
@@ -552,6 +553,7 @@ class NativePreviewActivity : FragmentActivity() {
                     }
                     sending = false
                     chatStatus = "Discussion restaurée. Vous pouvez reprendre."
+                    onRestored()
                 }
             } catch (error: Exception) {
                 runOnUiThread {

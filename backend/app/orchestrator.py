@@ -7470,7 +7470,8 @@ class LegalOrchestrator:
 
         review_links = (
             _public_claim_review_links(answer, final_validated_claims, sources)
-            if ai_answer and settings.juris_structured_dossier_review_enabled else []
+            if ai_answer and (settings.juris_structured_dossier_review_enabled
+                              or settings.juris_union_dossier_workspace_enabled) else []
         )
         sources = _merge_approved_local_cards(sources, approved_local_cards)
 

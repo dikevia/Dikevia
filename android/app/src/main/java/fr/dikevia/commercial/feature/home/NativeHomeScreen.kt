@@ -468,6 +468,7 @@ fun NativeHomeScreen(
     loadingChatHistory: Boolean,
     onRefreshChatHistory: () -> Unit,
     onOpenChatHistory: (DikeviaConversation) -> Unit,
+    onRestoreDossierChat: (DikeviaConversation, () -> Unit) -> Unit,
     onLoadDossier: suspend (String, Boolean) -> DikeviaLegalDossier?,
     onDownloadDossierPdf: suspend (String) -> ByteArray,
     onSaveDossier: suspend (DikeviaLegalDossier, Map<String, String>) -> DikeviaLegalDossier,
@@ -1146,6 +1147,18 @@ fun NativeHomeScreen(
                 onLoadDossier = onLoadDossier,
                 onDownloadDossierPdf = onDownloadDossierPdf,
                 onSaveDossier = onSaveDossier,
+                canResume = !sending && question.isBlank() && attachments.isEmpty() && !voiceMode && !confirmLocalDocumentAiTransfer,
+                onResume = { conversation, request ->
+                    if (!sending && question.isBlank() && attachments.isEmpty() && !voiceMode && !confirmLocalDocumentAiTransfer) {
+                        dossierWorkspaceOpen = false
+                        onRestoreDossierChat(conversation) {
+                            if (question.isBlank() && attachments.isEmpty()) {
+                                selectedInstance = null
+                                question = request
+                            }
+                        }
+                    }
+                },
                 onDismiss = { dossierWorkspaceOpen = false }
             )
         }

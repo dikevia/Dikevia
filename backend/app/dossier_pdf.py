@@ -1,7 +1,6 @@
 """Server-side PDF rendering for private legal working dossiers."""
 from __future__ import annotations
 
-from datetime import datetime
 from html import escape
 from io import BytesIO
 from typing import Any
@@ -10,10 +9,14 @@ from urllib.parse import urlparse
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, KeepTogether, HRFlowable,
+    HRFlowable,
+    KeepTogether,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
 )
 
 
@@ -153,6 +156,9 @@ def render_legal_dossier_pdf(content: dict, dossier_id: str = "") -> bytes:
 
     _section(story, "Points restant à vérifier", styles, content.get("points_to_verify"))
     _section(story, "Pièces et éléments de preuve", styles, content.get("documents_and_evidence"))
+    _section(story, "Confrontation des pièces · notes du représentant", styles, content.get("evidence_comparison"))
+    _section(story, "Matrice de défense · notes du représentant", styles, content.get("defense_matrix"))
+    _section(story, "Projet de courrier, de recours ou d’observations", styles, content.get("working_draft"))
     _section(story, "Conclusion provisoire", styles, content.get("conclusion"))
     _section(story, "Plan d'action", styles, content.get("action_plan"))
 

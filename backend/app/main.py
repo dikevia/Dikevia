@@ -36,7 +36,7 @@ from .legal_corpus import upsert_legal_document, search_legal_corpus
 from .legal_assurance import assess_source_set
 from .ai_provider import AIAnalysisResult, AIProviderUnavailable, analyze_question, answer_references_are_grounded, extract_analysis_content, check_provider_availability
 from .legal_ingestion import parse_circulaires_xml, parse_administrative_open_data_zip, administrative_open_data_archive_url, filter_administrative_open_data_items
-from .dossiers import build_dossier_content, validate_dossier_content
+from .dossiers import WORKSHEET_FIELDS, build_dossier_content, dossier_followups, validate_dossier_content, with_union_worksheets
 from .instance_sessions import validate_instance_session, serialize_instance_session
 from .legal_qualification import CONVERSATION_HISTORY_MESSAGE_LIMIT
 from .rate_limit import consume_chat_request, consume_daily_chat_question
@@ -1438,6 +1438,14 @@ async def update_instance_session(session_id: str, payload: dict, ctx: TenantCon
     return serialize_instance_session(row)
 
 
+def _legal_dossier_response(row) -> dict:
+    enabled = settings.juris_union_dossier_workspace_enabled
+    content = with_union_worksheets(decode_jsonb(row["content"]), enabled)
+    return {"id": str(row["id"]), "created_at": row["created_at"], "updated_at": row["updated_at"],
+            "union_workspace_enabled": enabled, "followups": dossier_followups(content) if enabled else [],
+            "content": content}
+
+
 @app.post("/api/v1/chat/conversations/{conversation_id}/dossier", status_code=201)
 async def build_legal_dossier(conversation_id: str, ctx: TenantContext = Depends(require_syndicate_subscription)):
     """Compile a faithful, editable working dossier from this user's conversation."""
@@ -1456,8 +1464,7 @@ async def build_legal_dossier(conversation_id: str, ctx: TenantContext = Depends
            WHERE conversation_id=$1::uuid AND organization_id=$2::uuid AND user_id=$3::uuid""",
         conversation_uuid, ctx.organization_id, ctx.user_id)
     if existing:
-        return {"id": str(existing["id"]), "content": decode_jsonb(existing["content"]),
-                "created_at": existing["created_at"], "updated_at": existing["updated_at"], "created": False}
+        return {**_legal_dossier_response(existing), "created": False}
     messages = await ctx.conn.fetch("""SELECT id,role,content,metadata,created_at FROM chat_messages
         WHERE conversation_id=$1::uuid AND organization_id=$2::uuid AND user_id=$3::uuid
         ORDER BY created_at,id""", conversation_uuid, ctx.organization_id, ctx.user_id)
@@ -1466,6 +1473,7 @@ async def build_legal_dossier(conversation_id: str, ctx: TenantContext = Depends
     content = build_dossier_content(
         dict(conversation), [dict(row) for row in messages],
         structured_review=settings.juris_structured_dossier_review_enabled,
+        union_workspace=settings.juris_union_dossier_workspace_enabled,
     )
     row = await ctx.conn.fetchrow("""INSERT INTO legal_dossiers(organization_id,conversation_id,user_id,content)
         VALUES($1::uuid,$2::uuid,$3::uuid,$4::jsonb)
@@ -1479,8 +1487,7 @@ async def build_legal_dossier(conversation_id: str, ctx: TenantContext = Depends
         created = False
     else:
         created = True
-    return {"id": str(row["id"]), "content": decode_jsonb(row["content"]), "created_at": row["created_at"],
-            "updated_at": row["updated_at"], "created": created}
+    return {**_legal_dossier_response(row), "created": created}
 
 
 @app.get("/api/v1/chat/conversations/{conversation_id}/dossier/pdf")
@@ -1498,7 +1505,8 @@ async def download_legal_dossier_pdf(conversation_id: str, ctx: TenantContext = 
     if not row:
         raise HTTPException(404, "Aucun dossier n'a encore été constitué pour cette conversation.")
     from .dossier_pdf import render_legal_dossier_pdf
-    pdf_bytes = render_legal_dossier_pdf(decode_jsonb(row["content"]), str(row["id"]))
+    content = with_union_worksheets(decode_jsonb(row["content"]), settings.juris_union_dossier_workspace_enabled)
+    pdf_bytes = render_legal_dossier_pdf(content, str(row["id"]))
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1518,7 +1526,7 @@ async def get_legal_dossier(conversation_id: str, ctx: TenantContext = Depends(r
                                   conversation_uuid, ctx.organization_id, ctx.user_id)
     if not row:
         raise HTTPException(404, "Aucun dossier n'a encore été constitué pour cette conversation.")
-    return {"id": str(row["id"]), "content": decode_jsonb(row["content"]), "created_at": row["created_at"], "updated_at": row["updated_at"]}
+    return _legal_dossier_response(row)
 
 
 @app.put("/api/v1/chat/conversations/{conversation_id}/dossier")
@@ -1557,6 +1565,12 @@ async def update_legal_dossier(conversation_id: str, payload: dict, ctx: TenantC
     # Only the explicitly editable dossier fields may be changed by the user.
     editable = {"status", "title", "employer", "objective", "facts_summary", "chronology",
                 "documents_and_evidence", "instance_preparation", "conclusion", "action_plan"}
+    if any(key in content and content[key] != stored.get(key) for key in WORKSHEET_FIELDS):
+        if not settings.juris_union_dossier_workspace_enabled:
+            raise HTTPException(409, "L’édition des fiches syndicales est désactivée.")
+        if expected_timestamp is None:
+            raise HTTPException(422, "Rechargez la révision du dossier pour modifier une fiche.")
+        editable.update(WORKSHEET_FIELDS)
     for key in editable:
         if key in content:
             stored[key] = content[key]
@@ -1565,7 +1579,7 @@ async def update_legal_dossier(conversation_id: str, payload: dict, ctx: TenantC
         RETURNING id,content,created_at,updated_at""",
         conversation_uuid, json.dumps(stored, ensure_ascii=False, default=str),
         ctx.organization_id, ctx.user_id)
-    return {"id": str(row["id"]), "content": decode_jsonb(row["content"]), "created_at": row["created_at"], "updated_at": row["updated_at"]}
+    return _legal_dossier_response(row)
 
 
 async def _lock_conversation_for_chat_turn(

@@ -1,9 +1,9 @@
 """Faithful dossier assembly from an authenticated user's legal conversation."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
 import json
 import re
+from datetime import date, datetime, timezone
 from typing import Any
 
 EMPLOYER_LABELS = {
@@ -109,7 +109,53 @@ def _recorded_status(meta: dict) -> str:
     return "NON_VERIFIE"
 
 
-def _review_fields(messages: list[dict]) -> tuple[str, str]:
+# Editable working notes. Generated citations and the original analyses remain separate.
+WORKSHEET_FIELDS = ("evidence_comparison", "defense_matrix", "working_draft")
+
+
+def with_union_worksheets(content: dict, enabled: bool, *, evidence=(), arguments=()) -> dict:
+    if not enabled or content.get("status") not in {"BROUILLON_A_VALIDER", "EN_REVISION"}:
+        return content
+    result = dict(content)
+    result.setdefault("evidence_comparison", "\n".join((
+        "Point contesté et auteur de la déclaration ou de l’accusation :",
+        "Pièce A et pièce B — pour chacune, indiquer la date, la page et le passage :",
+        "Ce que les pièces confirment, contredisent ou laissent indéterminé :",
+        "Original ou précision à demander :",
+        *evidence,
+    )))
+    result.setdefault("defense_matrix", "\n".join((
+        "Moyen à examiner (procédure, erreur de droit, matérialité des faits ou proportionnalité) :",
+        "Faits établis sur pièces, déclarations et accusations à distinguer :",
+        "Texte applicable à la date des faits et conditions restant à vérifier :",
+        "Décisions favorables ou défavorables — références, ressemblances et différences de fait :",
+        "Argument de l’agent, objection possible de l’administration et réponse étayée :",
+        "Pièces manquantes et décision du représentant sur ce moyen :",
+        *arguments,
+    )))
+    result.setdefault("working_draft", "")
+    return result
+
+
+def dossier_followups(content: dict) -> list[dict]:
+    """Only stock questions leave this view; edits and exhibits stay in the dossier."""
+    if content.get("status") not in {"BROUILLON_A_VALIDER", "EN_REVISION"}:
+        return []
+    steps = []
+    if content.get("points_to_verify"):
+        steps.append(("Revoir les pièces manquantes",
+                      "À partir de nos échanges, quelle pièce ou précision serait la plus utile maintenant, et pourquoi ?"))
+    if content.get("legal_analyses"):
+        steps.append(("Examiner la défense",
+                      ("Dans cette affaire, quel moyen peut-on étayer et quelle objection pourrait-on lui opposer ? "
+                      "Distingue les faits rapportés, les éléments à prouver et les sources vérifiées.")))
+    steps.append(("Préparer un écrit",
+                  ("À partir de notre discussion, aide-moi à préparer un projet de courrier ou d’observations. "
+                  "Laisse les faits incertains, le destinataire et les délais non vérifiés à compléter.")))
+    return [{"label": label, "question": question} for label, question in steps]
+
+
+def _review_fields(messages: list[dict], *, evidence: list[str], arguments: list[str]) -> tuple[str, str]:
     """Build a bounded review ledger from the same owner-scoped messages.
 
     Inspired by Claude for Legal chronology/claim charts and LQ.AI provenance.
@@ -167,6 +213,8 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                             extraction if extraction in ("EXTRACTED", "OCR_EXTRACTED", "OCR_FAILED",
                                 "PARTIAL_OCR_LIMIT", "PARTIAL_OCR_UNAVAILABLE") else "non renseigné"
                         )
+                        if len(evidence) < 12:
+                            evidence.append(f"Pièce citée à retrouver dans l’analyse {assistant_index} · {identifier} · {extraction_label}.")
                         ledger.append(
                             f"  {identifier} — pièce documentaire citée dans cette analyse ; "
                             f"extraction enregistrée : {extraction_label}. "
@@ -229,6 +277,12 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                         "REPONSE_POSSIBLE": "réponse envisageable à instruire",
                     }
                     if isinstance(role, str) and role in labels:
+                        leading = len(raw_answer) - len(raw_answer.lstrip())
+                        if len(arguments) < 12 and start >= leading:
+                            arguments.append(
+                                f"Analyse {assistant_index} · {status} · {labels[role]} · "
+                                f"voir la proposition citant {ids[0]} (caractères {start - leading} à {end - leading} de la réponse)."
+                            )
                         block.append("    Fonction argumentative proposée : " + labels[role]
                                      + ". Ne vaut pas validation de la stratégie.")
                     condition_span = link.get("condition_span")
@@ -275,7 +329,8 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
     return chronology_text, "\n".join(selected)
 
 
-def build_dossier_content(conversation: dict, messages: list[dict], *, structured_review: bool = False) -> dict:
+def build_dossier_content(conversation: dict, messages: list[dict], *, structured_review: bool = False,
+                         union_workspace: bool = False) -> dict:
     """Build a structured draft; do not invent or silently synthesize legal facts."""
     facts, analyses, questions, sources, missing = [], [], [], [], []
     source_numbers = {}
@@ -342,8 +397,9 @@ def build_dossier_content(conversation: dict, messages: list[dict], *, structure
         "conversation_message_count": len(messages),
         "warning": "Document de travail constitué à partir des échanges. Il ne vaut ni validation juridique ni constatation des faits. Les réponses antérieures ne remplacent pas les sources officielles. Vérifier chaque référence et compléter les pièces manquantes.",
     }
-    if structured_review:
-        chronology, ledger = _review_fields(messages)
+    evidence, arguments = [], []
+    if structured_review or union_workspace:
+        chronology, ledger = _review_fields(messages, evidence=evidence, arguments=arguments)
         if chronology:
             content["chronology"] = chronology
         content["documents_and_evidence"] = ledger
@@ -365,7 +421,7 @@ def build_dossier_content(conversation: dict, messages: list[dict], *, structure
                 used += len(line) + 1
             steps.append("Avant toute démarche, confirmer les faits, les pièces, les textes applicables et les délais avec le référent compétent.")
             content["action_plan"] = "\n".join(steps)
-    return content
+    return with_union_worksheets(content, union_workspace, evidence=evidence, arguments=arguments)
 
 
 def validate_dossier_content(content: Any) -> dict:
@@ -374,10 +430,11 @@ def validate_dossier_content(content: Any) -> dict:
     allowed = {"schema_version", "status", "title", "employer", "facts_dates", "objective", "facts_summary",
                "chronology", "questions", "legal_analyses", "legal_sources", "instance_preparation", "documents_and_evidence",
                "points_to_verify", "conclusion", "action_plan", "generated_at", "conversation_message_count", "warning"}
+    allowed.update(WORKSHEET_FIELDS)
     clean = {k: v for k, v in content.items() if k in allowed}
     for key, limit in {"title": 160, "employer": 180, "objective": 5000, "facts_summary": 20000,
                        "chronology": 20000, "instance_preparation": 20000, "documents_and_evidence": 10000, "conclusion": 10000,
-                       "action_plan": 10000}.items():
+                       "action_plan": 10000, **dict.fromkeys(WORKSHEET_FIELDS, 10000)}.items():
         value = clean.get(key, "")
         if not isinstance(value, str) or len(value) > limit:
             raise ValueError(f"Champ {key} invalide ou trop long (maximum {limit} caractères).")
