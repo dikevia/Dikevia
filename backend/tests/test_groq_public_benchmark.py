@@ -561,3 +561,64 @@ async def test_public_groq_timeout_fails_over_and_skips_only_after_a_material_bu
                 budget_seconds=budget, allow_groq=True, groq_first=True,
             )).status_code == 200
     assert calls == calls_expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("groq_status", [200, 413])
+async def test_public_synthesis_sends_compact_literal_evidence_and_rescues_with_full_payload(
+    groq_config, monkeypatch, groq_status,
+):
+    import json
+    from app.legal_assurance import validate_claim_evidence
+
+    monkeypatch.setattr(settings, "juris_short_citation_ids_enabled", False)
+    proof = "L'agent territorial peut demander un repos dans les conditions définies par le texte."
+    extra = "Les dossiers sont classés selon la procédure prévue pour leur conservation."
+    source_id = "LEGIARTI000012345678"
+    sources = [{
+        "source_type": "LEGIFRANCE_API", "source_id": source_id if i == 0 else f"PUBLIC_{i}",
+        "article": "L123-4", "title": f"Disposition publique de test {i}", "excerpt": proof,
+        "full_text": proof + (" Suite de la disposition sans valeur de cas pratique." * 180) + " " + extra,
+        "content_kind": "FULL_TEXT", "requested_effective_date": "2026-12-10",
+        "temporal_status": "IN_FORCE_ON_REQUESTED_DATE", "public_service_scope": "FPT",
+        "analysis_eligible": True, "official_source": True, "citation_integrity": {"valid": True},
+    } for i in range(11)]
+    question = "Comment fonctionne le repos dans la fonction publique territoriale ?"
+    calls = []
+
+    def transport(request):
+        data = json.loads(request.content)
+        user = json.loads(data["messages"][1]["content"])
+        docs = user["extraits_documentaires_valides"]
+        calls.append((request.url.host, len(request.content), docs))
+        if str(request.url) == provider._GROQ_URL and groq_status == 413:
+            return httpx.Response(413, headers={"x-ratelimit-limit-tokens": "8000"})
+        claim = {"text": "L'agent territorial peut demander un repos dans les conditions du texte.",
+                 "source_id": source_id, "quote": proof}
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"claims": [claim]})}}]})
+
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original_client(
+        transport=httpx.MockTransport(transport), **kwargs,
+    ))
+    result = await provider.analyze_question(
+        question=question, employer="NATIONAL", facts_date="2026-12-10", sources=sources,
+        facts_period={"groq_public_benchmark": True}, require_claim_evidence=True,
+    )
+    assert calls[0][0] == "api.groq.com"
+    assert calls[0][1] < 10000 and len(calls[0][2]) == 4
+    if groq_status == 200:
+        assert len(calls) == 1
+        assert result.provider == "groq"
+        assert result.transmitted_excerpts[source_id] == proof
+        assert len(result.transmitted_source_ids) == 4
+    else:
+        assert [host for host, _, _ in calls] == ["api.groq.com", "generativelanguage.googleapis.com"]
+        assert calls[1][1] > 90000 and len(calls[1][2]) == 11
+        assert len(result.transmitted_source_ids) == 11
+    parsed = provider.parse_generated_claims(result.content)
+    assert validate_claim_evidence(parsed, sources, transmitted_excerpts=result.transmitted_excerpts)["claims"]
+    if groq_status == 200:
+        parsed["claims"][0].update(text=extra, quote=extra)
+        rejected = validate_claim_evidence(parsed, sources, transmitted_excerpts=result.transmitted_excerpts)
+        assert not rejected["claims"]
