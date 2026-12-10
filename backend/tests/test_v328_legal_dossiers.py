@@ -463,12 +463,18 @@ def test_structured_review_preserves_reported_period_and_partial_bounds():
          "metadata": {"facts_end_date": "2026-06-11"}},
         {"role": "user", "content": "La période doit être clarifiée.",
          "metadata": {"facts_start_date": "2026-10-01", "facts_end_date": "2026-03-01"}},
+        {"role": "user", "content": "Le formulaire conserve la date déjà renseignée.",
+         "metadata": {"facts_date": "2026-07-01", "facts_end_date": "2026-07-03"}},
+        {"role": "user", "content": "Je précise les deux bornes et une date distincte.",
+         "metadata": {"facts_date": "2026-08-03", "facts_start_date": "2026-08-01", "facts_end_date": "2026-08-06"}},
     ]
     content = build_dossier_content({"title": "Test"}, messages, structured_review=True)
     chronology = content["chronology"]
     assert "période des faits déclarée : début 2026-03-01, fin 2026-04-15" in chronology
     assert "période déclarée en cours, début : 2026-05-01" in chronology
     assert "période des faits déclarée : début non précisé, fin 2026-06-11" in chronology
-    assert "dates des faits déclarées incohérentes" in chronology
+    assert chronology.count("dates des faits déclarées incohérentes") == 1
+    assert "période des faits déclarée : début 2026-07-01, fin 2026-07-03" in chronology
+    assert "fin 2026-08-06 ; date également renseignée : 2026-08-03" in chronology
     assert chronology.count("Éléments rapportés, non constatés") == len(messages)
     validate_dossier_content(content)

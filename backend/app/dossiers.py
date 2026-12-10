@@ -88,11 +88,18 @@ def _chronology_date_label(meta: dict) -> str:
     ongoing = meta.get("situation_ongoing") is True
     if not (start or end or ongoing):
         return f"date des faits déclarée : {exact or 'non précisée'}"
-    if (start and end and start > end) or (ongoing and end) or (exact and (start or end or ongoing)):
+    if ongoing and (end or (exact and not start)):
+        return "dates des faits déclarées incohérentes, à clarifier avec l’agent"
+    start = start or exact
+    if start and end and start > end:
         return "dates des faits déclarées incohérentes, à clarifier avec l’agent"
     if ongoing:
-        return f"période déclarée en cours, début : {start or 'non précisé'}"
-    return f"période des faits déclarée : début {start or 'non précisé'}, fin {end or 'non précisée'}"
+        label = f"période déclarée en cours, début : {start or 'non précisé'}"
+    else:
+        label = f"période des faits déclarée : début {start or 'non précisé'}, fin {end or 'non précisée'}"
+    if exact and exact not in (start, end):
+        label += f" ; date également renseignée : {exact}"
+    return label
 
 
 def _review_fields(messages: list[dict]) -> tuple[str, str]:
