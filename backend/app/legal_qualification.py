@@ -241,6 +241,18 @@ def _current_turn_request_text(question: str) -> str:
     return "\n".join(request_lines)
 
 
+def describes_personal_document_dispute(question: str) -> bool:
+    """Identify a person's dispute over a record without inferring the procedure."""
+    text = _fold(_current_turn_request_text(question).split("PIÈCES JOINTES TRANSMISES", 1)[0])
+    record = re.search(r"\b(?:comptes? rendus?|proces verbaux|proces verbal|rapports?|signalements?|notes? internes?)\b", text)
+    dispute = re.search(
+        r"\b(?:je conteste|je demens|je refute|je nie|il conteste|elle conteste|"
+        r"mes observations sur|me sont attribues?|m est reproche|me reproche|"
+        r"lui (?:est|sont) reproches?)\b", text,
+    )
+    return bool(record and dispute)
+
+
 def fpt_response_mode(question: str, aspects: list[str], *, personal_case: bool) -> str:
     """Choose the work the user is asking for, using the current request only."""
     text = _fold(_current_turn_request_text(question).split("PIÈCES JOINTES TRANSMISES", 1)[0])

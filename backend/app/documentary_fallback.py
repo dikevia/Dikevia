@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import date
 import re
 
+from .fpt_scope import _fold
+
 
 def _iso(value) -> str:
     if isinstance(value, date):
@@ -159,3 +161,25 @@ def documentary_next_step(context: dict, *, defense_already_covered: bool) -> st
         return ""
     step = _DOCUMENTARY_NEXT_STEP.get(mode)
     return "\n\n" + step if step else ""
+
+
+def ambiguous_document_dispute_review(question: str) -> tuple[str, str] | None:
+    """Help assemble observations while the document's procedural use is unknown."""
+    if re.search(
+        r"\b(?:procedure disciplinaire|sanction disciplinaire|entretien professionnel|"
+        r"enquete administrative|enquete interne|audition administrative|"
+        r"verse au dossier|dossier individuel|decision administrative)\b", _fold(question),
+    ):
+        return None
+    preparation = (
+        "Vous pouvez préparer vos observations en distinguant chaque mention contestée de votre propre version des faits. "
+        "Pour chaque document, relevez son auteur, sa date de rédaction, la date des faits qu’il indique et le passage concerné. "
+        "Si les versions divergent, conservez les deux et notez précisément l’écart.\n\n"
+        "Rassemblez les copies intégrales, les annexes mentionnées, les échanges datés et, s’il en existe, "
+        "la convocation ou le courrier qui précise l’usage du document. Indiquez ce que chaque pièce peut confirmer et ce qui reste incertain."
+    )
+    clarification = (
+        "Savez-vous à quoi servent ces documents pour votre employeur, par exemple à une évaluation, "
+        "à une enquête, à une procédure disciplinaire ou à un suivi interne ?"
+    )
+    return preparation, clarification

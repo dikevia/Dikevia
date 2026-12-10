@@ -484,3 +484,41 @@ async def test_bounded_case_law_consultations_keep_completed(monkeypatch):
     skipped = await module._bounded_case_law_consultations(["fast"], budget_seconds=0)
     assert isinstance(skipped[0], asyncio.TimeoutError)
     assert calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", [
+    "Deux rapports attribuent des faits incompatibles à mon agent. Il conteste les déclarations. Comment préparer ses observations ?",
+    "Je conteste les faits inscrits dans le procès-verbal. Comment préparer mes observations et réunir les pièces ?",
+    "Deux comptes rendus se contredisent. Je conteste la mention qui me concerne. Puis-je faire des observations ?",
+])
+async def test_personal_document_dispute_prepares_review_without_guessing_the_procedure(monkeypatch, question):
+    from app import orchestrator
+    from app.schemas import AskRequest
+
+    monkeypatch.setattr(orchestrator.settings, "juris_structured_documentary_fallback_enabled", True)
+    monkeypatch.setattr(orchestrator.settings, "juris_answer_completeness_enabled", False)
+
+    async def forbidden(*args, **kwargs):
+        pytest.fail("Un litige sur une pièce non qualifiée ne doit lancer ni recherche large ni appel IA.")
+
+    monkeypatch.setattr(orchestrator, "plan_legal_research", forbidden)
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", forbidden)
+    assert orchestrator.classify_question_intent(question) == "PERSONAL_CASE"
+    response = await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question=question, public_service="FPT"), "00000000-0000-0000-0000-000000000001",
+    )
+    assert response.diagnostic_reason == "DOCUMENT_PROCEDURE_UNCLEAR"
+    assert response.verification_status == "NON_VERIFIE"
+    assert "conservez les deux" in response.answer
+    assert "copies intégrales" in response.answer
+    assert response.clarification_question.endswith("?")
+    assert not response.sources and not response.ai_usage_events
+
+
+def test_clear_document_use_and_public_definitions_do_not_get_ambiguous_case_review():
+    from app.documentary_fallback import ambiguous_document_dispute_review
+    from app.orchestrator import classify_question_intent
+
+    assert ambiguous_document_dispute_review("Je conteste le procès-verbal de mon enquête administrative.") is None
+    assert classify_question_intent("Qu'est-ce qu'un recours contre un rapport pour un agent territorial ?") == "GENERAL_INFORMATION"

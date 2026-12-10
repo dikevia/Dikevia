@@ -45,7 +45,10 @@ from .local_corpus import search_local_documents, local_document_temporal_status
 from .personal_documents import search_personal_document_hits
 from .article_lookup import exact_temporal_cgfp_candidates, missing_direct_article_reference
 from .case_facts import extract_case_facts, institutional_scope_candidate, semantic_plan_should_degrade
-from .documentary_fallback import documentary_next_step, render_documentary_evidence, render_defense_documentary_support
+from .documentary_fallback import (
+    documentary_next_step, render_documentary_evidence, render_defense_documentary_support,
+    ambiguous_document_dispute_review,
+)
 from .mechanism_cards import load_cards, match_validated_cards, render_card_guidance
 from .legal_search_plan import (
     PUBLIC_PAY_CLAIM_LAW_QUERY,
@@ -66,7 +69,8 @@ from .legal_search_plan import (
 )
 from .legal_qualification import (
     qualify_legal_question, build_contextual_research_context,
-    build_legal_conversation_state, CONVERSATION_HISTORY_MESSAGE_LIMIT, _current_turn_request_text, fpt_response_mode,
+    build_legal_conversation_state, CONVERSATION_HISTORY_MESSAGE_LIMIT, _current_turn_request_text,
+    describes_personal_document_dispute, fpt_response_mode,
 )
 
 
@@ -2445,7 +2449,7 @@ def classify_question_intent(question: str) -> str:
         r"\b(?:un|une|l['’])\s*agent(?:e)?\b.{0,100}\b(?:a eu|a reçu|a subi|a été|fait l['’]objet|s['’]est vu|subit|rencontre)\b",
         r"\b(?:un|une|l['’])\s*agent(?:e)?\b.{0,100}\b(?:sa demande|son congé|sa rémunération|sa protection fonctionnelle)\b.{0,50}\b(?:refusé|refusée|rejeté|rejetée|suspendu|suspendue)\b",
     )
-    if any(re.search(pattern, text) for pattern in personal_event_patterns):
+    if describes_personal_document_dispute(question) or any(re.search(pattern, text) for pattern in personal_event_patterns):
         return "PERSONAL_CASE"
 
     # Generic rights framing must not hide an actual individual event described
@@ -4141,6 +4145,21 @@ class LegalOrchestrator:
                 sources=[],
                 missing_information=[],
             )
+        if (settings.juris_structured_documentary_fallback_enabled and request.public_service == "FPT"
+                and not allow_local_documents and not additional_local_sources and not request.local_document_ids
+                and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()
+                and legal_context.get("topic") == "UNCLASSIFIED"
+                and not _matched_topic_families(contextual_question)
+                and not missing_direct_article_reference(contextual_question, [])
+                and describes_personal_document_dispute(current_question)):
+            review = ambiguous_document_dispute_review(contextual_question)
+            if review:
+                preparation, clarification = review
+                return AskResponse(
+                    request_id=request_id, verification_status="NON_VERIFIE",
+                    diagnostic_reason="DOCUMENT_PROCEDURE_UNCLEAR",
+                    answer=preparation, clarification_question=clarification,
+                )
         defense_documentary_support = (
             render_defense_documentary_support(legal_context, current_question=current_question)
             if settings.juris_structured_documentary_fallback_enabled else ""
@@ -7386,7 +7405,23 @@ class LegalOrchestrator:
             )
             # A failed synthesis must not hide an independently verified literal
             # passage. This is documentary consultation, never a validated claim.
-            excerpts = _verified_documentary_excerpts(documentary_pool, contextual_question, research_axes)
+            fallback_pool = documentary_pool
+            fallback_context = [*ai_sources, *sources]
+            fallback_display = sources
+            if (settings.juris_structured_documentary_fallback_enabled and request.public_service == "FPT"
+                    and not _matched_topic_families(contextual_question)
+                    and not missing_direct_article_reference(contextual_question, [])):
+                # The verified pool normalizes accepted records' relevance
+                # label. Establish relevance from the originals first.
+                positive_ids = {
+                    source["source_id"] for source in fallback_context
+                    if source.get("source_id") and source.get("research_axis_relevant") is not False
+                    and (source.get("semantic_relevance") == "DIRECT" or source["source_id"] in exact_ids)
+                }
+                fallback_pool = [source for source in fallback_pool if source.get("source_id") in positive_ids]
+                fallback_context = [source for source in fallback_context if source.get("source_id") in positive_ids]
+                fallback_display = [source for source in sources if source.get("source_id") in positive_ids]
+            excerpts = _verified_documentary_excerpts(fallback_pool, contextual_question, research_axes)
             # Preserve the remaining documentary leads (including historical
             # versions explicitly marked as such) alongside the verified extracts.
             # Do not let a successful extract erase source provenance or status.
@@ -7401,12 +7436,12 @@ class LegalOrchestrator:
                 for axis in (card.get("research_axis_matches") or ())
             }
             temporal_leads = _temporal_documentary_cards(
-                [*ai_sources, *sources], research_axes, limit=3 - len(fallback_sources),
+                fallback_context, research_axes, limit=3 - len(fallback_sources),
                 covered_ids=fallback_ids, covered_axes=covered_axes,
             )
             contextual_leads = temporal_leads + (
                 _documentary_context_leads(
-                    [*ai_sources, *sources], limit=3 - len(fallback_sources) - len(temporal_leads),
+                    fallback_context, limit=3 - len(fallback_sources) - len(temporal_leads),
                     axes=research_axes, covered_ids=fallback_ids | {card.get("source_id") for card in temporal_leads},
                     require_direct=not technical_failure,
                     covered_axes=covered_axes | {
@@ -7415,7 +7450,7 @@ class LegalOrchestrator:
                 )
                 if settings.juris_simple_pipeline_enabled else []
             )
-            for card in [*contextual_leads, *_documentary_source_cards(sources, limit=3)]:
+            for card in [*contextual_leads, *_documentary_source_cards(fallback_display, limit=3)]:
                 if len(fallback_sources) >= 3:
                     break
                 if card.get("source_id") not in fallback_ids:
