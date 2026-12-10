@@ -2460,7 +2460,8 @@ def classify_question_intent(question: str) -> str:
         r"\b(?:un|une|l['’])\s*agent(?:e)?\b.{0,100}\b(?:sa demande|son congé|sa rémunération|sa protection fonctionnelle)\b.{0,50}\b(?:refusé|refusée|rejeté|rejetée|suspendu|suspendue)\b",
     )
     added_duties_declared = (
-        settings.juris_structured_case_facts_enabled
+        settings.juris_indemnity_research_trial_enabled
+        and settings.juris_structured_case_facts_enabled
         and bool(re.search(r"\bje (?:remplace|reprends|assume|cumule|assure)\b", _fold(text)))
         and bool(added_duties_compensation_axes(question))
     )
@@ -2563,7 +2564,7 @@ def _semantic_hard_topic_exclusion(
     """Prevent a model relevance verdict from crossing explicit legal-mechanism boundaries."""
     duties = added_duties_compensation_axes(question) if str(target_versant).upper() == "FPT" else []
     number = str(source.get("official_number") or "")
-    if duties and settings.juris_structured_case_facts_enabled:
+    if duties and settings.juris_structured_case_facts_enabled and settings.juris_indemnity_research_trial_enabled:
         # A reranking score cannot reinstate a mechanism set aside by an
         # explicit fact or a different question about entitlement.
         if number == "2002-60" and not any("2002-60" in axis for axis in duties):
@@ -4293,7 +4294,8 @@ class LegalOrchestrator:
             added_duties_compensation_axes(contextual_question) if request.public_service == "FPT" else []
         )
         indemnity_definition_axes = []
-        if (settings.juris_answer_completeness_enabled and request.public_service == "FPT"
+        if (settings.juris_indemnity_research_trial_enabled
+                and settings.juris_answer_completeness_enabled and request.public_service == "FPT"
                 and legal_context.get("requested_response_mode") == "GENERAL_DEFINITION"
                 and re.search(r"\b(?:ifse|rifseep|cia|indemnite de fonctions de sujetions et d expertise)\b",
                               _fold(current_question))):

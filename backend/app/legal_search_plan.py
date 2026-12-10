@@ -462,7 +462,7 @@ def added_duties_compensation_axes(question: str) -> list[str]:
     of IFSE group, an employer fault or a right to payment.
     """
     folded = _fold(str(question or ""))
-    fact_aware = settings.juris_structured_case_facts_enabled
+    fact_aware = settings.juris_structured_case_facts_enabled and settings.juris_indemnity_research_trial_enabled
     pay = re.search(r"\b(?:compensation financiere|ded+omm?agement|indemnis\w*|indemnit\w*|prime\w*|remuner\w*|pay\w*|paie|salaire|ifse|rifseep|cia)\b", folded)
     duties = re.search(r"\b(?:missions?|taches?|fonctions?|responsabilites?|charge de travail|surcharge de travail)\b", folded)
     addition = re.search(r"\b(?:en plus|supplementair\w*|surcroit|surcharge|remplac\w*|cumul\w*|assum\w*|repris|reprendre|recuper\w*|confie\w*|donne\w*)\b", folded)

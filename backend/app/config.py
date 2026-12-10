@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     juris_semantic_degrades_to_deterministic: bool = False
     juris_hybrid_with_semantic_plan: bool = False
     juris_structured_case_facts_enabled: bool = False
+    # Isolate the later indemnity-specific research experiment from general safeguards.
+    juris_indemnity_research_trial_enabled: bool = False
     juris_institutional_scope_observation_enabled: bool = False
     juris_structured_documentary_fallback_enabled: bool = False
     # Draft-only provenance ledger for new dossiers, no legal validation.

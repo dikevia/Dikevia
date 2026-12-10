@@ -1103,6 +1103,7 @@ def test_replacement_at_ordinary_hours_keeps_ifses_nbi_and_review_ahead_of_overt
     from app.orchestrator import _build_targeted_regulatory_queries, _semantic_hard_topic_exclusion
 
     monkeypatch.setattr(settings, "juris_structured_case_facts_enabled", True)
+    monkeypatch.setattr(settings, "juris_indemnity_research_trial_enabled", True)
     question = "Je remplace un collègue absent. Je n’effectue aucune heure supplémentaire. Puis-je être indemnisé ?"
     assert added_duties_compensation_axes(
         "Je reprends ses tâches en plus des miennes sans dépassement de mes horaires habituels. Quelle contrepartie ?"
@@ -1127,3 +1128,23 @@ def test_replacement_at_ordinary_hours_keeps_ifses_nbi_and_review_ahead_of_overt
     # A reported third party's hours do not determine the requester's hours.
     third_party = "Je remplace un collègue qui a assuré ses missions sans dépasser ses horaires. Puis-je être indemnisé ?"
     assert any("2002-60" in axis for axis in added_duties_compensation_axes(third_party))
+
+
+def test_indemnity_research_trial_is_opt_in_and_preserves_reference_plan(monkeypatch):
+    from app.config import Settings, settings
+    from app.legal_search_plan import added_duties_compensation_axes, PUBLIC_PAY_CLAIM_LAW_QUERY
+    from app.orchestrator import _build_targeted_regulatory_queries, _semantic_hard_topic_exclusion
+
+    assert Settings.model_fields["juris_indemnity_research_trial_enabled"].default is False
+    monkeypatch.setattr(settings, "juris_structured_case_facts_enabled", True)
+    monkeypatch.setattr(settings, "juris_answer_completeness_enabled", True)
+    monkeypatch.setattr(settings, "juris_indemnity_research_trial_enabled", False)
+    question = "Je reprends ses tâches en plus des miennes sans dépassement de mes horaires habituels. Puis-je obtenir une compensation financière ?"
+    axes = added_duties_compensation_axes(question)
+    assert len(axes) == 4
+    assert "IFSE" in axes[0] and "2002-60" in axes[1]
+    assert "réexamen" in axes[2] and axes[3] == PUBLIC_PAY_CLAIM_LAW_QUERY
+    assert any("2002-60" in query for query in _build_targeted_regulatory_queries(question))
+    assert not _semantic_hard_topic_exclusion(question, {
+        "official_number": "2002-60", "cross_encoder_guard_protected": True,
+    })
