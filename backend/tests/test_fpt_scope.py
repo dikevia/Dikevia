@@ -909,3 +909,61 @@ def test_military_mentions_do_not_exclude_explicit_civilian_scope():
     }, "FPT")
     assert result["scope"] == "FPT"
     assert result["analysis_eligible"] is True
+
+
+def test_disciplinary_common_scope_and_named_subject_are_distinct_from_user_status():
+    from app.fpt_scope import disciplinary_question_references_functionary
+
+    for question in (
+        "Quels sont les droits d'un fonctionnaire territorial faisant l'objet d'une procédure disciplinaire ?",
+        "Un fonctionnaire territorial est accusé sans preuve. Il est convoqué sans conseil de discipline.",
+    ):
+        assert disciplinary_question_references_functionary(question, "NOT_SPECIFIED")
+    assert not disciplinary_question_references_functionary(
+        "Un fonctionnaire territorial ou un agent contractuel ?", "NOT_SPECIFIED",
+    )
+    assert not disciplinary_question_references_functionary(
+        "Il n'est pas un fonctionnaire territorial.", "NOT_SPECIFIED",
+    )
+    assert not disciplinary_question_references_functionary(
+        "Un fonctionnaire territorial", "CONTRACTUEL_EXPLICIT",
+    )
+
+
+def test_disciplinary_common_articles_require_verified_source_and_status():
+    for article in ("L530-1", "L531-1", "L532-4", "L532-5", "L533-1"):
+        source = {
+            "source_type": "LEGIFRANCE_API",
+            "title": f"Code général de la fonction publique — {article}",
+            "article": article,
+            "text": "Dispositions communes concernant les fonctionnaires, déplacement d'office dans la fonction publique de l'État.",
+        }
+        result = classify_public_service_scope(
+            source, disciplinary_scope_enabled=True, disciplinary_subject_functionary=True,
+        )
+        assert result["scope"] == "COMMON_PUBLIC_SERVICE"
+        assert result["claim_eligible"] is True
+        assert classify_public_service_scope(
+            source, disciplinary_scope_enabled=True, agent_status="CONTRACTUEL_EXPLICIT",
+        )["claim_eligible"] is False
+        assert classify_public_service_scope(
+            {**source, "source_type": "CGFP_SNAPSHOT"},
+            disciplinary_scope_enabled=True, disciplinary_subject_functionary=True,
+        )["claim_eligible"] is False
+        assert classify_public_service_scope(
+            source, disciplinary_scope_enabled=True,
+        )["claim_eligible"] is False
+
+
+def test_disciplinary_subject_hint_cannot_unlock_unrelated_functionary_decrees():
+    for number, expected in (("89-677", True), ("87-602", False)):
+        source = {"source_type": "LEGIFRANCE_LODA", "title": f"Décret n° {number}"}
+        result = classify_public_service_scope(
+            source, disciplinary_scope_enabled=True, disciplinary_subject_functionary=True,
+        )
+        assert result["claim_eligible"] is expected
+    assert not classify_public_service_scope(
+        {"source_type": "LEGIFRANCE_API", "title": "Code du travail — L533-1",
+         "article": "L533-1", "text": "Les salariés du secteur privé."},
+        disciplinary_scope_enabled=True, disciplinary_subject_functionary=True,
+    ).get("claim_eligible", False)

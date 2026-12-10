@@ -139,11 +139,35 @@ def _fold(value: str) -> str:
     return _NON_ALPHANUMERIC_RUN.sub(" ", value).strip()
 
 
+def disciplinary_question_references_functionary(question: str, agent_status: str | None) -> bool:
+    """A rule's named subject is not a declaration of the user's own status.
+
+    Conservative retrieval hint only: accept an explicit territorial civil
+    servant noun phrase, but not a mixed-status or negated declaration.
+    """
+    if agent_status not in {None, "", "NOT_SPECIFIED"}:
+        return False
+    text = _fold(str(question or ""))
+    if re.search(r"\b(?:contractuel(?:le)?s?|stagiaires?|cdd|cdi|non|pas|sans statut)\b", text):
+        # Negation of procedural facts (e.g. sans conseil, pas de plainte)
+        # does not negate the named status. Only a negation linked to status
+        # or competing statuses invalidates this routing hint.
+        if re.search(r"\b(?:contractuel(?:le)?s?|stagiaires?|cdd|cdi|sans statut)\b", text):
+            return False
+        if re.search(r"\b(?:non|pas)(?:\s+(?:un|une|de|du|des))?\s+fonctionnaires?\b", text):
+            return False
+    return bool(re.search(
+        r"\b(?:un|une|le|la|les|des|du)\s+fonctionnaires?\s+territoria(?:l|le|ux|les)\b", text,
+    ))
+
+
 def classify_public_service_scope(
     source: dict[str, Any], target_versant: str = "FPT",
     agent_status: str | None = None,
     agent_working_time_status: str | None = None,
     allow_general_framework_claims: bool = False,
+    disciplinary_scope_enabled: bool = False,
+    disciplinary_subject_functionary: bool = False,
 ) -> dict[str, Any]:
     """Return a conservative scope label and eligibility for the selected versant."""
     target_versant = str(target_versant or "FPT").upper()
@@ -175,6 +199,10 @@ def classify_public_service_scope(
         "FONCTIONNAIRE_STATUS_UNSPECIFIED",
     }
     contractual_status_confirmed = normalized_agent_status == "CONTRACTUEL_EXPLICIT"
+    disciplinary_functionary = functionary_status_confirmed or (
+        disciplinary_scope_enabled and disciplinary_subject_functionary
+        and normalized_agent_status in {"", "NOT_SPECIFIED"}
+    )
     stored_normative_version = is_verified_stored_normative_version(source)
     verified_cgfp_article = source.get("source_type") == "LEGIFRANCE_API" or (
         source.get("document_kind") == "CODE" and stored_normative_version
@@ -226,7 +254,10 @@ def classify_public_service_scope(
             "analysis_eligible": target_versant == "FPT",
             "claim_eligible": (
                 target_versant == "FPT" and verified_legal_text
-                and (functionary_status_confirmed or allow_general_framework_claims)
+                and (functionary_status_confirmed or allow_general_framework_claims
+                     or (disciplinary_functionary and any(marker in title_folded for marker in (
+                         "decret n 89 677", "decret 89 677", "decret du 18 septembre 1989",
+                     ))))
             ),
         }
 
@@ -319,6 +350,29 @@ def classify_public_service_scope(
                 "claim_eligible": target_versant == "FPT" and verified_cgfp_article,
             }
 
+    # Official common provisions in CGFP Book V, Title III. Some article
+    # bodies mention an exception specific to another versant (L533-1);
+    # that does not make the entire article a rule of that versant alone.
+    # This map changes scope classification, not dates, evidence or applicability.
+    common_disciplinary_articles = {
+        "l530 1": "responsabilité disciplinaire et articulation avec les peines pénales",
+        "l531 1": "suspension conservatoire du fonctionnaire",
+        "l532 5": "consultation du conseil de discipline et motivation",
+        "l533 1": "échelle des sanctions disciplinaires ; le déplacement d'office mentionné au deuxième groupe concerne la FPE",
+    }
+    if (disciplinary_scope_enabled
+            and title_folded.startswith("code general de la fonction publique")
+            and article_ref in common_disciplinary_articles):
+        return {
+            "scope": "COMMON_PUBLIC_SERVICE",
+            "evidence": [
+                f"CGFP : {common_disciplinary_articles[article_ref]}",
+                "Règle concernant les fonctionnaires ; respecter les exceptions propres au versant.",
+            ],
+            "analysis_eligible": True,
+            "claim_eligible": verified_cgfp_article and disciplinary_functionary,
+        }
+
     # These disciplinary guarantees concern fonctionnaires, not contract
     # agents. They become claim evidence only when the user's status is explicit.
     if title_folded.startswith("code general de la fonction publique") and article_ref == "l532 4":
@@ -329,7 +383,7 @@ def classify_public_service_scope(
                 "Règle réservée aux fonctionnaires : statut de l'agent à vérifier avant toute conclusion individuelle",
             ],
             "analysis_eligible": True,
-            "claim_eligible": verified_cgfp_article and functionary_status_confirmed,
+            "claim_eligible": verified_cgfp_article and disciplinary_functionary,
         }
 
     # Article L. 532-9 concerns the referral to the disciplinary board by
@@ -342,7 +396,7 @@ def classify_public_service_scope(
                 "Disposition relative aux fonctionnaires : statut de l'agent à vérifier avant toute conclusion individuelle",
             ],
             "analysis_eligible": target_versant == "FPT",
-            "claim_eligible": target_versant == "FPT" and verified_cgfp_article and functionary_status_confirmed,
+            "claim_eligible": target_versant == "FPT" and verified_cgfp_article and disciplinary_functionary,
         }
 
     # The CGFP chapter L823-1 to L823-6 states the common statutory TPT

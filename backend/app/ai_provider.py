@@ -1660,6 +1660,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         "messages": [
             {"role": "system", "content": _system_prompt_for_versant(context.get("versant_fonction_publique", "FPT")) + (
                 "\nPÉDAGOGIE AGENT PUBLIC : lorsque le Guide de l'agent public ou une fiche Service-Public figure parmi les sources de contexte admises, utilise-les pour comprendre les termes courants et reformuler les règles en français accessible. "
+                "Si statut_cible_disciplinaire indique un fonctionnaire mentionné, expose les règles pour ce fonctionnaire, sans attribuer son statut ni les faits allégués à l'utilisateur. Distingue les exceptions propres au versant ; notamment une sanction réservée à la FPE n'est pas applicable en FPT. "
                 "Applique la même méthode aux guides des agents contractuels et aux autres guides institutionnels ou syndicaux explicitement admis comme contexte non normatif. Vérifie le statut de l'agent avant de transposer une explication ; distingue les droits communs et les règles propres aux titulaires, stagiaires et contractuels. "
                 "Commence par la réponse utile, explique les termes techniques et les sigles à leur première occurrence, puis les conditions, exceptions et démarches pertinentes. "
                 "Ne reprends pas de règle du guide qui ne soit pas démontrée par les preuves citables ; ne transforme jamais le guide en fondement normatif. "

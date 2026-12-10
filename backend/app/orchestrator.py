@@ -22,6 +22,7 @@ from .cross_encoder_reranker import (
 from .cgfp import get_cgfp_article
 from .solon_budget import benchmark_request_deadline, benchmark_synthesis_work_limit, EXPLICIT_SOLON_MAX_SECONDS, SOLON_MAX_SECONDS
 from .cgfp_relevance import search_cgfp
+from .fpt_scope import disciplinary_question_references_functionary
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .legal_reference_graph import build_reference_graph, graph_queries, second_hop_queries, stored_reference_queries
@@ -1472,7 +1473,8 @@ def _cgfp_article_fpt_eligible(article_ref: str, target_versant: str = "FPT") ->
         "article": normalized_ref,
         "text": article_document.get("text") or "",
         "document_kind": "CODE",
-    }, target_versant=target_versant)
+    }, target_versant=target_versant,
+       disciplinary_scope_enabled=settings.juris_corpus_crosscheck_enabled)
     return scope.get("analysis_eligible") is True
 
 
@@ -2162,6 +2164,7 @@ def _permanent_source_temporal_metadata(
 def _classify_permanent_source_scope(
     source: dict, target_versant: str, *, agent_status=None,
     agent_working_time_status=None, allow_general_framework_claims=False,
+    disciplinary_scope_enabled=False, disciplinary_subject_functionary=False,
 ) -> dict:
     """Reuse ingestion-time scope for verified Open Data decisions.
 
@@ -2193,6 +2196,8 @@ def _classify_permanent_source_scope(
         source, target_versant=target_versant,
         agent_status=agent_status, agent_working_time_status=agent_working_time_status,
         allow_general_framework_claims=allow_general_framework_claims,
+        disciplinary_scope_enabled=disciplinary_scope_enabled,
+        disciplinary_subject_functionary=disciplinary_subject_functionary,
     )
     if source.get("source_type") in {"LEGIFRANCE_LEGI", "LEGIFRANCE_LODA"}:
         if not is_verified_stored_normative_version(source):
@@ -3940,6 +3945,16 @@ class LegalOrchestrator:
             conversation_state=conversation_state,
         )
         legal_context["versant_fonction_publique"] = request.public_service
+        disciplinary_scope_enabled = (
+            settings.juris_corpus_crosscheck_enabled and request.public_service == "FPT"
+        )
+        disciplinary_subject_functionary = (
+            disciplinary_scope_enabled and disciplinary_question_references_functionary(
+                current_question, legal_context.get("agent_status"),
+            )
+        )
+        if disciplinary_subject_functionary:
+            legal_context["statut_cible_disciplinaire"] = "FONCTIONNAIRE_MENTIONNE_NON_STATUT_UTILISATEUR"
         if settings.juris_structured_case_facts_enabled and "PIÈCES JOINTES TRANSMISES" not in current_question.upper():
             legal_context["faits_declares"] = extract_case_facts(_current_turn_request_text(current_question))
         legal_context["contexte_conversationnel_juridique"] = conversation_state
@@ -5706,6 +5721,8 @@ class LegalOrchestrator:
                 agent_status=legal_context.get("agent_status"),
                         agent_working_time_status=legal_context.get("agent_working_time_status"),
                 allow_general_framework_claims=general_tpt_framework_question,
+                disciplinary_scope_enabled=disciplinary_scope_enabled,
+                disciplinary_subject_functionary=disciplinary_subject_functionary,
             )
             item["public_service_scope"] = scope_check["scope"]
             item["scope_evidence"] = scope_check["evidence"]
@@ -5744,6 +5761,8 @@ class LegalOrchestrator:
                 agent_status=legal_context.get("agent_status"),
                         agent_working_time_status=legal_context.get("agent_working_time_status"),
                 allow_general_framework_claims=general_tpt_framework_question,
+                disciplinary_scope_enabled=disciplinary_scope_enabled,
+                disciplinary_subject_functionary=disciplinary_subject_functionary,
             )
             item["public_service_scope"] = scope_check["scope"]
             item["scope_evidence"] = scope_check["evidence"]
@@ -5786,6 +5805,8 @@ class LegalOrchestrator:
                 agent_status=legal_context.get("agent_status"),
                 agent_working_time_status=legal_context.get("agent_working_time_status"),
                 allow_general_framework_claims=general_tpt_framework_question,
+                disciplinary_scope_enabled=disciplinary_scope_enabled,
+                disciplinary_subject_functionary=disciplinary_subject_functionary,
             )
             response_source["public_service_scope"] = scope_check["scope"]
             response_source["scope_evidence"] = scope_check["evidence"]
@@ -5867,7 +5888,9 @@ class LegalOrchestrator:
                         "article": article_ref,
                         "text": article_text,
                         "document_kind": "CODE",
-                    }, target_versant=request.public_service)
+                    }, target_versant=request.public_service,
+                       disciplinary_scope_enabled=disciplinary_scope_enabled,
+                       disciplinary_subject_functionary=disciplinary_subject_functionary)
                     sources.append({
                         "source_type": "CGFP_SNAPSHOT",
                         "source_id": f"{hit['source_id']}:{article_ref}",
@@ -6101,6 +6124,21 @@ class LegalOrchestrator:
         # removes them. Logs contain IDs and reason codes only, never source text.
         _log_documentary_stage(request_id, "retrieved", sources)
         _log_source_exclusions(sources, "pre_display_filter", request_id)
+        if disciplinary_scope_enabled:
+            logged = 0
+            for source in sources:
+                if _is_private_test_source(source) or source.get("source_type") not in {
+                    "LEGIFRANCE_API", "LEGIFRANCE_LEGI", "LEGIFRANCE_LODA",
+                }:
+                    continue
+                official_id = source.get("source_version_id") or source.get("source_id")
+                reason = _verified_source_exclusion_reason(source)
+                if reason and isinstance(official_id, str) and re.fullmatch(r"(?:LEGIARTI|LEGITEXT)\d{12}", official_id):
+                    logger.warning("JURIS_NORMATIVE_FILTER request_id=%s id=%s reason=%s",
+                                   request_id, official_id, reason)
+                    logged += 1
+                    if logged >= 20:
+                        break
         documentary_pool = _verified_documentary_candidates(sources, request_id=request_id)
         _log_documentary_stage(request_id, "documentary_pool", documentary_pool)
         # Retain the original documentary fallback, independent of the experiment.
