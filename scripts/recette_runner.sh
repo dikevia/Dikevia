@@ -10,7 +10,7 @@
 #     "patch_off|HEAD" \
 #     "patch_on|HEAD|JURIS_SOURCE_DEDUP_ENABLED=true,JURIS_REASONING_SECTION_ENABLED=true"
 #
-# Variables : DATASETS (défaut : pilote 15 + inédit 8), ENV_FILE (défaut ~/.dikevia/backend.env),
+# Variables : DATASETS (défaut : pilote 15 + jeu inédit), ENV_FILE (défaut ~/.dikevia/backend.env),
 #             PYTHON (défaut python3), PAUSE (défaut 8 s entre questions), EMBED (none|fastembed).
 set -euo pipefail
 [ "$#" -ge 2 ] || { sed -n 2,16p "$0"; exit 2; }

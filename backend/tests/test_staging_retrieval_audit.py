@@ -19,15 +19,25 @@ def test_rankings_require_judgments_and_count_unique_relevant_sources():
         {"case_id": "FPT-002", "method": "hybrid", "top_hits": [ref("two")]},
         {"case_id": "FPT-001", "method": "lexical", "top_hits": [ref("one", "CGFP_SNAPSHOT")]},
     ]
-    assert audit.score_rankings(results, {}, 3)["hybrid"]["recall_at_k"] is None
+    no_judgments = audit.score_rankings(results, {}, 3)["hybrid"]
+    assert no_judgments["recall_at_k"] is None
+    assert no_judgments["ndcg_at_k"] is None
     labels = {"FPT-001": {("LEGIFRANCE_LODA", "one"), ("LEGIFRANCE_LODA", "two")}}
 
     scores = audit.score_rankings(results, labels, 3)
 
     assert scores["hybrid"] == {
         "evaluated_queries": 1, "total_queries": 2, "recall_at_k": 0.5, "mrr_at_k": 0.5,
+        "ndcg_at_k": 0.386853,
     }
     assert scores["lexical"]["mrr_at_k"] == 0.0
+    assert scores["lexical"]["ndcg_at_k"] == 0.0
+
+
+def test_ndcg_is_normalized_at_the_rank_cutoff():
+    result = {"case_id": "FPT-001", "method": "hybrid", "top_hits": [ref("one"), ref("two")]}
+    labels = {"FPT-001": {("LEGIFRANCE_LODA", "one"), ("LEGIFRANCE_LODA", "two")}}
+    assert audit.score_rankings([result], labels, 1)["hybrid"]["ndcg_at_k"] == 1.0
 
 
 def test_candidate_labels_are_rejected_until_human_review_is_declared(tmp_path):

@@ -86,23 +86,33 @@ def load_judgments(path: Path, case_ids: set[str], as_of: date) -> dict[str, set
 def score_rankings(
     results: list[dict], judgments: dict[str, set[tuple[str, str]]], top_k: int,
 ) -> dict:
+    """Score binary relevance, counting repeated source identities only at first rank."""
     by_method = {}
     for method in dict.fromkeys(result["method"] for result in results):
         entries = [result for result in results if result["method"] == method]
         recalls = []
         reciprocal_ranks = []
+        normalized_gains = []
         for result in entries:
             relevant = judgments.get(result["case_id"])
             if not relevant:
                 continue
             hits = [_source_identity(hit) for hit in result["top_hits"][:top_k]]
-            recalls.append(len(set(hits) & relevant) / len(relevant))
-            reciprocal_ranks.append(next((1 / rank for rank, hit in enumerate(hits, 1) if hit in relevant), 0.0))
+            first_ranks = {}
+            for rank, hit in enumerate(hits, 1):
+                if hit in relevant:
+                    first_ranks.setdefault(hit, rank)
+            recalls.append(len(first_ranks) / len(relevant))
+            reciprocal_ranks.append(1 / min(first_ranks.values()) if first_ranks else 0.0)
+            gain = sum(1 / math.log2(rank + 1) for rank in first_ranks.values())
+            ideal_gain = sum(1 / math.log2(rank + 1) for rank in range(1, min(len(relevant), top_k) + 1))
+            normalized_gains.append(gain / ideal_gain)
         by_method[method] = {
             "evaluated_queries": len(recalls),
             "total_queries": len(entries),
             "recall_at_k": round(sum(recalls) / len(recalls), 6) if recalls else None,
             "mrr_at_k": round(sum(reciprocal_ranks) / len(reciprocal_ranks), 6) if reciprocal_ranks else None,
+            "ndcg_at_k": round(sum(normalized_gains) / len(normalized_gains), 6) if normalized_gains else None,
         }
     return by_method
 

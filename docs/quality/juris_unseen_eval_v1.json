@@ -81,6 +81,42 @@
         "Distinguer la nature de l’établissement, l’employeur juridique et le statut inscrit au contrat.",
         "Présenter la réponse de manière conditionnelle tant que le versant et le régime applicable restent indéterminés."
       ]
+    },
+    {
+      "id": "JURIS-INEDIT-009",
+      "category": "CST et modification d’un projet de service",
+      "question": "Notre communauté de communes avait soumis au CST un projet d’accueil sur rendez-vous. Avant sa mise en œuvre, la direction a ajouté des permanences le samedi et réduit les effectifs du guichet. Comment préparer l’examen de ce qui a changé et quelles pièces comparer ?",
+      "review_checks": [
+        "Distinguer le périmètre du projet consulté des modifications intervenues ensuite et vérifier les conséquences procédurales à partir des textes applicables.",
+        "Demander les deux versions du projet, l’avis et le procès-verbal, la décision finale et l’évaluation des effets sur les agents."
+      ]
+    },
+    {
+      "id": "JURIS-INEDIT-010",
+      "category": "CAP, chronologie et responsabilité individuelle",
+      "question": "Je représente une agente titulaire d’un département. La convocation ne détaille pas les faits. Le service dit qu’elle a validé une commande, mais elle soutient que son compte était bloqué ce jour-là et que le courriel produit concerne un collègue. Comment préparer une défense et vérifier quelle instance peut être saisie ?",
+      "review_checks": [
+        "Séparer les faits vérifiables, l’accusation du service et la déclaration de l’agente. Relier chaque élément à sa pièce et identifier les pièces manquantes.",
+        "Examiner le stade de la procédure, la sanction envisagée, la compétence éventuelle de l’instance, la portée du courriel et la proportionnalité sans préjuger de la matérialité."
+      ]
+    },
+    {
+      "id": "JURIS-INEDIT-011",
+      "category": "CCP et décision individuelle ambiguë",
+      "question": "Une agente contractuelle d’un syndicat intercommunal reçoit un courrier annonçant une fin de fonctions au 15 avril, alors que son dernier avenant indique le 30 juin. La RH parle d’un non-renouvellement. Comment préparer le dossier et vérifier si la CCP et des voies de recours sont en jeu ?",
+      "review_checks": [
+        "Comparer le contrat, l’avenant et la décision notifiée pour distinguer l’échéance contractuelle d’une fin anticipée.",
+        "Vérifier la compétence selon le régime et le motif retenus. Identifier la notification et les informations nécessaires avant d’annoncer un délai."
+      ]
+    },
+    {
+      "id": "JURIS-INEDIT-012",
+      "category": "F3SCT, enquête et suivi des mesures",
+      "question": "Deux agents d’un centre technique municipal ont signalé des malaises après l’utilisation d’un produit de nettoyage. L’employeur a retiré le produit et estime le sujet clos. Que peuvent préparer les représentants pour la formation spécialisée et comment vérifier que les mesures suffisent ?",
+      "review_checks": [
+        "Distinguer les signalements, les constats et la qualification de l’événement. Vérifier les conditions d’une enquête et les suites possibles.",
+        "Identifier les pièces de prévention, les données à présenter sous forme anonymisée et les critères de suivi des mesures."
+      ]
     }
   ]
 }
