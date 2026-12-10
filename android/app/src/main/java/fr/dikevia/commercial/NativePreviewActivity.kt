@@ -125,6 +125,9 @@ class NativePreviewActivity : FragmentActivity() {
 
     private var credentials: Credentials? = null
     private var authenticated by mutableStateOf(false)
+    private var restoringSession by mutableStateOf(false)
+    private var sessionRestoreFailed by mutableStateOf(false)
+    private var loginInProgress by mutableStateOf(false)
     private var organizations by mutableStateOf<List<DikeviaOrganization>>(emptyList())
     private var selectedOrganizationId by mutableStateOf<String?>(null)
     private var publicService by mutableStateOf("FPT")
@@ -179,25 +182,7 @@ class NativePreviewActivity : FragmentActivity() {
             override fun onError(utteranceId: String?) { runOnUiThread { speaking = false } }
         })
 
-        auth.restore(
-            onSuccess = { restored ->
-                runOnUiThread {
-                    credentials = restored
-                    authenticated = true
-                    chatStatus = "Restauration de votre espace…"
-                }
-                loadOrganizations(restored)
-            },
-            onUnavailable = {
-                runOnUiThread {
-                    credentials = null
-                    authenticated = false
-                    organizations = emptyList()
-                    selectedOrganizationId = null
-                    chatStatus = ""
-                }
-            }
-        )
+        restoreNativeSession()
 
         val administrationEdition = BuildConfig.FLAVOR == "admin"
         setContent {
@@ -286,11 +271,18 @@ class NativePreviewActivity : FragmentActivity() {
                 onRefreshSessions = { selectedOrganizationId?.let { refreshInstanceSessions(it) } },
                 onPrepareInstance = ::prepareInstance,
                 onSignIn = {
+                    if (!restoringSession && !loginInProgress && !authenticated) {
+                    loginInProgress = true
                     auth.login(
                         onSuccess = { signedIn ->
                             runOnUiThread {
+                                loginInProgress = false
+                                sessionRestoreFailed = false
                                 credentials = signedIn
                                 authenticated = true
+                                if (signedIn.refreshToken.isNullOrBlank()) {
+                                    Toast.makeText(this, "Auth0 n'a pas fourni de jeton de renouvellement. La session ne pourra pas être prolongée automatiquement.", Toast.LENGTH_LONG).show()
+                                }
                                 benchmarkStopFlag.set(true)
                                 benchmarkProgress = FptBenchmarkProgress()
                                 benchmarkUserId = null
@@ -310,11 +302,13 @@ class NativePreviewActivity : FragmentActivity() {
                         },
                         onError = { message ->
                             runOnUiThread {
+                                loginInProgress = false
                                 chatStatus = message
                                 Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                             }
                         }
                     )
+                    }
                 },
                 onSignOut = {
                     // Clear local credentials and sensitive UI immediately, even if the
@@ -349,12 +343,45 @@ class NativePreviewActivity : FragmentActivity() {
                 onExportBenchmark = ::exportBenchmark,
                 onImportBenchmark = ::openBenchmarkImport,
                 onCompareBenchmarks = ::compareBenchmarks,
-                onRetryOrganizations = { credentials?.let { loadOrganizations(it) } }
+                onRetryOrganizations = { credentials?.let { loadOrganizations(it) } },
+                restoringSession = restoringSession,
+                loginInProgress = loginInProgress,
+                sessionRestoreFailed = sessionRestoreFailed,
+                onRetrySession = ::restoreNativeSession
             )
         }
         if (BuildConfig.FLAVOR != "admin") {
             queryEmbeddingRuntime = NativeQueryEmbeddingRuntime(this, BuildConfig.APP_URL)
         }
+    }
+
+    private fun restoreNativeSession() {
+        if (restoringSession || loginInProgress || authenticated || isFinishing || isDestroyed) return
+        restoringSession = true
+        sessionRestoreFailed = false
+        chatStatus = "Restauration de votre connexion…"
+        auth.restore(
+            onSuccess = { restored ->
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    restoringSession = false
+                    credentials = restored
+                    authenticated = true
+                    chatStatus = "Restauration de votre espace…"
+                    loadOrganizations(restored)
+                }
+            },
+            onUnavailable = { hadStoredSession ->
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    restoringSession = false
+                    sessionRestoreFailed = hadStoredSession
+                    chatStatus = if (hadStoredSession) {
+                        "Restauration momentanément impossible. Réessayez ou reconnectez-vous."
+                    } else "Aucune session renouvelable disponible. Connectez-vous."
+                }
+            }
+        )
     }
 
     private fun clearPrivateNativeState() {

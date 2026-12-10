@@ -2,6 +2,7 @@ package fr.dikevia.commercial.core.auth
 
 import androidx.fragment.app.FragmentActivity
 import android.content.Context
+import android.util.Log
 import com.auth0.android.Auth0
 import com.auth0.android.authentication.AuthenticationAPIClient
 import com.auth0.android.authentication.AuthenticationException
@@ -70,6 +71,7 @@ class Auth0NativeAuth(
                     override fun onSuccess(credentials: Credentials) {
                         try {
                             credentialsManager.saveCredentials(credentials)
+                            Log.i("DikeviaAuth", "SESSION_SAVED refresh_available=${!credentials.refreshToken.isNullOrBlank()}")
                             onSuccess(credentials)
                         } catch (_: CredentialsManagerException) {
                             onError("La session a été obtenue mais son stockage sécurisé a échoué.")
@@ -83,18 +85,24 @@ class Auth0NativeAuth(
 
     fun restore(
         onSuccess: (Credentials) -> Unit,
-        onUnavailable: () -> Unit
+        onUnavailable: (Boolean) -> Unit
     ) {
+        // A valid cached token or refresh token is sufficient. Do not start
+        // an interactive browser login merely because token renewal failed.
         if (!credentialsManager.hasValidCredentials()) {
-            onUnavailable()
+            Log.i("DikeviaAuth", "SESSION_RESTORE_UNAVAILABLE reason=no_valid_credentials")
+            onUnavailable(false)
             return
         }
         credentialsManager.getCredentials(object : Callback<Credentials, CredentialsManagerException> {
             override fun onFailure(error: CredentialsManagerException) {
-                onUnavailable()
+                // Never log tokens, exception messages or personal identifiers.
+                Log.w("DikeviaAuth", "SESSION_RESTORE_FAILED cause=${error.cause?.javaClass?.simpleName ?: error.javaClass.simpleName}")
+                onUnavailable(true)
             }
 
             override fun onSuccess(credentials: Credentials) {
+                Log.i("DikeviaAuth", "SESSION_RESTORED refresh_available=${!credentials.refreshToken.isNullOrBlank()}")
                 onSuccess(credentials)
             }
         })

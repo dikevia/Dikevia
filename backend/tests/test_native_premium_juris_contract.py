@@ -418,3 +418,19 @@ def test_compact_composer_and_system_insets_keep_original_actions():
     assert "Text(readingDisplay" in premium
     assert "onCopy(display.text)" in premium
     assert "onExport(display.text)" in premium
+
+
+def test_native_auth_restores_secure_credentials_without_forcing_browser_login():
+    activity = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/NativePreviewActivity.kt").read_text()
+    auth = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/core/auth/Auth0NativeAuth.kt").read_text()
+    home = NATIVE.read_text(encoding="utf-8")
+    restore = activity.split("private fun restoreNativeSession()", 1)[1].split("private fun clearPrivateNativeState()", 1)[0]
+    assert "restoringSession || loginInProgress || authenticated" in restore
+    assert "auth.restore(" in restore and "auth.login(" not in restore
+    assert "credentialsManager.getCredentials(" in auth
+    assert "credentialsManager.saveCredentials(credentials)" in auth
+    assert "SESSION_SAVED refresh_available=" in auth
+    assert "SESSION_RESTORED refresh_available=" in auth
+    assert "Réessayer la restauration" in home
+    assert "enabled = !restoringSession && !loginInProgress" in home
+    assert "auth.clearLocalSession()" in activity

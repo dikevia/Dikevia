@@ -531,7 +531,11 @@ fun NativeHomeScreen(
     onImportBenchmark: () -> Unit,
     onCompareBenchmarks: (String, String) -> Unit,
     modifier: Modifier = Modifier,
-    onRetryOrganizations: () -> Unit = {}
+    onRetryOrganizations: () -> Unit = {},
+    restoringSession: Boolean = false,
+    loginInProgress: Boolean = false,
+    sessionRestoreFailed: Boolean = false,
+    onRetrySession: () -> Unit = {}
 ) {
     var question by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var attachments by remember(authenticated, selectedOrganizationId) { mutableStateOf<List<JurisChatAttachment>>(emptyList()) }
@@ -910,12 +914,23 @@ fun NativeHomeScreen(
                                     }
                                 ) { Text("⇥", color = JurisVisuals.Muted, fontSize = 24.sp) }
                             } else {
-                                TextButton(onClick = onSignIn) {
-                                    Text("Connexion", color = JurisVisuals.Accent, fontSize = 12.sp)
+                                TextButton(onClick = onSignIn, enabled = !restoringSession && !loginInProgress) {
+                                    Text(if (restoringSession) "Restauration…" else if (loginInProgress) "Connexion…" else "Connexion",
+                                        color = if (restoringSession || loginInProgress) JurisVisuals.Muted else JurisVisuals.Accent, fontSize = 12.sp)
                                 }
                             }
                         }
 
+                        if (!authenticated && sessionRestoreFailed && !restoringSession) {
+                            Surface(color = JurisVisuals.Panel, shape = RoundedCornerShape(14.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                    Text("La connexion enregistrée n’a pas pu être restaurée.", color = JurisVisuals.Text, fontSize = 13.sp)
+                                    TextButton(onClick = onRetrySession, enabled = !loginInProgress) {
+                                        Text("Réessayer la restauration", color = JurisVisuals.Accent)
+                                    }
+                                }
+                            }
+                        }
                         if (authenticated && selectedOrganizationId == null) {
                             Surface(color = JurisVisuals.Panel, shape = RoundedCornerShape(14.dp)) {
                                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
