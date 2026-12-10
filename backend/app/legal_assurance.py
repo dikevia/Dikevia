@@ -893,6 +893,9 @@ def prepare_claim_sources(source_records, public_service: str):
     return eligible_by_id, temporal_reservations
 
 
+MAX_GENERATED_CLAIMS = 12
+
+
 def retain_claim_dependencies(claims: list[dict]) -> list[dict]:
     """Keep only conclusions whose earlier premises survived this stage."""
     retained = []
@@ -930,12 +933,10 @@ def validate_claim_evidence(
     facts_period = facts_period if isinstance(facts_period, dict) else {}
     source_records = sources if isinstance(sources, (list, tuple)) else []
     raw_claims = payload["claims"]
-    if len(raw_claims) > 12:
-        return {
-            "valid": False, "claims": [],
-            "invalid_claims": ["too_many_claims"],
-            "verification_scope": "EXACT_QUOTE_SOURCE_DATE_SCOPE_AND_NUMERIC_CHECKS",
-        }
+    surplus_claims = max(0, len(raw_claims) - MAX_GENERATED_CLAIMS)
+    # Positions are preserved (depends_on refers to them), so only the tail is
+    # ignored: an over-long answer no longer discards its valid leading claims.
+    raw_claims = raw_claims[:MAX_GENERATED_CLAIMS]
 
     eligible_by_id, temporal_reservations = prepare_claim_sources(source_records, public_service)
     offered_ids = Counter(
@@ -1172,6 +1173,8 @@ def validate_claim_evidence(
             axis for axis in required_axes if axis not in covered_axes
         ))
 
+    if surplus_claims:
+        invalid.append(f"claims_beyond_limit_ignored:{surplus_claims}")
     return {
         # Reject the whole answer only when no claim survives. Each accepted
         # claim has already passed its own source, quote, scope and date checks.
@@ -1186,3 +1189,203 @@ def validate_claim_evidence(
         "temporal_reservations": temporal_reservations,
         "verification_scope": "PER_CLAIM_EXACT_QUOTE_SOURCE_DATE_SCOPE_NUMERIC_AND_LEXICAL_RELEVANCE_CHECKS_NOT_SEMANTIC_ENTAILMENT",
     }
+
+
+# ---------------------------------------------------------------------------
+# Section « analyse et réserves » : raisonnement ancré, jamais une source.
+# ---------------------------------------------------------------------------
+REASONING_KINDS = ("APPLICATION", "CONDITION", "RESERVE", "QUESTION")
+_REASONING_MAX_STEPS = 8
+
+
+def validate_reasoning_section(
+    analysis: Any, claims: list[dict[str, Any]], sources: list[dict[str, Any]], *,
+    question: str = "",
+) -> dict[str, Any]:
+    """Keep only reasoning steps that introduce no unverified rule, reference or figure.
+
+    Each step is ``{"kind", "text", "claim_refs"}``. ``claim_refs`` are
+    ``claim_index`` values of claims that survived every earlier control, so a
+    step whose premise was rejected disappears with it. A step may:
+    - confront declared facts with the conditions of the referenced claims;
+    - name conditions, reserves or missing facts;
+    - never cite a reference, number or date absent from the referenced claims
+      (their text/quote/source) or from the user's own question;
+    - never state a normative rule without a referenced claim.
+    The model's own legal knowledge is therefore never admitted as a rule.
+    """
+    result: dict[str, Any] = {"steps": [], "dropped": []}
+    if not isinstance(analysis, list) or not claims:
+        return result
+    by_index = {claim.get("claim_index"): claim for claim in claims if "claim_index" in claim}
+    source_by_id = {
+        source.get("source_id"): source for source in sources
+        if isinstance(source, dict) and source.get("source_id")
+    }
+    question_folded = _normalized_evidence_text(question).casefold()
+    seen: set[str] = set()
+    for position, step in enumerate(analysis[:_REASONING_MAX_STEPS * 2]):
+        if len(result["steps"]) >= _REASONING_MAX_STEPS:
+            result["dropped"].append(f"step_{position}:over_step_limit")
+            continue
+        if not isinstance(step, dict):
+            result["dropped"].append(f"step_{position}:not_an_object")
+            continue
+        kind, text, refs = step.get("kind"), step.get("text"), step.get("claim_refs", [])
+        if kind not in REASONING_KINDS:
+            result["dropped"].append(f"step_{position}:unknown_kind")
+            continue
+        if not isinstance(text, str) or not 20 <= len(text.strip()) <= 500 or "\n" in text or "\r" in text:
+            result["dropped"].append(f"step_{position}:invalid_text")
+            continue
+        text = " ".join(text.split())
+        if (not isinstance(refs, list) or len(refs) > 4
+                or any(type(ref) is not int for ref in refs) or len(set(refs)) != len(refs)):
+            result["dropped"].append(f"step_{position}:invalid_claim_refs")
+            continue
+        if any(ref not in by_index for ref in refs):
+            result["dropped"].append(f"step_{position}:premise_claim_not_retained")
+            continue
+        if kind == "APPLICATION" and not refs:
+            result["dropped"].append(f"step_{position}:application_without_premise")
+            continue
+        premises = [by_index[ref] for ref in refs]
+        bound_ids = {
+            identifier for claim in premises
+            for identifier in (claim.get("source_id"), *claim.get("premise_source_ids", ()))
+        }
+        bound_sources = [source_by_id[i] for i in bound_ids if i in source_by_id]
+        premise_text = _normalized_evidence_text(" ".join(
+            str(claim.get(key) or "") for claim in premises for key in ("text", "quote")
+        )).casefold()
+        # 1. Legal references: only those of the premises' own sources.
+        issues = [
+            issue for issue in validate_answer_citations(
+                text, bound_sources, require_explicit_citation=False,
+            )["invalid_references"]
+            if not issue.startswith("uncited_legal_claim_line")
+        ]
+        if issues:
+            result["dropped"].append(f"step_{position}:reference_not_in_premises")
+            continue
+        # 2. Figures and dates: present in a premise or in the user's question.
+        figures = [*_NUMERIC_FACT_RE.findall(text), *_DATE_FACT_RE.findall(text)]
+        if any(
+            _normalized_evidence_text(value).casefold() not in premise_text
+            and _normalized_evidence_text(value).casefold() not in question_folded
+            for value in figures
+        ):
+            result["dropped"].append(f"step_{position}:unsupported_figure_or_date")
+            continue
+        # 3. Without premise, no normative language and no reference. Figures are
+        #    already limited above to those the user stated in the question.
+        if not refs and (
+            _LEGAL_CLAIM_RE.search(text)
+            or any(p.search(text) for p in (
+                _ARTICLE_CITATION_RE, CODE_ARTICLE_CITATION_RE, _AUTHORITY_CITATION_RE,
+                _CASE_CITATION_RE, _OFFICIAL_ID_RE, _SOURCE_ID_CITATION_RE,
+            ))
+        ):
+            result["dropped"].append(f"step_{position}:normative_without_premise")
+            continue
+        fingerprint = text.casefold()
+        if fingerprint in seen:
+            result["dropped"].append(f"step_{position}:duplicate")
+            continue
+        seen.add(fingerprint)
+        result["steps"].append({
+            "kind": kind, "text": text, "claim_refs": list(refs),
+            "source_ids": sorted(i for i in bound_ids if i),
+        })
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Déduplication corpus/PISTE : même article, même version -> un seul enregistrement.
+# ---------------------------------------------------------------------------
+_ARTICLE_REF_FOLD_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _fold_ref(value: Any) -> str:
+    folded = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode().lower()
+    return _ARTICLE_REF_FOLD_RE.sub("", folded)
+
+
+def _instrument_identity(source: dict[str, Any]) -> str:
+    code = source.get("official_source_id") or source.get("official_number")
+    if code:
+        return _fold_ref(code)
+    # Titles may carry a consulted-version suffix after " — "; keep the instrument name only.
+    title = str(source.get("title") or "").split(" — ")[0]
+    title = re.sub(r"\barticles?\b.*$", "", title, flags=re.IGNORECASE)
+    return _fold_ref(title)
+
+
+def _text_fingerprint(source: dict[str, Any]) -> str:
+    body = source.get("full_text") or source.get("text") or source.get("excerpt") or ""
+    normalized = _normalized_evidence_text(body)
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest() if normalized else ""
+
+
+def _same_version(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    left_id, right_id = left.get("source_version_id"), right.get("source_version_id")
+    if left_id and right_id:
+        return str(left_id).strip().casefold() == str(right_id).strip().casefold()
+    # A missing identifier may be compared only on text, and only if the
+    # declared validity periods do not contradict each other.
+    for key in ("valid_from", "valid_to"):
+        if left.get(key) and right.get(key) and str(left[key]) != str(right[key]):
+            return False
+    left_text, right_text = _text_fingerprint(left), _text_fingerprint(right)
+    return bool(left_text) and left_text == right_text
+
+
+def _record_quality(source: dict[str, Any]) -> tuple:
+    integrity = source.get("citation_integrity")
+    return (
+        isinstance(integrity, dict) and integrity.get("valid") is True,
+        source.get("applicability_verified_for_date") is True,
+        source.get("claim_eligible") is not False,
+        source.get("source_type") == "LEGIFRANCE_API",
+        len(str(source.get("full_text") or source.get("text") or source.get("excerpt") or "")),
+    )
+
+
+def dedupe_versioned_sources(sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop repeated hits for the same article in the same version; keep every other version.
+
+    Two records are duplicates only if they name the same instrument and the
+    same article, and are the same version (same version identifier, or no
+    identifier on one side, no contradicting validity period and identical
+    text). Records without an article reference are never merged. The best
+    record (valid citation, verified applicability, official API, fuller text)
+    is kept in the position of the first occurrence, with the dropped ids noted.
+    """
+    kept: list[dict[str, Any]] = []
+    groups: dict[tuple[str, str], list[int]] = {}
+    for source in sources:
+        if not isinstance(source, dict) or source.get("source_type") not in {
+            "LEGIFRANCE_API", "LEGIFRANCE_LEGI", "LEGIFRANCE_LODA", "CGFP_SNAPSHOT",
+        }:
+            kept.append(source)
+            continue
+        article = _fold_ref(source.get("article"))
+        instrument = _instrument_identity(source)
+        if not article or not instrument:
+            kept.append(source)
+            continue
+        key = (instrument, article)
+        duplicate_at = next(
+            (index for index in groups.get(key, ()) if _same_version(kept[index], source)), None,
+        )
+        if duplicate_at is None:
+            groups.setdefault(key, []).append(len(kept))
+            kept.append(source)
+            continue
+        current = kept[duplicate_at]
+        winner, loser = (source, current) if _record_quality(source) > _record_quality(current) else (current, source)
+        dropped = [*winner.get("deduplicated_source_ids", []), *loser.get("deduplicated_source_ids", [])]
+        if loser.get("source_id") and loser.get("source_id") != winner.get("source_id"):
+            dropped.append(loser["source_id"])
+        kept[duplicate_at] = {**winner, "deduplicated_source_ids": list(dict.fromkeys(dropped))} if dropped else winner
+    return kept

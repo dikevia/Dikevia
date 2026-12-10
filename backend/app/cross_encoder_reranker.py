@@ -21,9 +21,14 @@ class CrossEncoderUnavailable(RuntimeError):
     """Raised when the optional local cross-encoder cannot be used."""
 
 
-def should_run_cross_encoder(*, globally_enabled: bool, founder_entitled: bool) -> bool:
-    """Fail closed: the feature flag alone never grants a user access."""
-    return globally_enabled is True and founder_entitled is True
+def should_run_cross_encoder(*, globally_enabled: bool, founder_entitled: bool,
+                             open_to_all_users: bool = False) -> bool:
+    """Fail closed: the feature flag alone never grants a user access.
+
+    ``open_to_all_users`` is an explicit, separate operator decision (the model
+    runs locally, so no data leaves the device); it must be True, not merely truthy.
+    """
+    return globally_enabled is True and (founder_entitled is True or open_to_all_users is True)
 
 
 def _resolve_padding_token(tokenizer):
@@ -119,7 +124,7 @@ def _rank_with_scores(
     return [sources[index] for index in ordered_indices]
 
 
-def rerank_sources_with_cross_encoder(
+def score_sources_with_cross_encoder(
     sources: list[dict[str, Any]],
     *,
     question: str,
@@ -128,13 +133,16 @@ def rerank_sources_with_cross_encoder(
     top_k: int = 30,
     max_length: int = 384,
     intra_op_threads: int = 1,
-) -> list[dict[str, Any]]:
-    """Rerank only the first top_k text-bearing candidates; never filter evidence."""
+) -> dict[int, float]:
+    """Score the first top_k text-bearing candidates; index in ``sources`` -> score.
+
+    Nothing is filtered or reordered here. Returns {} when there is nothing to score.
+    """
     if not isinstance(sources, (list, tuple)):
-        return []
+        return {}
     records = [source for source in sources if isinstance(source, dict)]
     if len(records) < 2 or not str(question or "").strip():
-        return list(records)
+        return {}
     if not onnx_model_path or not tokenizer_path:
         raise CrossEncoderUnavailable("Chemins du modèle et du tokenizer non configurés.")
 
@@ -151,7 +159,7 @@ def rerank_sources_with_cross_encoder(
         if len(candidate_indices) >= limit:
             break
     if len(candidate_indices) < 2:
-        return list(records)
+        return {}
 
     started = time.perf_counter()
     with _RUNTIME_LOCK:
@@ -202,7 +210,68 @@ def rerank_sources_with_cross_encoder(
 
     logger.warning("JURIS_CROSS_ENCODER_INFERENCE candidates=%d elapsed_ms=%d",
                 len(candidate_indices), int((time.perf_counter() - started) * 1000))
-    return _rank_with_scores(records, candidate_indices, scores)
+    return dict(zip(candidate_indices, (float(score) for score in scores)))
+
+
+def rerank_sources_with_cross_encoder(
+    sources: list[dict[str, Any]],
+    *,
+    question: str,
+    onnx_model_path: str,
+    tokenizer_path: str,
+    top_k: int = 30,
+    max_length: int = 384,
+    intra_op_threads: int = 1,
+) -> list[dict[str, Any]]:
+    """Rerank only the first top_k text-bearing candidates; never filter evidence."""
+    if not isinstance(sources, (list, tuple)):
+        return []
+    records = [source for source in sources if isinstance(source, dict)]
+    scored = score_sources_with_cross_encoder(
+        records, question=question, onnx_model_path=onnx_model_path,
+        tokenizer_path=tokenizer_path, top_k=top_k, max_length=max_length,
+        intra_op_threads=intra_op_threads,
+    )
+    if not scored:
+        return list(records)
+    indices = list(scored)
+    return _rank_with_scores(records, indices, [scored[index] for index in indices])
+
+
+CROSS_ENCODER_SCORE_KEY = "cross_encoder_score"
+
+
+def annotate_cross_encoder_scores(
+    sources: list[dict[str, Any]], scores: dict[int, float], *,
+    guard_min_score: float | None = None, guard_top_n: int = 3,
+) -> int:
+    """Record scores on the source dicts; optionally mark the best ones as guard-protected.
+
+    Protection only exempts a source from lexical topic exclusions. Temporal,
+    scope, citation-integrity and privacy gates never read this marker.
+    Returns the number of protected sources.
+    """
+    for index, score in scores.items():
+        if 0 <= index < len(sources) and isinstance(sources[index], dict):
+            sources[index][CROSS_ENCODER_SCORE_KEY] = float(score)
+    if guard_min_score is None or guard_top_n < 1:
+        return 0
+    best = sorted(scores.items(), key=lambda item: (-item[1], item[0]))[:guard_top_n]
+    protected = 0
+    for index, score in best:
+        if score >= guard_min_score and 0 <= index < len(sources) and isinstance(sources[index], dict):
+            sources[index]["cross_encoder_guard_protected"] = True
+            protected += 1
+    return protected
+
+
+def order_by_cross_encoder_scores(sources: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """Stable reorder using already-recorded scores; None when fewer than two are recorded."""
+    scored = [i for i, s in enumerate(sources)
+              if isinstance(s, dict) and isinstance(s.get(CROSS_ENCODER_SCORE_KEY), (int, float))]
+    if len(scored) < 2:
+        return None
+    return _rank_with_scores(list(sources), scored, [float(sources[i][CROSS_ENCODER_SCORE_KEY]) for i in scored])
 
 
 def warm_cross_encoder(*, onnx_model_path: str, tokenizer_path: str,

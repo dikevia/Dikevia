@@ -16,6 +16,8 @@ from .fast_definitions import answer_short_nbi_definition
 from .config import settings
 from .cross_encoder_reranker import (
     CrossEncoderUnavailable, rerank_sources_with_cross_encoder, should_run_cross_encoder,
+    score_sources_with_cross_encoder, annotate_cross_encoder_scores, order_by_cross_encoder_scores,
+    CROSS_ENCODER_SCORE_KEY,
 )
 from .cgfp import get_cgfp_article
 from .solon_budget import benchmark_request_deadline, benchmark_synthesis_work_limit, EXPLICIT_SOLON_MAX_SECONDS, SOLON_MAX_SECONDS
@@ -35,6 +37,7 @@ from .legal_corpus import (
     is_verified_stored_normative_version, is_verified_stored_normative_text, split_text,
 )
 from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence, prepare_claim_sources
+from .legal_assurance import dedupe_versioned_sources, validate_reasoning_section
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .personal_documents import search_personal_document_hits
 from .article_lookup import exact_temporal_cgfp_candidates, missing_direct_article_reference
@@ -181,6 +184,27 @@ def _render_integrated_claims(claims: list[dict]) -> tuple[str, dict[str, str]]:
     if current_parts:
         paragraphs.append(" ".join(current_parts))
     return "\n\n".join(paragraphs).strip(), unique_sources
+
+
+_REASONING_LABELS = {
+    "APPLICATION": "Application aux faits déclarés",
+    "CONDITION": "Condition ou exception à vérifier",
+    "RESERVE": "Réserve",
+    "QUESTION": "Information déterminante manquante",
+}
+
+
+def _render_reasoning_section(steps: list[dict]) -> str:
+    """Render validated reasoning steps; they are labelled as reasoning, never as a source."""
+    lines = [
+        "Analyse et réserves (raisonnement de JURIS à partir des propositions ci-dessus ; "
+        "ce n'est pas une source juridique) :",
+    ]
+    for step in steps:
+        markers = " ".join(f"[source:{identifier}]" for identifier in step.get("source_ids", ()))
+        lines.append(f"• {_REASONING_LABELS.get(step['kind'], 'Réserve')} — {step['text']}"
+                     + (f" {markers}" if markers else ""))
+    return "\n".join(lines)
 
 
 _LODA_NUMBERED_ARTICLE_HEADING = re.compile(
@@ -2339,6 +2363,11 @@ def _semantic_hard_topic_exclusion(
     *, research_axes: list[str] | None = None,
 ) -> bool:
     """Prevent a model relevance verdict from crossing explicit legal-mechanism boundaries."""
+    # A top-ranked, above-threshold cross-encoder candidate is not removed by a
+    # lexical topic rule. Only this relevance guard is lifted: temporal, scope,
+    # citation-integrity and privacy gates never read the marker.
+    if source.get("cross_encoder_guard_protected") is True:
+        return False
     # A CET entitlement is not a right to carry over annual leave after a
     # statutory absence. Reject the exclusive CET instrument for this narrowly
     # identified request, not documents that compare both mechanisms.
@@ -3387,6 +3416,47 @@ async def _bounded_cross_encoder_rerank(
     except (CrossEncoderUnavailable, asyncio.TimeoutError) as exc:
         logger.warning("JURIS_CROSS_ENCODER status=fallback request_id=%s reason=%s", request_id, type(exc).__name__)
         return sources
+
+
+async def _early_cross_encoder_scoring(
+    sources: list[dict], *, question: str, budget_seconds: float, request_id: str = "untracked",
+) -> int:
+    """Score the candidate pool once, before lexical topic gates (records scores, never filters)."""
+    if budget_seconds <= 0 or len(sources) < 2:
+        return 0
+
+    def score_if_idle() -> dict:
+        if not _CROSS_ENCODER_JOB_LOCK.acquire(blocking=False):
+            logger.warning("JURIS_CROSS_ENCODER_EARLY status=skipped request_id=%s reason=busy", request_id)
+            return {}
+        try:
+            return score_sources_with_cross_encoder(
+                sources, question=question,
+                onnx_model_path=settings.legal_cross_encoder_onnx_path,
+                tokenizer_path=settings.legal_cross_encoder_tokenizer_path,
+                top_k=settings.legal_cross_encoder_top_k,
+                max_length=settings.legal_cross_encoder_max_length,
+                intra_op_threads=settings.legal_cross_encoder_threads,
+            )
+        finally:
+            _CROSS_ENCODER_JOB_LOCK.release()
+
+    try:
+        scores = await asyncio.wait_for(asyncio.to_thread(score_if_idle), timeout=budget_seconds)
+    except (CrossEncoderUnavailable, asyncio.TimeoutError) as exc:
+        logger.warning("JURIS_CROSS_ENCODER_EARLY status=fallback request_id=%s reason=%s",
+                       request_id, type(exc).__name__)
+        return 0
+    protected = annotate_cross_encoder_scores(
+        sources, scores,
+        guard_min_score=settings.juris_cross_encoder_guard_min_score,
+        guard_top_n=settings.juris_cross_encoder_guard_top_n,
+    )
+    # Numbers only (no text, no identifiers): used to calibrate the guard threshold.
+    top_scores = ",".join(f"{value:.2f}" for value in sorted(scores.values(), reverse=True)[:6])
+    logger.warning("JURIS_CROSS_ENCODER_EARLY status=completed request_id=%s scored=%d protected=%d top_scores=%s",
+                   request_id, len(scores), protected, top_scores)
+    return protected
 
 
 async def _bounded_cgfp_discovery(queries: list[str], *, budget_seconds: float) -> list:
@@ -5716,6 +5786,23 @@ class LegalOrchestrator:
             sources.append({**decision, "page_start": None, "page_end": None})
 
         mark_stage("source_preparation")
+        if settings.juris_source_dedup_enabled:
+            sources_before_dedup = len(sources)
+            sources[:] = dedupe_versioned_sources(sources)
+            if len(sources) != sources_before_dedup:
+                logger.warning("JURIS_SOURCE_DEDUP request_id=%s removed=%d",
+                               request_id, sources_before_dedup - len(sources))
+        if settings.juris_cross_encoder_early_enabled and should_run_cross_encoder(
+            globally_enabled=settings.legal_cross_encoder_enabled,
+            founder_entitled=founder_cross_encoder_access,
+            open_to_all_users=settings.legal_cross_encoder_all_users,
+        ):
+            with measure_stage("cross_encoder_early"):
+                await _early_cross_encoder_scoring(
+                    sources, question=contextual_question,
+                    budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
+                    request_id=request_id,
+                )
         # First establish a deterministic, source-family-aware relevance baseline.
         # The semantic evaluator may refine relevance, but never legal admissibility,
         # citation integrity, temporal applicability or public-service scope.
@@ -5751,6 +5838,12 @@ class LegalOrchestrator:
                         [axis], source, request.public_service, topic_evidence=topic_evidence,
                     )
                 ]
+            # Cross-encoder protection lifts only the lexical topic exclusion. The
+            # temporal, scope, citation and privacy gates below remain authoritative,
+            # and per-claim quote and entailment checks still decide what is asserted.
+            if source.get("cross_encoder_guard_protected") is True:
+                source["research_axis_relevant"] = True
+                # Never infer coverage of an axis from a reranking score alone.
 
         if partial_sources is not None:
             _save_public_documentary_sources(partial_sources, sources, request.question)
@@ -6273,6 +6366,7 @@ class LegalOrchestrator:
                         cross_encoder_allowed = should_run_cross_encoder(
                             globally_enabled=settings.legal_cross_encoder_enabled,
                             founder_entitled=founder_cross_encoder_access,
+                            open_to_all_users=settings.legal_cross_encoder_all_users,
                         )
                         logger.warning(
                             "JURIS_CROSS_ENCODER_DECISION request_id=%s enabled=%s entitled=%s "
@@ -6287,12 +6381,28 @@ class LegalOrchestrator:
                                 key=lambda source: trial_order.get(str(source.get("source_id")), len(trial_order)),
                             )
                         elif cross_encoder_allowed:
-                            base_ai_sources = await _bounded_cross_encoder_rerank(
-                                base_ai_sources,
-                                question=contextual_question,
-                                budget_seconds=cross_encoder_budget,
-                                request_id=request_id,
+                            # One inference per turn: reuse the early scores when they
+                            # cover the survivors the generation step would rerank.
+                            already_scored = sum(
+                                1 for item in base_ai_sources
+                                if isinstance(item.get(CROSS_ENCODER_SCORE_KEY), (int, float))
                             )
+                            reordered = (
+                                order_by_cross_encoder_scores(base_ai_sources)
+                                if already_scored >= min(settings.legal_cross_encoder_top_k, len(base_ai_sources))
+                                else None
+                            )
+                            if reordered is not None:
+                                base_ai_sources = reordered
+                                logger.warning("JURIS_CROSS_ENCODER status=reused_early_scores request_id=%s scored=%d",
+                                               request_id, already_scored)
+                            else:
+                                base_ai_sources = await _bounded_cross_encoder_rerank(
+                                    base_ai_sources,
+                                    question=contextual_question,
+                                    budget_seconds=cross_encoder_budget,
+                                    request_id=request_id,
+                                )
                     _log_documentary_stage(request_id, "generation_reranked", base_ai_sources)
                     # Extend synthesis budget only after normal retrieval and relevance.
                     # Identical ceiling for all four experimental arms, even on worker failure.
@@ -6861,6 +6971,17 @@ class LegalOrchestrator:
                         "JURIS_ADVISORY_COMPLETENESS request_id=%s unconfirmed_facets=%s",
                         request_id, ",".join(unconfirmed_facets),
                     )
+            if settings.juris_reasoning_section_enabled and final_validated_claims:
+                # Appended after every claim-level control and never part of them: a
+                # rejected reasoning step cannot erase a validated proposition.
+                reasoning = validate_reasoning_section(
+                    (locals().get("structured_answer") or {}).get("analysis"),
+                    final_validated_claims, claim_sources, question=contextual_question,
+                )
+                logger.warning("JURIS_REASONING_SECTION request_id=%s kept=%d dropped=%d",
+                               request_id, len(reasoning["steps"]), len(reasoning["dropped"]))
+                if reasoning["steps"]:
+                    ai_answer += "\n\n" + _render_reasoning_section(reasoning["steps"])
             cited_sources_for_status = _sources_cited_in_answer(ai_answer, claim_sources)
             ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
             covered_final_axes = {claim.get("axis") for claim in final_validated_claims}

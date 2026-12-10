@@ -86,6 +86,20 @@ class Settings(BaseSettings):
     legal_cross_encoder_top_k: int = 30
     legal_cross_encoder_max_length: int = 384
     legal_cross_encoder_threads: int = 1
+    # Fiabilité identique pour tous : quand True, le cross-encoder local n'est plus réservé au fondateur.
+    legal_cross_encoder_all_users: bool = False
+    # Classement par cross-encoder dès la préparation des sources (un seul passage, scores réutilisés
+    # ensuite pour l'ordre de génération). Sans effet si le cross-encoder est désactivé.
+    juris_cross_encoder_early_enabled: bool = False
+    # Protection contre les exclusions thématiques lexicales : seuls les N premiers candidats du
+    # cross-encoder dont le score atteint ce seuil sont protégés. None = scores enregistrés, aucune
+    # protection (le seuil dépend du modèle ONNX et doit être calibré sur la grille de recette).
+    juris_cross_encoder_guard_min_score: float | None = None
+    juris_cross_encoder_guard_top_n: int = 3
+    # Section « analyse et réserves » (raisonnement ancré sur les propositions validées).
+    juris_reasoning_section_enabled: bool = False
+    # Déduplication corpus/PISTE d'un même article, toutes versions temporelles conservées.
+    juris_source_dedup_enabled: bool = False
     ai_api_base_url: str = ""
     ai_api_key: str = ""
     ai_model: str = ""

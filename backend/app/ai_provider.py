@@ -259,10 +259,22 @@ CONSÉQUENCES PRATIQUES :
 """
 
 
+_REASONING_SECTION_PROMPT = """
+SECTION « ANALYSE ET RÉSERVES » (clé optionnelle analysis) :
+- Par exception à l'interdiction d'ajouter des clés, tu peux ajouter une clé analysis : une liste de 2 à 8 étapes de raisonnement de la forme {"kind": "APPLICATION", "text": "...", "claim_refs": [0]}.
+- Elle sert à raisonner comme un juriste : confronter les faits déclarés aux conditions des propositions, signaler ce qui manque, distinguer ce qui est établi de ce qui reste à prouver, relever exceptions et points à vérifier. Elle ne remplace pas claims.
+- kind vaut APPLICATION (confronte les faits déclarés à une règle ; claim_refs obligatoire), CONDITION (condition ou exception à vérifier), RESERVE (limite, incertitude, vérification manquante) ou QUESTION (information déterminante manquante ; une seule question utile).
+- claim_refs liste les positions, à partir de 0, des éléments de claims sur lesquels l'étape s'appuie.
+- Interdit : toute règle de droit, référence, délai, montant ou date qui ne figure ni dans les propositions référencées ni dans la question. L'analyse n'est jamais une source. Si une règle n'est établie par aucune proposition, écris qu'elle reste à vérifier au lieu de l'énoncer.
+- Une étape dont une proposition référencée est écartée par les contrôles est supprimée automatiquement. Chaque text tient en une phrase, sans retour à la ligne.
+"""
+
+
 def _system_prompt_for_versant(public_service: str) -> str:
     selected = str(public_service or "FPT").upper()
+    extra = _REASONING_SECTION_PROMPT if getattr(settings, "juris_reasoning_section_enabled", False) is True else ""
     if selected == "FPT" or selected not in _PUBLIC_SERVICE_LABELS:
-        return SYSTEM_PROMPT + _PRACTICAL_CONSEQUENCES_PROMPT
+        return SYSTEM_PROMPT + _PRACTICAL_CONSEQUENCES_PROMPT + extra
     label = _PUBLIC_SERVICE_LABELS[selected]
     return f"""Tu es JURIS, l’assistant juridique de Dikévia, spécialisé dans le droit de la {label} française. Tu aides à comprendre les situations et les documents officiels ; tu ne remplaces ni un avocat, ni un juriste, ni une autorité administrative.
 
@@ -337,7 +349,7 @@ Retourne uniquement un objet JSON valide de la forme :
 - quote est copiée mot pour mot depuis l'extrait du même document et contient au moins 20 caractères.
 - Ne cite aucun numéro, date, montant, délai ou seuil absent de la citation exacte. Le passage au premier jour au-delà d'un seuil explicitement chiffré en jours peut être reformulé avec le rang de ce jour, en respectant le décompte établi par la source.
 - Si aucune proposition ne peut être directement soutenue par une citation exacte, retourne exactement {{"claims": []}}.
-""" + _PRACTICAL_CONSEQUENCES_PROMPT
+""" + _PRACTICAL_CONSEQUENCES_PROMPT + extra
 
 
 
