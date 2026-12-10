@@ -40,7 +40,14 @@ data class DikeviaConversation(
     val publicService: String
 )
 
-data class DikeviaStoredMessage(val role: String, val content: String)
+data class DikeviaStoredMessage(
+    val role: String,
+    val content: String,
+    val sources: List<DikeviaChatSource> = emptyList(),
+    val clarificationQuestion: String? = null
+)
+
+data class DikeviaChatSource(val id: String, val label: String, val url: String?)
 
 data class DikeviaLegalDossier(
     val id: String,
@@ -53,7 +60,7 @@ data class DikeviaAnswer(
     val conversationId: String?,
     val answer: String,
     val verificationStatus: String,
-    val sources: List<String>,
+    val sources: List<DikeviaChatSource>,
     val clarificationQuestion: String?
 )
 
@@ -193,7 +200,13 @@ class DikeviaApiClient {
         return buildList {
             for (i in 0 until json.length()) {
                 val item = json.getJSONObject(i)
-                add(DikeviaStoredMessage(item.optString("role"), item.optString("content")))
+                val metadata = item.optJSONObject("metadata")
+                    ?: (item.opt("metadata") as? String)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                add(DikeviaStoredMessage(
+                    item.optString("role"), item.optString("content"),
+                    chatSources(metadata?.optJSONArray("sources")),
+                    metadata?.nonEmptyString("clarification_question")
+                ))
             }
         }
     }
@@ -436,39 +449,58 @@ class DikeviaApiClient {
             organizationId,
             payload
         ) as JSONObject
-        val sources = response.optJSONArray("sources") ?: JSONArray()
         return DikeviaAnswer(
-            conversationId = response.optString("conversation_id").takeIf { it.isNotBlank() && it != "null" },
+            conversationId = response.nonEmptyString("conversation_id"),
             answer = response.optString("answer", "Aucune réponse exploitable n'a été renvoyée."),
             verificationStatus = response.optString("verification_status", "NON_VERIFIE"),
-            sources = buildList {
-                for (index in 0 until sources.length()) {
-                    val source = sources.optJSONObject(index) ?: continue
-                    val title = source.optString("title").takeIf { it.isNotBlank() } ?: continue
-                    // The backend returns only the pages whose passages were selected.
-                    // A min/max range could incorrectly imply intermediate PDF pages were used.
-                    val exactPages = source.optJSONArray("page_numbers")?.let { values ->
-                        (0 until values.length())
-                            .map { values.optInt(it, 0) }
-                            .filter { it > 0 }
-                            .distinct()
-                            .sorted()
-                    }.orEmpty()
-                    val firstPage = source.optInt("page_start", 0)
-                    val lastPage = source.optInt("page_end", 0)
-                    val pageLabel = when {
-                        exactPages.size > 1 -> " (pages ${exactPages.joinToString(", ")})"
-                        exactPages.size == 1 -> " (page ${exactPages.first()})"
-                        firstPage <= 0 -> ""
-                        lastPage > firstPage -> " (pages $firstPage à $lastPage)"
-                        else -> " (page $firstPage)"
-                    }
-                    add(title + pageLabel)
-                }
-            },
-            clarificationQuestion = response.optString("clarification_question")
-                .takeIf { it.isNotBlank() && it != "null" }
+            sources = chatSources(response.optJSONArray("sources")),
+            clarificationQuestion = response.nonEmptyString("clarification_question")
         )
+    }
+
+    private fun JSONObject.nonEmptyString(key: String): String? =
+        optString(key).trim().takeIf { it.isNotEmpty() && it != "null" }
+
+    private fun chatSources(sources: JSONArray?): List<DikeviaChatSource> = buildList {
+        if (sources == null) return@buildList
+        for (index in 0 until sources.length()) {
+            val source = sources.optJSONObject(index) ?: continue
+            val title = source.nonEmptyString("title") ?: continue
+            // The backend returns only the pages whose passages were selected.
+            // A min/max range could incorrectly imply intermediate PDF pages were used.
+            val exactPages = source.optJSONArray("page_numbers")?.let { values ->
+                (0 until values.length())
+                    .map { values.optInt(it, 0) }
+                    .filter { it > 0 }
+                    .distinct()
+                    .sorted()
+            }.orEmpty()
+            val firstPage = source.optInt("page_start", 0)
+            val lastPage = source.optInt("page_end", 0)
+            val pageLabel = when {
+                exactPages.size > 1 -> " (pages ${exactPages.joinToString(", ")})"
+                exactPages.size == 1 -> " (page ${exactPages.first()})"
+                firstPage <= 0 -> ""
+                lastPage > firstPage -> " (pages $firstPage à $lastPage)"
+                else -> " (page $firstPage)"
+            }
+            val reference = source.nonEmptyString("article") ?: source.nonEmptyString("case_number")
+                ?: source.nonEmptyString("official_number")
+            val label = if (reference != null && !title.contains(reference, ignoreCase = true)) {
+                "$title, réf. $reference"
+            } else title
+            val privateSource = source.optString("source_type") in
+                setOf("PERSONAL_DOCUMENT", "LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT") ||
+                source.optBoolean("private_test_only") ||
+                source.optString("reference_role") == "FOUNDER_PRIVATE_DOCUMENTARY_ONLY"
+            val url = if (privateSource) null else listOfNotNull(
+                source.nonEmptyString("official_url"), source.nonEmptyString("source_url")
+            ).firstOrNull { candidate ->
+                val uri = runCatching { URI(candidate) }.getOrNull()
+                uri != null && uri.scheme.equals("https", ignoreCase = true) && uri.host != null && uri.userInfo == null
+            }
+            add(DikeviaChatSource(source.optString("source_id"), label + pageLabel, url))
+        }
     }
 
     fun uploadChatAttachment(

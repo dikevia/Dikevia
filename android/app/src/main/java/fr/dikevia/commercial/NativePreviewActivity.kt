@@ -130,6 +130,9 @@ class NativePreviewActivity : FragmentActivity() {
     private var confirmLocalDocumentAiTransfer by mutableStateOf(false)
     private var conversationId: String? = null
     private var conversationEpoch: Long = 0L
+    private fun answerWithClarification(answer: String, question: String?): String =
+        if (question.isNullOrBlank() || answer.contains(question)) answer else "$answer\n\n$question"
+
     private val chatTranscript = mutableStateListOf<JurisChatMessage>()
     private var chatStatus by mutableStateOf("")
     private var sending by mutableStateOf(false)
@@ -542,7 +545,11 @@ class NativePreviewActivity : FragmentActivity() {
                     conversationEpoch += 1
                     publicService = item.publicService
                     chatTranscript.clear()
-                    messages.forEach { chatTranscript.add(JurisChatMessage(it.role, it.content)) }
+                    messages.forEach {
+                        chatTranscript.add(JurisChatMessage(
+                            it.role, answerWithClarification(it.content, it.clarificationQuestion), it.sources
+                        ))
+                    }
                     sending = false
                     chatStatus = "Discussion restaurée. Vous pouvez reprendre."
                 }
@@ -768,18 +775,11 @@ class NativePreviewActivity : FragmentActivity() {
                     ) return@runOnUiThread
                     sending = false
                     conversationId = answer.conversationId
-                    val renderedAnswer = buildString {
-                        append(answer.answer)
-                        answer.clarificationQuestion?.let {
-                            append("\n\nPrécision nécessaire : ")
-                            append(it)
-                        }
-                        if (answer.sources.isNotEmpty()) {
-                            append("\n\nSources consultées : ")
-                            append(answer.sources.joinToString(" ; "))
-                        }
-                    }
-                    chatTranscript.add(JurisChatMessage("assistant", renderedAnswer))
+                    chatTranscript.add(JurisChatMessage(
+                        "assistant",
+                        answerWithClarification(answer.answer, answer.clarificationQuestion),
+                        answer.sources
+                    ))
                     chatStatus = if (answer.verificationStatus == "CONDITIONNEL") {
                         "Statut de vérification : sous condition"
                     } else {

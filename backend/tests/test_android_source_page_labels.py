@@ -12,4 +12,4 @@ def test_native_android_source_titles_include_verified_pdf_page_metadata():
     assert 'source.optInt("page_end", 0)' in code
     assert 'firstPage <= 0 -> ""' in code
     assert 'lastPage > firstPage' in code
-    assert 'add(title + pageLabel)' in code
+    assert 'label + pageLabel' in code

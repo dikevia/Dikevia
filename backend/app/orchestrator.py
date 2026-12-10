@@ -211,6 +211,50 @@ def _render_reasoning_section(steps: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _assemble_conversational_answer(answer: str, claims: list[dict], steps: list[dict]) -> str:
+    """Integrate only already verified steps and preserve the exact rendered claims."""
+    original, _ = _render_integrated_claims(claims)
+    if not original or not answer.startswith(original):
+        return answer
+    positions = {claim.get("claim_index"): index for index, claim in enumerate(claims)
+                 if type(claim.get("claim_index")) is int}
+    by_position: dict[int, list[str]] = {}
+    followup = None
+    seen = {" ".join(claim["text"].split()).casefold() for claim in claims}
+    prefixes = {
+        "EXPLANATION": "Concrètement — ",
+        "APPLICATION": "Si les faits rapportés sont confirmés — ",
+        "CONDITION": "Point à vérifier — ",
+        "RESERVE": "Limite à garder en tête — ",
+        "ACTION": "Démarche possible — ",
+    }
+    for step in steps:
+        refs = step["claim_refs"]
+        text = step["text"]
+        kind = step["kind"]
+        if not refs or not all(ref in positions for ref in refs) or text.casefold() in seen:
+            continue
+        seen.add(text.casefold())
+        markers = " ".join(f"[source:{identifier}]" for identifier in step["source_ids"])
+        if not markers:
+            continue
+        line = f"{text} {markers}"
+        if kind == "QUESTION":
+            if followup is None and text.endswith("?"):
+                followup = line
+        elif kind in prefixes:
+            pos = max(positions[ref] for ref in refs)
+            by_position.setdefault(pos, []).append(prefixes[kind] + line)
+
+    paragraphs = []
+    for index, claim in enumerate(claims):
+        rendered, _ = _render_integrated_claims([claim])
+        paragraphs.extend([rendered, *by_position.get(index, ())])
+    if followup:
+        paragraphs.append(followup)
+    return "\n\n".join(paragraphs) + answer[len(original):]
+
+
 _LODA_NUMBERED_ARTICLE_HEADING = re.compile(
     r"(?m)^[ \t]*Article[ \t]+(\d+(?:-\d+)*[A-Z]*)[ \t]*$"
 )
@@ -3456,6 +3500,14 @@ def _immediate_prior_assistant_messages(history: list[dict]) -> list[str]:
     return [content[-1800:]] if content else []
 
 
+def _scope_provider_history(history: list[dict], relevant_user_turns: int) -> list[dict]:
+    if not relevant_user_turns:
+        return []
+    user_positions = [index for index, turn in enumerate(history) if turn.get("role") == "user"]
+    return history[user_positions[-relevant_user_turns]:] if len(user_positions) >= relevant_user_turns else []
+
+
+
 def _provider_context_history(
     contextual_question: str,
     is_followup: bool,
@@ -3885,9 +3937,12 @@ class LegalOrchestrator:
             for m in history if m.get("role") == "user"
         ]
         current_question = request.question.strip()
+        conversational_answer = settings.juris_conversational_answer_enabled and request.public_service == "FPT"
+        use_reasoning = settings.juris_reasoning_section_enabled or conversational_answer
         prior_assistant_messages = _immediate_prior_assistant_messages(history)
         contextual_research_context = build_contextual_research_context(
             current_question, prior_user_questions, prior_assistant_messages,
+            conversational=conversational_answer,
         )
         contextual_question = contextual_research_context.question
         is_followup = contextual_research_context.is_followup
@@ -3904,6 +3959,7 @@ class LegalOrchestrator:
             history,
             is_followup=is_followup,
             current_turn_metadata=current_turn_metadata,
+            conversational=conversational_answer,
         )
         inherited_period = conversation_state.get("periode_faits_declaree") or {}
         current_period_provided = bool(
@@ -3919,11 +3975,16 @@ class LegalOrchestrator:
         ):
             conversation_employer = conversation_state["employeur_selectionne"]
 
+        provider_case_history = history
+        if conversational_answer:
+            provider_case_history = _scope_provider_history(
+                history, len(conversation_state["messages_utilisateur_pertinents"]),
+            )
         provider_history = _provider_context_history(
             contextual_question,
             is_followup,
-            assistant_context=contextual_research_context.assistant_context,
-            prior_history=history,
+            assistant_context=(contextual_research_context.assistant_context if provider_case_history else None),
+            prior_history=provider_case_history,
         )
         try:
             inherited_exact_date = inherited_period.get("date_exacte")
@@ -6980,10 +7041,11 @@ class LegalOrchestrator:
                                 "remaining_budget_ms=%d",
                                 request_id, round(entailment_budget * 1000),
                             )
-                            if settings.juris_reasoning_section_enabled:
+                            if use_reasoning:
                                 reasoning_batch = prepare_reasoning_entailment(
                                     (structured_answer or {}).get("analysis"),
                                     claims_to_verify, claim_sources, question=contextual_question,
+                                    conversational=conversational_answer,
                                 )
                                 reasoning_primary_count = len(claims_to_verify)
                             verification_batch = [
@@ -7251,12 +7313,14 @@ class LegalOrchestrator:
                         "JURIS_ADVISORY_COMPLETENESS request_id=%s unconfirmed_facets=%s",
                         request_id, ",".join(unconfirmed_facets),
                     )
-            if settings.juris_reasoning_section_enabled and final_validated_claims:
+            kept_steps = []
+            if use_reasoning and final_validated_claims:
                 # Revalidate against final premises, then keep only explicit
                 # positive entailment verdicts from the shared verification batch.
                 reasoning = validate_reasoning_section(
                     (locals().get("structured_answer") or {}).get("analysis"),
                     final_validated_claims, claim_sources, question=contextual_question,
+                    conversational=conversational_answer,
                 )
                 verified_steps = retain_verified_reasoning(
                     reasoning_batch, reasoning_supported_indices,
@@ -7266,8 +7330,11 @@ class LegalOrchestrator:
                 logger.warning("JURIS_REASONING_SECTION request_id=%s kept=%d dropped=%d",
                                request_id, len(kept_steps),
                                len(reasoning["dropped"]) + len(reasoning["steps"]) - len(kept_steps))
-                if kept_steps:
+                if kept_steps and not conversational_answer:
                     ai_answer += "\n\n" + _render_reasoning_section(kept_steps)
+            if conversational_answer and final_validated_claims:
+                ai_answer = _assemble_conversational_answer(ai_answer, final_validated_claims, kept_steps)
+                has_supported_condition |= any(step["kind"] == "APPLICATION" for step in kept_steps)
             cited_sources_for_status = _sources_cited_in_answer(ai_answer, claim_sources)
             ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
             covered_final_axes = {claim.get("axis") for claim in final_validated_claims}

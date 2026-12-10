@@ -131,6 +131,7 @@ async def test_stored_normative_text_reaches_generation_with_piste_unavailable(m
         monkeypatch.setattr(orchestrator.settings, "groq_api_key", "groq-test")
         monkeypatch.setattr(orchestrator.settings, "groq_public_benchmark_enabled", True)
         monkeypatch.setattr(orchestrator.settings, "ai_public_capacity_failover_enabled", True)
+        monkeypatch.setattr(orchestrator.settings, "juris_conversational_answer_enabled", True)
 
     monkeypatch.setattr(orchestrator, "search_legal_corpus", local_search)
     monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)

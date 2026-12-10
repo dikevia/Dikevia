@@ -33,6 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -299,6 +305,20 @@ private fun MessageCard(
     onStopReading: () -> Unit
 ) {
     val fromUser = message.role == "user"
+    val display = buildAnnotatedString {
+        if (fromUser) {
+            append(message.content)
+        } else {
+            for (part in jurisAnswerParts(message.content, message.sources)) {
+                if (part.url == null) {
+                    append(part.text)
+                } else {
+                    val style = SpanStyle(color = JurisVisuals.Accent, textDecoration = TextDecoration.Underline)
+                    withLink(LinkAnnotation.Url(part.url, TextLinkStyles(style = style))) { append(part.text) }
+                }
+            }
+        }
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -314,16 +334,16 @@ private fun MessageCard(
                 letterSpacing = 1.sp
             )
             SelectionContainer {
-                Text(message.content, color = JurisVisuals.Text, fontSize = 15.sp, lineHeight = 23.sp)
+                Text(display, color = JurisVisuals.Text, fontSize = 15.sp, lineHeight = 23.sp)
             }
             if (!fromUser) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(onClick = { onCopy(message.content) }) { Text("Copier", color = JurisVisuals.Accent) }
-                    TextButton(onClick = { onRead(message.content) }) { Text("Écouter", color = JurisVisuals.Accent) }
-                    TextButton(onClick = { onExport(message.content) }) { Text("PDF", color = JurisVisuals.Accent) }
+                    TextButton(onClick = { onCopy(display.text) }) { Text("Copier", color = JurisVisuals.Accent) }
+                    TextButton(onClick = { onRead(display.text) }) { Text("Écouter", color = JurisVisuals.Accent) }
+                    TextButton(onClick = { onExport(display.text) }) { Text("PDF", color = JurisVisuals.Accent) }
                     if (speaking) TextButton(onClick = onStopReading) { Text("Arrêter", color = JurisVisuals.Accent) }
                 }
             }

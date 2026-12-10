@@ -98,6 +98,7 @@ class Settings(BaseSettings):
     juris_cross_encoder_guard_min_score: float | None = None
     juris_cross_encoder_guard_top_n: int = 3
     # Section « analyse et réserves » (raisonnement ancré sur les propositions validées).
+    juris_conversational_answer_enabled: bool = False
     juris_reasoning_section_enabled: bool = False
     # Déduplication corpus/PISTE d'un même article, toutes versions temporelles conservées.
     juris_source_dedup_enabled: bool = False

@@ -120,6 +120,18 @@ _ASSISTANT_REFERENTIAL_FOLLOWUP = re.compile(
     re.IGNORECASE,
 )
 
+_CONVERSATIONAL_REFERENCE = re.compile(
+    r"^(?:(?:et\s+)?(?:peut|doit|pouvait|devait|pourrait|a|avait)[- ](?:il|elle|ils|elles)\b"
+    r"|(?:est-ce qu['’]?(?:il|elle|ils|elles)|est-ce que (?:cela|ça))\b"
+    r"|(?:pour être précis(?:e)?|je précise que|petite précision|pour compléter)\b)",
+    re.IGNORECASE,
+)
+
+
+def _conversational_reference(text: str) -> bool:
+    return bool(_CONVERSATIONAL_REFERENCE.match(text))
+
+
 _LONG_CONTEXTUAL_FOLLOWUP = re.compile(
     r"^(?:dans (?:cette|la) (?:situation|affaire|hypothèse)|"
     r"pour revenir à|à ce propos|concernant (?:ce|cette|mon|ma)|"
@@ -255,6 +267,7 @@ def build_contextual_research_context(
     current_question: str,
     prior_user_questions: list[str] | None = None,
     prior_assistant_messages: list[str] | None = None,
+    *, conversational: bool = False,
 ) -> ContextualResearchContext:
     """Resolve short follow-ups while exposing the classification explicitly."""
     current = " ".join(str(current_question or "").split())
@@ -265,6 +278,27 @@ def build_contextual_research_context(
         for item in (prior_user_questions or [])
         if str(item).strip()
     ]
+    if conversational and prior_questions and _conversational_reference(current):
+        recent_followups = []
+        prior = prior_questions[-1]
+        for earlier in reversed(prior_questions):
+            prior = earlier
+            if not (_conversational_reference(earlier) or _CONTEXTUAL_FOLLOWUP.match(earlier)
+                    or _is_context_dependent_short_question(earlier)
+                    or (len(earlier) <= 120 and _CLARIFICATION_REPLY.match(earlier)
+                        and not _matched_question_topics(earlier))):
+                break
+            recent_followups.append(earlier)
+        current_topics = _matched_question_topics(current)
+        prior_topics = _matched_question_topics(prior)
+        if not (current_topics and prior_topics and current_topics.isdisjoint(prior_topics)):
+            related = [prior, *(turn for turn in reversed(recent_followups[:3]) if turn != prior)]
+            context = "\n".join(turn[:450] for turn in related)
+            return ContextualResearchContext(
+                question=f"{current[:5000]}\nÉléments déclarés aux tours précédents :\n{context}"[:6800],
+                is_followup=True,
+            )
+        return ContextualResearchContext(question=current[:5000], is_followup=False)
     if len(current) >= 220:
         if _LONG_CONTEXTUAL_FOLLOWUP.match(current) and prior_questions:
             prior = next(
@@ -855,6 +889,7 @@ def build_legal_conversation_state(
     conversation_history: list[dict] | None = None,
     is_followup: bool = False,
     current_turn_metadata: dict | None = None,
+    *, conversational: bool = False,
 ) -> dict:
     """Build a bounded legal case context from user-declared facts only.
 
@@ -907,7 +942,8 @@ def build_legal_conversation_state(
             relevant_user_records.append(record)
             if (not _CONTEXTUAL_FOLLOWUP.match(content)
                     and not _CLARIFICATION_REPLY.match(content)
-                    and id(record) not in historical_replies):
+                    and id(record) not in historical_replies
+                    and not (conversational and _conversational_reference(content))):
                 break
         relevant_user_records.reverse()
     current = " ".join(str(current_question or "").split())

@@ -241,3 +241,39 @@ def test_reasoning_verdict_cannot_use_another_passage_as_support():
     result = validate_entailment_verdicts(payload, claims, sources)
     assert result["supported_claim_indices"] == [0]
     assert "verdict_1:support_quote_not_in_reasoning_premise" in result["invalid"]
+
+
+def test_conversational_assembly_does_not_promote_conditions_or_multiply_questions():
+    from app.orchestrator import _assemble_conversational_answer, _render_integrated_claims
+
+    claim = {"claim_index": 0, "source_id": "verified",
+             "text": "Si cette condition est remplie, le dispositif peut s’appliquer."}
+    raw_answer = _render_integrated_claims([claim])[0] + "\n\nRéserve sur la date."
+    steps = [
+        {"kind": "QUESTION", "text": "Votre demande a-t-elle été notifiée ?", "claim_refs": [0],
+         "source_ids": ["verified"]},
+        {"kind": "QUESTION", "text": "Quelle pièce avez-vous reçue ?", "claim_refs": [0],
+         "source_ids": ["verified"]},
+        {"kind": "APPLICATION", "text": "Une conséquence liée à une prémisse absente.", "claim_refs": [7],
+         "source_ids": ["foreign"]},
+    ]
+    text = _assemble_conversational_answer(raw_answer, [claim], steps)
+    assert text.startswith("Hypothèse conditionnelle — Si cette condition est remplie")
+    assert text.count("?") == 1
+    assert "notifiée ? [source:verified]" in text
+    assert "foreign" not in text
+    assert text.endswith("Réserve sur la date.")
+
+
+def test_provider_history_excludes_turns_before_the_active_user_topic():
+    from app.orchestrator import _scope_provider_history
+
+    records = [
+        {"role": "user", "content": "Sujet ancien"},
+        {"role": "assistant", "content": "Analyse du sujet ancien"},
+        {"role": "user", "content": "Sujet actuel"},
+        {"role": "assistant", "content": "Demande de précision"},
+        {"role": "user", "content": "Précision"},
+    ]
+    assert _scope_provider_history(records, 2) == records[2:]
+    assert _scope_provider_history(records, 0) == []

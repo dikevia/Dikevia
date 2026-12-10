@@ -1305,3 +1305,29 @@ def test_generic_action_requests_are_not_automatically_classified_as_legal_remed
         assert "RECOURS" not in result["aspects_demandes"]
     result = qualify_legal_question("C'est quoi un accident de service ?")
     assert result["aspects_demandes"] == ["DEFINITION"]
+
+
+def test_conversational_pronoun_reuses_only_current_topic_and_intervening_user_precision():
+    prior = [
+        "Comment fonctionne le compte épargne-temps ?",
+        "Mon supérieur a refusé ma demande de télétravail.",
+        "Je précise que le refus m’a été annoncé oralement.",
+    ]
+    reply = "Peut-il me demander de déposer une nouvelle demande ?"
+    context = build_contextual_research_context(
+        reply, prior, ["Il aurait reçu un courrier signé."], conversational=True,
+    )
+    assert context.is_followup
+    assert context.question.startswith(reply)
+    assert prior[1] in context.question and prior[2] in context.question
+    assert prior[0] not in context.question
+    assert "courrier signé" not in context.question
+    assert not build_contextual_research_context(reply, prior).is_followup
+
+
+def test_conversational_reference_does_not_inherit_disjoint_legal_topics():
+    context = build_contextual_research_context(
+        "Peut-il me refuser le télétravail ?", ["Comment contester un refus de protection fonctionnelle ?"],
+        conversational=True,
+    )
+    assert not context.is_followup

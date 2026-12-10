@@ -649,9 +649,10 @@ async def test_generation_without_claims_keeps_official_excerpt_without_a_verifi
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("conversational", [False, True])
 @pytest.mark.parametrize("include_independent_claim", [True, False])
 async def test_final_citation_rejects_bad_reference_without_losing_independent_claim(
-    monkeypatch, caplog, include_independent_claim,
+    monkeypatch, caplog, include_independent_claim, conversational,
 ):
     from app.ai_provider import AIAnalysisResult
     from app.schemas import AskRequest
@@ -661,7 +662,13 @@ async def test_final_citation_rejects_bad_reference_without_losing_independent_c
     passage = "Les agents territoriaux bénéficient du remboursement des frais de déplacement visés par le présent texte."
     unsupported = passage.rstrip(".") + " en application de l'article L998-3."
     texts = [unsupported, passage] if include_independent_claim else [unsupported]
+    explanation = "Les frais visés peuvent être pris en charge."
+    application = "Votre déplacement pourrait relever des frais visés par ce texte."
+    rejected_step = "Le remboursement est immédiat dans chaque cas."
+    question = "Votre déplacement entre-t-il dans les frais visés par ce texte ?"
+    rejected_premise = "La conclusion dépend d’une proposition dont la référence est erronée."
     verified = []
+    calls = []
     transmitted_ids = []
 
     async def articles(query, effective_date, **kwargs):
@@ -688,13 +695,23 @@ async def test_final_citation_rejects_bad_reference_without_losing_independent_c
     async def generate(**kwargs):
         transmitted_source_id = kwargs["sources"][0]["source_id"]
         transmitted_ids.append(transmitted_source_id)
-        return AIAnalysisResult(content=json.dumps({"claims": [
-            {"text": text, "source_id": transmitted_source_id, "quote": passage} for text in texts
-        ]}), model="simulated", transmitted_excerpts={transmitted_source_id: passage})
+        calls.append("generation")
+        return AIAnalysisResult(content=json.dumps({
+            "claims": [{"text": text, "source_id": transmitted_source_id, "quote": passage} for text in texts],
+            "analysis": [
+                {"kind": "EXPLANATION", "text": explanation, "claim_refs": [1]},
+                {"kind": "APPLICATION", "text": application, "claim_refs": [1]},
+                {"kind": "ACTION", "text": rejected_step, "claim_refs": [1]},
+                {"kind": "QUESTION", "text": question, "claim_refs": [1]},
+                {"kind": "RESERVE", "text": rejected_premise, "claim_refs": [0]},
+            ],
+        }), model="simulated", transmitted_excerpts={transmitted_source_id: passage})
 
     async def entailment(**kwargs):
+        calls.append("verification")
         verified.extend(claim["text"] for claim in kwargs["claims"])
-        return {"valid": True, "supported_claim_indices": list(range(len(verified)))}
+        supported = [index for index, text in enumerate(verified) if text != rejected_step]
+        return {"valid": len(supported) == len(verified), "supported_claim_indices": supported}
 
     monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
     monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
@@ -703,6 +720,7 @@ async def test_final_citation_rejects_bad_reference_without_losing_independent_c
     monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", empty)
     monkeypatch.setattr(orchestrator.case_law_connector, "search", empty)
     monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(orchestrator.settings, "juris_conversational_answer_enabled", conversational)
     monkeypatch.setattr(orchestrator, "check_provider_availability", available)
     monkeypatch.setattr(orchestrator, "analyze_question", generate)
     monkeypatch.setattr(orchestrator, "verify_claim_entailment", entailment)
@@ -712,7 +730,20 @@ async def test_final_citation_rejects_bad_reference_without_losing_independent_c
         "00000000-0000-0000-0000-000000000001",
     )
 
-    assert verified == ([passage] if include_independent_claim else [])
+    expected_batch = [passage] if include_independent_claim else []
+    if conversational and include_independent_claim:
+        expected_batch += [explanation, application, rejected_step, question]
+    assert verified == expected_batch
+    assert calls == (["generation", "verification"] if include_independent_claim else ["generation"])
+    assert rejected_step not in response.answer
+    assert rejected_premise not in response.answer
+    if conversational and include_independent_claim:
+        assert response.answer.startswith(f"{passage} [source:{transmitted_ids[0]}]\n\nConcrètement — {explanation}")
+        assert "Si les faits rapportés sont confirmés — " + application in response.answer
+        assert response.answer.count(question) == 1
+    else:
+        assert explanation not in response.answer
+        assert question not in response.answer
     assert "L998-3" not in response.answer
     diagnostic, = [
         record.message for record in caplog.records
@@ -722,7 +753,7 @@ async def test_final_citation_rejects_bad_reference_without_losing_independent_c
     assert "reference_missing_from_structured_metadata" in diagnostic
     assert "L998-3" not in diagnostic
     if include_independent_claim:
-        assert response.verification_status == "PARTIELLEMENT_VERIFIE"
+        assert response.verification_status == ("CONDITIONNEL" if conversational else "PARTIELLEMENT_VERIFIE")
         assert response.ai_usage["outcome"] == "ANSWERED_WITH_PARTIAL_VERIFIED_CLAIMS"
         assert f"{passage} [source:{transmitted_ids[0]}]" in response.answer
         assert response.sources[0]["excerpt"] == passage

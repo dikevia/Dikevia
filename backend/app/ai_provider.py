@@ -24,7 +24,7 @@ from .legal_playbooks import legal_playbook_guidance, defense_strategy_guidance
 from .legal_coverage import framework_aspects, coverage_guidance
 from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
 from .ai_privacy import redact_direct_identifiers, redact_provider_payload
-from .legal_assurance import ARTICLE_NUMBER_PATTERN, CODE_ARTICLE_CITATION_RE, prepare_claim_sources
+from .legal_assurance import ARTICLE_NUMBER_PATTERN, CODE_ARTICLE_CITATION_RE, CONVERSATIONAL_REASONING_KINDS, prepare_claim_sources
 
 logger = logging.getLogger(__name__)
 
@@ -271,20 +271,31 @@ SECTION « ANALYSE ET RÉSERVES » (clé analysis) :
 """
 
 
-def _with_reasoning_output_contract(prompt: str) -> str:
-    if getattr(settings, "juris_reasoning_section_enabled", False) is not True:
+def _with_reasoning_output_contract(prompt: str, *, conversational: bool = False) -> str:
+    if not (settings.juris_reasoning_section_enabled or conversational):
         return prompt
     return (prompt.replace('  "uncovered_axes": []\n}', '  "uncovered_axes": [],\n  "analysis": []\n}')
             .replace("N’ajoute aucune clé", "N’ajoute aucune autre clé")
             .replace("N'ajoute aucune clé, aucun commentaire",
                      "N'ajoute aucune clé en dehors de claims, uncovered_axes et analysis, aucun commentaire")
-            + _REASONING_SECTION_PROMPT)
+            + _REASONING_SECTION_PROMPT
+            + ("""
+Pour la restitution conversationnelle, place la proposition qui répond directement à la demande en tête.
+Une réponse catégorique exige un fondement explicite et des faits suffisants. Garde la condition dans
+la proposition elle-même dès que l'application dépend de faits à établir. Pour analysis, tu peux aussi
+utiliser EXPLANATION (reformulation accessible) et ACTION (démarche concrète appuyée par les prémisses).
+Relie chaque étape aux propositions qui la justifient. Pose une seule question si sa réponse change
+l'analyse. Privilégie les étapes qui complètent les propositions sans les répéter.
+""" if conversational else ""))
 
 
 def _system_prompt_for_versant(public_service: str) -> str:
     selected = str(public_service or "FPT").upper()
     if selected == "FPT" or selected not in _PUBLIC_SERVICE_LABELS:
-        return _with_reasoning_output_contract(SYSTEM_PROMPT + _PRACTICAL_CONSEQUENCES_PROMPT)
+        return _with_reasoning_output_contract(
+            SYSTEM_PROMPT + _PRACTICAL_CONSEQUENCES_PROMPT,
+            conversational=settings.juris_conversational_answer_enabled,
+        )
     label = _PUBLIC_SERVICE_LABELS[selected]
     return _with_reasoning_output_contract(f"""Tu es JURIS, l’assistant juridique de Dikévia, spécialisé dans le droit de la {label} française. Tu aides à comprendre les situations et les documents officiels ; tu ne remplaces ni un avocat, ni un juriste, ni une autorité administrative.
 
@@ -2438,7 +2449,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                and claim["defense_role"] in ("MOYEN", "OBJECTION_POSSIBLE", "REPONSE_POSSIBLE") else {}),
             **({"research_axis": claim["axis"]} if claim.get("axis") else {}),
             **({"reasoning_kind": claim["reasoning_kind"]}
-               if claim.get("reasoning_kind") in ("APPLICATION", "CONDITION", "RESERVE", "QUESTION") else {}),
+               if claim.get("reasoning_kind") in CONVERSATIONAL_REASONING_KINDS else {}),
             **({"depends_on": [original_to_wire_indices[position] for position in dependencies]}
                if dependencies else {}),
         })
@@ -2486,7 +2497,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                 "réponds INSUFFICIENT. Le champ support_quote reste une citation exacte de la source principale."
                 if any(item.get("depends_on") for item in items_to_verify) else ""
             ) + (
-                "\nPour reasoning_kind, traite cette entrée comme une application, condition, réserve ou question "
+                "\nPour reasoning_kind, traite cette entrée comme une explication, démarche, application, condition, réserve ou question "
                 "issue des seules prémisses désignées par depends_on. Utilise leurs propositions, conditions et "
                 "citations exactes, et uniquement les faits explicitement déclarés dans la question. "
                 "Ne valide aucun ajout de règle, d'exception, de liste exhaustive, de fait acquis ou de conclusion "

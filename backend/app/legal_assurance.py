@@ -1195,12 +1195,13 @@ def validate_claim_evidence(
 # Section « analyse et réserves » : raisonnement ancré, jamais une source.
 # ---------------------------------------------------------------------------
 REASONING_KINDS = ("APPLICATION", "CONDITION", "RESERVE", "QUESTION")
+CONVERSATIONAL_REASONING_KINDS = (*REASONING_KINDS, "EXPLANATION", "ACTION")
 _REASONING_MAX_STEPS = 8
 
 
 def validate_reasoning_section(
     analysis: Any, claims: list[dict[str, Any]], sources: list[dict[str, Any]], *,
-    question: str = "",
+    question: str = "", conversational: bool = False,
 ) -> dict[str, Any]:
     """Keep only reasoning steps that introduce no unverified rule, reference or figure.
 
@@ -1232,7 +1233,7 @@ def validate_reasoning_section(
             result["dropped"].append(f"step_{position}:not_an_object")
             continue
         kind, text, refs = step.get("kind"), step.get("text"), step.get("claim_refs", [])
-        if kind not in REASONING_KINDS:
+        if kind not in (CONVERSATIONAL_REASONING_KINDS if conversational else REASONING_KINDS):
             result["dropped"].append(f"step_{position}:unknown_kind")
             continue
         if not isinstance(text, str) or not 20 <= len(text.strip()) <= 500 or "\n" in text or "\r" in text:
@@ -1301,7 +1302,7 @@ def validate_reasoning_section(
 
 
 def prepare_reasoning_entailment(analysis: Any, claims: list[dict], sources: list[dict], *,
-                                  question: str = "") -> list[tuple[dict, dict]]:
+                                  question: str = "", conversational: bool = False) -> list[tuple[dict, dict]]:
     """Reuse the claim verifier without increasing its existing item ceiling.
 
     Only mechanically valid, source-bound steps enter the batch. They depend
@@ -1317,12 +1318,16 @@ def prepare_reasoning_entailment(analysis: Any, claims: list[dict], sources: lis
         return []
     next_index = max(by_index) + 1
     allowed_sources = {source.get("source_id") for source in sources}
-    checked = validate_reasoning_section(analysis, claims, sources, question=question)
+    checked = validate_reasoning_section(analysis, claims, sources, question=question, conversational=conversational)
     batch = []
     for step in checked["steps"]:
         refs = step["claim_refs"]
         if not refs:
             continue
+        if conversational and step["kind"] == "QUESTION":
+            text = step["text"]
+            if not text.endswith("?") or text.count("?") != 1:
+                continue
         premise = by_index[refs[0]]
         source_id, quote = premise.get("source_id"), premise.get("quote")
         if source_id not in allowed_sources or not isinstance(quote, str) or len(quote.strip()) < 20:

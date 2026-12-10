@@ -76,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import fr.dikevia.commercial.designsystem.InteractiveJurisOrb
 import fr.dikevia.commercial.designsystem.JurisOrbState
+import fr.dikevia.commercial.core.api.DikeviaChatSource
 import fr.dikevia.commercial.core.api.DikeviaOrganization
 import fr.dikevia.commercial.core.api.DikeviaInstanceSession
 import fr.dikevia.commercial.core.api.DikeviaConversation
@@ -98,7 +99,11 @@ private val Border = Color(0xFFDCE6F0)
 
 private data class InstanceCard(val acronym: String, val title: String, val description: String)
 
-data class JurisChatMessage(val role: String, val content: String)
+data class JurisChatMessage(
+    val role: String,
+    val content: String,
+    val sources: List<DikeviaChatSource> = emptyList()
+)
 data class JurisChatAttachment(val fileName: String, val mimeType: String, val bytes: ByteArray)
 
 private fun isSupportedChatAttachment(name: String): Boolean =

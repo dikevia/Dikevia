@@ -44,6 +44,7 @@ jobs:
       - name: Assemble both editions
         run: >-
           gradle --no-daemon -p android
+          :app:testStandardDebugUnitTest
           :app:assembleStandardDebug
           :app:assembleAdminDebug
           :app:assembleStandardRelease
