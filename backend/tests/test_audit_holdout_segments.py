@@ -72,3 +72,18 @@ def test_adviser_metrics_report_denominators_without_treating_na_as_pass(monkeyp
     assert result["dimensions"]["context_continuity"] == {
         "applicable": 0, "passed": 0, "pass_rate": None, "not_applicable": 100,
     }
+
+
+def test_holdout_difficulties_cover_each_fixed_case_once():
+    import copy
+
+    data = benchmark.load_json(str(ROOT / "docs" / "quality" / "juris_holdout_v1.json"))
+    levels = benchmark.holdout_difficulty(data)
+    assert set(levels) == set(benchmark.HOLDOUT_IDS)
+    assert set(levels.values()) == set(benchmark.DIFFICULTY_LEVELS)
+    bad = copy.deepcopy(data)
+    direct, conditional, _ = benchmark.DIFFICULTY_LEVELS
+    bad["difficulty_levels"][conditional].append(bad["difficulty_levels"][direct][0])
+    import pytest
+    with pytest.raises(ValueError, match="dupliqué"):
+        benchmark.holdout_difficulty(bad)

@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 
 from fpt_benchmark import validate_dataset
 
+S24_LOOPBACK_URL = "http://127.0.0.1:18000"
 DEFAULT_URL = "https://dikevia-vector-beta-staging.onrender.com"
 DEFAULT_DATASET = (
     Path(__file__).resolve().parents[1]
@@ -37,6 +38,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def require_safe_base_url(url: str) -> str:
+    # The Termux backend is a fixed loopback listener. Use direct transport
+    # here, including when a proxy is configured for other HTTP requests.
+    if url in {S24_LOOPBACK_URL, S24_LOOPBACK_URL + "/"}:
+        return S24_LOOPBACK_URL
     parsed = urlparse(url)
     if (
         parsed.scheme != "https"
@@ -45,7 +50,7 @@ def require_safe_base_url(url: str) -> str:
         or parsed.query or parsed.fragment
         or parsed.path not in ("", "/")
     ):
-        raise ValueError("L'URL d'API doit être une origine HTTPS sans identifiants.")
+        raise ValueError("Utilisez une origine HTTPS sans identifiants ou l’adresse loopback exacte du backend S24.")
     return url.rstrip("/")
 
 
@@ -79,7 +84,9 @@ def build_request(
 def request_answer(
     request: urllib.request.Request, *, timeout: float = 75.0,
 ) -> tuple[int, dict]:
-    opener = urllib.request.build_opener(NoRedirect())
+    local = urlparse(request.full_url).netloc == "127.0.0.1:18000"
+    proxy = [urllib.request.ProxyHandler({})] if local else []
+    opener = urllib.request.build_opener(*proxy, NoRedirect())
     try:
         with opener.open(request, timeout=timeout) as response:
             payload = response.read(MAX_RESPONSE_BYTES + 1)
@@ -120,6 +127,9 @@ def contains_private_source(sources: list) -> bool:
         or source.get("source_type") in ("LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT")
         or source.get("transfer_status") == "TRANSMITTED_FOR_THIS_REQUEST"
         or source.get("private_test_only")
+        or source.get("reference_role") == "FOUNDER_PRIVATE_DOCUMENTARY_ONLY"
+        or source.get("source_key") == "PRIVATE_BIP"
+        or source.get("source_type") == "PRIVATE_BIP"
         or (isinstance(source.get("raw_metadata"), dict) and source["raw_metadata"].get("private_test_only"))
         for source in sources
     )
@@ -148,6 +158,8 @@ def record_answer(case_id: str, question: str, payload: dict, elapsed_ms: int) -
         "verification_status": status,
         "revision": payload["revision"],
         "deadline_exceeded": deadline_exceeded,
+        "retrieval_mode": payload.get("retrieval_mode"),
+        "answer_model": payload.get("answer_model"),
         "request_id": str(payload.get("request_id") or ""),
         "elapsed_ms": elapsed_ms,
         "collected_at": datetime.now(timezone.utc).isoformat(),

@@ -54,6 +54,29 @@ def expected_ids_for_dataset(dataset: Any) -> list[str]:
             raise ValueError("Métadonnées invalides : case_ids contient des doublons.")
         return ids
     return EXPECTED_IDS
+DIFFICULTY_LEVELS = ("CADRE_DIRECT", "APPLICATION_CONDITIONNELLE", "CONFRONTATION_DE_REGIMES_OU_DE_PIECES")
+
+
+def holdout_difficulty(dataset: dict) -> dict[str, str]:
+    levels = dataset.get("difficulty_levels")
+    if levels is None:
+        return {}
+    if not isinstance(levels, dict) or set(levels) != set(DIFFICULTY_LEVELS):
+        raise ValueError("Niveaux de difficulté du jeu réservé invalides.")
+    case_levels = {}
+    for level in DIFFICULTY_LEVELS:
+        case_ids = levels[level]
+        if not isinstance(case_ids, list) or not case_ids:
+            raise ValueError("Chaque niveau de difficulté doit contenir des cas.")
+        for case_id in case_ids:
+            if not isinstance(case_id, str) or case_id not in HOLDOUT_IDS or case_id in case_levels:
+                raise ValueError("Cas inconnu ou dupliqué dans les niveaux de difficulté.")
+            case_levels[case_id] = level
+    if len(case_levels) != len(HOLDOUT_IDS):
+        raise ValueError("Les niveaux de difficulté doivent couvrir les 100 cas.")
+    return case_levels
+
+
 SEVERITY = {"conforme", "mineur", "majeur", "critique"}
 
 
@@ -147,6 +170,7 @@ def validate_dataset(path: str) -> list[dict]:
                 raise ValueError("Le holdout exige les 100 identifiants HOLDOUT fixés.")
             if [q.get("id") for q in raw_questions] != HOLDOUT_IDS:
                 raise ValueError("Le holdout doit conserver l’ordre des 100 cas.")
+            holdout_difficulty(data)
         elif isinstance(pilot_ids, list):
             if (
                 len(pilot_ids) != 15
@@ -537,6 +561,17 @@ def score(dataset_path: str, responses_path: str, reviews_path: str, output_path
             "checks": checks,
         }
     if dataset.get("evaluation_profile") == "JURIS_HOLDOUT_V1":
+        difficulty = holdout_difficulty(dataset)
+        if difficulty:
+            result["par_difficulte"] = {}
+            for level in DIFFICULTY_LEVELS:
+                scores = [item for item in question_scores if difficulty[item["id"]] == level]
+                result["par_difficulte"][level] = {
+                    "cas": sum(value == level for value in difficulty.values()),
+                    "revus": len(scores),
+                    "score_moyen": round(sum(item["score"] for item in scores) / len(scores), 3) if scores else None,
+                    "erreurs_critiques": sum(item["severity"] == "critique" for item in scores),
+                }
         result["holdout_quality"] = holdout_quality_summary(dataset, review_by_id, reviewed=reviewed)
         result["adviser_quality"] = adviser_quality_summary(dataset, review_by_id, reviewed=reviewed)
         if result["holdout_quality"]["exploitable_rate"] is None:

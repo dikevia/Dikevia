@@ -268,3 +268,32 @@ def test_partial_review_rejects_unknown_id_and_changed_question(tmp_path):
     with pytest.raises(ValueError, match="Question différente"):
         prepare_review(str(DATASET), str(responses), str(review), allow_partial=True)
     assert not review.exists()
+
+
+def test_s24_benchmark_uses_only_exact_loopback_origin_without_proxy(monkeypatch):
+    from urllib import request
+
+    local = runner.S24_LOOPBACK_URL
+    for target in (local + "/ready", local + "/api/v1/chat/ask"):
+        with monkeypatch.context() as patch:
+            def assert_direct(*handlers):
+                assert isinstance(handlers[0], request.ProxyHandler)
+                assert handlers[0].proxies == {}
+                assert isinstance(handlers[1], runner.NoRedirect)
+                raise InterruptedError("synthetic transport inspected")
+            patch.setattr(request, "build_opener", assert_direct)
+            with pytest.raises(InterruptedError):
+                runner.request_answer(request.Request(target))
+    assert runner.require_safe_base_url(local + "/") == local
+    assert runner.build_request(local, "Question publique", "access", "identity", "org").full_url == (
+        local + "/api/v1/chat/ask")
+    for address in ("http://127.0.0.2:18000", "http://localhost:18000", local + "?proxy=1",
+                    "http://127.0.0.1:18001", "http://127.0.0.1:18000@external.test", local + "/ready"):
+        with pytest.raises(ValueError):
+            runner.require_safe_base_url(address)
+
+
+@pytest.mark.parametrize("source", [{"reference_role": "FOUNDER_PRIVATE_DOCUMENTARY_ONLY"},
+                                    {"source_key": "PRIVATE_BIP"}, {"source_type": "PRIVATE_BIP"}])
+def test_benchmark_export_rejects_explicit_private_bip_metadata(source):
+    assert runner.contains_private_source([source])
