@@ -2762,6 +2762,27 @@ def _bound_generation_sources(
     # Optional framework coverage never displaces mandatory axes or a transferred dossier.
     chosen.update(reserve_framework_sources(sources, coverage_aspects, eligible, chosen, limit))
 
+    # A deterministic plan may have no mandatory axes (coverage={}). Do not
+    # let case-law reranking exhaust the source slots in that situation.
+    # Preserve up to three already admissible primary norms and one implementing
+    # text, without replacing an explicit source or a transferred dossier.
+    if settings.juris_corpus_crosscheck_enabled and not axes and limit >= 6:
+        primary_families = {"CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE", "ORDONNANCE"}
+        implementing_families = {"DECREE", "ORDER"}
+        for families, maximum in ((primary_families, 3), (implementing_families, 1)):
+            candidates = [
+                index for index in eligible
+                if normative_priority(index)
+                and classify_legal_source(sources[index]).get("source_family") in families
+            ]
+            already = len(chosen.intersection(candidates))
+            for index in candidates:
+                if already >= maximum or len(chosen) >= limit:
+                    break
+                if index not in chosen:
+                    chosen.add(index)
+                    already += 1
+
     # Reserve complementary primary/implementing norms on the same research
     # axis, only in remaining slots. A relevant decree can specify conditions
     # absent from a code article; another code article is not a substitute.

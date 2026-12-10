@@ -967,3 +967,20 @@ def test_disciplinary_subject_hint_cannot_unlock_unrelated_functionary_decrees()
          "article": "L533-1", "text": "Les salariés du secteur privé."},
         disciplinary_scope_enabled=True, disciplinary_subject_functionary=True,
     ).get("claim_eligible", False)
+
+
+def test_accusation_of_aggression_does_not_veto_disciplinary_topic(monkeypatch):
+    from app.config import settings
+    from app.fpt_scope import is_topic_relevant_source
+
+    question = "un fonctionnaire territorial es accusé sans preuve d'agression sexuelle , aucun dépot de plainte as été déposé. il es convoqué par sa direction pour le sanctionner sans conseil de discipline . comment axer sa défense ?"
+    article = {"title": "Code général de la fonction publique — article L532-4",
+               "article": "L532-4", "excerpt": "Le fonctionnaire a droit à la communication de son dossier individuel."}
+    unrelated = {"title": "Décret relatif aux congés annuels", "excerpt": "Les congés annuels sont accordés."}
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", False)
+    assert not is_topic_relevant_source(question, article)
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", True)
+    assert is_topic_relevant_source(question, article)
+    assert not is_topic_relevant_source(question, unrelated)
+    assert not is_topic_relevant_source("Je suis victime d'une agression par un usager", article)
+    assert not is_topic_relevant_source(question, {**article, "title": "Code du travail — article L532-4"})

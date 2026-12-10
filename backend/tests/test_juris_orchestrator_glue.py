@@ -54,3 +54,34 @@ def test_early_scoring_records_scores_and_never_filters_or_raises_on_failure():
     finally:
         orchestrator.score_sources_with_cross_encoder = original
         orchestrator.settings.juris_cross_encoder_guard_min_score = original_min
+
+
+def test_axisless_selection_reserves_admissible_norms_without_expanding_budget(monkeypatch):
+    monkeypatch.setattr(orchestrator.settings, "juris_corpus_crosscheck_enabled", True)
+    monkeypatch.setattr(orchestrator, "classify_legal_source",
+                        lambda source: {"source_family": source["family"]})
+    monkeypatch.setattr(orchestrator, "_citation_is_valid", lambda source: source.get("valid", True))
+    records = [
+        {"source_id": f"case-{i}", "family": "ADMIN_CASELAW", "claim_eligible": True,
+         "analysis_eligible": True, "research_axis_relevant": True}
+        for i in range(12)
+    ]
+    records += [
+        {"source_id": name, "family": family, "claim_eligible": True,
+         "analysis_eligible": True, "research_axis_relevant": True, **extra}
+        for name, family, extra in (
+            ("invalid", "CODE", {"valid": False}),
+            ("irrelevant", "CODE", {"research_axis_relevant": False}),
+            ("nonclaim", "CODE", {"claim_eligible": False}),
+            ("code-1", "CODE", {}), ("code-2", "CODE", {}),
+            ("code-3", "CODE", {}), ("decree", "DECREE", {}),
+        )
+    ]
+    selected = orchestrator._bound_generation_sources(records, [], limit=12)
+    ids = {source["source_id"] for source in selected}
+    assert len(selected) == 12
+    assert {"code-1", "code-2", "code-3", "decree"} <= ids
+    assert not {"invalid", "irrelevant", "nonclaim"} & ids
+    assert "case-0" in ids
+    monkeypatch.setattr(orchestrator.settings, "juris_corpus_crosscheck_enabled", False)
+    assert orchestrator._bound_generation_sources(records, [], limit=12) == records[:12]

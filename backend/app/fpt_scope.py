@@ -12,6 +12,7 @@ import unicodedata
 from functools import cached_property
 from typing import Any
 
+from .config import settings
 from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC
 from .legal_corpus import is_verified_stored_normative_version
 
@@ -1052,6 +1053,10 @@ class SourceTopicEvidence:
                 source.get("article") or source.get("article_id")
                 or source.get("article_number") or source.get("official_number") or ""
             ))
+            if settings.juris_corpus_crosscheck_enabled and re.fullmatch(r"[lr]53[0-3] \d+(?: \d+)*", code_ref):
+                # CGFP Book V Title III: topic classification only. The article
+                # number is not proof of authenticity, applicability or scope.
+                source_topics.add("DISCIPLINE")
             if code_ref in {f"l822 {number}" for number in range(18, 24)}:
                 source_topics.add("CITIS")
             if code_ref in {f"l332 {number}" for number in range(8, 15)}:
@@ -1167,7 +1172,13 @@ def is_topic_relevant_source(
     if "AGGRESSION_AGENT_PROTECTION" in question_topics and not (
         {"FUNCTIONAL_PROTECTION", "SICK_LEAVE", "STAFFING_AND_WORK_CONDITIONS"} & source_topics
     ):
-        return False
+        # An allegation of aggression in a disciplinary case is not the same
+        # legal mechanism as protection of an agent assaulted by a service user.
+        # Preserve the independently explicit disciplinary topic; all other
+        # relevance, source scope, temporal and proof gates still apply.
+        if not (settings.juris_corpus_crosscheck_enabled
+                and "DISCIPLINE" in question_topics and "DISCIPLINE" in source_topics):
+            return False
     if "REPORT_HIERARCHICAL_CONTESTATION" in question_topics and not unclassified_report_context and not (
         {"REPORT_HIERARCHICAL_CONTESTATION", "INDIVIDUAL_FILE", "DISCIPLINE", "PROFESSIONAL_EVALUATION"}
         & source_topics
