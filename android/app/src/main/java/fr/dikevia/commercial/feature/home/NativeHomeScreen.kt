@@ -1213,6 +1213,25 @@ fun NativeHomeScreen(
             state = orbState,
             canWork = authenticated && selectedOrganizationId != null && !sending,
             canAttach = attachments.size < 8,
+            unavailableReason = when {
+                !authenticated -> "Connectez-vous pour utiliser les outils syndicaux."
+                selectedOrganizationId == null -> chatStatus.ifBlank { "Sélectionnez une organisation syndicale." }
+                sending -> "Juris traite une demande. Les outils seront accessibles après ce traitement."
+                else -> ""
+            },
+            unavailableActionLabel = when {
+                !authenticated -> "Se connecter"
+                selectedOrganizationId == null -> if (organizations.isEmpty()) "Recharger les organisations" else "Choisir mon organisation"
+                else -> ""
+            },
+            unavailableAction = if (!authenticated || selectedOrganizationId == null) {
+                {
+                    workspaceMenuOpen = false
+                    if (!authenticated) onSignIn()
+                    else if (organizations.isEmpty()) onRetryOrganizations()
+                    else contextPanelOpen = true
+                }
+            } else null,
             onDismiss = { workspaceMenuOpen = false },
             onSelectInstance = { code ->
                 if (authenticated && selectedOrganizationId != null && !sending &&

@@ -88,7 +88,10 @@ internal fun JurisWorkspaceMenu(
     canAttach: Boolean,
     onDismiss: () -> Unit,
     onSelectInstance: (String) -> Unit,
-    onSelect: (WorkspaceAction) -> Unit
+    onSelect: (WorkspaceAction) -> Unit,
+    unavailableReason: String = "",
+    unavailableAction: (() -> Unit)? = null,
+    unavailableActionLabel: String = ""
 ) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) { progress.animateTo(1f, tween(240)) }
@@ -160,8 +163,13 @@ internal fun JurisWorkspaceMenu(
                     }
                 }
                 if (!canWork) {
-                    Text("Connectez-vous à votre espace syndical et attendez la fin de tout traitement en cours pour accéder aux outils.",
-                        color = JurisVisuals.Muted, textAlign = TextAlign.Center, fontSize = 12.sp)
+                    Text(unavailableReason.ifBlank { "Les outils sont momentanément indisponibles." },
+                        color = JurisVisuals.Text, textAlign = TextAlign.Center, fontSize = 13.sp)
+                    if (unavailableAction != null && unavailableActionLabel.isNotBlank()) {
+                        TextButton(onClick = unavailableAction) {
+                            Text(unavailableActionLabel, color = JurisVisuals.Accent)
+                        }
+                    }
                 } else if (!canAttach) {
                     Text("L’ajout de pièces jointes est indisponible pour le moment.",
                         color = JurisVisuals.Muted, textAlign = TextAlign.Center, fontSize = 12.sp)

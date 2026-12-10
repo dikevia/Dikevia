@@ -33,6 +33,7 @@ import fr.dikevia.commercial.core.api.DikeviaApiException
 import fr.dikevia.commercial.feature.home.NativeHomeScreen
 import fr.dikevia.commercial.feature.home.INSTALLATION_TERRITORY_SCOPE
 import fr.dikevia.commercial.feature.home.readTerritory
+import fr.dikevia.commercial.feature.home.knownEmployerCode
 import fr.dikevia.commercial.feature.home.JurisChatMessage
 import fr.dikevia.commercial.feature.home.JurisChatAttachment
 import com.auth0.android.result.Credentials

@@ -391,3 +391,13 @@ def test_first_use_sequence_is_independent_of_login_and_organization():
     assert '.put("employerName", choice.employerName)' in setup
     assert 'else -> "NATIONAL"' in setup
     assert "Recharger les organisations" in home
+
+
+def test_radial_menu_explains_blocked_tools_and_offers_recovery_without_bypassing_access():
+    home = NATIVE.read_text(encoding="utf-8")
+    menu = (PREMIUM.parent / "JurisWorkspaceMenu.kt").read_text(encoding="utf-8")
+    assert "unavailableAction = if (!authenticated || selectedOrganizationId == null)" in home
+    assert "if (!authenticated) onSignIn()" in home
+    assert "else if (organizations.isEmpty()) onRetryOrganizations()" in home
+    assert "TextButton(onClick = unavailableAction)" in menu
+    assert "canWork = authenticated && selectedOrganizationId != null && !sending" in home
