@@ -486,6 +486,7 @@ def refresh_dossier_content(stored: dict, current: dict) -> dict:
         refreshed[field] = new
     if previous_count == current_count:
         return stored
+    refreshed.setdefault("initial_question_count", len(stored.get("questions", [])))
     refreshed["conversation_message_count"] = current_count
     notice = (
         "Les échanges et références ont été actualisés. Les notes de travail, "
@@ -502,7 +503,7 @@ def validate_dossier_content(content: Any) -> dict:
         raise ValueError("Le contenu du dossier doit être un objet JSON.")
     allowed = {"schema_version", "status", "title", "employer", "facts_dates", "objective", "facts_summary",
                "chronology", "questions", "legal_analyses", "legal_sources", "instance_preparation", "documents_and_evidence",
-               "points_to_verify", "conclusion", "action_plan", "generated_at", "conversation_message_count", "warning"}
+               "points_to_verify", "conclusion", "action_plan", "generated_at", "conversation_message_count", "initial_question_count", "warning"}
     allowed.update(WORKSHEET_FIELDS)
     clean = {k: v for k, v in content.items() if k in allowed}
     for key, limit in {"title": 160, "employer": 180, "objective": 5000, "facts_summary": 20000,

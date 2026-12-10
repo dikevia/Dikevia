@@ -13,14 +13,15 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .dossier_export import ODT_MIME
 from .phone_documentary_gateway import ORIGIN, _header_token
 
 ID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 ROUTES = tuple((method, re.compile(pattern)) for method, pattern in (
     ("GET", r"/api/v1/(?:account/identity|organizations|billing/subscription|chat/conversations)"),
     ("GET", rf"/api/v1/chat/conversations/{ID}/messages"),
-    ("GET", rf"/api/v1/chat/conversations/{ID}/dossier(?:/pdf)?"),
-    ("POST", rf"/api/v1/chat/conversations/{ID}/dossier"),
+    ("GET", rf"/api/v1/chat/conversations/{ID}/dossier(?:/pdf|/odt)?"),
+    ("POST", rf"/api/v1/chat/conversations/{ID}/dossier(?:/refresh)?"),
     ("PUT", rf"/api/v1/chat/conversations/{ID}/dossier"),
     ("GET", r"/api/v1/legal/(?:knowledge/search|jurisprudence/administrative/search)"),
     ("DELETE", rf"/api/v1/chat/conversations/{ID}"),
@@ -114,8 +115,9 @@ async def forward(request, path, client):
     params = checked_query(request, path)
     upload = path.startswith("/api/v1/personal-documents")
     pdf = request.method == "GET" and path.endswith("/dossier/pdf")
-    if pdf:
-        headers["accept"] = "application/pdf"
+    odt = request.method == "GET" and path.endswith("/dossier/odt")
+    if pdf or odt:
+        headers["accept"] = "application/pdf" if pdf else ODT_MIME
     empty_creation = request.method == "POST" and DOSSIER_PATH.fullmatch(path) is not None
     limit = MAX_UPLOAD if upload else MAX_JSON
     content = None
@@ -162,7 +164,7 @@ async def forward(request, path, client):
                 if upstream.status_code == 204:
                     return Response(status_code=204, headers={"Cache-Control": "no-store"})
                 content_type = upstream.headers.get("content-type", "").split(";")[0].strip().lower()
-                expected_type = "application/pdf" if pdf and 200 <= upstream.status_code < 300 else "application/json"
+                expected_type = headers["accept"] if 200 <= upstream.status_code < 300 else "application/json"
                 if content_type != expected_type:
                     raise HTTPException(502, "Format de réponse distante invalide.")
                 body = bytearray()
@@ -172,6 +174,8 @@ async def forward(request, path, client):
                     body.extend(chunk)
                 if expected_type == "application/pdf" and not body.startswith(b"%PDF-"):
                     raise HTTPException(502, "PDF distant invalide.")
+                if expected_type == ODT_MIME and not body.startswith(b"PK\x03\x04"):
+                    raise HTTPException(502, "Document modifiable distant invalide.")
                 result_headers = {"Cache-Control": "no-store"}
                 retry = upstream.headers.get("retry-after", "")
                 if retry.isascii() and retry.isdigit() and len(retry) <= 6:

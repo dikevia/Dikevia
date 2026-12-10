@@ -1564,6 +1564,19 @@ async def download_legal_dossier_pdf(conversation_id: str, ctx: TenantContext = 
     )
 
 
+@app.get("/api/v1/chat/conversations/{conversation_id}/dossier/odt")
+async def download_legal_dossier_odt(conversation_id: str, ctx: TenantContext = Depends(require_syndicate_subscription)):
+    if not settings.juris_union_dossier_workspace_enabled:
+        raise HTTPException(409, "L’export modifiable du dossier syndical est désactivé.")
+    dossier = await get_legal_dossier(conversation_id, ctx)
+    from .dossier_export import ODT_MIME, render_legal_dossier_odt
+    return Response(
+        content=render_legal_dossier_odt(dossier["content"], dossier["id"]), media_type=ODT_MIME,
+        headers={"Content-Disposition": f'attachment; filename="dossier-juridique-{dossier["id"]}.odt"',
+                 "Cache-Control": "private, no-store"},
+    )
+
+
 @app.get("/api/v1/chat/conversations/{conversation_id}/dossier")
 async def get_legal_dossier(conversation_id: str, ctx: TenantContext = Depends(require_syndicate_subscription)):
     try:

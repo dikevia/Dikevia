@@ -163,3 +163,30 @@ async def test_dossier_creation_refuses_unexpected_body():
         pytest.fail("Unexpected creation body reached upstream")
     async with local(forbidden) as client:
         assert (await client.post(DOSSIER, headers=HEADERS, json={"content": "unexpected"})).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_dossier_refresh_and_editable_export_forward_only_the_expected_methods():
+    from app.dossier_export import ODT_MIME, render_legal_dossier_odt
+    document = render_legal_dossier_odt({"title": "Recette FPT"}, "test")
+    reached = []
+
+    def handler(request):
+        reached.append(request.url.path)
+        assert request.headers["authorization"] == HEADERS["Authorization"]
+        assert request.headers["x-oidc-id-token"] == HEADERS["X-OIDC-ID-Token"]
+        assert request.headers["x-organization-id"] == HEADERS["X-Organization-ID"]
+        if request.url.path.endswith("/refresh"):
+            import json
+            assert json.loads(request.content) == {"expected_updated_at": "revision"}
+            return httpx.Response(409, json={"detail": "Révision périmée"})
+        assert request.headers["accept"] == ODT_MIME
+        return httpx.Response(200, content=document, headers={"content-type": ODT_MIME})
+    async with local(handler) as client:
+        response = await client.post(DOSSIER + "/refresh", headers=HEADERS, json={"expected_updated_at": "revision"})
+        assert response.status_code == 409 and response.json()["detail"] == "Révision périmée"
+        response = await client.get(DOSSIER + "/odt", headers=HEADERS)
+        assert response.content == document and response.headers["cache-control"] == "no-store"
+        assert (await client.get(DOSSIER + "/refresh", headers=HEADERS)).status_code == 404
+        assert (await client.post(DOSSIER + "/odt", headers=HEADERS)).status_code == 404
+    assert reached == [DOSSIER + "/refresh", DOSSIER + "/odt"]

@@ -4,7 +4,6 @@ from __future__ import annotations
 from html import escape
 from io import BytesIO
 from typing import Any
-from urllib.parse import urlparse
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -18,6 +17,9 @@ from reportlab.platypus import (
     SimpleDocTemplate,
     Spacer,
 )
+
+
+from .dossier_export import BACKGROUND, WARNING, WORK, additional_questions, source_details
 
 
 def _text(value: Any) -> str:
@@ -97,16 +99,10 @@ def render_legal_dossier_pdf(content: dict, dossier_id: str = "") -> bytes:
         Spacer(1, 4 * mm),
     ]
 
-    warning = content.get("warning") or (
-        "Document de travail. Les faits rapportés ne sont pas vérifiés et les analyses "
-        "ne valent pas validation juridique. Contrôler les sources, les dates et les pièces."
-    )
-    story.append(Paragraph(_text(warning), styles["Warning"]))
-    _section(story, "Employeur / collectivité", styles, content.get("employer"))
-    _section(story, "Objet et demande", styles, content.get("objective"))
-    _section(story, "Éléments rapportés et questions", styles, content.get("facts_summary"))
-    _section(story, "Chronologie", styles, content.get("chronology"))
-    _section(story, "Préparation de l’instance (CST / CAP / CCP / F3SCT)", styles, content.get("instance_preparation"))
+    story.append(Paragraph(_text(content.get("warning") or WARNING), styles["Warning"]))
+    for title, key in BACKGROUND:
+        _section(story, title, styles, content.get(key))
+    _section(story, "Déclarations ajoutées depuis la constitution du dossier", styles, additional_questions(content))
 
     analyses = content.get("legal_analyses") or []
     if analyses:
@@ -135,36 +131,18 @@ def render_legal_dossier_pdf(content: dict, dossier_id: str = "") -> bytes:
         for index, source in enumerate(sources, 1):
             if not isinstance(source, dict):
                 continue
-            label = source.get("title") or source.get("article") or source.get("official_number") or "Source juridique"
-            details = [str(source.get(key)) for key in ("article", "official_number", "case_number", "decision_date", "source_id", "temporal_status")
-                       if source.get(key)]
-            version = source.get("version_id") or source.get("source_version_id")
-            if version:
-                details.append("Version " + str(version))
-            if source.get("requested_effective_date"):
-                details.append("Date examinée " + str(source["requested_effective_date"]))
+            label, details, url = source_details(source)
             line = f"<b>{index}. {_text(label)}</b>"
             if details:
-                line += "<br/>" + _text(" · ".join(details))
-            url = source.get("official_url") or source.get("source_url")
-            parsed = urlparse(str(url or ""))
-            if parsed.scheme == "https" and parsed.netloc:
+                line += "<br/>" + _text(details)
+            if url:
                 safe_url = escape(str(url), quote=True)
                 line += f'<br/><link href="{safe_url}" color="#176b5b">{_text(url)}</link>'
             story.append(Paragraph(line, styles["Body"]))
             story.append(Spacer(1, 2 * mm))
 
-    _section(story, "Points restant à vérifier", styles, content.get("points_to_verify"))
-    _section(story, "Pièces et éléments de preuve", styles, content.get("documents_and_evidence"))
-    _section(story, "Confrontation des pièces · notes du représentant", styles, content.get("evidence_comparison"))
-    _section(story, "Matrice de défense · notes du représentant", styles, content.get("defense_matrix"))
-    _section(story, "Projet de courrier, de recours ou d’observations", styles, content.get("working_draft"))
-    _section(story, "Conclusion provisoire", styles, content.get("conclusion"))
-    _section(story, "Plan d'action", styles, content.get("action_plan"))
-
-    generated = content.get("generated_at")
-    if generated:
-        _section(story, "Date de constitution", styles, generated)
+    for title, key in WORK:
+        _section(story, title, styles, content.get(key))
     if dossier_id:
         story.append(Paragraph("Référence interne : " + _text(dossier_id), styles["Small"]))
 

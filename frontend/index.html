@@ -500,7 +500,7 @@ html.dikevia-standard-app footer{display:none}
 <div id="view-billing" class="view hidden"><div class="heading"><div><h1>Abonnement Dikévia</h1><div class="muted">Offre Agent ou abonnement syndical</div></div><div class="row"><button class="secondary" id="openBillingPortal">Gérer mon paiement</button><button class="secondary" id="refreshBilling">Actualiser</button></div></div><div class="panel"><h2>Votre formule actuelle</h2><div id="billingCurrent" class="muted">Chargement…</div></div><div class="panel"><h2>Identifiant de votre compte</h2><p class="muted">Cet identifiant interne permet à l'administration plateforme de vérifier une demande d'accès fondateur. Il ne remplace pas l'authentification.</p><code id="accountUserId">Chargement…</code><div id="founderAccessStatus" class="muted"></div></div><div class="panel"><h2>Historique des factures</h2><p class="muted">Consultez et téléchargez les factures de cet espace d'organisation.</p><div class="tablewrap"><table><thead><tr><th>Facture</th><th>Date</th><th>Montant</th><th>Payé</th><th>Reste dû</th><th>État</th><th>Document</th></tr></thead><tbody id="tenantInvoices"><tr><td colspan="7">Chargement…</td></tr></tbody></table></div></div><section class="pricing-section" aria-labelledby="pricingTitle"><div class="pricing-intro"><div><span class="pricing-kicker">OFFRES DIKÉVIA</span><h2 id="pricingTitle">Une offre Agent, trois offres syndicales</h2><p class="muted">Les agents disposent du chatbot. Les syndicats disposent de l'ensemble des outils, sans quota quotidien.</p></div><span class="pill">Nouveau modèle</span></div><div class="pricing-grid"><article class="pricing-card"><span class="pricing-label">Agent · 1 accès</span><div class="pricing-price">5 € <small>TTC / mois</small></div><p>5 questions par jour</p><span class="pricing-detail">Chatbot juridique uniquement. Aucun accès aux outils documentaires ou syndicaux.</span></article><article class="pricing-card featured"><span class="pricing-label">Syndicat · 5 accès</span><div class="pricing-price">Sur devis</div><p>5 utilisateurs</p><span class="pricing-detail">Toutes les fonctionnalités · utilisation sans quota quotidien.</span></article><article class="pricing-card"><span class="pricing-label">Syndicat · 10 accès</span><div class="pricing-price">Sur devis</div><p>10 utilisateurs</p><span class="pricing-detail">Toutes les fonctionnalités · utilisation sans quota quotidien.</span></article><article class="pricing-card"><span class="pricing-label">Syndicat · 15 accès</span><div class="pricing-price">Sur devis</div><p>15 utilisateurs</p><span class="pricing-detail">Toutes les fonctionnalités · utilisation sans quota quotidien.</span></article></div><p class="muted pricing-status">Les tarifs des abonnements syndicaux restent à fixer. La souscription et les paiements en ligne sont désactivés.</p></section><div id="billingMessage" class="message hidden"></div></div><div id="view-ask" class="view hidden"><div class="heading"><div><h1>Assistant juridique Dikévia</h1><div class="muted">Posez vos questions sur le droit de la fonction publique territoriale</div></div><button type="button" id="clearChat" class="secondary">Nouvelle analyse</button></div>
 <div class="juris-chat"><div class="juris-chat-head"><div class="juris-brand-mark" aria-hidden="true"><span class="juris-orb"></span></div><div><strong>JURIS</strong><div class="muted">Assistant juridique · Fonction publique territoriale</div></div><span class="pill">Session sécurisée</span><button type="button" id="changePublicService" class="secondary">Changer de versant</button></div>
 <div class="juris-history"><div class="juris-history-head"><span>Vos conversations privées</span><div class="row"><button type="button" id="buildDossier" data-premium class="secondary">Constituer le dossier</button><span class="muted">Enregistrées dans votre espace</span></div></div><div id="jurisHistory" class="juris-history-list" aria-label="Historique des conversations"></div></div><div class="juris-chat-notice"><strong>Mode pilote — données fictives ou anonymisées uniquement :</strong> les questions, le contexte récent et les extraits juridiques retenus peuvent être transmis à Google Gemini pour l’analyse. Les échanges sont enregistrés dans votre espace d’organisation et soumis aux droits d’accès de votre compte. Google indique que, sur le niveau gratuit de l’API Gemini, le contenu transmis peut être utilisé pour améliorer ses produits ; sur le niveau payant, il indique qu’il ne l’est pas. Le niveau effectivement utilisé par ce service n’étant pas encore vérifié, ne transmettez que des données fictives ou réellement anonymisées. N’indiquez aucun nom, matricule, coordonnée, bulletin de paie, donnée médicale, disciplinaire ou syndicale nominative. Les réponses précédentes ne remplacent jamais les sources juridiques vérifiées.</div>
-<section id="dossierPanel" class="dossier-panel hidden" aria-label="Dossier juridique"><div class="row no-print"><div><h3>Dossier juridique de travail</h3><div class="muted" id="dossierMeta">Dossier constitué à partir des échanges de cette conversation.</div></div><div class="row right"><button type="button" id="saveDossier">Enregistrer</button><button type="button" id="printDossier" class="secondary">Imprimer / PDF</button><button type="button" id="closeDossier" class="secondary">Fermer</button></div></div><div class="dossier-warning" id="dossierWarning"></div><div class="field"><label for="dossierTitle">Intitulé du dossier</label><input id="dossierTitle" maxlength="160"></div><div class="dossier-grid"><div class="field"><label for="dossierEmployer">Employeur</label><input id="dossierEmployer" maxlength="180"></div><div class="field"><label for="dossierObjective">Objet / demande</label><textarea id="dossierObjective" maxlength="5000"></textarea></div></div><div class="field"><label for="dossierFacts">Éléments rapportés et questions de l’utilisateur</label><textarea id="dossierFacts" maxlength="20000"></textarea></div><div class="field"><label for="dossierChronology">Chronologie</label><textarea id="dossierChronology" maxlength="20000"></textarea></div><div class="field"><label>Préparation de l’instance (CST / CAP / CCP / F3SCT)</label><div id="dossierInstancePreparation" class="dossier-readonly">Aucune préparation d’instance associée à ce dossier.</div></div><div class="field"><label for="dossierDocuments">Pièces et éléments de preuve à joindre / vérifier</label><textarea id="dossierDocuments" maxlength="10000"></textarea></div><div class="field"><label>Questions et analyses issues de la conversation</label><div id="dossierAnalyses" class="dossier-readonly"></div></div><div class="field"><label>Sources enregistrées avec les échanges</label><div id="dossierSources" class="dossier-readonly"></div></div><div class="field"><label>Points restant à vérifier</label><div id="dossierMissing" class="dossier-readonly"></div></div><div id="dossierWorksheets" class="hidden">
+<section id="dossierPanel" class="dossier-panel hidden" aria-label="Dossier juridique"><div class="row no-print"><div><h3>Dossier juridique de travail</h3><div class="muted" id="dossierMeta">Dossier constitué à partir des échanges de cette conversation.</div></div><div class="row right"><button type="button" id="saveDossier">Enregistrer</button><button type="button" id="refreshDossier" class="secondary hidden">Actualiser depuis les échanges</button><button type="button" id="exportDossierOdt" class="secondary hidden">Exporter le dossier modifiable (.odt)</button><button type="button" id="printDossier" class="secondary">Imprimer / PDF</button><button type="button" id="closeDossier" class="secondary">Fermer</button></div></div><div class="dossier-warning" id="dossierWarning"></div><div class="field"><label for="dossierTitle">Intitulé du dossier</label><input id="dossierTitle" maxlength="160"></div><div class="dossier-grid"><div class="field"><label for="dossierEmployer">Employeur</label><input id="dossierEmployer" maxlength="180"></div><div class="field"><label for="dossierObjective">Objet / demande</label><textarea id="dossierObjective" maxlength="5000"></textarea></div></div><div class="field"><label for="dossierFacts">Éléments rapportés et questions de l’utilisateur</label><textarea id="dossierFacts" maxlength="20000"></textarea></div><div class="field"><label for="dossierChronology">Chronologie</label><textarea id="dossierChronology" maxlength="20000"></textarea></div><div id="dossierAdditionalQuestions" class="dossier-readonly hidden"></div><div class="field"><label>Préparation de l’instance (CST / CAP / CCP / F3SCT)</label><div id="dossierInstancePreparation" class="dossier-readonly">Aucune préparation d’instance associée à ce dossier.</div></div><div class="field"><label for="dossierDocuments">Pièces et éléments de preuve à joindre / vérifier</label><textarea id="dossierDocuments" maxlength="10000"></textarea></div><div class="field"><label>Questions et analyses issues de la conversation</label><div id="dossierAnalyses" class="dossier-readonly"></div></div><div class="field"><label>Sources enregistrées avec les échanges</label><div id="dossierSources" class="dossier-readonly"></div></div><div class="field"><label>Points restant à vérifier</label><div id="dossierMissing" class="dossier-readonly"></div></div><div id="dossierWorksheets" class="hidden">
 <div class="field"><label for="dossierComparison">Confrontation des pièces · notes du représentant</label><textarea id="dossierComparison" maxlength="10000"></textarea></div>
 <div class="field"><label for="dossierDefense">Matrice de défense · notes du représentant</label><textarea id="dossierDefense" maxlength="10000"></textarea></div>
 <div class="field"><label for="dossierDraft">Projet de courrier, de recours ou d’observations</label><textarea id="dossierDraft" maxlength="10000"></textarea></div>
@@ -1073,6 +1073,8 @@ let chatBusy=false, activeDossier=null;
 const dossierFields={title:'dossierTitle',employer:'dossierEmployer',objective:'dossierObjective',facts_summary:'dossierFacts',chronology:'dossierChronology',documents_and_evidence:'dossierDocuments',conclusion:'dossierConclusion',action_plan:'dossierActions',status:'dossierStatus'};
 const worksheetFields={evidence_comparison:'dossierComparison',defense_matrix:'dossierDefense',working_draft:'dossierDraft'};
 function renderDossierWorksheets(d){
+ $('#exportDossierOdt').classList.toggle('hidden',!d.union_workspace_enabled);
+ $('#refreshDossier').classList.toggle('hidden',!d.union_workspace_enabled||!['BROUILLON_A_VALIDER','EN_REVISION'].includes(d.content.status));
  const visible=Object.keys(worksheetFields).some(key=>key in d.content);
  $('#dossierWorksheets').classList.toggle('hidden',!visible);
  for(const [key,id] of Object.entries(worksheetFields)){
@@ -1080,6 +1082,11 @@ function renderDossierWorksheets(d){
    input.value=d.content[key]??'';
    input.readOnly=!d.union_workspace_enabled;
  }
+ const first=d.content.initial_question_count,all=d.content.questions;
+ const additional=Number.isInteger(first)&&first>=0&&Array.isArray(all)?all.slice(first):[];
+ const history=$('#dossierAdditionalQuestions');
+ history.textContent=additional.length?'Déclarations ajoutées depuis la constitution du dossier\n'+additional.join('\n\n'):'';
+ history.classList.toggle('hidden',!additional.length);
  const host=$('#dossierFollowups');
  host.replaceChildren();
  const conversation=activeConversationId,org=activeOrg;
@@ -1127,19 +1134,42 @@ $('#saveDossier').addEventListener('click',async()=>{
  catch(e){msg('#askMessage','Enregistrement impossible : '+e.message,true);}
  finally{b.disabled=false;}
 });
-$('#printDossier').addEventListener('click',async()=>{
- const b=$('#printDossier'),org=activeOrg;b.disabled=true;
+$('#refreshDossier').addEventListener('click',async()=>{
+ const panel=$('#dossierPanel'),d=activeDossier,id=activeConversationId,org=activeOrg;
+ if(!d?.union_workspace_enabled||!id||panel.inert)return;
+ const changes=dossierContentFromForm();
+ if(Object.keys(changes).length>1||changes.status!==d.content.status){
+   msg('#askMessage','Enregistrez vos modifications avant d’actualiser les échanges.',true);return;
+ }
+ panel.inert=true;
+ try{
+   const result=await api('/api/v1/chat/conversations/'+encodeURIComponent(id)+'/dossier/refresh',{
+     method:'POST',body:JSON.stringify({expected_updated_at:d.updated_at})
+   });
+   if(activeDossier!==d||activeConversationId!==id||activeOrg!==org)return;
+   renderDossier(result);
+   msg('#askMessage',result.refreshed?'Nouveaux échanges ajoutés au dossier. Vos notes de travail sont conservées.':'Le dossier contient déjà ces échanges.');
+ }catch(e){msg('#askMessage','Actualisation impossible : '+e.message,true);}
+ finally{panel.inert=false;}
+});
+async function exportDossier(format){
+ const panel=$('#dossierPanel'),org=activeOrg;
+ if(panel.inert)return;
+ panel.inert=true;
  try{
    const id=await saveDossierForm();
    if(!id||activeOrg!==org||activeConversationId!==id)return;
-   const pdf=await api('/api/v1/chat/conversations/'+encodeURIComponent(id)+'/dossier/pdf',{method:'GET',responseType:'blob'});
+   const path=format==='odt'?'/dossier/odt':'/dossier/pdf';
+   const file=await api('/api/v1/chat/conversations/'+encodeURIComponent(id)+path,{method:'GET',responseType:'blob'});
    if(activeOrg!==org||activeConversationId!==id)return;
-   const url=URL.createObjectURL(pdf),a=document.createElement('a');
-   a.href=url;a.download='dossier-juridique-'+id+'.pdf';document.body.appendChild(a);a.click();a.remove();
-   setTimeout(()=>URL.revokeObjectURL(url),1000);msg('#askMessage','PDF du dossier téléchargé.');
- }catch(e){msg('#askMessage','Export PDF impossible : '+e.message,true);}
- finally{b.disabled=false;}
-});
+   const url=URL.createObjectURL(file),a=document.createElement('a');
+   a.href=url;a.download='dossier-juridique-'+id+'.'+format;document.body.appendChild(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);msg('#askMessage','Dossier '+format.toUpperCase()+' téléchargé.');
+ }catch(e){msg('#askMessage','Export impossible : '+e.message,true);}
+ finally{panel.inert=false;}
+}
+$('#printDossier').addEventListener('click',()=>exportDossier('pdf'));
+$('#exportDossierOdt').addEventListener('click',()=>exportDossier('odt'));
 
 async function loadChatConversations(){
   try{chatConversations=await api('/api/v1/chat/conversations');renderChatHistory();}
