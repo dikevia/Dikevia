@@ -322,10 +322,15 @@ async def test_refinement_queries_add_legal_coverage_without_repeating_completed
     initial = "réintégration après disponibilité"
     added = "recours contre le refus de réintégration"
     calls = {"cgfp": [], "code": [], "regulatory": [], "case": []}
+    monkeypatch.setattr(orchestrator.settings, "juris_answer_completeness_enabled", True)
+    issues = ["Conditions de réintégration", "Garanties et recours"]
 
     async def plan(**kwargs):
+        if kwargs.get("previous_queries"):
+            assert kwargs["legal_context"]["questions_juridiques_indicatives"] == issues
+            assert not set(issues).intersection(kwargs["legal_context"]["axes_recherche_documentaire"])
         queries = ["RÉINTÉGRATION  APRÈS DISPONIBILITÉ", added] if kwargs.get("previous_queries") else [initial]
-        return LegalResearchPlan(queries=queries, legal_issues=[])
+        return LegalResearchPlan(queries=queries, legal_issues=issues)
 
     async def token(self):
         return "mock"
@@ -1408,3 +1413,21 @@ async def test_cross_encoder_skip_trace_is_correlated_and_excludes_question(capl
     assert "request_id=synthetic-budget-audit reason=budget_exhausted" in caplog.text
     assert "request_id=synthetic-candidate-audit reason=insufficient_candidates" in caplog.text
     assert "SENSITIVE_TEST_TEXT" not in caplog.text
+
+
+
+def test_refinement_reuses_verified_indexed_sources_without_expanding_public_budget(monkeypatch):
+    monkeypatch.setattr(orchestrator, "is_verified_stored_normative_version",
+                        lambda item: item.get("verified") is True)
+    live = [{"source_type": "LEGIFRANCE_API", "source_id": f"live-{i}"} for i in range(6)]
+    a = {"source_type": "LEGIFRANCE_LEGI", "source_id": "a", "verified": True}
+    b = dict(a, source_id="b")
+    c = dict(a, source_id="c")
+    private = dict(a, source_id="private", raw_metadata={"private_test_only": True})
+    transferred = dict(a, source_id="transferred", raw_payload={"transfer_status": "APPROVED"})
+    rows = [[private, a], [a, transferred, b], [c], [dict(c, source_id="d")]]
+    choose = orchestrator._refinement_public_evidence
+    assert choose(live, rows, limit=6, include_indexed=False) == live
+    assert choose(live, rows, limit=6, include_indexed=True) == [*live[:3], a, b, c]
+    assert choose([], rows, limit=2, include_indexed=True) == [a, b]
+    assert choose(live, rows, limit=0, include_indexed=True) == []

@@ -622,3 +622,29 @@ async def test_public_synthesis_sends_compact_literal_evidence_and_rescues_with_
         parsed["claims"][0].update(text=extra, quote=extra)
         rejected = validate_claim_evidence(parsed, sources, transmitted_excerpts=result.transmitted_excerpts)
         assert not rejected["claims"]
+
+
+
+def test_compact_synthesis_keeps_advisory_questions_and_requires_bound_axes():
+    import json
+
+    proof = "Les conditions du texte et ses exceptions figurent dans ce passage officiel."
+    payload = {
+        "qualification_juridique_pre_recherche": {
+            "axes_recherche_documentaire": ["AXE_1"],
+            "questions_juridiques_indicatives": ["Quelle condition est déterminante ?"],
+        },
+        "question_actuelle": "Quelles conditions s'appliquent ?",
+        "date_de_reference_pour_la_recherche": "2026-12-11",
+        "extraits_documentaires_valides": [{
+            "identifiant_source": "S1", "admissible_pour_citation": True,
+            "axes_citables": ["AXE_1"], "extrait": proof,
+        }],
+    }
+    messages = provider._compact_public_synthesis(payload, {})
+    assert messages is not None
+    assert "axis doit appartenir aux axes_citables" in messages[0]["content"]
+    assert "Les questions indicatives ne sont pas des axes imposés" in messages[0]["content"]
+    context = json.loads(messages[1]["content"])["qualification_juridique_pre_recherche"]
+    assert context["axes_recherche_documentaire"] == ["AXE_1"]
+    assert context["questions_juridiques_indicatives"] == ["Quelle condition est déterminante ?"]

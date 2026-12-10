@@ -1651,9 +1651,11 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
         "Respecte le champ, le statut de l'agent, la date et les exceptions. Ne transforme pas une règle générale en droit individuel. "
         "Un extrait FPT_REFERENCE décrit le régime de l'État. Pour une règle territoriale, cite un extrait applicable à la FPT. "
         'Renvoie uniquement un objet JSON de forme {"claims":[{"text":"proposition","source_id":"identifiant transmis",'
-        '"quote":"passage exact et continu de cet extrait","axis":"axe transmis ou chaîne vide"}],'
+        '"quote":"passage exact et continu de cet extrait","axis":"identifiant d’axe"}],'
         '"uncovered_axes":[],"analysis":[]}. Chaque proposition doit découler de la citation. '
-        "N'invente aucun fait, délai, condition ni référence. Indique les axes sans appui dans uncovered_axes et omets la proposition."
+        "Si des axes sont imposés, axis doit appartenir aux axes_citables de la source ; sinon axis est vide. "
+        "Indique les axes sans preuve dans uncovered_axes. Les questions indicatives ne sont pas des axes imposés. "
+        "Vérifie les conditions, seuils et exceptions déterminants de la demande. N'invente aucun fait, délai ou référence."
     )
     content = json.dumps({
         "question_actuelle": user_payload["question_actuelle"],
@@ -1663,6 +1665,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             "libelles_axes_recherche": context.get("libelles_axes_recherche", {}),
             "requested_response_mode": context.get("requested_response_mode"),
             "aspects_demandes": context.get("aspects_demandes", []),
+            "questions_juridiques_indicatives": context.get("questions_juridiques_indicatives", []),
             "agent_status": context.get("agent_status"),
         },
         "extraits_documentaires_valides": selected,

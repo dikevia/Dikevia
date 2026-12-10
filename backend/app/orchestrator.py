@@ -3255,6 +3255,32 @@ def _defense_refinement_case_law(
     return [*chosen, backup] if backup is not None else chosen
 
 
+def _refinement_public_evidence(live: list[dict], stored: list[list[dict]], *,
+                                limit: int, include_indexed: bool) -> list[dict]:
+    """Share the existing public discovery budget with verified national corpus hits."""
+    public = [item for item in live if _is_public_documentary_source(item)]
+    if not include_indexed or limit <= 0:
+        return public[:max(0, limit)]
+    indexed = []
+    seen = {item.get("source_version_id") or item.get("official_source_id") or item.get("source_id")
+            for item in public}
+    for batch in stored:
+        for item in batch:
+            identity = item.get("source_version_id") or item.get("source_id")
+            if (not identity or identity in seen or not is_verified_stored_normative_version(item)
+                    or _is_private_test_source(item)
+                    or any(record.get("private_test_only") or record.get("transfer_status")
+                           for record in (item, _source_metadata(item), item.get("raw_payload") or {})
+                           if isinstance(record, dict))):
+                continue
+            seen.add(identity)
+            indexed.append(item)
+            break  # At most one verified indexed hit per initial query.
+        if len(indexed) >= min(3, limit):
+            break
+    return [*public[:limit - len(indexed)], *indexed]
+
+
 def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: str,
                                official_hits: list[dict]) -> bool:
     """Distinguish a nonempty result set from coverage of independent issues.
@@ -4453,6 +4479,9 @@ class LegalOrchestrator:
             legal_context["strategie_recherche"] = "PLANIFIEE_PAR_IA_AVANT_CONSULTATION"
             legal_context["axes_recherche_documentaire"] = research_axes
             legal_context["clarification_recherche"] = research_plan.clarification_needed
+            if settings.juris_answer_completeness_enabled:
+                # Preserve the planner's questions as guidance, not mandatory evidence axes.
+                legal_context["questions_juridiques_indicatives"] = semantic_synthesis_issues(research_plan)
             legal_context["faits_extraits_de_la_question"] = [
                 {"evidence_quote": fact["evidence_quote"]}
                 for fact in research_plan.extracted_facts or []
@@ -5391,6 +5420,12 @@ class LegalOrchestrator:
             live_issue, regulatory_issue, case_law_issue, temporal_issue, search_warnings,
         ) = official_result
 
+        # Discovery coverage must also consider actual searches, not just lexical
+        # fallback axes. These leads remain advisory and never become claim axes.
+        refinement_axes = (
+            unique_research_queries([*fallback_axes, *research_queries])
+            if settings.juris_answer_completeness_enabled else fallback_axes
+        )
         # One bounded evidence-guided refinement pass: Gemini reviews what the
         # official searches actually returned, identifies uncovered legal issues,
         # and may request a small number of genuinely new searches. It cannot
@@ -5407,8 +5442,11 @@ class LegalOrchestrator:
             and (question_intent == "PERSONAL_CASE" or len(fallback_axes) > 1)
             and not gemini_primary_in_cooldown()
             and remaining_stage_budget(30.0) >= 30.0
+            # Keep the existing generation/verification reserve when expanding
+            # the discovery coverage check. No extra refinement round.
+            and (not settings.juris_answer_completeness_enabled or optional_ai_budget(15.0) >= 15.0)
             and _needs_research_refinement(
-                stored_by_query, fallback_axes, request.public_service,
+                stored_by_query, refinement_axes, request.public_service,
                 [*live_sources, *regulatory_sources, *case_law_sources],
             )
         ):
@@ -5419,11 +5457,12 @@ class LegalOrchestrator:
                 ) if settings.juris_legal_playbooks_enabled else []
             )
             first_pass_evidence = [
-                # The optional defense mode reuses at most two of the six
-                # public connector slots; the total planner budget is unchanged.
-                *[item for item in [*live_sources, *regulatory_sources]
-                  if _is_public_documentary_source(item)
-                  and not _is_private_test_source(item)][:6 - len(defense_decisions)],
+                # Reuse the six existing public slots; never send local/private pieces.
+                *_refinement_public_evidence(
+                    [*live_sources, *regulatory_sources], stored_by_query,
+                    limit=6 - len(defense_decisions),
+                    include_indexed=settings.juris_answer_completeness_enabled,
+                ),
                 *defense_decisions,
                 *(
                     [{"source_type": "CGFP_SNAPSHOT", **item}
