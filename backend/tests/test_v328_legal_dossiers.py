@@ -552,3 +552,17 @@ def test_union_workspace_pdf_preserves_working_notes_and_original_status():
     text = "\n".join(page.extract_text() for page in pdf.pages)
     for expected in ("Point contesté A / B", "Objection à instruire", "Projet à relire <agent>", "BROUILLON_A_VALIDER"):
         assert expected in text
+
+
+def test_union_followups_offer_procedure_and_contradictory_case_law_without_private_notes():
+    from app.dossiers import dossier_followups
+
+    dossier = {"status": "EN_REVISION", "legal_analyses": [{"answer": "Analyse privée"}],
+               "working_draft": "Projet privé", "defense_matrix": "Moyen privé"}
+    steps = {step["label"]: step["question"] for step in dossier_followups(dossier)}
+    assert "point de départ est incertain" in steps["Vérifier la procédure et les délais"]
+    assert "contredire notre argumentaire" in steps["Comparer les jurisprudences"]
+    assert "privé" not in str(steps)
+    empty = dossier_followups({"status": "BROUILLON_A_VALIDER"})
+    assert [step["label"] for step in empty] == ["Préparer un écrit"]
+    assert dossier_followups({**dossier, "status": "CLOTURE"}) == []

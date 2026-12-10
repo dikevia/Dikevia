@@ -185,6 +185,15 @@ internal fun DossierWorkspace(
                         val editableFields = baseFields + if (current.unionWorkspaceEnabled) worksheetFields else emptyList()
                         DossierSection("Statut", content.optString("status"))
                         DossierSection("Mise à jour", current.updatedAt)
+                        if (current.unionWorkspaceEnabled) {
+                            val capturedCount = content.optInt("conversation_message_count", -1)
+                            Text("Le dossier conserve un instantané des échanges. Les nouveaux échanges avec Juris ne sont pas automatiquement incorporés ; relisez et complétez le dossier avant export.",
+                                color = JurisVisuals.Muted, fontSize = 13.sp)
+                            if (capturedCount >= 0 && item.messageCount > capturedCount) {
+                                Text("Des échanges plus récents existent dans cette discussion. Vérifiez-les avant d’utiliser ce dossier.",
+                                    color = JurisVisuals.Text, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                         if (!editing && content.optString("status") in setOf("BROUILLON_A_VALIDER", "EN_REVISION")) {
                             Button(enabled = !exporting && !loading && !saving && current.updatedAt.isNotBlank(), onClick = {
                                 drafts = editableFields.associate { (_, key, _) -> key to content.optString(key, "") }

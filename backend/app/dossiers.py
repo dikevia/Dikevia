@@ -149,6 +149,14 @@ def dossier_followups(content: dict) -> list[dict]:
         steps.append(("Examiner la défense",
                       ("Dans cette affaire, quel moyen peut-on étayer et quelle objection pourrait-on lui opposer ? "
                       "Distingue les faits rapportés, les éléments à prouver et les sources vérifiées.")))
+        steps.append(("Vérifier la procédure et les délais",
+                      ("Dans cette affaire, quels actes, dates de notification et pièces faut-il vérifier "
+                       "pour contrôler la procédure et les délais ? Cite les règles effectivement établies "
+                       "et ne calcule aucun délai si son point de départ est incertain.")))
+        steps.append(("Comparer les jurisprudences",
+                      ("Recherche les décisions administratives pertinentes pour cette affaire, y compris celles "
+                       "qui pourraient contredire notre argumentaire. Explique leurs ressemblances et différences "
+                       "de fait, sans inventer de décision ni déduire une issue certaine.")))
     steps.append(("Préparer un écrit",
                   ("À partir de notre discussion, aide-moi à préparer un projet de courrier ou d’observations. "
                   "Laisse les faits incertains, le destinataire et les délais non vérifiés à compléter.")))
