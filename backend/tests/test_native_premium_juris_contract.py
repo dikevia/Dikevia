@@ -259,3 +259,19 @@ def test_union_menu_has_four_tools_and_new_conversations_default_to_fpt():
     new_chat = activity.split("private fun startNewChat()", 1)[1].split("private suspend fun", 1)[0]
     assert 'publicService = "FPT"' in new_chat
     assert "publicService = item.publicService" in activity
+
+
+def test_territory_setup_is_local_scoped_and_never_changes_legal_employer():
+    home = NATIVE.read_text(encoding="utf-8")
+    setup = (PREMIUM.parent / "TerritorySetup.kt").read_text(encoding="utf-8")
+    assert "territoryChoice == null" in home
+    assert "Modifier ma commune" in home
+    assert "territoryScope.takeIf" in home
+    assert "context.noBackupFilesDir" in setup
+    assert 'payload.getString("sub")' in setup
+    assert "organizationId" in setup
+    assert "https://geo.api.gouv.fr" in setup
+    assert "/departements/$department/communes" in setup
+    assert "communeCode" in setup and "departmentCode" in setup
+    assert "onEmployerChange(" not in setup
+    assert "onSendQuestion(" not in setup

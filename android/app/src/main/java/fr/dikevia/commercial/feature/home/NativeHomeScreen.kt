@@ -493,13 +493,21 @@ fun NativeHomeScreen(
     onExportBenchmark: (String) -> Unit,
     onImportBenchmark: () -> Unit,
     onCompareBenchmarks: (String, String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    territoryScope: String? = null
 ) {
     var question by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var attachments by remember(authenticated, selectedOrganizationId) { mutableStateOf<List<JurisChatAttachment>>(emptyList()) }
     var attachmentError by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var voiceMode by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     val context = LocalContext.current
+    val activeTerritoryScope = territoryScope.takeIf { authenticated && !administrationEdition && selectedOrganizationId != null }
+    var territoryChoice by remember(activeTerritoryScope) {
+        mutableStateOf(activeTerritoryScope?.let { readTerritory(context, it) })
+    }
+    var territorySetupOpen by remember(activeTerritoryScope) {
+        mutableStateOf(activeTerritoryScope != null && territoryChoice == null)
+    }
     val clipboard = LocalClipboardManager.current
     var selectedInstance by remember(authenticated, selectedOrganizationId) { mutableStateOf<String?>(null) }
     var instanceObjet by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
@@ -1573,6 +1581,17 @@ fun NativeHomeScreen(
         )
     }
 
+    if (territorySetupOpen && activeTerritoryScope != null) {
+        androidx.compose.runtime.key(activeTerritoryScope) {
+            TerritorySetupDialog(
+                scope = activeTerritoryScope,
+                initial = territoryChoice,
+                onSaved = { territoryChoice = it; territorySetupOpen = false },
+                onDismiss = { territorySetupOpen = false }
+            )
+        }
+    }
+
     if (contextPanelOpen && !administrationEdition) {
         AlertDialog(
             onDismissRequest = { contextPanelOpen = false },
@@ -1588,6 +1607,17 @@ fun NativeHomeScreen(
                                             else "Ancienne discussion · $publicService",
                                             modifier = Modifier.fillMaxWidth(), color = Navy, fontWeight = FontWeight.SemiBold
                                         )
+                                        if (activeTerritoryScope != null) {
+                                            Text(
+                                                territoryChoice?.let { "Commune de travail : ${it.commune.name} · ${it.department.code}" }
+                                                    ?: "Commune de travail non renseignée",
+                                                color = Navy
+                                            )
+                                            TextButton(onClick = {
+                                                contextPanelOpen = false
+                                                territorySetupOpen = true
+                                            }) { Text("Modifier ma commune", color = SteelBlue) }
+                                        }
                                         if (publicService == "FPT") {
                                             var employerMenuExpanded by remember { mutableStateOf(false) }
                                             val employerLabels = mapOf(

@@ -31,6 +31,7 @@ import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkMode
 import fr.dikevia.commercial.core.api.DikeviaApiException
 import fr.dikevia.commercial.feature.home.NativeHomeScreen
+import fr.dikevia.commercial.feature.home.territoryPreferenceScope
 import fr.dikevia.commercial.feature.home.JurisChatMessage
 import fr.dikevia.commercial.feature.home.JurisChatAttachment
 import com.auth0.android.result.Credentials
@@ -335,7 +336,8 @@ class NativePreviewActivity : FragmentActivity() {
                 onStopBenchmark = ::stopBenchmark,
                 onExportBenchmark = ::exportBenchmark,
                 onImportBenchmark = ::openBenchmarkImport,
-                onCompareBenchmarks = ::compareBenchmarks
+                onCompareBenchmarks = ::compareBenchmarks,
+                territoryScope = territoryPreferenceScope(credentials?.idToken, selectedOrganizationId)
             )
         }
         if (BuildConfig.FLAVOR != "admin") {
