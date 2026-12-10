@@ -129,12 +129,16 @@ internal fun TerritorySetupDialog(
     var commune by remember(scope) { mutableStateOf(initial?.commune) }
     var choosingDepartment by remember(scope) { mutableStateOf(initial == null) }
     var query by remember(scope) { mutableStateOf("") }
-    var entries by remember(scope) { mutableStateOf<List<TerritoryItem>>(emptyList()) }
-    var loading by remember(scope) { mutableStateOf(false) }
-    var failure by remember(scope) { mutableStateOf(false) }
     var retry by remember(scope) { mutableStateOf(0) }
     var saveError by remember(scope) { mutableStateOf(false) }
     val requestedDepartment = if (choosingDepartment) null else department?.code
+    // A changed department immediately hides the previous results, even
+    // before the new request starts. Cancelled requests cannot restore them.
+    var entries by remember(scope, choosingDepartment, requestedDepartment, retry) {
+        mutableStateOf<List<TerritoryItem>>(emptyList())
+    }
+    var loading by remember(scope, choosingDepartment, requestedDepartment, retry) { mutableStateOf(true) }
+    var failure by remember(scope, choosingDepartment, requestedDepartment, retry) { mutableStateOf(false) }
     LaunchedEffect(scope, choosingDepartment, requestedDepartment, retry) {
         loading = true
         failure = false
@@ -210,7 +214,8 @@ internal fun TerritorySetupDialog(
                 Text("La commune de travail ne détermine pas à elle seule votre employeur juridique. Les paramètres employeur restent distincts.",
                     color = JurisVisuals.Muted, fontSize = 12.sp)
                 if (saveError) Text("Impossible d’enregistrer le choix. Réessayez.", color = JurisVisuals.Muted)
-                Button(modifier = Modifier.fillMaxWidth(), enabled = department != null && commune != null && !choosingDepartment,
+                Button(modifier = Modifier.fillMaxWidth(), enabled = department != null && commune != null && !choosingDepartment &&
+                        !loading && !failure && entries.any { it.code == commune?.code },
                     onClick = {
                         val choice = TerritoryChoice(department!!, commune!!)
                         try {

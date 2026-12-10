@@ -275,3 +275,15 @@ def test_territory_setup_is_local_scoped_and_never_changes_legal_employer():
     assert "communeCode" in setup and "departmentCode" in setup
     assert "onEmployerChange(" not in setup
     assert "onSendQuestion(" not in setup
+
+
+def test_territory_drawer_identifies_workplace_without_claiming_legal_employer():
+    home = NATIVE.read_text(encoding="utf-8")
+    premium = PREMIUM.read_text(encoding="utf-8")
+    setup = (PREMIUM.parent / "TerritorySetup.kt").read_text(encoding="utf-8")
+    assert 'Commune de travail : ${it.commune.name}' in home
+    assert "organizationLabel = if (authenticated)" in home
+    assert "Votre espace syndical" in premium
+    assert "Gérer mes préférences" in premium
+    assert "remember(scope, choosingDepartment, requestedDepartment, retry)" in setup
+    assert "!loading && !failure && entries.any { it.code == commune?.code }" in setup

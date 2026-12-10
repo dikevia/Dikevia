@@ -129,7 +129,9 @@ internal fun PremiumJurisDrawer(
     onInstance: (String) -> Unit,
     onOpenConversation: (DikeviaConversation) -> Unit,
     onDeleteConversation: (DikeviaConversation) -> Unit,
-    onRefreshHistory: () -> Unit
+    onRefreshHistory: () -> Unit,
+    territoryLabel: String? = null,
+    organizationLabel: String? = null
 ) {
     ModalDrawerSheet(
         modifier = Modifier.width(320.dp),
@@ -153,6 +155,30 @@ internal fun PremiumJurisDrawer(
                 }
                 IconButton(onClick = onClose) {
                     Text("×", color = JurisVisuals.Muted, fontSize = 27.sp)
+                }
+            }
+
+            if (territoryLabel != null || organizationLabel != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = JurisVisuals.Panel),
+                    border = BorderStroke(1.dp, JurisVisuals.Stroke)
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Votre espace syndical", color = JurisVisuals.Accent, fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold)
+                        organizationLabel?.let {
+                            Text(it, color = JurisVisuals.Text, fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium)
+                        }
+                        territoryLabel?.let {
+                            Text(it, color = JurisVisuals.Muted, fontSize = 13.sp)
+                        }
+                        TextButton(onClick = onContext) {
+                            Text("Gérer mes préférences", color = JurisVisuals.Accent, fontSize = 12.sp)
+                        }
+                    }
                 }
             }
 

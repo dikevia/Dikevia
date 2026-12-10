@@ -736,6 +736,12 @@ fun NativeHomeScreen(
                         selectedInstance = selectedInstance,
                         history = chatHistory,
                         historyLoading = loadingChatHistory,
+                        territoryLabel = territoryChoice?.let {
+                            "Commune de travail : ${it.commune.name} (${it.department.code})"
+                        } ?: if (activeTerritoryScope != null) "Commune de travail non renseignée" else null,
+                        organizationLabel = if (authenticated) organizations.firstOrNull {
+                            it.id == selectedOrganizationId
+                        }?.displayName else null,
                         onClose = { drawerScope.launch { drawerState.close() } },
                         onNewChat = {
                             onNewChat()
