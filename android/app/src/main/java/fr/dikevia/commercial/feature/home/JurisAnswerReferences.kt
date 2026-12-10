@@ -31,3 +31,15 @@ internal fun jurisAnswerParts(content: String, sources: List<DikeviaChatSource>)
         }
     }
 }
+
+
+internal data class JurisReferenceEntry(val source: DikeviaChatSource, val citedInAnswer: Boolean)
+
+// Use the same exact, unambiguous source identity as inline citations.
+// Being cited is a presentation fact, not a new verification status.
+internal fun jurisReferenceEntries(content: String, sources: List<DikeviaChatSource>): List<JurisReferenceEntry> {
+    val byId = sources.groupBy { it.id }
+    val markers = sourceMarker.findAll(content).map { it.groupValues[1] }.toSet()
+    return sources.filter { it.id.isEmpty() || byId[it.id]?.size == 1 }
+        .map { JurisReferenceEntry(it, it.id.isNotEmpty() && it.id in markers) }
+}

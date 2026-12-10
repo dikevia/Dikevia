@@ -28,6 +28,21 @@ class JurisAnswerReferencesTest {
     }
 
     @Test
+    fun referencePanelSeparatesExactCitationsFromOtherSources() {
+        val entries = jurisReferenceEntries("Règle [source:official] et [source:official]. [source:same]",
+            listOf(
+                DikeviaChatSource("official", "Article", "https://example.test/article"),
+                DikeviaChatSource("other", "Autre texte", null),
+                DikeviaChatSource("same", "Ambigu A", "https://example.test/a"),
+                DikeviaChatSource("same", "Ambigu B", "https://example.test/b"),
+                DikeviaChatSource("", "Sans identifiant", null)
+            ))
+        assertEquals(listOf("official", "other", ""), entries.map { it.source.id })
+        assertEquals(listOf(true, false, false), entries.map { it.citedInAnswer })
+        assertNull(entries[1].source.url)
+    }
+
+    @Test
     fun documentaryAnswerKeepsItsSourceWithoutMakingPrivateSourcesClickable() {
         val parts = jurisAnswerParts("Mode documentaire.", listOf(DikeviaChatSource("private", "Pièce locale", null)))
         assertEquals("Mode documentaire.\n\nSources à consulter\nPièce locale", parts.joinToString("") { it.text })

@@ -332,3 +332,16 @@ def test_instance_workspace_shows_preparation_before_save_and_preserves_existing
     assert "onSendQuestion(buildJurisInstancePrompt(instancePreparation), emptyList())" in form
     assert "visibleSessions.take(20).forEach" in form
     assert "Afficher les dossiers" in form
+
+
+def test_reference_panel_preserves_inline_citations_and_does_not_invent_public_links():
+    premium = PREMIUM.read_text(encoding="utf-8")
+    panel = premium.split("private fun AnswerReferences(", 1)[1].split("private fun MessageCard(", 1)[0]
+    assert "jurisReferenceEntries(message.content, message.sources)" in panel
+    assert "Citées dans cette réponse" in panel
+    assert "Autres sources à consulter" in panel
+    assert "val url = entry.source.url" in panel
+    assert "if (url != null)" in panel and "LinkAnnotation.Url(url" in panel
+    assert "Lien public non disponible" in panel
+    assert "AnswerReferences(message)" in premium
+    assert "jurisAnswerParts(message.content, message.sources)" in premium

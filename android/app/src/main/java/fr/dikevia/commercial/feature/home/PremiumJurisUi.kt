@@ -29,6 +29,10 @@ import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -325,6 +329,68 @@ private fun WelcomeOrb(modifier: Modifier, state: JurisOrbState, onOpenModules: 
 }
 
 @Composable
+private fun AnswerReferences(message: JurisChatMessage) {
+    val entries = remember(message.content, message.sources) {
+        jurisReferenceEntries(message.content, message.sources)
+    }
+    if (entries.isEmpty()) return
+    var expanded by remember(message.content, message.sources) { mutableStateOf(false) }
+    val cited = entries.filter { it.citedInAnswer }
+    val other = entries.filterNot { it.citedInAnswer }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = JurisVisuals.Panel),
+        border = BorderStroke(1.dp, JurisVisuals.Stroke)
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Références juridiques", color = JurisVisuals.Accent, fontWeight = FontWeight.SemiBold)
+                        Text("${cited.size} citée(s) · ${other.size} autre(s) source(s)",
+                            color = JurisVisuals.Muted, fontSize = 12.sp)
+                    }
+                    Text(if (expanded) "−" else "+", color = JurisVisuals.Accent, fontSize = 22.sp)
+                }
+            }
+            if (expanded) {
+                listOf("Citées dans cette réponse" to cited, "Autres sources à consulter" to other)
+                    .forEach { (heading, group) ->
+                        if (group.isNotEmpty()) {
+                            Text(heading, color = JurisVisuals.Muted, fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold)
+                            group.forEach { entry ->
+                                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    SelectionContainer {
+                                        Text(entry.source.label, color = JurisVisuals.Text,
+                                            fontSize = 14.sp, lineHeight = 21.sp)
+                                    }
+                                    val url = entry.source.url
+                                    if (url != null) {
+                                        Text(buildAnnotatedString {
+                                            withLink(LinkAnnotation.Url(url, TextLinkStyles(style = SpanStyle(
+                                                color = JurisVisuals.Accent, textDecoration = TextDecoration.Underline
+                                            )))) { append("Ouvrir la source ↗") }
+                                        }, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                                    } else {
+                                        Text("Lien public non disponible", color = JurisVisuals.Muted, fontSize = 12.sp)
+                                    }
+                                }
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(JurisVisuals.Stroke))
+                            }
+                        }
+                    }
+                Text("Une référence citée ne constitue pas à elle seule une validation de son applicabilité.",
+                    color = JurisVisuals.Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+            }
+        }
+    }
+}
+
+@Composable
 private fun MessageCard(
     message: JurisChatMessage,
     speaking: Boolean,
@@ -378,6 +444,7 @@ private fun MessageCard(
             SelectionContainer {
                 Text(display, color = JurisVisuals.Text, fontSize = 16.sp, lineHeight = 25.sp)
             }
+            AnswerReferences(message)
             Box(Modifier.fillMaxWidth().height(1.dp).background(JurisVisuals.Stroke))
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
