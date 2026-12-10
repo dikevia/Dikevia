@@ -13,24 +13,34 @@ OLD = "a" * 40
 NEW = "b" * 40
 
 
-def approved_status(sha=NEW, state="success", creator="github-actions[bot]"):
-    return {"sha": sha, "statuses": [{
-        "context": supervisor.CONTEXT, "state": state,
-        "creator": {"login": creator},
+def approved_status(state="success"):
+    return {
+        "id": 42, "context": supervisor.CONTEXT, "state": state,
         "target_url": "https://github.com/dikevia/Dikevia/actions/runs/123",
-    }]}
+    }
 
 
-@pytest.mark.parametrize(("payload", "expected"), [
-    (approved_status(), True),
-    (approved_status(state="pending"), False),
-    (approved_status(state="failure"), False),
-    (approved_status(sha=OLD), False),
-    (approved_status(creator="unknown"), False),
-    ({"sha": NEW, "statuses": []}, False),
+@pytest.mark.parametrize(("sha", "statuses", "detail_patch", "expected"), [
+    (NEW, [approved_status()], {}, True),
+    (NEW, [approved_status("pending")], {}, False),
+    (NEW, [approved_status("failure")], {}, False),
+    (OLD, [approved_status()], {}, False),
+    (NEW, [approved_status()], {"creator": {"login": "unknown"}}, False),
+    (NEW, [approved_status()], {"creator": None}, False),
+    (NEW, [approved_status()], {"id": 43}, False),
+    (NEW, [approved_status()], {"state": "failure"}, False),
+    (NEW, [approved_status()], {"target_url": "https://github.com/dikevia/Dikevia/actions/runs/999"}, False),
+    (NEW, [], {}, False),
 ])
-def test_exact_ci_gate(monkeypatch, payload, expected):
-    monkeypatch.setattr(supervisor, "get_json", lambda url: payload)
+def test_exact_ci_gate(monkeypatch, sha, statuses, detail_patch, expected):
+    def get_json(url):
+        base = f"{supervisor.API}/commits/{NEW}"
+        if url == f"{base}/status":
+            return {"sha": sha, "statuses": statuses}
+        assert url == f"{base}/statuses?per_page=100"
+        return [{**approved_status(), "creator": {"login": "github-actions[bot]"}, **detail_patch}]
+
+    monkeypatch.setattr(supervisor, "get_json", get_json)
     assert supervisor.ci_approved(NEW) is expected
 
 

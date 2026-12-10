@@ -57,16 +57,31 @@ def ci_approved(sha):
     if data.get("sha") != sha:
         return False
     for status in data.get("statuses", []):
-        if status.get("context") == CONTEXT:
-            return (
-                status.get("state") == "success"
-                and status.get("creator", {}).get("login") == "github-actions[bot]"
-                and re.fullmatch(
-                    r"https://github\.com/dikevia/Dikevia/actions/runs/\d+",
-                    str(status.get("target_url", "")),
-                    re.IGNORECASE,
-                ) is not None
+        if status.get("context") != CONTEXT:
+            continue
+        status_id = status.get("id")
+        target_url = status.get("target_url")
+        if (
+            status.get("state") != "success"
+            or type(status_id) is not int
+            or not re.fullmatch(
+                r"https://github\.com/dikevia/Dikevia/actions/runs/\d+",
+                str(target_url or ""),
+                re.IGNORECASE,
             )
+        ):
+            return False
+        # The combined response omits creator. Verify the same status in the
+        # individual list for this exact SHA rather than trusting its context alone.
+        details = get_json(f"{API}/commits/{sha}/statuses?per_page=100")
+        return isinstance(details, list) and any(
+            detail.get("id") == status_id
+            and detail.get("context") == CONTEXT
+            and detail.get("state") == "success"
+            and detail.get("target_url") == target_url
+            and (detail.get("creator") or {}).get("login") == "github-actions[bot]"
+            for detail in details if isinstance(detail, dict)
+        )
     return False
 
 
