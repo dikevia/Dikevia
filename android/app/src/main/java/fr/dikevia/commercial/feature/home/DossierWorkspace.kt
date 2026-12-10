@@ -29,7 +29,50 @@ import kotlinx.coroutines.launch
 private fun DossierSection(label: String, value: String) {
     if (value.isBlank() || value == "null") return
     Text(label, color = JurisVisuals.Accent, fontWeight = FontWeight.SemiBold)
-    SelectionContainer { Text(value, color = JurisVisuals.Text, fontSize = 14.sp) }
+    SelectionContainer { Text(value, color = JurisVisuals.Text, fontSize = 15.sp, lineHeight = 23.sp) }
+}
+
+@Composable
+private fun DossierGroup(
+    title: String,
+    subtitle: String,
+    initiallyExpanded: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    var expanded by remember(title) { mutableStateOf(initiallyExpanded) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = JurisVisuals.Panel,
+        border = BorderStroke(1.dp, JurisVisuals.Stroke)
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(title, color = JurisVisuals.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(subtitle, color = JurisVisuals.Muted, fontSize = 12.sp)
+                    }
+                    Text(if (expanded) "−" else "+", color = JurisVisuals.Accent, fontSize = 22.sp)
+                }
+            }
+            if (expanded) {
+                HorizontalDivider(color = JurisVisuals.Stroke)
+                content()
+            }
+        }
+    }
+}
+
+private fun dossierStatusLabel(status: String): String = when (status) {
+    "BROUILLON_A_VALIDER" -> "Brouillon à valider"
+    "EN_REVISION" -> "En révision"
+    "VALIDE_HUMAINEMENT" -> "Validé humainement"
+    "CLOTURE" -> "Clôturé"
+    else -> status
 }
 
 @Composable
@@ -44,6 +87,7 @@ internal fun DossierWorkspace(
     onResume: (DikeviaConversation, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var discussionSearch by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<DikeviaConversation?>(null) }
     var dossier by remember { mutableStateOf<DikeviaLegalDossier?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -149,11 +193,32 @@ internal fun DossierWorkspace(
                     }
                     if (loadingHistory) CircularProgressIndicator(color = JurisVisuals.Accent)
                     val available = conversations.filter { it.messageCount > 0 }
+                    if (available.isNotEmpty()) {
+                        OutlinedTextField(
+                            value = discussionSearch,
+                            onValueChange = { discussionSearch = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Rechercher une discussion") },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = JurisVisuals.Text, unfocusedTextColor = JurisVisuals.Text,
+                                focusedLabelColor = JurisVisuals.Accent, unfocusedLabelColor = JurisVisuals.Muted,
+                                focusedBorderColor = JurisVisuals.Accent, unfocusedBorderColor = JurisVisuals.Stroke,
+                                cursorColor = JurisVisuals.Accent
+                            )
+                        )
+                    }
+                    val matching = available.filter {
+                        it.title.contains(discussionSearch.trim(), ignoreCase = true)
+                    }
+                    if (available.isNotEmpty() && matching.isEmpty()) {
+                        Text("Aucune discussion ne correspond à cette recherche.", color = JurisVisuals.Muted)
+                    }
                     if (!loadingHistory && available.isEmpty()) {
                         Text("Aucune discussion enregistrée avec des échanges. Commencez par interroger Juris.",
                             color = JurisVisuals.Muted)
                     }
-                    available.forEach { conversation ->
+                    matching.forEach { conversation ->
                         Surface(onClick = { load(conversation, false) }, modifier = Modifier.fillMaxWidth(),
                             color = JurisVisuals.Raised, shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, JurisVisuals.Stroke)) {
@@ -183,8 +248,21 @@ internal fun DossierWorkspace(
                     if (current != null) {
                         val content = current.content
                         val editableFields = baseFields + if (current.unionWorkspaceEnabled) worksheetFields else emptyList()
-                        DossierSection("Statut", content.optString("status"))
-                        DossierSection("Mise à jour", current.updatedAt)
+                        Surface(color = JurisVisuals.Raised, shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(dossierStatusLabel(content.optString("status")), color = JurisVisuals.Accent,
+                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(content.optString("title").ifBlank { item.title }, color = JurisVisuals.Text,
+                                    fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                DossierSection("Employeur", content.optString("employer"))
+                                Text("Dernière mise à jour : ${current.updatedAt}", color = JurisVisuals.Muted, fontSize = 12.sp)
+                                Text("${content.optJSONArray("legal_analyses")?.length() ?: 0} analyses · " +
+                                    "${content.optJSONArray("points_to_verify")?.length() ?: 0} points à vérifier · " +
+                                    "${content.optJSONArray("legal_sources")?.length() ?: 0} sources enregistrées",
+                                    color = JurisVisuals.Muted, fontSize = 12.sp)
+                            }
+                        }
                         if (current.unionWorkspaceEnabled) {
                             val capturedCount = content.optInt("conversation_message_count", -1)
                             Text("Le dossier conserve un instantané des échanges. Les nouveaux échanges avec Juris ne sont pas automatiquement incorporés ; relisez et complétez le dossier avant export.",
@@ -269,14 +347,22 @@ internal fun DossierWorkspace(
                         ) { Text(if (exporting) "Export en cours…" else "Exporter le dossier PDF") }
                         if (exportStatus.isNotBlank()) Text(exportStatus, color = JurisVisuals.Muted)
                         DossierSection("Avertissement", content.optString("warning"))
-                        listOf(
-                            "Titre" to "title", "Objectif" to "objective", "Employeur" to "employer",
-                            "Situation de l’agent" to "facts_summary", "Chronologie" to "chronology",
-                            "Pièces et preuves" to "documents_and_evidence",
-                            "Préparation de l’instance" to "instance_preparation",
-                            "Plan d’action" to "action_plan", "Conclusion" to "conclusion"
-                        ).forEach { (label, key) -> DossierSection(label, content.optString(key)) }
-                        worksheetFields.forEach { (label, key, _) -> DossierSection(label, content.optString(key)) }
+                        DossierGroup("Synthèse", "Objectif et situation de l’agent", initiallyExpanded = true) {
+                            DossierSection("Objectif", content.optString("objective"))
+                            DossierSection("Situation de l’agent", content.optString("facts_summary"))
+                        }
+                        DossierGroup("Chronologie et pièces", "Faits déclarés, preuves et confrontations") {
+                            DossierSection("Chronologie", content.optString("chronology"))
+                            DossierSection("Pièces et preuves", content.optString("documents_and_evidence"))
+                            DossierSection("Confrontation des pièces", content.optString("evidence_comparison"))
+                        }
+                        DossierGroup("Défense et démarches", "Argumentaire, instance, plan d’action et écrits") {
+                            DossierSection("Matrice de défense", content.optString("defense_matrix"))
+                            DossierSection("Préparation de l’instance", content.optString("instance_preparation"))
+                            DossierSection("Plan d’action", content.optString("action_plan"))
+                            DossierSection("Projet de courrier, de recours ou d’observations", content.optString("working_draft"))
+                            DossierSection("Conclusion", content.optString("conclusion"))
+                        }
                         if (!editing && current.unionWorkspaceEnabled && current.followups.isNotEmpty()) {
                             Text("Reprendre cette discussion avec Juris", color = JurisVisuals.Text, fontWeight = FontWeight.Bold)
                             Text("Choisissez une question à relire avant envoi. Les notes et les pièces du dossier restent ici.",
@@ -289,12 +375,17 @@ internal fun DossierWorkspace(
                             if (!canResume) Text("Terminez d’abord le message ou les pièces en préparation.", color = JurisVisuals.Muted)
                         }
                         val gaps = content.optJSONArray("points_to_verify")
-                        if (gaps != null) {
-                            for (i in 0 until gaps.length()) DossierSection("Point à vérifier ${i + 1}", gaps.optString(i))
+                        DossierGroup("Points à vérifier", "${gaps?.length() ?: 0} points signalés",
+                            initiallyExpanded = (gaps?.length() ?: 0) > 0) {
+                            if (gaps != null && gaps.length() > 0) {
+                                for (i in 0 until gaps.length()) DossierSection("Point à vérifier ${i + 1}", gaps.optString(i))
+                            } else {
+                                Text("Aucun point enregistré. Cela ne vaut pas validation du dossier.", color = JurisVisuals.Muted)
+                            }
                         }
                         val analyses = content.optJSONArray("legal_analyses")
-                        if (analyses != null) {
-                            for (i in 0 until analyses.length()) {
+                        DossierGroup("Analyses juridiques", "${analyses?.length() ?: 0} analyses et leurs statuts enregistrés") {
+                            if (analyses != null) for (i in 0 until analyses.length()) {
                                 val analysis = analyses.optJSONObject(i) ?: continue
                                 DossierSection("Analyse ${i + 1} · ${analysis.optString("verification_status")}",
                                     analysis.optString("answer"))
@@ -305,8 +396,8 @@ internal fun DossierWorkspace(
                             }
                         }
                         val sources = content.optJSONArray("legal_sources")
-                        if (sources != null) {
-                            for (i in 0 until sources.length()) {
+                        DossierGroup("Sources juridiques", "${sources?.length() ?: 0} références enregistrées") {
+                            if (sources != null) for (i in 0 until sources.length()) {
                                 val source = sources.optJSONObject(i) ?: continue
                                 val details = listOf("title", "article", "case_number", "decision_date", "source_id",
                                     "version_id", "source_version_id", "temporal_status", "official_url")

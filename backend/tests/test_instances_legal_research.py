@@ -291,7 +291,9 @@ def test_native_juris_chat_keeps_a_visible_multi_turn_transcript():
     assert "messages = chatTranscript" in native_ui
     assert "messages.forEach { message ->" in premium_ui
     assert 'val fromUser = message.role == "user"' in premium_ui
-    assert 'if (fromUser) "VOUS" else "✦  JURIS"' in premium_ui
+    assert 'Text("Vous", color = JurisVisuals.Muted' in premium_ui
+    assert 'Text("Juris", color = JurisVisuals.Text' in premium_ui
+    assert "if (fromUser) {" in premium_ui
     assert 'chatTranscript.add(JurisChatMessage("user", buildString {' in activity
     assert "append(question.trim())" in activity
     assert "answerWithClarification(answer.answer, answer.clarificationQuestion)," in activity

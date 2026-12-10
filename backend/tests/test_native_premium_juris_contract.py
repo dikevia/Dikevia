@@ -300,3 +300,17 @@ def test_chat_layout_prioritizes_readable_answers_and_keeps_reference_rendering(
     assert "SelectionContainer" in card
     for action in ("onCopy(display.text)", "onRead(display.text)", "onExport(display.text)", "onStopReading"):
         assert action in card
+
+
+def test_dossier_workspace_groups_existing_content_without_altering_workflow():
+    workspace = (PREMIUM.parent / "DossierWorkspace.kt").read_text(encoding="utf-8")
+    assert "Rechercher une discussion" in workspace
+    for title in ("Synthèse", "Chronologie et pièces", "Défense et démarches",
+                  "Points à vérifier", "Analyses juridiques", "Sources juridiques"):
+        assert f'DossierGroup("{title}"' in workspace
+    assert 'analysis.optString("verification_status")' in workspace
+    assert 'analysis.optJSONArray("source_numbers")' in workspace
+    assert 'DossierSection("Avertissement", content.optString("warning"))' in workspace
+    assert "onResume(item, question)" in workspace
+    assert "dossier = onSaveDossier(current, changes)" in workspace
+    assert "onDownloadDossierPdf(id)" in workspace
