@@ -251,3 +251,23 @@ def test_research_planner_respects_selected_versant_and_actual_defense_objective
     assert "Consacre une requête à cet obstacle" in prompt
     assert "Ne laisse pas le motif invoqué pour la mesure monopoliser la recherche" in prompt
     assert "Une accusation rapportée ne prouve ni le comportement reproché ni la fausseté du signalement" in prompt
+
+
+
+def test_reasoning_output_contract_matches_flag_for_all_versants(monkeypatch):
+    from app.ai_provider import settings
+
+    for versant in ("FPT", "FPE", "FPH"):
+        monkeypatch.setattr(settings, "juris_reasoning_section_enabled", False)
+        baseline = _system_prompt_for_versant(versant)
+        assert '  "analysis": []' not in baseline
+        assert "N'ajoute aucune clé, aucun commentaire" in baseline
+        monkeypatch.setattr(settings, "juris_reasoning_section_enabled", True)
+        prompt = _system_prompt_for_versant(versant)
+        assert '  "uncovered_axes": [],\n  "analysis": []' in prompt
+        assert "renseigne obligatoirement analysis" in prompt
+        assert "N'ajoute aucune clé en dehors de claims, uncovered_axes et analysis" in prompt
+        assert "N'ajoute aucune clé, aucun commentaire" not in prompt
+        assert '{"claims": []}' in prompt
+        assert "N’invente jamais une étape" in prompt
+        assert "quote" in prompt

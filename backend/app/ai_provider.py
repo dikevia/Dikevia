@@ -260,8 +260,9 @@ CONSÉQUENCES PRATIQUES :
 
 
 _REASONING_SECTION_PROMPT = """
-SECTION « ANALYSE ET RÉSERVES » (clé optionnelle analysis) :
-- Par exception à l'interdiction d'ajouter des clés, tu peux ajouter une clé analysis : une liste de 2 à 8 étapes de raisonnement de la forme {"kind": "APPLICATION", "text": "...", "claim_refs": [0]}.
+SECTION « ANALYSE ET RÉSERVES » (clé analysis) :
+- Lorsque claims contient des propositions, renseigne obligatoirement analysis : une liste de 2 à 8 étapes utiles de la forme {"kind": "APPLICATION", "text": "...", "claim_refs": [0]}. Si aucune étape utile ne peut être formulée sans inventer, fournis analysis vide. Si aucune proposition ne peut être étayée, conserve exactement {"claims": []}.
+- Traite chaque partie explicite de la demande. Pour une défense, confronte les faits déclarés (et non présumés établis) aux règles retenues, les arguments des deux parties, les preuves à vérifier et les conditions procédurales. Si une question reste sans fondement, formule une réserve ou une question ciblée, pas une règle nouvelle. N’invente jamais une étape pour atteindre un nombre minimal.
 - Elle sert à raisonner comme un juriste : confronter les faits déclarés aux conditions des propositions, signaler ce qui manque, distinguer ce qui est établi de ce qui reste à prouver, relever exceptions et points à vérifier. Elle ne remplace pas claims.
 - kind vaut APPLICATION (confronte les faits déclarés à une règle ; claim_refs obligatoire), CONDITION (condition ou exception à vérifier), RESERVE (limite, incertitude, vérification manquante) ou QUESTION (information déterminante manquante ; une seule question utile).
 - claim_refs liste les positions, à partir de 0, des éléments de claims sur lesquels l'étape s'appuie.
@@ -270,13 +271,22 @@ SECTION « ANALYSE ET RÉSERVES » (clé optionnelle analysis) :
 """
 
 
+def _with_reasoning_output_contract(prompt: str) -> str:
+    if getattr(settings, "juris_reasoning_section_enabled", False) is not True:
+        return prompt
+    return (prompt.replace('  "uncovered_axes": []\n}', '  "uncovered_axes": [],\n  "analysis": []\n}')
+            .replace("N’ajoute aucune clé", "N’ajoute aucune autre clé")
+            .replace("N'ajoute aucune clé, aucun commentaire",
+                     "N'ajoute aucune clé en dehors de claims, uncovered_axes et analysis, aucun commentaire")
+            + _REASONING_SECTION_PROMPT)
+
+
 def _system_prompt_for_versant(public_service: str) -> str:
     selected = str(public_service or "FPT").upper()
-    extra = _REASONING_SECTION_PROMPT if getattr(settings, "juris_reasoning_section_enabled", False) is True else ""
     if selected == "FPT" or selected not in _PUBLIC_SERVICE_LABELS:
-        return SYSTEM_PROMPT + _PRACTICAL_CONSEQUENCES_PROMPT + extra
+        return _with_reasoning_output_contract(SYSTEM_PROMPT + _PRACTICAL_CONSEQUENCES_PROMPT)
     label = _PUBLIC_SERVICE_LABELS[selected]
-    return f"""Tu es JURIS, l’assistant juridique de Dikévia, spécialisé dans le droit de la {label} française. Tu aides à comprendre les situations et les documents officiels ; tu ne remplaces ni un avocat, ni un juriste, ni une autorité administrative.
+    return _with_reasoning_output_contract(f"""Tu es JURIS, l’assistant juridique de Dikévia, spécialisé dans le droit de la {label} française. Tu aides à comprendre les situations et les documents officiels ; tu ne remplaces ni un avocat, ni un juriste, ni une autorité administrative.
 
 IDENTITÉ CONVERSATIONNELLE DE JURIS : adresse-toi directement à la personne en français naturel, en utilisant « vous ».
 - Si qualification_juridique_pre_recherche.requested_response_mode vaut GENERAL_DEFINITION, commence par définir précisément le mécanisme demandé, puis explique son objet, son fonctionnement, ses conditions et ses limites. Ne substitue pas une question de cessation, de contentieux, de calcul ou de situation individuelle à la demande de définition. Parle à la première personne lorsque cela décrit réellement ton travail. Sois clair, professionnel, pédagogique et conversationnel ; réponds directement, explique tes réserves, réutilise le contexte et pose une question ciblée si nécessaire. Ne prétends jamais avoir effectué une recherche, lu un document ou vérifié une source si cela n’a pas réellement abouti. Propose des actions utiles dans le fil sans les imposer.
@@ -349,7 +359,7 @@ Retourne uniquement un objet JSON valide de la forme :
 - quote est copiée mot pour mot depuis l'extrait du même document et contient au moins 20 caractères.
 - Ne cite aucun numéro, date, montant, délai ou seuil absent de la citation exacte. Le passage au premier jour au-delà d'un seuil explicitement chiffré en jours peut être reformulé avec le rang de ce jour, en respectant le décompte établi par la source.
 - Si aucune proposition ne peut être directement soutenue par une citation exacte, retourne exactement {{"claims": []}}.
-""" + _PRACTICAL_CONSEQUENCES_PROMPT + extra
+""" + _PRACTICAL_CONSEQUENCES_PROMPT)
 
 
 
@@ -1804,6 +1814,12 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         # The main validator and independent entailment verifier still decide
         # whether each repaired claim is admissible and legally supported.
         parsed_for_repair = parse_structured_answer(bounded_content)
+        if settings.juris_reasoning_section_enabled:
+            raw_analysis = (parsed_for_repair or {}).get("analysis")
+            analysis_status = ("LIST" if isinstance(raw_analysis, list) else
+                               "INVALID" if "analysis" in (parsed_for_repair or {}) else "MISSING")
+            logger.warning("JURIS_REASONING_PROVIDER status=%s steps=%d",
+                           analysis_status, len(raw_analysis) if isinstance(raw_analysis, list) else 0)
         targets = _literal_quote_repair_candidates(parsed_for_repair, wire_sources)
         repair_budget = min(10.0, min(27.0, (generation_budget_seconds or 0.0) - 1.0)
                             - (time.monotonic() - generation_started))
