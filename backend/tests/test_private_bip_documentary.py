@@ -75,3 +75,41 @@ def test_private_bip_schedule_question_rejects_unrelated_pay_and_career(monkeypa
     cards = orchestrator._private_bip_cards([[pay, career, schedule]], ["temps de travail"], "FPT",
         authorized=True, question="Mon employeur modifie mes horaires de travail sans consulter le CST.")
     assert [card["title"] for card in cards] == ["Cycles de travail"]
+
+
+def test_private_bip_longer_reference_passage_stays_local_and_literal(monkeypatch):
+    monkeypatch.setattr(orchestrator, "_source_relevant_for_target", lambda *args: True)
+    prefix = "La procédure disciplinaire est abordée dans ce document. " * 9
+    passage = prefix + "CGFP article L. 532-4. Décret n° 89-677."
+    source = {
+        "source_id": "BIP:synthetic", "source_key": "CIG_PETITE_COURONNE",
+        "version_id": "v1", "title": "Procédure disciplinaire",
+        "raw_metadata": {"private_test_only": True},
+        "content_kind": "FULL_TEXT",
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+        "excerpt": passage, "full_text": passage, "page_start": 3,
+    }
+    reference_passages = []
+    cards = orchestrator._private_bip_cards(
+        [[source]], ["discipline"], "FPT", authorized=True,
+        reference_passages=reference_passages,
+    )
+    assert len(cards) == 1
+    assert len(cards[0]["excerpt"]) <= 400
+    assert "L. 532-4" not in str(cards)
+    assert reference_passages == [passage]
+    assert orchestrator._private_bip_public_leads(reference_passages) == (
+        ["article L532-4"], ["décret 89-677"],
+    )
+    reference_passages.clear()
+    orchestrator._private_bip_cards(
+        [[source]], ["discipline"], "FPT", authorized=False,
+        reference_passages=reference_passages,
+    )
+    assert reference_passages == []
+    orchestrator._private_bip_cards(
+        [[{**source, "full_text": prefix}]], ["discipline"], "FPT",
+        authorized=True, reference_passages=reference_passages,
+    )
+    assert reference_passages == [cards[0]["excerpt"]]
+    assert orchestrator._private_bip_public_leads(reference_passages) == ([], [])
