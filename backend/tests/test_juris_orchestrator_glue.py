@@ -85,3 +85,35 @@ def test_axisless_selection_reserves_admissible_norms_without_expanding_budget(m
     assert "case-0" in ids
     monkeypatch.setattr(orchestrator.settings, "juris_corpus_crosscheck_enabled", False)
     assert orchestrator._bound_generation_sources(records, [], limit=12) == records[:12]
+
+
+def test_semantic_review_reaches_axis_sources_beyond_shared_ranks(monkeypatch):
+    procedure = "procédure"
+    scope = "champ d’application"
+    shared = [
+        {"source_id": key, "research_axis_matches": [procedure, scope]}
+        for key in ("first", "second")
+    ]
+    complementary = {"source_id": "complement", "research_axis_matches": [scope]}
+    global_hit = {"source_id": "global", "research_axis_matches": []}
+
+    def rank(sources, *, question, research_axes):
+        if research_axes == [procedure]:
+            return list(reversed(sources))
+        return list(sources)
+
+    monkeypatch.setattr(orchestrator, "rerank_legal_evidence_sources", rank)
+    records = shared + [global_hit, complementary]
+
+    def selected_ids():
+        return [
+            source["source_id"]
+            for source in orchestrator._select_semantic_relevance_candidates(
+                records, question="Quel point de procédure vérifier ?", research_axes=[procedure, scope], limit=3,
+            )
+        ]
+
+    monkeypatch.setattr(orchestrator.settings, "juris_corpus_crosscheck_enabled", False)
+    assert selected_ids() == ["second", "first", "global"]
+    monkeypatch.setattr(orchestrator.settings, "juris_corpus_crosscheck_enabled", True)
+    assert selected_ids() == ["second", "first", "complement"]

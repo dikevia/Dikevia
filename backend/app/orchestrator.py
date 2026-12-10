@@ -2648,21 +2648,18 @@ def _select_semantic_relevance_candidates(
 
     # Round-robin by axis: a long result list for the first query cannot consume
     # the whole 30-document semantic review budget before later axes are examined.
-    if per_axis:
-        depth = 0
-        while len(selected) < limit:
-            added_at_depth = False
-            for axis in axes:
-                bucket = per_axis.get(axis, [])
-                if depth < len(bucket):
-                    before = len(selected)
-                    add(bucket[depth])
-                    added_at_depth = added_at_depth or len(selected) > before
-                    if len(selected) >= limit:
-                        break
-            if not added_at_depth:
-                break
-            depth += 1
+    for depth in range(max(map(len, per_axis.values()), default=0)):
+        previous_count = len(selected)
+        for axis in axes:
+            bucket = per_axis.get(axis, [])
+            if depth < len(bucket):
+                add(bucket[depth])
+                if len(selected) >= limit:
+                    return selected
+        # A depth can consist entirely of shared results even if later depths
+        # still contain complementary evidence for one of the axes.
+        if len(selected) == previous_count and not settings.juris_corpus_crosscheck_enabled:
+            break
 
     # Preserve useful cross-cutting sources and fill unused places with the
     # global deterministic ranking. This is candidate ordering only, not a
