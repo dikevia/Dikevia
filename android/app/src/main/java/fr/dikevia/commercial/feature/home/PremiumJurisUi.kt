@@ -395,6 +395,7 @@ private fun AnswerReferences(message: JurisChatMessage) {
 @Composable
 private fun MessageCard(
     message: JurisChatMessage,
+    animateEmblem: Boolean,
     speaking: Boolean,
     onCopy: (String) -> Unit,
     onRead: (String) -> Unit,
@@ -435,10 +436,7 @@ private fun MessageCard(
         Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(28.dp).background(JurisVisuals.Raised, CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Text("✦", color = JurisVisuals.Accent, fontSize = 18.sp)
-                }
+                JurisJusticeEmblem(animated = animateEmblem)
                 Text("Juris", color = JurisVisuals.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
             // Presentation only: preserve the original answer for copy, speech and export.
@@ -501,8 +499,9 @@ internal fun PremiumJurisConversation(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Spacer(Modifier.height(6.dp))
-            messages.forEach { message ->
-                MessageCard(message, speaking, onCopy, onRead, onExport, onStopReading)
+            val latestAnswerIndex = messages.indexOfLast { it.role != "user" }
+            messages.forEachIndexed { index, message ->
+                MessageCard(message, index == latestAnswerIndex, speaking, onCopy, onRead, onExport, onStopReading)
             }
             if (sending) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

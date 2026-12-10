@@ -434,3 +434,16 @@ def test_native_auth_restores_secure_credentials_without_forcing_browser_login()
     assert "Réessayer la restauration" in home
     assert "enabled = !restoringSession && !loginInProgress" in home
     assert "auth.clearLocalSession()" in activity
+
+
+def test_juris_conversation_uses_vector_justice_balance_without_changing_orb():
+    premium = PREMIUM.read_text(encoding="utf-8")
+    emblem = (PREMIUM.parent / "JurisJusticeEmblem.kt").read_text(encoding="utf-8")
+    assert "JurisJusticeEmblem(animated = animateEmblem)" in premium
+    assert "val latestAnswerIndex = messages.indexOfLast" in premium
+    assert "MessageCard(message, index == latestAnswerIndex" in premium
+    assert 'Text("✦"' not in premium.split("private fun MessageCard(", 1)[1]
+    assert "Canvas(" in emblem and "RepeatMode.Reverse" in emblem
+    assert "durationMillis = 1800" in emblem
+    assert "if (animated)" in emblem and "tilt?.value ?: 0f" in emblem
+    assert "InteractiveJurisOrb(" in premium
