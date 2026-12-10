@@ -1524,3 +1524,65 @@ async def test_coalesced_quota_refresh_preserves_active_cooldown(monkeypatch):
         await asyncio.gather(*(connector._refresh_search_quota_for_turn() for _ in range(4)))
         assert len(calls) == 1
         assert connector._search_quota_until > time.monotonic()
+
+
+@pytest.mark.asyncio
+async def test_loda_reuses_text_extraction_only_for_same_dated_response_and_turn(monkeypatch):
+    connector = LegifranceConnector()
+    text_id = "LEGITEXT000005632103"
+    text = "Règles relatives aux indemnités des agents territoriaux. " * 4
+    consultations, extractions = [], []
+    original_extract = connector._extract_text
+
+    async def request(method, path, *, json_body):
+        if path == "/search":
+            return {"results": [{"id": text_id, "titre": "Décret n° 2002-60", "etat": "VIGUEUR"}]}
+        consultations.append(json_body)
+        await asyncio.sleep(0)
+        return {"id": text_id, "texte": text}
+
+    def extract(detail):
+        extractions.append(True)
+        return original_extract(detail)
+
+    monkeypatch.setattr(connector, "_request", request)
+    monkeypatch.setattr(connector, "_extract_text", extract)
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", True)
+    day = date(2026, 12, 3)
+    with connector.public_consultation_scope("first"):
+        rows = await asyncio.gather(
+            connector.search_regulatory_texts("indemnités agents", day),
+            connector.search_regulatory_texts("indemnités horaires", day),
+            connector.search_regulatory_texts("indemnités agents", date(2026, 12, 2)),
+        )
+        assert all(row and row[0]["full_text"] == text.strip() for row in rows)
+        state = connector._consultations.get()
+        assert state.loda_extractions == 2
+        assert state.loda_text_reuses == 1
+        assert len(consultations) == len(extractions) == 2
+    with connector.public_consultation_scope("second"):
+        assert await connector.search_regulatory_texts("indemnités agents", day)
+        assert len(consultations) == len(extractions) == 3
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", False)
+    with connector.public_consultation_scope("disabled"):
+        await connector.search_regulatory_texts("indemnités agents", day)
+        await connector.search_regulatory_texts("indemnités horaires", day)
+        assert len(consultations) == 4
+        assert len(extractions) == 5
+
+
+def test_loda_extraction_cache_never_admits_mismatched_response(monkeypatch):
+    connector = LegifranceConnector()
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", True)
+    text_id = "LEGITEXT000005632103"
+    stamp = connector._date_epoch_ms(date(2026, 12, 3))
+    detail = {"id": "LEGITEXT000000000001", "texte": "Texte synthétique de contrôle. " * 5}
+    with connector.public_consultation_scope("test"):
+        state = connector._consultations.get()
+        state.responses[(connector.environment, "/consult/legiPart",
+                         (("date", stamp), ("textId", text_id)))] = detail
+        assert connector._verified_loda_text(detail, text_id, stamp)[0] is False
+        assert connector._verified_loda_text(detail, text_id, stamp)[0] is False
+        assert not state.loda_texts
+        assert state.loda_extractions == 2
+        assert state.loda_text_reuses == 0

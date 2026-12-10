@@ -134,6 +134,10 @@ class _PublicConsultations:
     reused: int = 0
     searches: int = 0
     consultations: int = 0
+    # Successful, bounded LODA text extraction cache, never shared across turns.
+    loda_texts: dict[tuple, str] = field(default_factory=dict)
+    loda_extractions: int = 0
+    loda_text_reuses: int = 0
     quota_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     quota_checked_at: float = float('-inf')
 
@@ -170,8 +174,9 @@ class LegifranceConnector:
             self._consultations.reset(token)
             logger.info(
                 "JURIS_PISTE_CONSULTATIONS request_id=%s unique=%d reused=%d "
-                "http_searches=%d http_consultations=%d",
+                "http_searches=%d http_consultations=%d loda_extractions=%d loda_text_reuses=%d",
                 request_id, len(state.locks), state.reused, state.searches, state.consultations,
+                state.loda_extractions, state.loda_text_reuses,
             )
 
     async def _consult_public_document(self, path: str, **body) -> dict:
@@ -190,6 +195,35 @@ class LegifranceConnector:
             result = await self._request("POST", path, json_body=body)
             state.responses[key] = result
             return result
+
+    def _verified_loda_text(self, detail: dict, identifier: str, stamp: int) -> tuple[bool, str]:
+        """Reuse only an ID-bound successful extraction of the same HTTP response.
+
+        Search-specific metadata, dates and passage selection are still checked
+        independently by each caller. Never reuse errors or mismatching IDs.
+        """
+        state = self._consultations.get()
+        cache = state is not None and settings.juris_corpus_crosscheck_enabled
+        key = (self.environment, identifier, stamp, id(detail))
+        if cache and key in state.loda_texts:
+            state.loda_text_reuses += 1
+            return True, state.loda_texts[key]
+        id_matches = any(
+            raw_id.split("_", 1)[0] == identifier
+            for node in self._walk_dicts(detail)
+            if (raw_id := self._first_value(node, ("id", "idTexte", "id_text", "textId")))
+        )
+        text = self._extract_text(detail)
+        if state is not None:
+            state.loda_extractions += 1
+        # The HTTP cache holds the response alive throughout the turn. Limit
+        # additional memory to eight bounded texts; do not truncate evidence.
+        if (cache and id_matches and 80 <= len(text) <= 500000
+                and len(state.loda_texts) < 8
+                and state.responses.get((self.environment, "/consult/legiPart",
+                                         (("date", stamp), ("textId", identifier)))) is detail):
+            state.loda_texts[key] = text
+        return id_matches, text
 
     @asynccontextmanager
     async def connection_pool(self):
@@ -943,13 +977,7 @@ class LegifranceConnector:
             except LegifranceUnavailable as exc:
                 logger.warning("PISTE_LODA_CONSULT_FAILED id=%s error_type=%s", identifier, type(exc).__name__)
                 return exc
-            returned_ids = [
-                raw_id.split("_", 1)[0]
-                for node in self._walk_dicts(detail)
-                if (raw_id := self._first_value(node, ("id", "idTexte", "id_text", "textId")))
-            ]
-            text = self._extract_text(detail)
-            id_matches = identifier in returned_ids
+            id_matches, text = self._verified_loda_text(detail, identifier, stamp)
             text_valid = len(text) >= 80
             logger.warning(
                 "DIKEVIA_DIAGNOSTIC PISTE_LODA_CONSULT id=%s id_matches=%s text_length=%d accepted=%s",
