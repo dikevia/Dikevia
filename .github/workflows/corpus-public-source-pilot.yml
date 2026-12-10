@@ -5,6 +5,11 @@ concurrency:
 on:
   workflow_dispatch:
     inputs:
+      contractual_guide_only:
+        description: "Limiter la collecte et l’import au guide CFDT de l’agent contractuel 2026"
+        required: false
+        default: false
+        type: boolean
       apply_import:
         description: "Autoriser les écritures du corpus sur la base staging configurée"
         required: false
@@ -15,6 +20,7 @@ permissions:
   actions: read
 jobs:
   service-public-pilot:
+    if: ${{ !inputs.contractual_guide_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -207,3 +213,62 @@ jobs:
       - name: Skip database write when the ingestion credential is absent
         if: env.LEGAL_CORPUS_INGEST_DATABASE_URL == ''
         run: echo 'Collecte vérifiée ; aucune écriture PostgreSQL car le secret dédié est absent.'
+
+  contractual-guide-pilot:
+    if: ${{ inputs.contractual_guide_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LEGAL_CORPUS_INGEST_DATABASE_URL: ${{ inputs.apply_import && secrets.LEGAL_CORPUS_INGEST_DATABASE_URL || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install existing importer dependencies
+        run: python -m pip install --disable-pip-version-check httpx asyncpg pypdf
+      - name: Verify the selected public guide without writing to the database
+        run: python scripts/import_public_guidance_sources.py --id cfdt-interco-guide-agent-contractuel-2026-pdf
+      - name: Require CI success for the selected revision before writing
+        if: inputs.apply_import
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          for attempt in $(seq 1 60); do
+            result="$(gh run list --workflow CI --commit "$GITHUB_SHA" --json status,conclusion --jq '.[0]')"
+            if [[ "$(python -c 'import json,sys; print((json.load(sys.stdin) or {}).get("conclusion",""))' <<< "${result:-null}")" == "success" ]]; then exit 0; fi
+            if [[ "$(python -c 'import json,sys; print((json.load(sys.stdin) or {}).get("status",""))' <<< "${result:-null}")" == "completed" ]]; then echo "CI non verte : import interdit."; exit 1; fi
+            sleep 10
+          done
+          echo "CI non confirmée : import interdit."; exit 1
+      - name: Check the dedicated staging database before any write
+        if: inputs.apply_import
+        run: |
+          python - <<'PY'
+          import asyncio
+          import os
+          from urllib.parse import urlparse
+          import asyncpg
+          from scripts.generate_legal_embeddings import assert_staging_database
+          async def main():
+              dsn = os.environ.get("LEGAL_CORPUS_INGEST_DATABASE_URL", "")
+              if not dsn or urlparse(dsn).username != "cfdt_juris_ingest":
+                  raise SystemExit("Identifiant dédié staging absent : import interdit.")
+              conn = await asyncpg.connect(dsn)
+              try:
+                  if await conn.fetchval("SELECT current_user") != "cfdt_juris_ingest":
+                      raise SystemExit("Rôle incorrect : import interdit.")
+                  await assert_staging_database(conn)
+              finally:
+                  await conn.close()
+          asyncio.run(main())
+          PY
+      - name: Import only the selected CFDT guide on staging
+        if: inputs.apply_import
+        run: python scripts/import_public_guidance_sources.py --apply --id cfdt-interco-guide-agent-contractuel-2026-pdf
+      - name: Fill outstanding vectors with the existing local MiniLM model on staging
+        if: inputs.apply_import
+        run: |
+          python -m pip install --disable-pip-version-check -r backend/requirements-embeddings.txt
+          python scripts/generate_legal_embeddings.py --batch-size 16

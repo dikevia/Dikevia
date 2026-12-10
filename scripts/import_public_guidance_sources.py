@@ -148,6 +148,9 @@ def fetch_seed(client: httpx.Client, seed: dict, source: dict) -> dict:
         if not content.startswith(b"%PDF-"):
             raise ValueError("Le serveur n'a pas renvoyé un PDF valide.")
         text, details = extract_pdf(content)
+        expected_pages = seed.get("expected_page_count")
+        if expected_pages is not None and details.get("page_count") != expected_pages:
+            raise ValueError("Nombre de pages différent de l’édition enregistrée.")
         detected_format = "PDF"
     else:
         text, details = extract_html(content)
@@ -186,6 +189,7 @@ def to_corpus_item(seed: dict, source: dict, fetched: dict) -> dict:
         "valid_to": None,
         "raw_metadata": {
             "seed_id": seed["id"],
+            **({"edition": seed["edition"]} if seed.get("edition") else {}),
             "source_id": source["id"],
             "source_name": source.get("name"),
             "authority_level": source.get("authority_level"),

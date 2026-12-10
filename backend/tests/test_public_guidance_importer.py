@@ -75,3 +75,16 @@ def test_guidance_seed_download_requires_both_source_and_document_reuse_approval
     assert MODULE.seed_reuse_is_approved(seed_approved, source_approved) is True
     assert MODULE.seed_reuse_is_approved(seed_pending, source_approved) is False
     assert MODULE.seed_reuse_is_approved(seed_approved, source_pending) is False
+
+
+def test_contractual_guide_seed_is_scoped_and_approved():
+    registry = MODULE.load_registry()
+    seed = next(item for item in registry["document_seeds"]
+                if item["id"] == "cfdt-interco-guide-agent-contractuel-2026-pdf")
+    source = MODULE.source_for(seed, registry)
+    assert seed["scope"] == ["FPT", "FPE"]
+    assert seed["expected_page_count"] == 40
+    assert seed["edition"] == "2026-06"
+    assert MODULE.seed_reuse_is_approved(seed, source)
+    MODULE.validate_public_url(seed["url"], source)
+    assert seed["authority_level"] == "TRADE_UNION_POSITION"

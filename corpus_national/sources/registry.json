@@ -1457,6 +1457,44 @@
       "authorization_note": "Réutilisation confirmée par le responsable du projet le 2026-11-23 pour l'intégration dans le corpus Dikévia."
     },
     {
+      "id": "cfdt-interco-guide-agent-contractuel-2026-pdf",
+      "source_id": "cfdt-interco",
+      "title": "Guide de l'agent contractuel — Fédération CFDT Interco, juin 2026 (PDF intégral)",
+      "url": "https://cfdtinterco35.fr/wp-content/uploads/2026/08/Guide-du-contractuel-version-PDF-1.pdf",
+      "format": "PDF",
+      "scope": [
+        "FPT",
+        "FPE"
+      ],
+      "topics": [
+        "agents contractuels de droit public",
+        "recrutement",
+        "CDD",
+        "CDI",
+        "contrat de projet",
+        "titularisation",
+        "période d'essai",
+        "temps de travail",
+        "formation",
+        "rémunération",
+        "entretien professionnel",
+        "congés",
+        "autorisations d'absence",
+        "droits et obligations",
+        "discipline",
+        "fin de contrat",
+        "instances représentatives"
+      ],
+      "authority_level": "TRADE_UNION_POSITION",
+      "status": "REUSE_APPROVED",
+      "content_status": "NOT_IMPORTED",
+      "reuse_status": "REUSE_APPROVED",
+      "edition": "2026-06",
+      "expected_page_count": 40,
+      "notes": "Édition de juin 2026 identifiée à partir du PDF fourni par le responsable et de l'exemplaire public CFDT Interco 35 (40 pages). Identité binaire avec le fichier fourni non vérifiée. Le guide concerne FPT et FPE, les contractuels de droit public en CDD et CDI ; ne pas assimiler ses explications à une preuve normative. Autorisation d'intégration interne donnée par le responsable du projet le 10/12/2026 ; droits de réutilisation commerciale non établis.",
+      "authorization_note": "Ressource expressément sélectionnée par le responsable pour intégration dans le corpus Dikévia, sans élargissement de la politique du registre."
+    },
+    {
       "id": "sig-missions-2026",
       "source_id": "info-gouv",
       "title": "Service d'information du Gouvernement (SIG) — missions et rôle",
