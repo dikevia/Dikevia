@@ -242,3 +242,20 @@ def test_workspace_ergonomics_explains_tools_without_changing_actions():
     assert "double appui sur la sphère" in premium
     assert "fontSize = 16.sp, lineHeight = 25.sp" in premium
     assert "jurisAnswerParts(message.content, message.sources)" in premium
+
+
+def test_union_menu_has_four_tools_and_new_conversations_default_to_fpt():
+    menu = (PREMIUM.parent / "JurisWorkspaceMenu.kt").read_text(encoding="utf-8")
+    home = NATIVE.read_text(encoding="utf-8")
+    premium = PREMIUM.read_text(encoding="utf-8")
+    activity = (ROOT / "android/app/src/main/java/fr/dikevia/commercial/NativePreviewActivity.kt").read_text()
+    assert "WorkspaceAction.CONTEXT" not in menu
+    assert "WorkspaceAction.CONTEXT" not in home
+    assert 'DrawerLink("Paramètres", "Employeur, organisation et confidentialité"' in premium
+    assert 'listOf("FPT" to "Territoriale", "FPE" to "État", "FPH" to "Hospitalière")' not in home
+    assert "onEmployerChange(code)" in home
+    assert "onSelectOrganization(organization.id)" in home
+    assert "Autoriser, pour cette demande, la transmission" in home
+    new_chat = activity.split("private fun startNewChat()", 1)[1].split("private suspend fun", 1)[0]
+    assert 'publicService = "FPT"' in new_chat
+    assert "publicService = item.publicService" in activity

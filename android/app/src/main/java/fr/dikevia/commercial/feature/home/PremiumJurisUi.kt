@@ -160,7 +160,7 @@ internal fun PremiumJurisDrawer(
             DrawerLink("Juris", "Assistant juridique territorial", "✦", selectedInstance == null, onClose)
             DrawerLink("Nouvelle discussion", null, "+", onClick = onNewChat)
             DrawerLink("Défense individuelle", "Préparer une situation d'agent", "◇", onClick = onDefense)
-            DrawerLink("Contexte juridique", "Versant, employeur et organisation", "◎", onClick = onContext)
+            DrawerLink("Paramètres", "Employeur, organisation et confidentialité", "◎", onClick = onContext)
             if (showBenchmark) {
                 DrawerLink(
                     "Benchmark Juris · 100 questions",

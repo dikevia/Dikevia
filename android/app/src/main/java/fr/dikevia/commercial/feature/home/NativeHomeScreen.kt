@@ -1122,16 +1122,13 @@ fun NativeHomeScreen(
                 workspaceMenuOpen = false
                 // Recheck the live access state; selecting a shortcut must
                 // never submit a question, erase a draft or transfer a document.
-                if (action == WorkspaceAction.CONTEXT) {
-                    contextPanelOpen = true
-                } else if (authenticated && selectedOrganizationId != null && !sending) {
+                if (authenticated && selectedOrganizationId != null && !sending) {
                     when (action) {
                         WorkspaceAction.DOSSIERS -> dossierWorkspaceOpen = true
                         WorkspaceAction.INSTANCES -> workspaceInstancePickerOpen = true
                         WorkspaceAction.DOCUMENTS -> if (attachments.size < 8) filePicker.launch(arrayOf("*/*"))
                         WorkspaceAction.DRAFTING -> draftingWorkspaceOpen = true
                         WorkspaceAction.SOURCES -> libraryWorkspaceOpen = true
-                        WorkspaceAction.CONTEXT -> Unit
                     }
                 }
             }
@@ -1579,23 +1576,18 @@ fun NativeHomeScreen(
     if (contextPanelOpen && !administrationEdition) {
         AlertDialog(
             onDismissRequest = { contextPanelOpen = false },
-            title = { Text("Contexte de la demande", color = Navy) },
+            title = { Text("Paramètres de l’espace", color = Navy) },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                                         Spacer(Modifier.height(18.dp))
-                                        Text("Versant de la fonction publique", modifier = Modifier.fillMaxWidth(), color = Navy, fontWeight = FontWeight.SemiBold)
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            listOf("FPT" to "Territoriale", "FPE" to "État", "FPH" to "Hospitalière").forEach { (code, label) ->
-                                                FilterChip(
-                                                    selected = publicService == code,
-                                                    onClick = { onPublicServiceChange(code) },
-                                                    label = { Text(label, fontSize = 11.sp) }
-                                                )
-                                            }
-                                        }
+                                        Text(
+                                            if (publicService == "FPT") "Fonction publique territoriale"
+                                            else "Ancienne discussion · $publicService",
+                                            modifier = Modifier.fillMaxWidth(), color = Navy, fontWeight = FontWeight.SemiBold
+                                        )
                                         if (publicService == "FPT") {
                                             var employerMenuExpanded by remember { mutableStateOf(false) }
                                             val employerLabels = mapOf(

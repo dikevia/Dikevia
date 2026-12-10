@@ -45,8 +45,7 @@ internal enum class WorkspaceAction(val label: String, val symbol: String, val d
     INSTANCES("Instances", "▤", "Préparer une séance"),
     DOCUMENTS("Pièces", "▱", "Joindre un document à Juris"),
     DRAFTING("Rédaction", "✎", "Préparer un courrier ou un recours"),
-    SOURCES("Bibliothèque", "§", "Rechercher textes et jurisprudences"),
-    CONTEXT("Contexte", "◎", "Versant et employeur")
+    SOURCES("Bibliothèque", "§", "Rechercher textes et jurisprudences")
 }
 
 @Composable
@@ -96,7 +95,6 @@ internal fun JurisWorkspaceMenu(
     val actions = WorkspaceAction.entries.filter { it != WorkspaceAction.INSTANCES }
     val instanceActions = listOf("CST" to "▤", "CAP" to "▦", "CCP" to "▧", "F3SCT" to "✚")
     fun available(action: WorkspaceAction): Boolean = when (action) {
-        WorkspaceAction.CONTEXT -> true
         WorkspaceAction.DOCUMENTS -> canWork && canAttach
         else -> canWork
     }

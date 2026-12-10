@@ -472,6 +472,12 @@ class NativePreviewActivity : FragmentActivity() {
     }
 
     private fun startNewChat() {
+        // New union conversations are FPT; historical conversations keep their saved scope.
+        if (publicService != "FPT") {
+            publicService = "FPT"
+            employer = "NATIONAL"
+            employerDetails = ""
+        }
         conversationId = null
         conversationEpoch += 1
         sending = false
