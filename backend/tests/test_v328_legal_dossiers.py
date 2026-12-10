@@ -566,3 +566,46 @@ def test_union_followups_offer_procedure_and_contradictory_case_law_without_priv
     empty = dossier_followups({"status": "BROUILLON_A_VALIDER"})
     assert [step["label"] for step in empty] == ["Préparer un écrit"]
     assert dossier_followups({**dossier, "status": "CLOTURE"}) == []
+
+
+@pytest.mark.parametrize("structured_review,union_workspace", [(True, False), (False, True)])
+def test_large_dossier_review_preserves_complete_blocks_and_original_questions(
+    structured_review, union_workspace,
+):
+    questions = [f"Déclaration {i} : " + "x" * 4500 + f" FIN-{i}" for i in range(5)]
+    messages = [
+        {"role": "user", "content": question, "created_at": "2026-12-10",
+         "metadata": {"facts_date": "2026-11-18"}}
+        for question in questions
+    ]
+    content = build_dossier_content(
+        {}, messages, structured_review=structured_review, union_workspace=union_workspace,
+    )
+    assert content["questions"] == questions
+    assert content["conversation_message_count"] == 5
+    chronology = content["chronology"]
+    summary = content["facts_summary"]
+    assert "date des faits déclarée : 2026-11-18" in chronology
+    assert "date du message (pas celle des faits)" in chronology
+    assert "Chronologie incomplète" in chronology
+    assert "Résumé incomplet" in summary
+    for field in (chronology, summary):
+        assert len(field) <= 20_000
+        assert questions[0] in field
+        for question in questions:
+            if question.split(":")[0] in field:
+                assert question in field
+        assert questions[-1] not in field
+    assert validate_dossier_content(content)["questions"] == questions
+
+
+def test_single_oversized_review_block_is_not_partially_reproduced():
+    question = "Déclaration longue : " + "x" * 21_000
+    content = build_dossier_content(
+        {}, [{"role": "user", "content": question}], structured_review=True,
+    )
+    assert content["chronology"].startswith("Chronologie incomplète")
+    assert content["facts_summary"].startswith("Résumé incomplet")
+    assert "Déclaration longue" not in content["chronology"]
+    assert "Déclaration longue" not in content["facts_summary"]
+    assert validate_dossier_content(content)["questions"] == [question]

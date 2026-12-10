@@ -163,6 +163,23 @@ def dossier_followups(content: dict) -> list[dict]:
     return [{"label": label, "question": question} for label, question in steps]
 
 
+def _bounded_review_blocks(blocks: list[str], *, limit: int, notice: str) -> str:
+    """Keep complete declared facts and visibly signal omissions."""
+    if not blocks:
+        return ""
+    full = "\n\n".join(blocks)
+    if len(full) <= limit:
+        return full
+    selected = []
+    used = 0
+    for block in blocks:
+        if used + len(block) + 2 + len(notice) > limit:
+            break
+        selected.append(block)
+        used += len(block) + 2
+    return "\n\n".join([*selected, notice])
+
+
 def _review_fields(messages: list[dict], *, evidence: list[str], arguments: list[str]) -> tuple[str, str]:
     """Build a bounded review ledger from the same owner-scoped messages.
 
@@ -323,9 +340,10 @@ def _review_fields(messages: list[dict], *, evidence: list[str], arguments: list
                     ledger.append("  À vérifier : " + item.strip())
     # Existing editable fields have strict size budgets. Never cut a citation
     # or a user's reported fact mid-sentence to fit them.
-    chronology_text = "\n\n".join(chronology)
-    if len(chronology_text) > 20_000:
-        chronology_text = ""
+    chronology_text = _bounded_review_blocks(
+        chronology, limit=20_000,
+        notice="Chronologie incomplète : limite de taille atteinte. Consulter les échanges conservés pour les faits et dates déclarés restants.",
+    )
     selected = []
     used = 0
     for line in ledger:
@@ -410,6 +428,14 @@ def build_dossier_content(conversation: dict, messages: list[dict], *, structure
         chronology, ledger = _review_fields(messages, evidence=evidence, arguments=arguments)
         if chronology:
             content["chronology"] = chronology
+        content["facts_summary"] = _bounded_review_blocks(
+            [
+                f"Échange {i + 1}" + (f" ({stamp})" if stamp else "") + f" — {question}"
+                for i, (stamp, question) in enumerate(facts)
+            ],
+            limit=20_000,
+            notice="Résumé incomplet : limite de taille atteinte. Consulter les échanges conservés pour les déclarations restantes.",
+        )
         content["documents_and_evidence"] = ledger
         # The existing editable action plan becomes a practical review queue.
         # Missing information was reported by the recorded analyses, not
