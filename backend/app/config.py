@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     juris_reasoning_section_enabled: bool = False
     # Déduplication corpus/PISTE d'un même article, toutes versions temporelles conservées.
     juris_source_dedup_enabled: bool = False
+    # Founder pilot: parallel public PISTE seeds and existing corpus retrieval.
+    juris_corpus_crosscheck_enabled: bool = False
     ai_api_base_url: str = ""
     ai_api_key: str = ""
     ai_model: str = ""

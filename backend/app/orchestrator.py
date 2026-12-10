@@ -2789,6 +2789,7 @@ def _bound_generation_sources(
                 and source.get("source_type") in {"SERVICE_PUBLIC_PART", "INSTITUTIONAL_GUIDANCE"}
                 and source.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY"
                 and source.get("claim_eligible") is False
+                and source.get("analysis_eligible") is not False
                 and source.get("research_axis_relevant") is True
                 and _citation_is_valid(source)
                 and (source.get("legal_assurance") or {}).get("usable_for_interpretation") is True
@@ -4464,6 +4465,7 @@ class LegalOrchestrator:
 
         early_case_task: asyncio.Task | None = None
         early_token_task: asyncio.Task | None = None
+        early_official_tasks: dict[tuple, asyncio.Task] = {}
 
         async def prefetch_piste_token(deadline: float):
             try:
@@ -4500,6 +4502,22 @@ class LegalOrchestrator:
             finally:
                 log_retrieval_time("cetat_prefetch", started)
 
+        async def prefetch_official_seed(search, args, kwargs, token_task, deadline):
+            """Start a query already required by the normal PISTE plan; cache only completed results."""
+            try:
+                auth_error = await token_task
+                if auth_error is not None:
+                    return auth_error
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                result = await asyncio.wait_for(search(*args, **kwargs), timeout=remaining)
+                if isinstance(result, list):
+                    completed_official_searches[(search, args, tuple(kwargs.items()))] = result
+                return result
+            except Exception as exc:
+                return exc
+
         async def search_official_pillars(
             cgfp_article_queries: list[str] | None, deadline: float, *, snapshot_task: asyncio.Task | None = None,
         ):
@@ -4510,6 +4528,16 @@ class LegalOrchestrator:
 
             async def search_within_budget(search, *args, **kwargs):
                 key = (search, args, tuple(kwargs.items()))
+                early_task = early_official_tasks.pop(key, None)
+                if early_task is not None:
+                    if early_task.done():
+                        result = early_task.result()
+                    else:
+                        result = await asyncio.wait_for(early_task, timeout=max(0.001, deadline - loop.time()))
+                    logger.info("JURIS_PISTE_PARALLEL_REUSED request_id=%s", request_id)
+                    if isinstance(result, Exception):
+                        raise result
+                    return result
                 if key in completed_official_searches:
                     return completed_official_searches[key]
                 remaining = deadline - loop.time()
@@ -4880,8 +4908,11 @@ class LegalOrchestrator:
             # Only prefetch when the existing Corpus First skip policy cannot
             # apply, regardless of how the question intent was classified.
             # Exact article and regulatory leads still depend on corpus discovery.
+            corpus_crosscheck = (getattr(settings, "juris_corpus_crosscheck_enabled", False) is True
+                                 and request.public_service == "FPT")
             live_required = (
-                semantic_plan_active
+                corpus_crosscheck
+                or semantic_plan_active
                 or parsed_date is not None or bool(period_start or period_end)
                 or question_intent == "PERSONAL_CASE"
                 or not _is_simple_definition_question(current_question, requested_facets=requested_facets)
@@ -4893,6 +4924,22 @@ class LegalOrchestrator:
                 early_case_task = group.create_task(
                     prefetch_case_law(tuple(research_queries), early_token_task, early_deadline)
                 )
+                if corpus_crosscheck:
+                    # At most one existing query per endpoint, for the current effective date.
+                    # The normal planner keeps all later graph/snapshot leads and historical dates.
+                    # No private document text is introduced into these queries.
+                    code_seed = next((query for query in _build_code_research_queries(research_queries, max_queries=8)
+                                      if not (career_dispute and query == career_dispute[1])), None)
+                    seeds = [(legifrance.search_regulatory_texts, (research_queries[0], effective_date), {"limit": 3})]
+                    if code_seed:
+                        seeds.append((legifrance.search_code_articles, (code_seed, effective_date), {}))
+                    for search, args, kwargs in seeds:
+                        key = (search, args, tuple(kwargs.items()))
+                        early_official_tasks[key] = group.create_task(
+                            prefetch_official_seed(search, args, kwargs, early_token_task, early_deadline)
+                        )
+                    logger.warning("JURIS_PISTE_PARALLEL_PREFETCH request_id=%s scheduled=%d",
+                                   request_id, len(early_official_tasks))
             index_start = time.perf_counter()
             stored_search_failed = await bounded_initial_index_search()
             graph_local, graph_code, graph_regulatory = [], [], []

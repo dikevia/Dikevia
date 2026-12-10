@@ -26,9 +26,10 @@ def test_bounded_generation_reserves_one_public_pedagogical_guide():
     }
     private = {**guide, "source_id": "private", "private_test_only": True}
     irrelevant = {**guide, "source_id": "irrelevant", "research_axis_relevant": False}
-    selected = _bound_generation_sources(normative + [private, irrelevant, guide], ["axis"], limit=4)
+    wrong_scope = {**guide, "source_id": "wrong-scope", "analysis_eligible": False}
+    selected = _bound_generation_sources(normative + [private, irrelevant, wrong_scope, guide], ["axis"], limit=4)
     assert guide in selected
-    assert private not in selected and irrelevant not in selected
+    assert private not in selected and irrelevant not in selected and wrong_scope not in selected
     assert sum(s["claim_eligible"] for s in selected) == 3
     assert len(selected) == 4
 

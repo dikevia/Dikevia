@@ -1,0 +1,16 @@
+# Dikévia — croisement corpus strict / PISTE (pilote FPT)
+
+Référence de retour : bfa7ae8b0c15d151ff9eed32b87d507cd52c4ab8. Un seul orchestrateur, MiniLM et cross-encoder classique existants, une synthèse Gemini/Groq. Aucun corpus externe ni modèle supplémentaire importé. Aucun changement de RLS, de droits d'accès, de transfert fournisseur ni de statut de preuve.
+
+## Phase 1 (ce commit)
+
+- `JURIS_CORPUS_CROSSCHECK_ENABLED=true` : pour la FPT, ne saute plus PISTE sur les définitions couvertes par le corpus. Lance au plus une requête CODE et une requête LODA déjà planifiées dès l'authentification, en parallèle de la recherche corpus et de la prélecture CETAT existante. Les résultats ou erreurs de ces requêtes sont réutilisés par la recherche normale ; les autres axes, dates et renvois restent inchangés. Chaque prélecture a le délai PISTE existant, la recherche complémentaire conserve son budget existant. Ce n'est pas encore un recouvrement intégral des deux circuits. Vérifier la concurrence réseau sur le S24.
+- Guides publics admissibles : explicitement inclure les guides contractuels dans la consigne de pédagogie ; ne pas réserver de place à un guide explicitement inéligible au périmètre. Aucun guide ne devient preuve normative. Comptage agrégé des guides transmis, sans texte.
+- Drapeau désactivé par défaut. Retour par `JURIS_CORPUS_CROSSCHECK_ENABLED=false`. Pas de déploiement automatique. Comparer les mêmes questions et les mêmes conditions réseau, sources normatives retenues, couverture, Recall@k/MRR/nDCG et latence. Ne pas modifier le cross-encoder précoce ou son seuil.
+
+## Phase 2 — à réaliser avant toute validation métier
+
+- Vérifier l'inventaire réel et les pages des deux guides CFDT et du ZIP Saint-Étienne dans la base autorisée. Une absence de résultat ne prouve pas une absence d'ingestion. Identifier les exclusions source par source (statut, versant, intégrité, version, axe) sans contenu privé dans les logs.
+- Résoudre le périmètre local depuis l'identité et la collectivité autorisées, jamais depuis une présomption ou un identifiant client non vérifié. Tester Saint-Étienne avec une question pertinente et une autre collectivité sans fuite. Les documents locaux non transférables restent consultables et exploitables côté serveur, mais ne deviennent ni preuve ni payload distant sans les contrôles appropriés. Les fiches BIP sont encore des cartes locales et des pistes de références ; leur texte ne doit pas être exporté par ce changement. Vérifier les licences et autorisations avant toute modification du mode d'exploitation.
+- Améliorer le croisement normatif / pédagogique avec un seul pipeline, sécuriser sémantiquement les étapes de raisonnement, corriger la sélection des articles CGFP avant reranking et le relais Gemini/Groq. Auditer des techniques ouvertes de LibreJustice/Harvard sans installer de corpus généraliste ni nouvel orchestrateur.
+- Tests de non-régression : PISTE 429/timeout, corpus insuffisant, guide obsolète ou hors versant, salarié privé sans renvoi applicable, statut titulaire/contractuel, règlement intérieur dans la bonne collectivité, aucun transfert de contenu réservé, preuve normative indispensable. Recette réelle et revue humaine restent nécessaires.

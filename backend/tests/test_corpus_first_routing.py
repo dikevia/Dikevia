@@ -43,7 +43,8 @@ def test_local_coverage_requires_verified_normative_version(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("piste_failure", [None, "http_429", "timeout", "network"])
-async def test_stored_normative_text_reaches_generation_with_piste_unavailable(monkeypatch, piste_failure):
+@pytest.mark.parametrize("crosscheck", [False, True])
+async def test_stored_normative_text_reaches_generation_with_piste_unavailable(monkeypatch, piste_failure, crosscheck):
     passage = "Les agents territoriaux peuvent demander le remboursement des frais de déplacement engagés."
     proof = {
         "source_id": "LEGITEXT000000000001", "source_version_id": "LEGITEXT000000000001",
@@ -59,8 +60,14 @@ async def test_stored_normative_text_reaches_generation_with_piste_unavailable(m
         },
     }
     received = []
+    code_started, regulatory_started = asyncio.Event(), asyncio.Event()
+    parallel_observed = []
+    code_calls, regulatory_calls = [], []
 
     async def local_search(*args, **kwargs):
+        if crosscheck:
+            await asyncio.wait_for(asyncio.gather(code_started.wait(), regulatory_started.wait()), timeout=2)
+            parallel_observed.append(True)
         return [proof]
 
     async def piste(*args, **kwargs):
@@ -69,6 +76,16 @@ async def test_stored_normative_text_reaches_generation_with_piste_unavailable(m
         if piste_failure:
             raise LegifranceUnavailable(piste_failure)
         return []
+
+    async def code(*args, **kwargs):
+        code_calls.append((args, tuple(kwargs.items())))
+        code_started.set()
+        return await piste(*args, **kwargs)
+
+    async def regulatory(*args, **kwargs):
+        regulatory_calls.append((args, tuple(kwargs.items())))
+        regulatory_started.set()
+        return await piste(*args, **kwargs)
 
     async def token(self):
         return "mock"
@@ -84,8 +101,9 @@ async def test_stored_normative_text_reaches_generation_with_piste_unavailable(m
     monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
     monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
     monkeypatch.setattr(type(orchestrator.legifrance), "_get_token", token)
-    monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", piste)
-    monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", piste)
+    monkeypatch.setattr(orchestrator.settings, "juris_corpus_crosscheck_enabled", crosscheck)
+    monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", code)
+    monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", regulatory)
     monkeypatch.setattr(orchestrator.case_law_connector, "search", piste)
     monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
     monkeypatch.setattr(orchestrator, "check_provider_availability", available)
@@ -95,6 +113,10 @@ async def test_stored_normative_text_reaches_generation_with_piste_unavailable(m
         AskRequest(question="Quels sont les frais de déplacement remboursés aux agents territoriaux ?"),
         "00000000-0000-0000-0000-000000000001", conn=object(),
     )
+    if crosscheck:
+        assert parallel_observed
+        assert code_calls.count(code_calls[0]) == 1
+        assert regulatory_calls.count(regulatory_calls[0]) == 1
     assert any(item["source_type"] == "LEGIFRANCE_LODA" and item["claim_eligible"] for item in received)
     assert result.verification_status == "NON_VERIFIE"
     assert any(item["excerpt"] == passage and item["claim_eligible"] is False for item in result.sources)

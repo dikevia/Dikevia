@@ -1598,6 +1598,11 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         return None
     # Defense in depth: only non-empty retrieved excerpts may reach the provider.
     sources = _usable_document_sources(sources, allow_local_documents=allow_local_documents)
+    if getattr(settings, "juris_corpus_crosscheck_enabled", False) is True:
+        logger.info("JURIS_PEDAGOGICAL_CONTEXT transmitted=%d", sum(
+            source.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY"
+            and source.get("claim_eligible") is False for source in sources
+        ))
     context = _as_mapping(legal_context)
     period = _as_mapping(facts_period)
     history_records = [
@@ -1655,6 +1660,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         "messages": [
             {"role": "system", "content": _system_prompt_for_versant(context.get("versant_fonction_publique", "FPT")) + (
                 "\nPÉDAGOGIE AGENT PUBLIC : lorsque le Guide de l'agent public ou une fiche Service-Public figure parmi les sources de contexte admises, utilise-les pour comprendre les termes courants et reformuler les règles en français accessible. "
+                "Applique la même méthode aux guides des agents contractuels et aux autres guides institutionnels ou syndicaux explicitement admis comme contexte non normatif. Vérifie le statut de l'agent avant de transposer une explication ; distingue les droits communs et les règles propres aux titulaires, stagiaires et contractuels. "
                 "Commence par la réponse utile, explique les termes techniques et les sigles à leur première occurrence, puis les conditions, exceptions et démarches pertinentes. "
                 "Ne reprends pas de règle du guide qui ne soit pas démontrée par les preuves citables ; ne transforme jamais le guide en fondement normatif. "
                 "Adapte la profondeur à la demande explicite : explication simple pour un agent, argumentation structurée si une défense ou une instance est demandée. Quand plusieurs droits, conditions, conséquences ou moyens de défense sont demandés, ne t'arrête pas au premier texte trouvé : développe chaque point distinct que les passages citables démontrent, puis indique les limites. "
