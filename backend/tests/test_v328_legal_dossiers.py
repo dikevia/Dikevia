@@ -478,3 +478,27 @@ def test_structured_review_preserves_reported_period_and_partial_bounds():
     assert "fin 2026-08-06 ; date également renseignée : 2026-08-03" in chronology
     assert chronology.count("Éléments rapportés, non constatés") == len(messages)
     validate_dossier_content(content)
+
+
+def test_dossier_export_keeps_distinct_snapshots_and_the_status_of_each_exchange():
+    from io import BytesIO
+    from pypdf import PdfReader
+    from app.dossier_pdf import render_legal_dossier_pdf
+
+    original = {"source_id": "ref-test", "title": "Pièce de recette", "version_id": "v1"}
+    amended = {**original, "version_id": "v2"}
+    messages = [
+        {"role": "assistant", "content": "Première analyse.", "metadata": {
+            "verification_status": "VERIFIE", "legal_verification_status": "CONDITIONNEL",
+            "sources": [original, original]}},
+        {"role": "assistant", "content": "Seconde analyse.", "metadata": {
+            "legal_verification_status": "INCONNU", "sources": [amended, original]}},
+    ]
+    content = build_dossier_content({}, messages)
+    assert content["legal_sources"] == [original, amended]
+    assert [a["source_numbers"] for a in content["legal_analyses"]] == [[1], [2, 1]]
+    assert [a["verification_status"] for a in content["legal_analyses"]] == ["CONDITIONNEL", "NON_VERIFIE"]
+    pdf = PdfReader(BytesIO(render_legal_dossier_pdf(content)))
+    text = "\n".join(page.extract_text() for page in pdf.pages)
+    for expected in ("CONDITIONNEL", "Version v1", "Version v2", "2, 1"):
+        assert expected in text

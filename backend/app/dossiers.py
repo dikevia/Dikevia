@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+import json
 import re
 from typing import Any
 
@@ -16,7 +17,6 @@ def _metadata(value: Any) -> dict:
     if isinstance(value, dict):
         return value
     if isinstance(value, str):
-        import json
         try:
             parsed = json.loads(value)
             return parsed if isinstance(parsed, dict) else {}
@@ -102,6 +102,13 @@ def _chronology_date_label(meta: dict) -> str:
     return label
 
 
+def _recorded_status(meta: dict) -> str:
+    status = meta.get("legal_verification_status", meta.get("verification_status"))
+    if isinstance(status, str) and status in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"}:
+        return status
+    return "NON_VERIFIE"
+
+
 def _review_fields(messages: list[dict]) -> tuple[str, str]:
     """Build a bounded review ledger from the same owner-scoped messages.
 
@@ -131,9 +138,7 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
             )
         elif message.get("role") == "assistant":
             assistant_index += 1
-            status = meta.get("legal_verification_status", meta.get("verification_status"))
-            if not isinstance(status, str) or status not in {"VERIFIE", "PARTIELLEMENT_VERIFIE", "CONDITIONNEL", "NON_VERIFIE"}:
-                status = "NON_VERIFIE"
+            status = _recorded_status(meta)
             ledger.append(
                 f"Analyse {assistant_index} / dernier échange utilisateur {user_index or 'non identifié'} "
                 f"— statut enregistré : {status}."
@@ -169,7 +174,7 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
                             "des faits ni preuve autonome d'une règle de droit."
                         )
                         continue
-                    version = source.get("source_version_id")
+                    version = source.get("version_id") or source.get("source_version_id")
                     version_label = (
                         version if isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", version)
                         else "non renseignée"
@@ -273,7 +278,7 @@ def _review_fields(messages: list[dict]) -> tuple[str, str]:
 def build_dossier_content(conversation: dict, messages: list[dict], *, structured_review: bool = False) -> dict:
     """Build a structured draft; do not invent or silently synthesize legal facts."""
     facts, analyses, questions, sources, missing = [], [], [], [], []
-    seen_sources = set()
+    source_numbers = {}
     employers, dates = [], []
     for message in messages:
         meta = _metadata(message.get("metadata"))
@@ -289,19 +294,26 @@ def build_dossier_content(conversation: dict, messages: list[dict], *, structure
                 dates.append(str(meta["facts_date"]))
         elif message.get("role") == "assistant":
             answer = str(message.get("content") or "").strip()
+            references = []
+            for item in meta.get("sources", []) if isinstance(meta.get("sources"), list) else []:
+                if not isinstance(item, dict) or not any(item.get(k) for k in ("source_id", "official_url", "title")):
+                    continue
+                # A reference may carry a different version, passage or temporal
+                # reservation in a later turn. Only identical snapshots can share a number.
+                key = json.dumps(item, sort_keys=True, ensure_ascii=False, default=str)
+                if key not in source_numbers:
+                    sources.append(item)
+                    source_numbers[key] = len(sources)
+                number = source_numbers[key]
+                if number not in references:
+                    references.append(number)
             if answer:
                 analyses.append({
-                    "verification_status": meta.get("verification_status", "NON_VERIFIE"),
+                    "verification_status": _recorded_status(meta),
                     "answer": answer,
                     "created_at": str(message.get("created_at") or ""),
+                    "source_numbers": references,
                 })
-            for item in meta.get("sources", []) if isinstance(meta.get("sources"), list) else []:
-                if not isinstance(item, dict):
-                    continue
-                key = item.get("source_id") or item.get("official_url") or item.get("title")
-                if key and key not in seen_sources:
-                    seen_sources.add(key)
-                    sources.append(item)
             for item in meta.get("missing_information", []) if isinstance(meta.get("missing_information"), list) else []:
                 text = str(item).strip()
                 if text and text not in missing:
@@ -374,7 +386,6 @@ def validate_dossier_content(content: Any) -> dict:
     for key in ("facts_dates", "questions", "legal_analyses", "legal_sources", "points_to_verify"):
         if not isinstance(clean.get(key, []), list) or len(clean.get(key, [])) > 200:
             raise ValueError(f"Champ {key} invalide.")
-    import json
     if len(json.dumps(clean, ensure_ascii=False, default=str)) > 200_000:
         raise ValueError("Le dossier dépasse la taille maximale autorisée.")
     return clean

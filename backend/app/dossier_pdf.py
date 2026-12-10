@@ -120,17 +120,26 @@ def render_legal_dossier_pdf(content: dict, dossier_id: str = "") -> bytes:
                 styles["Small"],
             ))
             story.append(Paragraph(_text(answer), styles["Body"]))
+            numbers = item.get("source_numbers")
+            if isinstance(numbers, list) and numbers:
+                story.append(Paragraph("Sources enregistrées pour cet échange · " +
+                                       _text(", ".join(map(str, numbers))), styles["Small"]))
             story.append(Spacer(1, 2 * mm))
 
     sources = content.get("legal_sources") or []
     if sources:
-        story.append(Paragraph("Sources citées dans les réponses", styles["Section"]))
+        story.append(Paragraph("Sources enregistrées avec les échanges", styles["Section"]))
         for index, source in enumerate(sources, 1):
             if not isinstance(source, dict):
                 continue
             label = source.get("title") or source.get("article") or source.get("official_number") or "Source juridique"
-            details = [str(source.get(key)) for key in ("article", "official_number", "source_id", "temporal_status")
+            details = [str(source.get(key)) for key in ("article", "official_number", "case_number", "decision_date", "source_id", "temporal_status")
                        if source.get(key)]
+            version = source.get("version_id") or source.get("source_version_id")
+            if version:
+                details.append("Version " + str(version))
+            if source.get("requested_effective_date"):
+                details.append("Date examinée " + str(source["requested_effective_date"]))
             line = f"<b>{index}. {_text(label)}</b>"
             if details:
                 line += "<br/>" + _text(" · ".join(details))
