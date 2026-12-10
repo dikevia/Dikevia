@@ -1487,7 +1487,7 @@
       ],
       "authority_level": "TRADE_UNION_POSITION",
       "status": "REUSE_APPROVED",
-      "content_status": "NOT_IMPORTED",
+      "content_status": "NOT_COLLECTED",
       "reuse_status": "REUSE_APPROVED",
       "edition": "2026-06",
       "expected_page_count": 40,
