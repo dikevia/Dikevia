@@ -333,7 +333,7 @@ def version_citation_keys(source):
 
 
 
-async def stored_reference_queries(conn, sources, *, searched=(), limit=2):
+async def stored_reference_queries(conn, sources, *, searched=(), limit=2, statement_timeout_ms=None):
     """Read-only optional discovery for relevant retrieved versions.
 
     Only rows visible through the existing tenant-scoped adapter and the
@@ -366,7 +366,8 @@ async def stored_reference_queries(conn, sources, *, searched=(), limit=2):
          AND c.origin_text_sha256=requested.digest
         ORDER BY requested.rank, c.target_kind, c.target_key
         LIMIT 48
-    """, list(origins), [digest for digest, _ in origins.values()])
+    """, list(origins), [digest for digest, _ in origins.values()],
+        **({"statement_timeout_ms": statement_timeout_ms} if statement_timeout_ms is not None else {}))
     edges = []
     for row in rows:
         origin = origins.get(row["origin_version_id"])

@@ -564,9 +564,31 @@ class _TenantScopedReadConnection:
         # The caller derives this only from the verified founder entitlement.
         self._include_private_cig = include_private_cig is True
 
-    async def fetch(self, query: str, *args):
+    async def fetch(self, query: str, *args, statement_timeout_ms: int | None = None):
         async with self._pool.acquire() as conn:
             async with conn.transaction():
+                if settings.juris_corpus_crosscheck_enabled:
+                    # All settings remain transaction-local. One setup round
+                    # trip instead of two (four for the hybrid read).
+                    hybrid = "vector_ranked AS (" in query and len(args) >= 4 and args[3] is not None
+                    config_sql = """SELECT set_config('app.oidc_issuer',$1,true),
+                        set_config('app.oidc_subject',$2,true),
+                        set_config('app.current_org_id',$3,true),
+                        set_config('app.current_user_id',$4,true),
+                        set_config('app.private_cig_corpus',$5,true)"""
+                    config_args = [
+                        self._ctx.principal.issuer, self._ctx.principal.subject,
+                        self._ctx.organization_id, self._ctx.user_id,
+                        "on" if self._include_private_cig else "off",
+                    ]
+                    if hybrid:
+                        config_sql += """, set_config('hnsw.ef_search','160',true),
+                            set_config('hnsw.iterative_scan','strict_order',true)"""
+                    if statement_timeout_ms is not None:
+                        config_sql += ", set_config('statement_timeout',$6,true)"
+                        config_args.append(str(max(1, min(1000, int(statement_timeout_ms)))))
+                    await conn.execute(config_sql, *config_args)
+                    return await conn.fetch(query, *args)
                 await _set_tenant_rls_context(conn, self._ctx)
                 await conn.execute(
                     "SELECT set_config('app.private_cig_corpus',$1,true)",

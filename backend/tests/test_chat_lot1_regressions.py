@@ -159,11 +159,12 @@ def test_orchestrator_read_adapter_reapplies_transaction_local_rls_context():
 
 
 @pytest.mark.asyncio
-async def test_tenant_scoped_read_adapter_applies_all_rls_gucs_and_releases_connection():
+async def test_tenant_scoped_read_adapter_applies_all_rls_gucs_and_releases_connection(monkeypatch):
     from types import SimpleNamespace
 
-    from app.main import _TenantScopedReadConnection
+    from app.main import _TenantScopedReadConnection, settings
 
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", False)
     events = []
 
     class Transaction:
@@ -240,6 +241,32 @@ async def test_tenant_scoped_read_adapter_applies_all_rls_gucs_and_releases_conn
     )
     configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
     assert len(configured) == 2  # tenant RLS and private-corpus scope only
+
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", True)
+    events.clear()
+    await _TenantScopedReadConnection(Pool(), context).fetch("SELECT 1", 42)
+    configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
+    assert len(configured) == 1
+    assert configured[0][2] == ("issuer-A", "subject-A", "org-A", "user-A", "off")
+    for setting in ("app.oidc_issuer", "app.oidc_subject", "app.current_org_id",
+                    "app.current_user_id", "app.private_cig_corpus"):
+        assert f"set_config('{setting}'" in configured[0][1]
+    assert configured[0][1].count(",true)") == 5
+    assert "hnsw." not in configured[0][1]
+    assert "statement_timeout" not in configured[0][1]
+    assert events[-2:] == ["transaction_exit", "release"]
+
+    events.clear()
+    await _TenantScopedReadConnection(Pool(), context, include_private_cig=True).fetch(
+        hybrid_sql, "query", "", 12, "[1]", statement_timeout_ms=400,
+    )
+    configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
+    assert len(configured) == 1
+    assert configured[0][2] == ("issuer-A", "subject-A", "org-A", "user-A", "on", "400")
+    assert "set_config('hnsw.ef_search','160',true)" in configured[0][1]
+    assert "set_config('hnsw.iterative_scan','strict_order',true)" in configured[0][1]
+    assert "set_config('statement_timeout',$6,true)" in configured[0][1]
+    assert events[-2:] == ["transaction_exit", "release"]
 
 
 def test_chat_orchestration_failure_response_is_safe_and_non_verified():

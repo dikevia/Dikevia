@@ -5095,10 +5095,13 @@ class LegalOrchestrator:
                         optional_ai_budget(1.0) if settings.juris_simple_pipeline_enabled
                         else remaining_stage_budget(0.5),
                     )
-                    if graph_budget <= 0.1:
+                    # The optional graph should not start a DB transaction
+                    # with almost no time for acquisition, RLS or rollback.
+                    graph_min_budget = 0.6 if settings.juris_corpus_crosscheck_enabled else 0.1
+                    if graph_budget <= graph_min_budget:
                         logger.info("JURIS_PERSISTENT_GRAPH_SKIPPED request_id=%s reason=BUDGET_EXHAUSTED",
                                     request_id)
-                    if graph_budget > 0.1:
+                    if graph_budget > graph_min_budget:
                         candidates = (
                             item for batch in stored_by_query for item in batch
                             if isinstance(item, dict) and not _is_private_test_source(item)
@@ -5110,7 +5113,9 @@ class LegalOrchestrator:
                         try:
                             persistent_local, persistent_code, persistent_regulatory = await asyncio.wait_for(
                                 stored_reference_queries(conn, candidates,
-                                    searched=(*initial_document_queries, *graph_local, *graph_code, *graph_regulatory)),
+                                    searched=(*initial_document_queries, *graph_local, *graph_code, *graph_regulatory),
+                                    **({"statement_timeout_ms": max(1, int((graph_budget - 0.35) * 1000))}
+                                       if settings.juris_corpus_crosscheck_enabled else {})),
                                 timeout=graph_budget,
                             )
                         except Exception as exc:
