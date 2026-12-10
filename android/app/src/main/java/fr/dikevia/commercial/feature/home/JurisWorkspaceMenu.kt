@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -39,19 +40,26 @@ import fr.dikevia.commercial.designsystem.JurisOrbState
 
 // The first native workspace exposes only existing actions. Draft shortcuts
 // do not create or send requests, and are not standalone dossier or library APIs.
-internal enum class WorkspaceAction(val label: String, val symbol: String) {
-    DOSSIERS("Dossiers", "◇"),
-    INSTANCES("Instances", "▤"),
-    DOCUMENTS("Pièces", "▱"),
-    DRAFTING("Rédaction", "✎"),
-    SOURCES("Bibliothèque", "§"),
-    CONTEXT("Contexte", "◎")
+internal enum class WorkspaceAction(val label: String, val symbol: String, val description: String) {
+    DOSSIERS("Dossiers", "◇", "Préparer et reprendre une défense"),
+    INSTANCES("Instances", "▤", "Préparer une séance"),
+    DOCUMENTS("Pièces", "▱", "Joindre un document à Juris"),
+    DRAFTING("Rédaction", "✎", "Préparer un courrier ou un recours"),
+    SOURCES("Bibliothèque", "§", "Rechercher textes et jurisprudences"),
+    CONTEXT("Contexte", "◎", "Versant et employeur")
 }
 
 @Composable
-private fun WorkspaceTile(label: String, symbol: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun WorkspaceTile(
+    label: String,
+    symbol: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    description: String? = null
+) {
     Surface(
-        modifier = modifier,
+        modifier = modifier.heightIn(min = if (description == null) 60.dp else 96.dp),
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(18.dp),
@@ -59,12 +67,17 @@ private fun WorkspaceTile(label: String, symbol: String, enabled: Boolean, onCli
         border = BorderStroke(1.dp, JurisVisuals.Stroke)
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 7.dp, horizontal = 3.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(vertical = 9.dp, horizontal = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             Text(symbol, color = if (enabled) JurisVisuals.Accent else JurisVisuals.Muted, fontSize = 21.sp)
             Text(label, color = if (enabled) JurisVisuals.Text else JurisVisuals.Muted,
-                fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            if (description != null) {
+                Text(description, color = JurisVisuals.Muted, fontSize = 11.sp,
+                    lineHeight = 15.sp, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -99,8 +112,10 @@ internal fun JurisWorkspaceMenu(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("ESPACE DE TRAVAIL", color = JurisVisuals.Text, fontSize = 16.sp,
+                Text("Espace syndical", color = JurisVisuals.Text, fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold)
+                Text("Vos instances et outils de travail", color = JurisVisuals.Muted,
+                    fontSize = 12.sp, textAlign = TextAlign.Center)
                 Text("INSTANCES SYNDICALES", color = JurisVisuals.Muted, fontSize = 12.sp,
                     fontWeight = FontWeight.Medium)
                 BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -139,16 +154,21 @@ internal fun JurisWorkspaceMenu(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         pair.forEach { action ->
                             WorkspaceTile(action.label, action.symbol, available(action), { onSelect(action) },
-                                Modifier.weight(1f))
+                                Modifier.weight(1f), description = action.description)
                         }
                         if (pair.size == 1) {
                             Box(Modifier.weight(1f))
                         }
                     }
                 }
-                Text("Choisissez une instance pour préparer son travail juridique, ou ouvrez un autre outil.",
-                    color = JurisVisuals.Muted, textAlign = TextAlign.Center, fontSize = 12.sp)
-                TextButton(onClick = onDismiss) { Text("Fermer", color = JurisVisuals.Accent) }
+                if (!canWork) {
+                    Text("Connectez-vous à votre espace syndical et attendez la fin de tout traitement en cours pour accéder aux outils.",
+                        color = JurisVisuals.Muted, textAlign = TextAlign.Center, fontSize = 12.sp)
+                } else if (!canAttach) {
+                    Text("L’ajout de pièces jointes est indisponible pour le moment.",
+                        color = JurisVisuals.Muted, textAlign = TextAlign.Center, fontSize = 12.sp)
+                }
+                TextButton(onClick = onDismiss) { Text("Retour à Juris", color = JurisVisuals.Accent) }
             }
         }
     }

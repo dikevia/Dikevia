@@ -229,3 +229,16 @@ def test_dossier_followup_is_staged_only_after_successful_scoped_restore():
     restore = activity.split("private fun openChatHistory(", 1)[1].split("private fun deleteChatHistory", 1)[0]
     assert restore.index("conversationEpoch != restoreEpoch") < restore.index("conversationId = item.id") < restore.index("onRestored()")
     assert "onRestored()" not in restore.split("catch (error: Exception)", 1)[1]
+
+
+def test_workspace_ergonomics_explains_tools_without_changing_actions():
+    menu = (PREMIUM.parent / "JurisWorkspaceMenu.kt").read_text(encoding="utf-8")
+    premium = PREMIUM.read_text(encoding="utf-8")
+    assert "description = action.description" in menu
+    assert "Préparer et reprendre une défense" in menu
+    assert "Rechercher textes et jurisprudences" in menu
+    assert "Retour à Juris" in menu
+    assert "Ouvrir les outils syndicaux" in premium
+    assert "double appui sur la sphère" in premium
+    assert "fontSize = 16.sp, lineHeight = 25.sp" in premium
+    assert "jurisAnswerParts(message.content, message.sources)" in premium

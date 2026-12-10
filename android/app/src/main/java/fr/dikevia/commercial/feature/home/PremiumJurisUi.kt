@@ -289,8 +289,11 @@ private fun WelcomeOrb(modifier: Modifier, state: JurisOrbState, onOpenModules: 
                 maxLines = 2
             )
             TextButton(onClick = onOpenModules) {
-                Text("Double tap · Espace de travail", color = JurisVisuals.Accent, fontSize = 12.sp)
+                Text("Ouvrir les outils syndicaux", color = JurisVisuals.Accent, fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium)
             }
+            Text("Ou faites un double appui sur la sphère", color = JurisVisuals.Muted,
+                fontSize = 11.sp)
         }
     }
 }
@@ -334,7 +337,7 @@ private fun MessageCard(
                 letterSpacing = 1.sp
             )
             SelectionContainer {
-                Text(display, color = JurisVisuals.Text, fontSize = 15.sp, lineHeight = 23.sp)
+                Text(display, color = JurisVisuals.Text, fontSize = 16.sp, lineHeight = 25.sp)
             }
             if (!fromUser) {
                 Row(
