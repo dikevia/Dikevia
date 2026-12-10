@@ -528,19 +528,21 @@ fun NativeHomeScreen(
     onImportBenchmark: () -> Unit,
     onCompareBenchmarks: (String, String) -> Unit,
     modifier: Modifier = Modifier,
-    territoryScope: String? = null
+    onRetryOrganizations: () -> Unit = {}
 ) {
     var question by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var attachments by remember(authenticated, selectedOrganizationId) { mutableStateOf<List<JurisChatAttachment>>(emptyList()) }
     var attachmentError by remember(authenticated, selectedOrganizationId) { mutableStateOf("") }
     var voiceMode by remember(authenticated, selectedOrganizationId) { mutableStateOf(false) }
     val context = LocalContext.current
-    val activeTerritoryScope = territoryScope.takeIf { authenticated && !administrationEdition && selectedOrganizationId != null }
+    val activeTerritoryScope = INSTALLATION_TERRITORY_SCOPE.takeUnless { administrationEdition }
     var territoryChoice by remember(activeTerritoryScope) {
         mutableStateOf(activeTerritoryScope?.let { readTerritory(context, it) })
     }
+    var welcomeOpen by remember { mutableStateOf(!administrationEdition && !welcomeSeen(context)) }
+    val needsTerritory = activeTerritoryScope != null && (territoryChoice == null || territoryChoice?.employerName.isNullOrBlank())
     var territorySetupOpen by remember(activeTerritoryScope) {
-        mutableStateOf(activeTerritoryScope != null && territoryChoice == null)
+        mutableStateOf(needsTerritory)
     }
     var tutorialOpen by remember(activeTerritoryScope) {
         mutableStateOf(activeTerritoryScope != null && !tutorialSeen(context, activeTerritoryScope))
@@ -774,7 +776,7 @@ fun NativeHomeScreen(
                         history = chatHistory,
                         historyLoading = loadingChatHistory,
                         territoryLabel = territoryChoice?.let {
-                            "Commune de travail : ${it.commune.name} (${it.department.code})"
+                            "Commune de travail : ${it.commune.name} (${it.department.code}) · ${it.employerName}"
                         } ?: if (activeTerritoryScope != null) "Commune de travail non renseignée" else null,
                         organizationLabel = if (authenticated) organizations.firstOrNull {
                             it.id == selectedOrganizationId
@@ -910,6 +912,25 @@ fun NativeHomeScreen(
                             }
                         }
 
+                        if (authenticated && selectedOrganizationId == null) {
+                            Surface(color = JurisVisuals.Panel, shape = RoundedCornerShape(14.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                    Text(chatStatus.ifBlank { "Sélectionnez votre organisation syndicale." },
+                                        color = JurisVisuals.Text, fontSize = 12.sp)
+                                    if (organizations.isNotEmpty()) {
+                                        organizations.forEach { organization ->
+                                            TextButton(onClick = { onSelectOrganization(organization.id) }) {
+                                                Text(organization.displayName, color = JurisVisuals.Accent)
+                                            }
+                                        }
+                                    } else {
+                                        TextButton(onClick = onRetryOrganizations) {
+                                            Text("Recharger les organisations", color = JurisVisuals.Accent)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         PremiumJurisConversation(
                             messages = chatTranscript,
                             state = orbState,
@@ -1681,18 +1702,32 @@ fun NativeHomeScreen(
         )
     }
 
-    if (territorySetupOpen && activeTerritoryScope != null) {
+    if (welcomeOpen) {
+        JurisWelcome(onContinue = {
+            markWelcomeSeen(context)
+            welcomeOpen = false
+        })
+    }
+
+    if (territorySetupOpen && activeTerritoryScope != null && !welcomeOpen) {
         androidx.compose.runtime.key(activeTerritoryScope) {
             TerritorySetupDialog(
                 scope = activeTerritoryScope,
                 initial = territoryChoice,
-                onSaved = { territoryChoice = it; territorySetupOpen = false },
-                onDismiss = { territorySetupOpen = false }
+                onSaved = {
+                    territoryChoice = it
+                    territorySetupOpen = false
+                    if (publicService == "FPT" && chatTranscript.isEmpty() && !sending) {
+                        onEmployerChange(it.knownEmployerCode())
+                    }
+                },
+                onDismiss = { territorySetupOpen = false },
+                required = needsTerritory
             )
         }
     }
 
-    if (tutorialOpen && !territorySetupOpen && !administrationEdition && !contextPanelOpen) {
+    if (tutorialOpen && !territorySetupOpen && !welcomeOpen && !needsTerritory && !administrationEdition && !contextPanelOpen) {
         androidx.compose.runtime.key(activeTerritoryScope) {
             JurisTutorial(
                 onDismiss = {
@@ -1724,10 +1759,13 @@ fun NativeHomeScreen(
                                                     ?: "Commune de travail non renseignée",
                                                 color = Navy
                                             )
+                                            territoryChoice?.let {
+                                                Text("Employeur déclaré : ${it.employerName.ifBlank { "Non renseigné" }}", color = Navy)
+                                            }
                                             TextButton(onClick = {
                                                 contextPanelOpen = false
                                                 territorySetupOpen = true
-                                            }) { Text("Modifier ma commune", color = SteelBlue) }
+                                            }) { Text("Modifier ma commune et mon employeur", color = SteelBlue) }
                                         }
                                         if (publicService == "FPT") {
                                             var employerMenuExpanded by remember { mutableStateOf(false) }

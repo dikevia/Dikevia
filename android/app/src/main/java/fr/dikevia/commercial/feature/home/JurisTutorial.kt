@@ -19,7 +19,44 @@ import fr.dikevia.commercial.designsystem.InteractiveJurisOrb
 import fr.dikevia.commercial.designsystem.JurisOrbState
 
 // A local UI preference, not a server authorization or a legal workflow.
-private const val GUIDE_VERSION = "v1"
+private const val GUIDE_VERSION = "v2"
+internal fun welcomeSeen(context: Context): Boolean =
+    context.getSharedPreferences("juris_tutorial", Context.MODE_PRIVATE).getBoolean("welcome:v2", false)
+
+internal fun markWelcomeSeen(context: Context) {
+    context.getSharedPreferences("juris_tutorial", Context.MODE_PRIVATE)
+        .edit().putBoolean("welcome:v2", true).apply()
+}
+
+@Composable
+internal fun JurisWelcome(onContinue: () -> Unit) {
+    Dialog(onDismissRequest = {}, properties = androidx.compose.ui.window.DialogProperties(
+        usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false
+    )) {
+        Surface(modifier = Modifier.fillMaxSize(), color = JurisVisuals.Background,
+            contentColor = JurisVisuals.Text) {
+            Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                InteractiveJurisOrb(state = JurisOrbState.READY, diameter = 180.dp, onDoubleTap = {})
+                Spacer(Modifier.height(24.dp))
+                Text("Bonjour, je suis Juris.", fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                Text("Je suis votre assistant juridique dédié au travail syndical dans la fonction publique territoriale. Je vous accompagne dans vos recherches, vos dossiers de défense et la préparation de vos instances.",
+                    fontSize = 16.sp, lineHeight = 24.sp, color = JurisVisuals.Muted, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                Text("Vous restez décisionnaire. Commençons par configurer votre espace de travail.",
+                    fontSize = 14.sp, color = JurisVisuals.Muted, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(28.dp))
+                Button(onClick = onContinue, colors = ButtonDefaults.buttonColors(
+                    containerColor = JurisVisuals.Accent, contentColor = JurisVisuals.Background)) {
+                    Text("Commençons")
+                }
+            }
+        }
+    }
+}
 internal fun tutorialSeen(context: Context, scope: String): Boolean =
     context.getSharedPreferences("juris_tutorial", Context.MODE_PRIVATE)
         .getBoolean("$GUIDE_VERSION:$scope", false)

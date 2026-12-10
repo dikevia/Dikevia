@@ -31,7 +31,8 @@ import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkMode
 import fr.dikevia.commercial.core.api.DikeviaApiException
 import fr.dikevia.commercial.feature.home.NativeHomeScreen
-import fr.dikevia.commercial.feature.home.territoryPreferenceScope
+import fr.dikevia.commercial.feature.home.INSTALLATION_TERRITORY_SCOPE
+import fr.dikevia.commercial.feature.home.readTerritory
 import fr.dikevia.commercial.feature.home.JurisChatMessage
 import fr.dikevia.commercial.feature.home.JurisChatAttachment
 import com.auth0.android.result.Credentials
@@ -157,6 +158,9 @@ class NativePreviewActivity : FragmentActivity() {
                 isAppearanceLightStatusBars = false
                 isAppearanceLightNavigationBars = false
             }
+        }
+        if (BuildConfig.FLAVOR != "admin") {
+            employer = readTerritory(this, INSTALLATION_TERRITORY_SCOPE)?.knownEmployerCode() ?: "NATIONAL"
         }
         auth = Auth0NativeAuth(this, this)
         textToSpeech = TextToSpeech(this) { status -> if (status == TextToSpeech.SUCCESS) textToSpeech?.language = Locale.FRANCE }
@@ -337,7 +341,7 @@ class NativePreviewActivity : FragmentActivity() {
                 onExportBenchmark = ::exportBenchmark,
                 onImportBenchmark = ::openBenchmarkImport,
                 onCompareBenchmarks = ::compareBenchmarks,
-                territoryScope = territoryPreferenceScope(credentials?.idToken, selectedOrganizationId)
+                onRetryOrganizations = { credentials?.let { loadOrganizations(it) } }
             )
         }
         if (BuildConfig.FLAVOR != "admin") {
@@ -475,11 +479,9 @@ class NativePreviewActivity : FragmentActivity() {
 
     private fun startNewChat() {
         // New union conversations are FPT; historical conversations keep their saved scope.
-        if (publicService != "FPT") {
-            publicService = "FPT"
-            employer = "NATIONAL"
-            employerDetails = ""
-        }
+        publicService = "FPT"
+        employer = readTerritory(this, INSTALLATION_TERRITORY_SCOPE)?.knownEmployerCode() ?: "NATIONAL"
+        employerDetails = ""
         conversationId = null
         conversationEpoch += 1
         sending = false

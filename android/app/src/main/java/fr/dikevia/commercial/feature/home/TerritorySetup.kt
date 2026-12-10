@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -15,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,7 +31,16 @@ import java.text.Normalizer
 import java.util.Locale
 
 internal data class TerritoryItem(val code: String, val name: String)
-internal data class TerritoryChoice(val department: TerritoryItem, val commune: TerritoryItem)
+internal data class TerritoryChoice(val department: TerritoryItem, val commune: TerritoryItem, val employerName: String = "")
+
+// Installation preference: the first-use flow deliberately precedes authentication.
+internal val INSTALLATION_TERRITORY_SCOPE = "0".repeat(64)
+
+internal fun TerritoryChoice.knownEmployerCode(): String = when {
+    commune.code == "42218" && employerName == "Ville de Saint-Étienne" -> "VILLE_SAINT_ETIENNE"
+    commune.code == "42218" && employerName == "Saint-Étienne Métropole" -> "SAINT_ETIENNE_METROPOLE"
+    else -> "NATIONAL"
+}
 
 // Local preference only. The restored Auth0 ID token is used for namespacing,
 // never as a new authorization mechanism. No token is stored or sent to API Géo.
@@ -54,7 +66,8 @@ internal fun readTerritory(context: Context, scope: String): TerritoryChoice? = 
     val json = JSONObject(String(territoryFile(context, scope).readFully(), Charsets.UTF_8))
     TerritoryChoice(
         TerritoryItem(json.getString("departmentCode"), json.getString("departmentName")),
-        TerritoryItem(json.getString("communeCode"), json.getString("communeName"))
+        TerritoryItem(json.getString("communeCode"), json.getString("communeName")),
+        json.optString("employerName")
     ).also {
         require(it.department.code.matches(Regex("[0-9A-Z]{2,3}")))
         require(it.commune.code.matches(Regex("[0-9A-Z]{5}")))
@@ -67,6 +80,7 @@ private fun saveTerritory(context: Context, scope: String, choice: TerritoryChoi
     val json = JSONObject()
         .put("departmentCode", choice.department.code).put("departmentName", choice.department.name)
         .put("communeCode", choice.commune.code).put("communeName", choice.commune.name)
+        .put("employerName", choice.employerName)
     val stream = file.startWrite()
     try {
         stream.write(json.toString().toByteArray(Charsets.UTF_8))
@@ -122,12 +136,15 @@ internal fun TerritorySetupDialog(
     scope: String,
     initial: TerritoryChoice?,
     onSaved: (TerritoryChoice) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    required: Boolean = false
 ) {
     val context = LocalContext.current
     var department by remember(scope) { mutableStateOf(initial?.department) }
     var commune by remember(scope) { mutableStateOf(initial?.commune) }
     var choosingDepartment by remember(scope) { mutableStateOf(initial == null) }
+    var employerName by remember(scope) { mutableStateOf(initial?.employerName.orEmpty()) }
+    var choosingEmployer by remember(scope) { mutableStateOf(initial != null) }
     var query by remember(scope) { mutableStateOf("") }
     var retry by remember(scope) { mutableStateOf(0) }
     var saveError by remember(scope) { mutableStateOf(false) }
@@ -139,7 +156,8 @@ internal fun TerritorySetupDialog(
     }
     var loading by remember(scope, choosingDepartment, requestedDepartment, retry) { mutableStateOf(true) }
     var failure by remember(scope, choosingDepartment, requestedDepartment, retry) { mutableStateOf(false) }
-    LaunchedEffect(scope, choosingDepartment, requestedDepartment, retry) {
+    LaunchedEffect(scope, choosingDepartment, choosingEmployer, requestedDepartment, retry) {
+        if (choosingEmployer) return@LaunchedEffect
         loading = true
         failure = false
         entries = emptyList()
@@ -157,21 +175,25 @@ internal fun TerritorySetupDialog(
         val needle = territorySearchKey(query.trim())
         entries.filter { territorySearchKey(it.name).contains(needle) || it.code.lowercase(Locale.ROOT).contains(needle) }
     }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = { if (!required) onDismiss() },
+        properties = DialogProperties(dismissOnBackPress = !required, dismissOnClickOutside = !required)) {
         Surface(shape = RoundedCornerShape(24.dp), color = JurisVisuals.Background,
             contentColor = JurisVisuals.Text) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("DIKÉVIA · FPT", color = JurisVisuals.Accent, fontSize = 12.sp)
-                Text("Votre commune de travail", fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                Text("Choisissez votre département puis votre commune. Votre choix sera mémorisé sur cet appareil.",
+                Text(if (choosingEmployer) "Votre employeur" else "Votre commune de travail", fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                Text("Choisissez votre département, votre commune et votre employeur. Vos choix seront mémorisés sur cet appareil.",
                     color = JurisVisuals.Muted, fontSize = 13.sp)
                 if (department != null) {
                     TextButton(onClick = {
                         choosingDepartment = true
+                        choosingEmployer = false
                         query = ""
                         commune = null
+                        employerName = ""
                     }) { Text("Département : ${department!!.code} — ${department!!.name} · Modifier", color = JurisVisuals.Accent) }
                 }
+                if (!choosingEmployer) {
                 Text(if (choosingDepartment) "1. Département" else "2. Commune",
                     fontWeight = FontWeight.Medium)
                 OutlinedTextField(value = query, onValueChange = { query = it },
@@ -211,19 +233,46 @@ internal fun TerritorySetupDialog(
                     }
                 }
                 commune?.let { Text("Commune retenue : ${it.name} (${it.code})", color = JurisVisuals.Accent) }
-                Text("La commune de travail ne détermine pas à elle seule votre employeur juridique. Les paramètres employeur restent distincts.",
-                    color = JurisVisuals.Muted, fontSize = 12.sp)
-                if (saveError) Text("Impossible d’enregistrer le choix. Réessayez.", color = JurisVisuals.Muted)
                 Button(modifier = Modifier.fillMaxWidth(), enabled = department != null && commune != null && !choosingDepartment &&
                         !loading && !failure && entries.any { it.code == commune?.code },
-                    onClick = {
-                        val choice = TerritoryChoice(department!!, commune!!)
-                        try {
-                            saveTerritory(context, scope, choice)
-                            onSaved(choice)
-                        } catch (_: Exception) { saveError = true }
-                    }) { Text("Enregistrer ma commune") }
-                TextButton(onClick = onDismiss) { Text(if (initial == null) "Configurer plus tard" else "Annuler", color = JurisVisuals.Accent) }
+                    onClick = { choosingEmployer = true }) { Text("Continuer") }
+                } else {
+                    val chosen = commune
+                    Text("3. Employeur", fontWeight = FontWeight.SemiBold)
+                    Text("Commune de travail : ${chosen?.name.orEmpty()}", color = JurisVisuals.Accent)
+                    Text("Sélectionnez une proposition si elle correspond à votre employeur réel, ou saisissez son nom exact.",
+                        color = JurisVisuals.Muted, fontSize = 13.sp)
+                    if (chosen != null) {
+                        val suggestions = listOf("Ville de ${chosen.name}") +
+                            if (chosen.code == "42218") listOf("Saint-Étienne Métropole") else emptyList()
+                        suggestions.forEach { name ->
+                            TextButton(onClick = { employerName = name }) {
+                                Text(if (employerName == name) "$name ✓" else name, color = JurisVisuals.Accent)
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = employerName, onValueChange = { employerName = it.take(180) },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("Nom exact de l’employeur") },
+                        placeholder = { Text("Collectivité, CCAS, EPCI, département…") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = JurisVisuals.Text, unfocusedTextColor = JurisVisuals.Text,
+                            focusedLabelColor = JurisVisuals.Accent, unfocusedLabelColor = JurisVisuals.Muted,
+                            focusedBorderColor = JurisVisuals.Accent, unfocusedBorderColor = JurisVisuals.Stroke,
+                            cursorColor = JurisVisuals.Accent))
+                    Text("Un employeur non référencé est conservé comme préférence déclarée, sans application automatique de règles locales.",
+                        color = JurisVisuals.Muted, fontSize = 12.sp)
+                    if (saveError) Text("Impossible d’enregistrer le choix. Réessayez.", color = JurisVisuals.Muted)
+                    Button(modifier = Modifier.fillMaxWidth(),
+                        enabled = department != null && commune != null && employerName.trim().isNotBlank(),
+                        onClick = {
+                            val choice = TerritoryChoice(department!!, commune!!, employerName.trim())
+                            try {
+                                saveTerritory(context, scope, choice)
+                                onSaved(choice)
+                            } catch (_: Exception) { saveError = true }
+                        }) { Text("Enregistrer et continuer") }
+                }
+                if (!required) TextButton(onClick = onDismiss) { Text("Annuler", color = JurisVisuals.Accent) }
             }
         }
     }

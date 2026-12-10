@@ -266,7 +266,9 @@ def test_territory_setup_is_local_scoped_and_never_changes_legal_employer():
     setup = (PREMIUM.parent / "TerritorySetup.kt").read_text(encoding="utf-8")
     assert "territoryChoice == null" in home
     assert "Modifier ma commune" in home
-    assert "territoryScope.takeIf" in home
+    assert "INSTALLATION_TERRITORY_SCOPE.takeUnless { administrationEdition }" in home
+    assert "employerName" in setup
+    assert "required = needsTerritory" in home
     assert "context.noBackupFilesDir" in setup
     assert 'payload.getString("sub")' in setup
     assert "organizationId" in setup
@@ -366,7 +368,9 @@ def test_tutorial_is_replayable_local_and_never_submits_real_actions():
     premium = PREMIUM.read_text(encoding="utf-8")
     tutorial = (PREMIUM.parent / "JurisTutorial.kt").read_text(encoding="utf-8")
     assert "!tutorialSeen(context, activeTerritoryScope)" in home
-    assert "tutorialOpen && !territorySetupOpen" in home
+    assert "tutorialOpen && !territorySetupOpen && !welcomeOpen && !needsTerritory" in home
+    assert "JurisWelcome(onContinue" in home
+    assert "markWelcomeSeen(context)" in home
     assert "markTutorialSeen(context, it)" in home
     assert 'DrawerLink("Guide de prise en main"' in premium
     assert "onTutorial = {" in home
@@ -376,3 +380,14 @@ def test_tutorial_is_replayable_local_and_never_submits_real_actions():
     assert "Aucun dossier réel" in tutorial
     for forbidden in ("onSendQuestion(", "onPrepareInstance(", "onSaveSession(", "onConfirmLocalDocumentAiTransferChange("):
         assert forbidden not in tutorial
+
+
+def test_first_use_sequence_is_independent_of_login_and_organization():
+    home = NATIVE.read_text(encoding="utf-8")
+    setup = (PREMIUM.parent / "TerritorySetup.kt").read_text(encoding="utf-8")
+    assert home.index("JurisWelcome(onContinue") < home.index("TerritorySetupDialog(") < home.index("JurisTutorial(")
+    assert 'if (territorySetupOpen && activeTerritoryScope != null && !welcomeOpen)' in home
+    assert 'tutorialOpen && !territorySetupOpen && !welcomeOpen && !needsTerritory' in home
+    assert '.put("employerName", choice.employerName)' in setup
+    assert 'else -> "NATIONAL"' in setup
+    assert "Recharger les organisations" in home
