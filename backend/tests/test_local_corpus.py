@@ -237,3 +237,53 @@ async def test_founder_archive_approval_is_context_only_and_bound_to_hashes():
     )
     assert invalid[0].get("founder_approved_text") is not True
     assert _approved_local_documentary_section(invalid) == ""
+
+
+@pytest.mark.asyncio
+async def test_selected_collectivity_resolution_is_exact_and_tenant_scoped():
+    from app.local_corpus import resolve_selected_collectivity
+
+    org = "00000000-0000-0000-0000-000000000001"
+    selected = "00000000-0000-0000-0000-000000000456"
+    conn = FakeConn([{"id": selected}])
+    assert await resolve_selected_collectivity(conn, org, "NATIONAL") is None
+    assert conn.calls == []
+    assert await resolve_selected_collectivity(conn, org, "VILLE_SAINT_ETIENNE") == selected
+    sql, args = conn.calls[-1]
+    assert "organization_id=$1::uuid" in sql
+    assert "lower(name)=lower($2)" in sql
+    assert "upper(code)=upper($2)" in sql
+    assert "LIMIT 2" in sql
+    assert args == (org, "VILLE_SAINT_ETIENNE")
+    conn.rows = []
+    assert await resolve_selected_collectivity(conn, org, "Ville inconnue") is None
+    conn.rows = [{"id": selected}, {"id": org}]
+    assert await resolve_selected_collectivity(conn, org, "Nom ambigu") is None
+
+
+@pytest.mark.asyncio
+async def test_local_crosscheck_links_only_supported_public_axes(monkeypatch):
+    from app import orchestrator
+
+    monkeypatch.setattr(orchestrator.settings, "juris_corpus_crosscheck_enabled", True)
+    monkeypatch.setattr(orchestrator, "_is_public_documentary_source",
+                        lambda s: s.get("source_type") == "LEGIFRANCE_API")
+    conn = FakeConn([local_row(document_type="LOCAL_REFERENCE",
+                              scan_status="NOT_SCANNED", founder_approved_text=True,
+                              effective_from=None, validation_status="COLLECTED_UNVERIFIED")])
+    sources = await search_local_documents(
+        conn, "00000000-0000-0000-0000-000000000001", "VILLE_SAINT_ETIENNE",
+        "temps de travail", date(2026, 12, 10),
+        collectivity_id="00000000-0000-0000-0000-000000000456",
+    )
+    local = sources[0]
+    local["research_axis_matches"] = ["temps de travail", "congés"]
+    public = {"source_id": "law", "source_type": "LEGIFRANCE_API"}
+    claims = [{"source_id": "law", "axis": "temps de travail"},
+              {"source_id": local["source_id"], "axis": "congés"}]
+    answer = orchestrator._approved_local_documentary_section([local, public], validated_claims=claims)
+    assert "Point de rapprochement avec les règles nationales : temps de travail." in answer
+    assert "congés" not in answer
+    assert "ne démontre ni leur applicabilité ni leur conformité" in answer
+    assert local["analysis_eligible"] is False and local["claim_eligible"] is False
+    assert "Point de rapprochement" not in orchestrator._approved_local_documentary_section([local, public])

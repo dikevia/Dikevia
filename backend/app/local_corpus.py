@@ -38,6 +38,22 @@ def local_document_temporal_status(
     return "LOCAL_VALIDATION_INCOMPLETE"
 
 
+async def resolve_selected_collectivity(conn: Any, organization_id: str, employer: str):
+    """Resolve an explicitly selected name/code only in the authenticated tenant."""
+    selected = str(employer or "").strip()
+    if not selected or selected.upper() == "NATIONAL":
+        return None
+    rows = await conn.fetch(
+        """SELECT id FROM collectivities
+           WHERE organization_id=$1::uuid
+             AND (lower(name)=lower($2) OR upper(code)=upper($2))
+           LIMIT 2""",
+        organization_id, selected,
+    )
+    # Ambiguity must never silently select another employer.
+    return rows[0]["id"] if len(rows) == 1 else None
+
+
 async def search_local_documents(
     conn: Any,
     organization_id: str,

@@ -1905,6 +1905,13 @@ async def ask(payload: AskRequest,ctx: TenantContext=Depends(get_tenant_identity
                 selected_public_service = profile["public_service"]
                 if selected_collectivity_id is None:
                     selected_collectivity_id = profile["collectivity_id"]
+            if (settings.juris_corpus_crosscheck_enabled and benchmark_mode is None
+                    and selected_public_service == "FPT" and selected_collectivity_id is None):
+                from .local_corpus import resolve_selected_collectivity
+
+                selected_collectivity_id = await resolve_selected_collectivity(
+                    conn, ctx.organization_id, selected_employer,
+                )
             if selected_collectivity_id is not None:
                 collectivity_name = await conn.fetchval(
                     """SELECT name FROM collectivities

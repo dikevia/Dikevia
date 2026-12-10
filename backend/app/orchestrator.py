@@ -1187,11 +1187,33 @@ def _approved_local_documentary_cards(sources: list[dict]) -> list[dict]:
     return cards
 
 
-def _approved_local_documentary_section(sources: list[dict]) -> str:
+def _approved_local_documentary_section(sources: list[dict], *, validated_claims=()) -> str:
     cards = _approved_local_documentary_cards(sources)
     if not cards:
         return ""
-    lines = [f"• {card['title']} : « {card['excerpt']} »" for card in cards]
+    public_ids = {source.get("source_id") for source in sources
+                  if _is_public_documentary_source(source)}
+    supported_axes = {
+        claim.get("axis") for claim in validated_claims
+        if isinstance(claim.get("axis"), str) and claim["axis"]
+        and claim.get("source_id") in public_ids
+    }
+    by_id = {source.get("source_id"): source for source in sources}
+    lines = []
+    for card in cards:
+        lines.append(f"• {card['title']} : « {card['excerpt']} »")
+        if settings.juris_corpus_crosscheck_enabled:
+            matched = by_id[card["source_id"]].get("research_axis_matches") or ()
+            shared = [axis for axis in matched if axis in supported_axes][:2]
+            if shared:
+                labels = " ; ".join(" ".join(axis.split())[:180] for axis in shared)
+                lines.append(f"  Point de rapprochement avec les règles nationales : {labels}.")
+    if settings.juris_corpus_crosscheck_enabled:
+        lines.append(
+            "Vérifier la version en vigueur, le champ d'application et la compatibilité "
+            "de ces dispositions locales avec les règles nationales. Le rapprochement "
+            "thématique ne démontre ni leur applicabilité ni leur conformité."
+        )
     return (
         "\n\nDocuments internes de la collectivité — extraits documentaires approuvés "
         "par le fondateur, applicabilité à la situation à vérifier :\n"
@@ -5357,7 +5379,14 @@ class LegalOrchestrator:
                     # intentionally reuse the same asyncpg connection.
                     local_hits_by_id: dict[str, dict] = {}
                     local_failed_queries = []
-                    for local_query in research_queries:
+                    # Local policy often uses concise statutory topic labels rather
+                    # than the wording of national or AI-generated questions.
+                    # Keep at most five lookups; never broaden the tenant predicate.
+                    local_queries = (
+                        unique_research_queries([*research_axes, *research_queries])[:5]
+                        if settings.juris_corpus_crosscheck_enabled else research_queries
+                    )
+                    for local_query in local_queries:
                         try:
                             query_hits = await search_local_documents(
                                 conn, organization_id, request.employer,
@@ -5388,7 +5417,7 @@ class LegalOrchestrator:
                                     count_pending_local_documents(
                                         conn, organization_id,
                                         str(request.collectivity_id),
-                                        research_queries,
+                                        local_queries,
                                     ),
                                     timeout=diagnostic_budget,
                                 )
@@ -7136,7 +7165,9 @@ class LegalOrchestrator:
         # Approved archive excerpts stay in a separately labelled documentary
         # section, never in the provider payload or validated legal assertions.
         approved_local_cards = _approved_local_documentary_cards(sources)
-        answer += _approved_local_documentary_section(sources)
+        answer += _approved_local_documentary_section(
+            sources, validated_claims=final_validated_claims,
+        )
 
         # Apply the display filter after legal analysis and validation. The
         # earlier relevance guard already excluded explicitly unrelated sources
