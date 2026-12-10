@@ -294,7 +294,10 @@ def test_native_juris_chat_keeps_a_visible_multi_turn_transcript():
     assert 'if (fromUser) "VOUS" else "✦  JURIS"' in premium_ui
     assert 'chatTranscript.add(JurisChatMessage("user", buildString {' in activity
     assert "append(question.trim())" in activity
-    assert 'chatTranscript.add(JurisChatMessage("assistant", renderedAnswer))' in activity
+    assert "answerWithClarification(answer.answer, answer.clarificationQuestion)," in activity
+    assert "answer.sources" in activity
+    assert "answerWithClarification(it.content, it.clarificationQuestion), it.sources" in activity
+    assert "jurisAnswerParts(message.content, message.sources)" in premium_ui
     assert "conversationAtSend" in activity
     assert "conversationEpochAtSend" in activity
     assert "conversationEpoch != conversationEpochAtSend" in activity
