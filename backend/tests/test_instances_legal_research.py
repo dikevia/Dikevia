@@ -683,3 +683,42 @@ def test_native_instance_session_form_accepts_agenda_only_and_validates_all_date
     assert "sessionTitle = it.take(200)" in form
     assert "visibleSessions.take(20).forEach" in home
     assert 'saved.instanceCode.equals("FS", ignoreCase = true)' in home
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instance,subject", [
+    ("CST", "Réorganisation des horaires"),
+    ("CAP", "Recours contre le compte rendu d'entretien professionnel"),
+    ("CCP", "Licenciement d'un agent contractuel"),
+    ("FS", "Prévention des risques dans un atelier"),
+])
+@pytest.mark.parametrize("timeout", [None, 0.01])
+async def test_instance_keeps_ready_sources_when_a_piste_search_exceeds_its_budget(instance, subject, timeout):
+    import asyncio
+
+    class SlowRegulations(FakeLegifrance):
+        async def search_regulatory_texts(self, query, effective_date, limit=10):
+            await asyncio.sleep(0.03)
+            return await super().search_regulatory_texts(query, effective_date, limit=limit)
+
+    result = await prepare_instance_with_legal_sources(
+        instance, subject,
+        legifrance_connector=SlowRegulations(),
+        case_law_connector=FakeCaseLaw(),
+        effective_date=date(2026, 12, 10),
+        research_timeout_seconds=timeout,
+    )
+
+    assert result["points"] and result["documents_a_demander"]
+    assert result["legal_conclusion"] is False
+    research = result["legal_research"]
+    expected = {"cgfp", "jurisprudence_administrative"}
+    if timeout is None:
+        expected.add("textes_reglementaires")
+        assert research["status"] == "SEARCHED"
+    else:
+        assert research["status"] == "PARTIAL"
+        assert research["searches"][1] == {
+            "family": "TEXTES_REGLEMENTAIRES", "status": "ERROR", "result_count": 0, "error_type": "TimeoutError",
+        }
+    assert {source["family"] for source in research["sources"]} == expected

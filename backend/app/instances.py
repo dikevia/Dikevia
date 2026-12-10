@@ -880,6 +880,7 @@ async def prepare_instance_with_legal_sources(
     effective_date: date,
     formation_specialisee_exists: bool | None = None,
     corpus_search: Any = None,
+    research_timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Build the checklist and enrich it with bounded official-source searches.
 
@@ -914,14 +915,20 @@ async def prepare_instance_with_legal_sources(
     pending = []
     if corpus_search is not None:
         families.append("CORPUS_INTERNE")
-        pending.append(asyncio.wait_for(corpus_search(code_query, effective_date), timeout=5.0))
+        pending.append(asyncio.wait_for(
+            corpus_search(code_query, effective_date),
+            timeout=5.0 if research_timeout_seconds is None else min(5.0, research_timeout_seconds),
+        ))
     if piste_configured:
         families.extend(("CGFP", "TEXTES_REGLEMENTAIRES", "JURISPRUDENCE_ADMINISTRATIVE"))
-        pending.extend((
+        piste_calls = (
             legifrance_connector.search_code_articles(code_query, effective_date),
             legifrance_connector.search_regulatory_texts(regulatory_query, effective_date, limit=3),
             case_law_connector.search(case_law_query, effective_date),
-        ))
+        )
+        pending.extend(
+            asyncio.wait_for(call, timeout=research_timeout_seconds) for call in piste_calls
+        )
     calls = await asyncio.gather(*pending, return_exceptions=True)
     source_groups: list[list[dict]] = []
     searches: list[dict[str, Any]] = []

@@ -1713,6 +1713,7 @@ async def prepare_social_instance(
             effective_date=datetime.now(ZoneInfo("Europe/Paris")).date(),
             formation_specialisee_exists=formation_specialisee_exists,
             corpus_search=instance_corpus_search,
+            research_timeout_seconds=4.0 if settings.juris_instance_research_deadline_enabled else None,
         )
         if result.get("instance") == "CST" and agenda_context_supplied:
             result["cst_agenda_request"] = assess_cst_agenda_request(
