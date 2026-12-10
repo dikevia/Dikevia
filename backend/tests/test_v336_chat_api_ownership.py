@@ -398,3 +398,43 @@ def test_legacy_dossier_can_open_edit_and_reopen_worksheets_without_rewriting_hi
     with pytest.raises(HTTPException) as exc:
         asyncio.run(update(identifier, {**payload, "content": {**changed, "defense_matrix": ""}}, ctx))
     assert exc.value.status_code == 409
+
+
+def test_refresh_dossier_never_reads_foreign_conversation_messages(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "juris_union_dossier_workspace_enabled", True)
+    conn = HiddenRowsConnection()
+    ctx = context(conn)
+    route = endpoint("/api/v1/chat/conversations/{conversation_id}/dossier/refresh", "POST")
+    conversation_id = str(uuid4())
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(route(conversation_id, {"expected_updated_at": "2026-12-10T09:00:00+00:00"}, ctx))
+    assert exc.value.status_code == 404
+    assert not conn.fetch_calls
+    assert len(conn.fetchrow_calls) == 1
+    query, args = conn.fetchrow_calls[0]
+    assert "FOR UPDATE" in query
+    assert args == (conversation_id, ctx.organization_id, ctx.user_id)
+
+
+def test_refresh_dossier_rejects_stale_revision_before_reading_messages(monkeypatch):
+    from datetime import datetime, timezone
+    from app.config import settings
+    from app.dossiers import build_dossier_content
+
+    monkeypatch.setattr(settings, "juris_union_dossier_workspace_enabled", True)
+
+    class ExistingConnection(HiddenRowsConnection):
+        async def fetchrow(self, query, *args):
+            self.fetchrow_calls.append((query, args))
+            return {"id": str(uuid4()), "content": build_dossier_content({}, []),
+                    "updated_at": datetime(2026, 12, 10, 10, tzinfo=timezone.utc)}
+
+    conn = ExistingConnection()
+    route = endpoint("/api/v1/chat/conversations/{conversation_id}/dossier/refresh", "POST")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(route(str(uuid4()), {"expected_updated_at": "2026-12-10T09:00:00+00:00"}, context(conn)))
+    assert exc.value.status_code == 409
+    assert not conn.fetch_calls
+    assert len(conn.fetchrow_calls) == 1

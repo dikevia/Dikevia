@@ -609,3 +609,64 @@ def test_single_oversized_review_block_is_not_partially_reproduced():
     assert "Déclaration longue" not in content["chronology"]
     assert "Déclaration longue" not in content["facts_summary"]
     assert validate_dossier_content(content)["questions"] == [question]
+
+
+def test_refresh_dossier_appends_exchange_records_without_overwriting_syndicate_work():
+    from app.dossiers import refresh_dossier_content
+
+    first = [
+        {"role": "user", "content": "Première déclaration"},
+        {"role": "assistant", "content": "Première analyse", "metadata": {
+            "verification_status": "CONDITIONNEL",
+            "sources": [{"source_id": "S1", "title": "Source A"}],
+            "missing_information": ["Pièce A"],
+        }},
+    ]
+    newer = first + [
+        {"role": "user", "content": "Précision"},
+        {"role": "assistant", "content": "Analyse complémentaire", "metadata": {
+            "verification_status": "NON_VERIFIE",
+            "sources": [{"source_id": "S1", "title": "Source A"},
+                        {"source_id": "S2", "title": "Source B"}],
+            "missing_information": ["Pièce B"],
+        }},
+    ]
+    saved = build_dossier_content({}, first, union_workspace=True)
+    manual = {"chronology": "Chronologie relue", "facts_summary": "Résumé corrigé",
+              "working_draft": "Projet de courrier", "defense_matrix": "Moyen à relire",
+              "documents_and_evidence": "Inventaire des pièces", "action_plan": "Mon plan",
+              "conclusion": "Conclusion du représentant"}
+    saved.update(manual)
+    result = refresh_dossier_content(saved, build_dossier_content({}, newer))
+    assert all(result[key] == value for key, value in manual.items())
+    assert result["questions"] == ["Première déclaration", "Précision"]
+    assert result["legal_analyses"][0] == saved["legal_analyses"][0]
+    assert result["legal_analyses"][1]["verification_status"] == "NON_VERIFIE"
+    assert result["legal_analyses"][1]["source_numbers"] == [1, 2]
+    assert result["points_to_verify"] == ["Pièce A", "Pièce B"]
+    assert result["conversation_message_count"] == 4
+    assert "restent à relire" in result["warning"]
+    assert saved["conversation_message_count"] == 2
+    assert refresh_dossier_content(result, build_dossier_content({}, newer)) is result
+
+
+@pytest.mark.parametrize("reason", ["closed", "validated", "missing_history", "changed_analysis", "same_count_changed"])
+def test_refresh_dossier_refuses_finalized_or_incompatible_history(reason):
+    from app.dossiers import refresh_dossier_content
+
+    first = [{"role": "user", "content": "Déclaration"},
+             {"role": "assistant", "content": "Analyse originale"}]
+    saved = build_dossier_content({}, first)
+    current = build_dossier_content({}, first + [{"role": "user", "content": "Suite"}])
+    if reason == "closed":
+        saved["status"] = "CLOTURE"
+    elif reason == "validated":
+        saved["status"] = "VALIDE_HUMAINEMENT"
+    elif reason == "missing_history":
+        current = build_dossier_content({}, first[:1])
+    elif reason == "changed_analysis":
+        current["legal_analyses"][0]["answer"] = "Analyse modifiée"
+    else:
+        current["conversation_message_count"] = saved["conversation_message_count"]
+    with pytest.raises(ValueError):
+        refresh_dossier_content(saved, current)

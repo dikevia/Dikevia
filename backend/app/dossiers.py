@@ -458,6 +458,45 @@ def build_dossier_content(conversation: dict, messages: list[dict], *, structure
     return with_union_worksheets(content, union_workspace, evidence=evidence, arguments=arguments)
 
 
+def refresh_dossier_content(stored: dict, current: dict) -> dict:
+    """Append conversation-derived records only; never replace editable notes.
+
+    Fail closed if saved records are no longer an exact prefix of the current
+    owner-scoped conversation. No new legal validation or fact inference.
+    """
+    if stored.get("status") not in {"BROUILLON_A_VALIDER", "EN_REVISION"}:
+        raise ValueError("Rouvrez le dossier avant de l’actualiser.")
+    previous_count = stored.get("conversation_message_count")
+    current_count = current.get("conversation_message_count")
+    if (
+        type(previous_count) is not int or type(current_count) is not int
+        or not 0 <= previous_count <= current_count
+    ):
+        raise ValueError("Historique du dossier incompatible avec les échanges actuels.")
+    refreshed = dict(stored)
+    for field in ("questions", "legal_analyses", "legal_sources", "facts_dates", "points_to_verify"):
+        old = stored.get(field, [])
+        new = current.get(field, [])
+        if (
+            not isinstance(old, list) or not isinstance(new, list)
+            or new[:len(old)] != old
+            or (previous_count == current_count and old != new)
+        ):
+            raise ValueError("Historique du dossier incompatible avec les échanges actuels.")
+        refreshed[field] = new
+    if previous_count == current_count:
+        return stored
+    refreshed["conversation_message_count"] = current_count
+    notice = (
+        "Les échanges et références ont été actualisés. Les notes de travail, "
+        "la chronologie, les fiches et les conclusions restent à relire et à compléter manuellement."
+    )
+    warning = str(stored.get("warning") or "")
+    if notice not in warning:
+        refreshed["warning"] = (warning + " " + notice).strip()
+    return validate_dossier_content(refreshed)
+
+
 def validate_dossier_content(content: Any) -> dict:
     if not isinstance(content, dict):
         raise ValueError("Le contenu du dossier doit être un objet JSON.")

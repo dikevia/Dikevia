@@ -36,7 +36,7 @@ from .legal_corpus import upsert_legal_document, search_legal_corpus
 from .legal_assurance import assess_source_set
 from .ai_provider import AIAnalysisResult, AIProviderUnavailable, analyze_question, answer_references_are_grounded, extract_analysis_content, check_provider_availability
 from .legal_ingestion import parse_circulaires_xml, parse_administrative_open_data_zip, administrative_open_data_archive_url, filter_administrative_open_data_items
-from .dossiers import WORKSHEET_FIELDS, build_dossier_content, dossier_followups, validate_dossier_content, with_union_worksheets
+from .dossiers import WORKSHEET_FIELDS, build_dossier_content, dossier_followups, refresh_dossier_content, validate_dossier_content, with_union_worksheets
 from .instance_sessions import validate_instance_session, serialize_instance_session
 from .legal_qualification import CONVERSATION_HISTORY_MESSAGE_LIMIT
 from .rate_limit import consume_chat_request, consume_daily_chat_question
@@ -1488,6 +1488,55 @@ async def build_legal_dossier(conversation_id: str, ctx: TenantContext = Depends
     else:
         created = True
     return {**_legal_dossier_response(row), "created": created}
+
+
+@app.post("/api/v1/chat/conversations/{conversation_id}/dossier/refresh")
+async def refresh_legal_dossier(conversation_id: str, payload: dict, ctx: TenantContext = Depends(require_syndicate_subscription)):
+    """Explicit append-only refresh of an owner-scoped working dossier."""
+    if not settings.juris_union_dossier_workspace_enabled:
+        raise HTTPException(409, "L’actualisation du dossier syndical est désactivée.")
+    try:
+        conversation_uuid = str(UUID(conversation_id))
+        expected = payload.get("expected_updated_at")
+        if not isinstance(expected, str) or len(expected) > 64:
+            raise ValueError("Rechargez la révision du dossier avant de l’actualiser.")
+        expected_timestamp = datetime.fromisoformat(expected.replace("Z", "+00:00"))
+        if expected_timestamp.tzinfo is None:
+            raise ValueError("La version du dossier doit inclure son fuseau horaire.")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    existing = await ctx.conn.fetchrow(
+        """SELECT id,content,created_at,updated_at FROM legal_dossiers
+           WHERE conversation_id=$1::uuid AND organization_id=$2::uuid AND user_id=$3::uuid
+           FOR UPDATE""", conversation_uuid, ctx.organization_id, ctx.user_id,
+    )
+    if not existing:
+        raise HTTPException(404, "Aucun dossier n'a encore été constitué pour cette conversation.")
+    stored = decode_jsonb(existing["content"])
+    if stored.get("status") not in {"BROUILLON_A_VALIDER", "EN_REVISION"}:
+        raise HTTPException(409, "Rouvrez le dossier avant de l’actualiser.")
+    if existing["updated_at"] != expected_timestamp:
+        raise HTTPException(409, "Ce dossier a été modifié. Rechargez-le avant de l’actualiser.")
+    messages = await ctx.conn.fetch(
+        """SELECT id,role,content,metadata,created_at FROM chat_messages
+           WHERE conversation_id=$1::uuid AND organization_id=$2::uuid AND user_id=$3::uuid
+           ORDER BY created_at,id""", conversation_uuid, ctx.organization_id, ctx.user_id,
+    )
+    current = build_dossier_content({"title": stored.get("title")}, [dict(row) for row in messages])
+    try:
+        refreshed = refresh_dossier_content(stored, current)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    if refreshed is stored:
+        return {**_legal_dossier_response(existing), "refreshed": False}
+    row = await ctx.conn.fetchrow(
+        """UPDATE legal_dossiers SET content=$2::jsonb,updated_at=clock_timestamp()
+           WHERE conversation_id=$1::uuid AND organization_id=$3::uuid AND user_id=$4::uuid
+           RETURNING id,content,created_at,updated_at""",
+        conversation_uuid, json.dumps(refreshed, ensure_ascii=False, default=str),
+        ctx.organization_id, ctx.user_id,
+    )
+    return {**_legal_dossier_response(row), "refreshed": True}
 
 
 @app.get("/api/v1/chat/conversations/{conversation_id}/dossier/pdf")
