@@ -25,7 +25,7 @@ from .fpt_scope import disciplinary_question_references_functionary
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .legal_reference_graph import build_reference_graph, graph_queries, second_hop_queries, stored_reference_queries
-from .legal_coverage import framework_aspects, framework_queries, reserve_framework_sources, framework_evidence_labels, follow_requested_points, passage_addresses_point, point_facets
+from .legal_coverage import framework_aspects, framework_queries, reserve_framework_sources, framework_evidence_labels, follow_requested_points, passage_addresses_point, point_facets, requested_search_leads
 from .evidence_text import normalize_evidence_text, locate_literal_evidence
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
@@ -157,6 +157,14 @@ def _unconfirmed_answer_facets(aspects: list[str], claims: list[dict]) -> list[s
         facet for facet in dict.fromkeys(aspects or [])
         if facet in patterns and not re.search(patterns[facet], text)
     ]
+
+
+def _passage_supports_research_point(point: str, passage: str, *, request_grounded: bool = True) -> bool:
+    """Rank documentary candidates without granting an assertion legal coverage."""
+    return (
+        passage_addresses_point(point, passage, request_grounded=request_grounded)
+        and not _unconfirmed_answer_facets(point_facets(point, request_grounded=request_grounded), [{"text": passage}])
+    )
 
 
 def _defense_claim_prefix(claim: dict) -> str:
@@ -2775,6 +2783,7 @@ def _bound_generation_sources(
     exact_ids: frozenset[str] = frozenset(),
     coverage_aspects=(),
     reserve_defense_case_law: bool = False,
+    request_grounded: bool = False,
 ) -> list[dict]:
     """Bound Gemini input while retaining evidence from independent axes.
 
@@ -2809,11 +2818,12 @@ def _bound_generation_sources(
                 "ORDONNANCE", "DECREE", "ORDER",
             }
         )
+    match_field = "research_axis_evidence_matches" if request_grounded else "research_axis_matches"
     uncovered = set(axes)
     for index in chosen:
-        uncovered.difference_update(sources[index].get("research_axis_matches") or ())
+        uncovered.difference_update(sources[index].get(match_field) or ())
     matches = {
-        index: set(sources[index].get("research_axis_matches") or []) & uncovered
+        index: set(sources[index].get(match_field) or []) & uncovered
         for index in eligible if index not in chosen
     }
     while uncovered and len(chosen) < limit and matches:
@@ -3282,7 +3292,8 @@ def _refinement_public_evidence(live: list[dict], stored: list[list[dict]], *,
 
 
 def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: str,
-                               official_hits: list[dict], *, unified_coverage: bool = False) -> bool:
+                               official_hits: list[dict], *, unified_coverage: bool = False,
+                               request_grounded: bool = False) -> bool:
     """Distinguish a nonempty result set from coverage of independent issues.
 
     Official hits are discovery hints here, not evidence of applicability.
@@ -3313,7 +3324,13 @@ def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: 
             )
             if not verified_version:
                 continue
-            scope = _classify_permanent_source_scope(source, target)
+            scope = (
+                classify_public_service_scope(source, target_versant=target)
+                if request_grounded and source.get("source_type") == "LEGIFRANCE_LODA"
+                and source.get("applicability_verified_for_date") is True
+                and any(source is hit for hit in public_hits)
+                else _classify_permanent_source_scope(source, target)
+            )
             if scope.get("claim_eligible") is not True:
                 continue
             full_text = " ".join(str(source.get("full_text") or source.get("text") or "").split())
@@ -3321,9 +3338,7 @@ def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: 
             if len(passage) >= 20 and passage in full_text:
                 passages.append(passage)
         for axis in distinct_axes:
-            facets = point_facets(axis)
-            if not any(passage_addresses_point(axis, passage)
-                       and not _unconfirmed_answer_facets(facets, [{"text": passage}])
+            if not any(_passage_supports_research_point(axis, passage, request_grounded=request_grounded)
                        for passage in passages):
                 return True
         return False
@@ -4165,12 +4180,17 @@ class LegalOrchestrator:
                 )
         # Qualification must use the resolved referent so follow-ups such as
         # "Et pour les contractuels ?" retain the original legal topic.
+        unified_coverage = (settings.juris_unified_coverage_enabled
+                            and settings.juris_simple_pipeline_enabled and request.public_service == "FPT"
+                            and solon_benchmark_mode is None)
+        request_grounded = unified_coverage and settings.juris_request_grounded_coverage_enabled
         legal_context = qualify_legal_question(
             contextual_question,
             _effective_employer_for_versant(request.public_service, conversation_employer),
             request.public_service,
             current_turn=current_question,
             conversation_state=conversation_state,
+            **({"request_grounded": True} if request_grounded else {}),
         )
         legal_context["versant_fonction_publique"] = request.public_service
         disciplinary_scope_enabled = (
@@ -4463,7 +4483,7 @@ class LegalOrchestrator:
         ):
             research_plan = None
             needs_clarification = False
-        if needs_clarification and (career_dispute or duties_compensation or semantic_first):
+        if needs_clarification and (career_dispute or duties_compensation or semantic_first or request_grounded):
             # A missing document prevents an individual conclusion, not research
             # into the conditional statutory framework.
             research_plan = None
@@ -4543,17 +4563,17 @@ class LegalOrchestrator:
                         request_id, len(legal_context["questions_juridiques_indicatives"]),
                         len(requested_facets))
             legal_context["strategie_recherche"] = "SEMANTIQUE_PRIORITAIRE_FONDATEUR"
-        unified_coverage = (settings.juris_unified_coverage_enabled
-                            and settings.juris_simple_pipeline_enabled and request.public_service == "FPT"
-                            and solon_benchmark_mode is None)
         deterministic_axes = research_axes
         if unified_coverage:
             research_axes = follow_requested_points(
                 deterministic_axes, _current_turn_request_text(current_question), requested_facets, research_plan,
+                request_grounded=request_grounded,
             )
             legal_context["axes_recherche_documentaire"] = research_axes
             legal_context["unified_coverage"] = True
-            legal_context["allow_unassigned_claims"] = not deterministic_axes
+            legal_context["allow_unassigned_claims"] = not deterministic_axes or request_grounded
+            if request_grounded:
+                legal_context["request_grounded_coverage"] = True
 
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
@@ -4580,6 +4600,14 @@ class LegalOrchestrator:
                 solon_metrics["gemma_hints_added"] = len(extended) - len(research_queries)
             logger.warning("JURIS_GEMMA_HINT request_id=%s added=%s", request_id, hint_added)
             research_queries = extended
+        if request_grounded and not (coverage_aspects or duties_compensation or career_dispute or indemnity_definition_axes):
+            # Replace lower-priority expansions inside the existing query allocation.
+            # Keep the initial lead and each already established deterministic axis.
+            research_queries = unique_research_queries([
+                *research_queries[:1], *deterministic_axes,
+                *requested_search_leads(point for point in research_axes if point not in deterministic_axes),
+                *research_queries[1:],
+            ])[:len(research_queries)]
         if partial_axes is not None:
             partial_axes[:] = (list(research_axes) if unified_coverage else
                                list(dict.fromkeys(" ".join(query.split())[:250] for query in research_queries)))
@@ -5490,6 +5518,7 @@ class LegalOrchestrator:
                 stored_by_query, refinement_axes, request.public_service,
                 [*live_sources, *regulatory_sources, *case_law_sources],
                 **({"unified_coverage": True} if unified_coverage else {}),
+                **({"request_grounded": True} if request_grounded else {}),
             )
         ):
             defense_decisions = (
@@ -6292,6 +6321,12 @@ class LegalOrchestrator:
                 source["research_axis_matches"] = [
                     axis for axis in source.get("research_axis_matches", []) if axis != regional_axis
                 ]
+            if request_grounded and research_axes:
+                passage = source.get("analysis_excerpt") or source.get("excerpt") or ""
+                source["research_axis_evidence_matches"] = [
+                    point for point in source["research_axis_matches"]
+                    if _passage_supports_research_point(point, passage)
+                ]
             # Cross-encoder protection lifts only the lexical topic exclusion. The
             # temporal, scope, citation and privacy gates below remain authoritative,
             # and per-claim quote and entailment checks still decide what is asserted.
@@ -6977,6 +7012,7 @@ class LegalOrchestrator:
                         limit=12,
                         exact_ids=exact_ids,
                         coverage_aspects=coverage_aspects,
+                        **({"request_grounded": True} if request_grounded else {}),
                         reserve_defense_case_law=(request.public_service == "FPT"
                             and question_intent == "PERSONAL_CASE"
                             and "RECOURS" in (legal_context.get("aspects_demandes") or ())),
@@ -7082,6 +7118,7 @@ class LegalOrchestrator:
                             public_service=request.public_service,
                             transmitted_excerpts=provider_result.transmitted_excerpts if provider_result else None,
                             **({"allow_unassigned_axes": True} if unified_coverage and legal_context["allow_unassigned_claims"] else {}),
+                            **({"allow_axis_mismatch_as_unassigned": True} if request_grounded else {}),
                         )
                         rejection_counts = Counter()
                         for rejection in claim_validation.get("invalid_claims", []):
@@ -7510,7 +7547,12 @@ class LegalOrchestrator:
                 has_supported_condition |= any(step["kind"] == "APPLICATION" for step in kept_steps)
             cited_sources_for_status = _sources_cited_in_answer(ai_answer, claim_sources)
             ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
-            covered_final_axes = {claim.get("axis") for claim in final_validated_claims}
+            covered_final_axes = {
+                claim.get("axis") for claim in final_validated_claims
+                if not request_grounded or (claim.get("axis") and not _unconfirmed_answer_facets(
+                    point_facets(claim["axis"], request_grounded=True), [claim],
+                ))
+            }
             uncovered_final_axes = list(dict.fromkeys(axis for axis in required_claim_axes if axis not in covered_final_axes))
             if unified_coverage:
                 logger.info("JURIS_COVERAGE request_id=%s tracked=%d unresolved=%d evaluated=%s",

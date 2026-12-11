@@ -1799,6 +1799,12 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 "Pour répondre clairement, expose d'abord les propositions utiles à la décision, puis les exceptions et démarches démontrées."
                 + ("\nAttribue un axe uniquement si la proposition répond au point indiqué, avec sa conséquence si elle est demandée. "
                    if context.get("unified_coverage") else "")
+                + ("\nTraite les clauses du plan comme les demandes à résoudre. Distingue la personne visée, "
+                   "les déclarations de l'utilisateur, les propos attribués à un tiers et la décision contestée. "
+                   "Conserve les négations et réserves. Si un fait reste indispensable, formule son absence "
+                   "sans redemander les éléments déjà donnés. Si une proposition étayée n'a pas d'axe "
+                   "admissible, transmets-la avec axis vide. "
+                   if context.get("request_grounded_coverage") else "")
                 + ("\nSi allow_unassigned_claims est vrai, laisse axis vide pour une proposition indépendante "
                    "qui ne répond à aucun point suivi. Attribue un axe uniquement si la proposition répond "
                    "elle-même au point correspondant. " if context.get("allow_unassigned_claims") else "")

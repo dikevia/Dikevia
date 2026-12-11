@@ -1,3 +1,5 @@
+import pytest
+
 from app.legal_coverage import framework_aspects, framework_queries, coverage_guidance
 
 QUESTION = "Quelles sont les règles du temps partiel dans la fonction publique territoriale ?"
@@ -97,3 +99,38 @@ def test_requested_points_keep_anchored_planner_question_and_qualification_fallb
     assert len(axes) == 3 and axes[2].startswith("Délai demandé")
     assert len(follow_requested_points([], question, ["DEMARCHE", "DELAI"], None)) == 2
     assert follow_requested_points([], "Un formulaire.", [], None) == []
+
+
+def test_grounded_points_use_explicit_requests_without_recasting_facts_as_other_issues():
+    from app.ai_provider import LegalResearchPlan
+    from app.legal_coverage import follow_requested_points
+    from app.legal_qualification import qualify_legal_question
+
+    question = ("Je suis contractuelle. Une collègue fonctionnaire a un délai différent.\n"
+                "La collectivité refuse le renouvellement de mon contrat, sans me notifier les motifs.\n"
+                "Comment contester ce refus et dans quel délai ?")
+    # Two distinct requests can share one clause without importing the first
+    # paragraph as if it were the subject of either request.
+    plan = LegalResearchPlan([], ["Quel délai pour demander sa retraite ?"])
+    ctx = qualify_legal_question(question, current_turn=question, request_grounded=True)
+    axes = follow_requested_points([], question, ctx["aspects_demandes"], plan, request_grounded=True)
+    assert ctx["agent_status"] == "CONTRACTUEL_EXPLICIT"
+    assert ctx["topic"] == "CONTRACTUAL_EMPLOYMENT"
+    assert len(axes) == 2
+    assert {axis.split(" — ")[0] for axis in axes} == {"Délai demandé et point de départ", "Recours demandé"}
+    assert all("collègue" not in axis and "retraite" not in axis for axis in axes)
+    assert "sans me notifier les motifs" in question
+
+
+@pytest.mark.parametrize("wording", [
+    "Une collègue est titulaire.\nJe ne suis pas titulaire.\nComment contester le refus ?",
+    "La décision prétend que je suis titulaire. Je conteste cette mention. Quel recours ?",
+    "Une collègue titulaire m'a aidé.\nJe suis contractuel.\nQuel recours contre le refus ?",
+])
+def test_multiline_qualification_preserves_expressed_self_status_without_inheriting_third_party(wording):
+    from app.legal_qualification import qualify_legal_question
+
+    result = qualify_legal_question(wording, current_turn=wording, request_grounded=True)
+    assert result["agent_status"] != "TITULAIRE_EXPLICIT"
+    if "Je suis contractuel." in wording:
+        assert result["agent_status"] == "CONTRACTUEL_EXPLICIT"

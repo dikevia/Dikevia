@@ -927,6 +927,7 @@ def validate_claim_evidence(
     payload: Any, sources: list[dict[str, Any]], required_axes: list[str] | None = None,
     facts_period: dict[str, Any] | None = None, public_service: str = "FPT",
     *, transmitted_excerpts: dict[str, str] | None = None, allow_unassigned_axes: bool = False,
+    allow_axis_mismatch_as_unassigned: bool = False,
 ) -> dict[str, Any]:
     """Fail closed unless each generated legal claim quotes its own eligible source.
 
@@ -1016,8 +1017,12 @@ def validate_claim_evidence(
         if required_axes and not unassigned:
             source_axis_matches = matching_sources[0]["source"].get("research_axis_matches")
             if isinstance(source_axis_matches, (list, tuple, set)) and axis not in source_axis_matches:
-                invalid.append(f"claim_{index}:source_not_matched_to_research_axis")
-                continue
+                if not allow_axis_mismatch_as_unassigned:
+                    invalid.append(f"claim_{index}:source_not_matched_to_research_axis")
+                    continue
+                # A retrieval label cannot establish or refute the claim.
+                # Preserve the question-level entailment check and withhold axis credit.
+                unassigned = True
         normalized_quote = _normalized_evidence_text(quote)
         if transmitted_excerpts is not None and normalized_quote not in _normalized_evidence_text(
             transmitted_excerpts.get(source_id)

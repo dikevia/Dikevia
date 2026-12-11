@@ -4,7 +4,7 @@ import unicodedata
 
 from .evidence_text import build_legal_evidence_text
 from .legal_assurance import _rerank_tokens
-from .legal_qualification import _requested_answer_facets
+from .legal_qualification import _requested_answer_facets, question_request_clauses
 from .legal_search_plan import select_required_research_axes
 from .semantic_first import semantic_synthesis_issues
 
@@ -28,19 +28,34 @@ _GENERIC_TERMS = _rerank_tokens("droit obligation règle cadre condition modalit
                                "quel quelle quels quelles comment demander délai preuve démarche recours")
 
 
-def follow_requested_points(axes, question, facets, plan):
+def follow_requested_points(axes, question, facets, plan, *, request_grounded=False):
     """Preserve deterministic axes and anchor additions to the current request."""
     points = list(axes)
-    request_terms = _rerank_tokens(question) - _GENERIC_TERMS
+    requests = question_request_clauses(question) if request_grounded else [question]
+    if request_grounded:
+        for request in requests:
+            request_facets = _requested_answer_facets(request)
+            for facet in request_facets or [None]:
+                label = _FACET_QUESTIONS.get(facet)
+                point = f"{label} — {request}" if label else request
+                points.append(point)
+    request_tokens = [_rerank_tokens(request) - _GENERIC_TERMS for request in requests]
     for issue in semantic_synthesis_issues(plan):
         issue_terms = _rerank_tokens(issue) - _GENERIC_TERMS
         if not issue_terms:
             continue
-        if not issue_terms.issubset(request_terms):
+        if not any(issue_terms.issubset(terms) for terms in request_tokens):
+            continue
+        if request_grounded and any(
+            (_rerank_tokens(point.partition(" — ")[2] or point) - _GENERIC_TERMS) == issue_terms
+            for point in points
+        ):
             continue
         if not set(_requested_answer_facets(issue)).issubset(facets):
             continue
         points.append(issue)
+    if request_grounded:
+        return select_required_research_axes(points)
     represented = {facet for point in points for facet in _requested_answer_facets(point)}
     for facet in facets:
         if facet in _FACET_QUESTIONS and facet not in represented:
@@ -48,16 +63,28 @@ def follow_requested_points(axes, question, facets, plan):
     return select_required_research_axes(points)
 
 
-def point_facets(point):
+def point_subject(point):
+    label, _, subject = point.partition(" — ")
+    return subject if subject and label in _FACET_QUESTIONS.values() else point
+
+
+def requested_search_leads(points):
+    """Use a request as a standalone query only when it names a searchable subject."""
+    return [subject for point in points for subject in [point_subject(point)]
+            if len(_rerank_tokens(subject) - _GENERIC_TERMS) >= 2]
+
+
+def point_facets(point, *, request_grounded=False):
     label, separator, _ = point.partition(" — ")
-    if separator:
-        return [facet for facet, wording in _FACET_QUESTIONS.items() if wording == label]
-    return _requested_answer_facets(point)
+    for facet, wording in _FACET_QUESTIONS.items():
+        if separator and wording == label:
+            return [facet]
+    return [] if separator and not request_grounded else _requested_answer_facets(point)
 
 
-def passage_addresses_point(point, passage):
+def passage_addresses_point(point, passage, *, request_grounded=False):
     """Require substantive wording from the provision itself to screen documentary gaps."""
-    subject = point.partition(" — ")[2] or point
+    subject = point_subject(point) if request_grounded else (point.partition(" — ")[2] or point)
     terms = _rerank_tokens(subject) - _GENERIC_TERMS
     common = terms & _rerank_tokens(passage)
     return (

@@ -1455,8 +1455,10 @@ def test_unified_refinement_checks_the_passage_and_ignores_thematic_candidates(m
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("enabled", [False, True])
-async def test_unified_coverage_surfaces_missing_point_without_planner(monkeypatch, enabled):
+@pytest.mark.parametrize("enabled, grounded, assign_axis", [
+    (False, False, False), (True, False, False), (True, False, True), (True, True, True),
+])
+async def test_unified_coverage_surfaces_missing_point_without_planner(monkeypatch, enabled, grounded, assign_axis):
     import json
     from app.ai_provider import AIAnalysisResult
     from app.schemas import AskRequest
@@ -1484,8 +1486,10 @@ async def test_unified_coverage_surfaces_missing_point_without_planner(monkeypat
     async def generate(**kwargs):
         calls.append("synthesis")
         source_id = kwargs["sources"][0]["source_id"]
+        axes = kwargs["legal_context"]["axes_recherche_documentaire"]
+        axis = next(axis for axis in axes if axis.startswith("Délai demandé")) if assign_axis else ""
         return AIAnalysisResult(content=json.dumps({"claims": [
-            {"text": passage, "source_id": source_id, "quote": passage, "axis": ""},
+            {"text": passage, "source_id": source_id, "quote": passage, "axis": axis},
         ]}), model="simulated", transmitted_excerpts={source_id: passage})
 
     async def entailment(**kwargs):
@@ -1495,6 +1499,7 @@ async def test_unified_coverage_surfaces_missing_point_without_planner(monkeypat
 
     monkeypatch.setattr(orchestrator.settings, "juris_simple_pipeline_enabled", True)
     monkeypatch.setattr(orchestrator.settings, "juris_unified_coverage_enabled", enabled)
+    monkeypatch.setattr(orchestrator.settings, "juris_request_grounded_coverage_enabled", grounded)
     monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
     monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
     monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
@@ -1512,4 +1517,36 @@ async def test_unified_coverage_surfaces_missing_point_without_planner(monkeypat
     )
     assert calls == ["synthesis", "verification"]
     assert passage in result.answer
-    assert ("Délai demandé et point de départ" in result.answer) is enabled
+    assert ("Délai demandé et point de départ" in result.answer) is (enabled and (not assign_axis or grounded))
+
+
+def test_requested_point_reservation_requires_a_passage_addressing_that_point():
+    axis = "Délai demandé et point de départ — Quel délai pour contester une décision ?"
+    clones = [
+        {"source_id": f"same-theme-{i}", "research_axis_matches": [axis],
+         "research_axis_evidence_matches": []}
+        for i in range(12)
+    ]
+    relevant = {"source_id": "with-deadline", "research_axis_matches": [axis],
+                "research_axis_evidence_matches": [axis]}
+    sources = [*clones, relevant]
+    assert relevant not in orchestrator._bound_generation_sources(sources, [axis])
+    assert relevant in orchestrator._bound_generation_sources(sources, [axis], request_grounded=True)
+
+
+def test_live_loda_refinement_uses_live_scope_without_promoting_indexed_rows():
+    passage = "Le délai pour contester le refus est de deux mois à compter de la notification."
+    source = {
+        "source_type": "LEGIFRANCE_LODA", "source_id": "LEGITEXT000012345678",
+        "title": "Décret relatif aux agents de la fonction publique territoriale",
+        "excerpt": passage, "full_text": passage + " Dispositions applicables aux collectivités territoriales.",
+        "applicability_verified_for_date": True,
+    }
+    point = "Délai demandé et point de départ — Quel délai pour contester le refus ?"
+    assert orchestrator._needs_research_refinement([], [point], "FPT", [source], unified_coverage=True)
+    assert not orchestrator._needs_research_refinement(
+        [], [point], "FPT", [source], unified_coverage=True, request_grounded=True,
+    )
+    assert orchestrator._needs_research_refinement(
+        [[source]], [point], "FPT", [], unified_coverage=True, request_grounded=True,
+    )

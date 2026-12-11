@@ -241,6 +241,27 @@ def _current_turn_request_text(question: str) -> str:
     return "\n".join(request_lines)
 
 
+_REQUEST_CLAUSE_START = re.compile(
+    r"^(?:et\s+)?(?:quels?|quelles?|comment|combien|pourquoi|quand|où|quid|que|"
+    r"est-ce|(?:puis|dois|peux|peut|doit)[ -](?:je|on|il|elle)|expliquez?|précisez?)\b",
+    re.IGNORECASE,
+)
+_REQUEST_CLAUSE_BREAK = re.compile(
+    r"(?<=\?)\s*|(?<=[.!])\s+|\n+|\s+et\s+(?=(?:quels?|quelles?|comment|combien|quand)\b)",
+    re.IGNORECASE,
+)
+
+
+def question_request_clauses(question: str) -> list[str]:
+    """Keep actual requests apart from declarations, quoted text and earlier turns."""
+    text = _current_turn_request_text(question).split("PIÈCES JOINTES TRANSMISES", 1)[0]
+    clauses = (" ".join(part.split()) for part in _REQUEST_CLAUSE_BREAK.split(text))
+    return list(dict.fromkeys(
+        clause.rstrip(" ?") + "?" for clause in clauses
+        if 8 <= len(clause) <= 240 and (clause.endswith("?") or _REQUEST_CLAUSE_START.match(clause))
+    ))
+
+
 def describes_personal_document_dispute(question: str) -> bool:
     """Identify a person's dispute over a record without inferring the procedure."""
     text = _fold(_current_turn_request_text(question).split("PIÈCES JOINTES TRANSMISES", 1)[0])
@@ -653,6 +674,7 @@ def _matched_question_topics(question: str) -> set[str]:
 def qualify_legal_question(
     question: str, employer: str | None = None, public_service: str = "FPT",
     *, current_turn: str | None = None, conversation_state: dict | None = None,
+    request_grounded: bool = False,
 ) -> dict:
     """Return conservative pre-research routing hints; never a legal conclusion."""
     folded = _fold(question)
@@ -674,6 +696,10 @@ def qualify_legal_question(
                 candidate for candidate in matched_topics
                 if candidate not in {"REMUNERATION", "SICK_LEAVE_AND_SERVICE_INJURY"}
             )]
+    if request_grounded:
+        primary_topics = set().union(*(_matched_question_topics(clause)
+                                       for clause in question_request_clauses(current_turn or question)))
+        matched_topics.sort(key=lambda candidate: candidate not in primary_topics)
     topic = matched_topics[0] if matched_topics else "UNCLASSIFIED"
 
     # Status describes the user's own situation, not a third party or a
@@ -691,6 +717,22 @@ def qualify_legal_question(
     # text on neutral follow-ups, without overriding hypothetical/comparison turns.
     state = conversation_state if isinstance(conversation_state, dict) else {}
     actual_line = str(current_turn or "").splitlines()[0] if current_turn else current_line
+    if request_grounded and current_turn:
+        # Only a self-declaration at the start of an unquoted clause can
+        # supply the requester's status. A mention within reported speech is
+        # insufficient. Leave the source question intact for synthesis.
+        statements = _current_turn_request_text(current_turn).split("PIÈCES JOINTES TRANSMISES", 1)[0]
+        self_declarations = [
+            line.strip() for line in _REQUEST_CLAUSE_BREAK.split(statements)
+            if _EXPLICIT_STATUS_DECLARATION.match(line.strip()) and not line.rstrip().endswith("?")
+        ]
+        if self_declarations:
+            actual_line = current_line = self_declarations[-1]
+        elif _declared_status(actual_line):
+            # For example, "la décision prétend que je suis titulaire" is a
+            # statement about the decision, not a declaration of status.
+            actual_line = current_line = ""
+
     use_case_state = (
         current_turn is not None and state.get("continuity") == "FOLLOW_UP"
         and not _hypothetical_turn(actual_line)

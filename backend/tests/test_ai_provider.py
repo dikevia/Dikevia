@@ -3180,3 +3180,28 @@ def test_fpt_synthesis_prompt_requires_applied_reasoning_and_documented_next_ste
     assert "Présente d'abord les références et les dispositions qui répondent à la question" not in prompt
     assert "Chaque élément de claims doit formuler une proposition juridique utile" in prompt
     assert "Le champ quote doit être copié mot pour mot" in prompt
+
+
+def test_wrong_research_label_can_preserve_only_independently_validated_evidence():
+    from app.ai_provider import validate_entailment_verdicts
+    from app.legal_assurance import validate_claim_evidence
+
+    source = _claim_source(research_axis_matches=["another-axis"])
+    axis = "Droit au repos compensateur"
+    quote = source["excerpt"]
+    claim = {"text": quote, "quote": quote, "source_id": source["source_id"], "axis": axis}
+    options = {"required_axes": [axis], "transmitted_excerpts": {source["source_id"]: quote}}
+    old = validate_claim_evidence({"claims": [claim]}, [source], **options)
+    assert old["invalid_claims"] == ["claim_0:source_not_matched_to_research_axis"]
+    result = validate_claim_evidence(
+        {"claims": [claim]}, [source], **options, allow_axis_mismatch_as_unassigned=True,
+    )
+    assert result["uncovered_axes"] == [axis]
+    assert len(result["claims"]) == 1 and "axis" not in result["claims"][0]
+    rejected = validate_entailment_verdicts({"verdicts": [{
+        "claim_index": 0, "source_id": source["source_id"], "verdict": "INSUFFICIENT",
+    }]}, result["claims"], [source])
+    assert not rejected["supported_claim_indices"]
+    forged = validate_claim_evidence({"claims": [dict(claim, quote=quote + " Faux passage.")]},
+                                     [source], **options, allow_axis_mismatch_as_unassigned=True)
+    assert not forged["valid"]
