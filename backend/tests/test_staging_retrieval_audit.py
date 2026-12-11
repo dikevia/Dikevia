@@ -158,3 +158,20 @@ async def test_baseline_keeps_common_corpus_search_and_only_switches_mode(monkey
         return [ref("one")]
     monkeypatch.setattr(legal_corpus, "search_legal_corpus", search)
     assert await audit._ranked_hits(conn, "question", as_of, 12, name, vector) == [ref("one")]
+
+
+def test_literal_graph_ablation_reports_counts_on_identical_passages():
+    start = "Une première disposition décrit la procédure territoriale."
+    end = "La demande répond aux conditions de l'article L612-1 du CGFP."
+    public = {
+        "content_kind": "FULL_TEXT",
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+    }
+    origin = {**public, "source_id": "origin", "excerpt": start + "\n\n" + end,
+              "full_text": start + " Cette section est omise. " + end}
+    target = {**public, "source_id": "target", "title": "Code général de la fonction publique — article L612-1",
+              "excerpt": start, "full_text": start}
+    assert audit.reference_lead_counts([origin, target]) == {
+        "contiguous": {"leads": 0, "leads_with_matching_candidate": 0},
+        "literal_fragments": {"leads": 1, "leads_with_matching_candidate": 1},
+    }

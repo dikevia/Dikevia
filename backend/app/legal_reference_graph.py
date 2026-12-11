@@ -31,7 +31,7 @@ class ReferenceEdge:
     regulatory_query: str | None
 
 
-def _safe_passage(source):
+def _safe_passages(source, *, allow_fragmented=False):
     if not isinstance(source, dict):
         return None
     metadata = source.get("raw_metadata")
@@ -50,10 +50,19 @@ def _safe_passage(source):
     origin = source.get("source_id")
     if not isinstance(origin, str) or not origin or not isinstance(excerpt, str) or not isinstance(full, str):
         return None
-    excerpt = excerpt.strip()[:2500]
-    if not excerpt or excerpt not in full:
+    excerpt = excerpt.strip()
+    contiguous = excerpt if allow_fragmented else excerpt[:2500]
+    if contiguous and contiguous in full:
+        return origin, (excerpt[:2500],)
+    if not allow_fragmented:
         return None
-    return origin, excerpt
+    # Selected chunks may be separated in the official text. Search each
+    # literal fragment independently so a cut cannot create a new citation.
+    fragments = tuple(
+        part[:2500] for part in (value.strip() for value in excerpt.split("\n\n", 8))
+        if len(part) >= 20 and part in full
+    )
+    return (origin, fragments) if fragments else None
 
 
 def _extract(origin, passage):
@@ -86,17 +95,27 @@ def _extract(origin, passage):
             yield ReferenceEdge(origin, "OFFICIAL_ARTICLE_ID", ref, ref, None, None)
 
 
-def _snapshot_internal_edges(source, origin, passage):
-    """Discovery-only internal references in the owner's hash-bound CGFP.
+def _internal_cgfp_edges(source, origin, passage, *, include_verified_legi=False):
+    """Discovery-only internal references in authenticated CGFP material.
 
     An unqualified article number in another code is not attributed to CGFP.
     Ranges are left to the existing search; no intermediate IDs are inferred.
     """
     metadata = source.get("raw_metadata")
-    if (source.get("source_type") != "CGFP_SNAPSHOT"
-            or source.get("source_key") != "CGFP_SNAPSHOT"
-            or not isinstance(metadata, dict)
-            or metadata.get("owner_trust_status") != "TRUSTED_BY_PROJECT_OWNER"):
+    if not isinstance(metadata, dict):
+        return
+    trusted_snapshot = (
+        source.get("source_type") == "CGFP_SNAPSHOT"
+        and source.get("source_key") == "CGFP_SNAPSHOT"
+        and metadata.get("owner_trust_status") == "TRUSTED_BY_PROJECT_OWNER"
+    )
+    verified_legi = (
+        include_verified_legi and source.get("source_type") == "LEGIFRANCE_LEGI"
+        and source.get("source_key") == "DILA_LEGI_OPEN_DATA" and source.get("document_kind") == "CODE"
+        and metadata.get("instrument_id") == "LEGITEXT000044416551"
+        and source["citation_integrity"].get("dila_legi_provenance_verified") is True
+    )
+    if not (trusted_snapshot or verified_legi):
         return
     own = str(metadata.get("article") or "").upper()
     if not re.fullmatch(_CODE_ID, own):
@@ -112,7 +131,10 @@ def _snapshot_internal_edges(source, origin, passage):
     for match in pattern.finditer(passage):
         tail = passage[match.end():]
         # Explicit CGFP attributions are handled by the normal extractor.
-        if qualifier.match(tail):
+        explicit_internal = re.match(r"^\s+du\s+présent\s+code\b", tail, re.I)
+        if qualifier.match(tail) and not (verified_legi and explicit_internal):
+            continue
+        if verified_legi and not explicit_internal:
             continue
         if re.search(r"\sà\s", match["refs"], re.I):
             continue
@@ -125,24 +147,26 @@ def _snapshot_internal_edges(source, origin, passage):
                                 "Code général de la fonction publique — " + query, query, None)
 
 
-def build_reference_graph(sources):
+def build_reference_graph(sources, *, allow_fragmented=False):
     """Preserve origin/target identities and bound exploration, including cycles."""
     edges, seen = [], set()
     for index, source in enumerate(sources):
         if index >= _MAX_SOURCES:
             break
-        safe = _safe_passage(source)
+        safe = _safe_passages(source, allow_fragmented=allow_fragmented)
         if safe is None:
             continue
-        origin, passage = safe
-        for edge in (*_extract(origin, passage), *_snapshot_internal_edges(source, origin, passage)):
-            key = (edge.origin, edge.kind, edge.target)
-            if key in seen:
-                continue
-            seen.add(key)
-            edges.append(edge)
-            if len(edges) >= _MAX_EDGES:
-                return tuple(edges)
+        origin, passages = safe
+        for passage in passages:
+            internal = _internal_cgfp_edges(source, origin, passage, include_verified_legi=allow_fragmented)
+            for edge in (*_extract(origin, passage), *internal):
+                key = (edge.origin, edge.kind, edge.target)
+                if key in seen:
+                    continue
+                seen.add(key)
+                edges.append(edge)
+                if len(edges) >= _MAX_EDGES:
+                    return tuple(edges)
     return tuple(edges)
 
 
@@ -173,7 +197,7 @@ def graph_queries(edges, *, searched=(), limit=2):
 
 
 
-def linked_reference_sources(sources, attempted_queries):
+def linked_reference_sources(sources, attempted_queries, *, allow_fragmented=False):
     """Only expand records whose identity matches an actually attempted target.
 
     A fuzzy result about another article of the same decree is not a resolved
@@ -187,7 +211,7 @@ def linked_reference_sources(sources, attempted_queries):
     for source in sources:
         if len(result) >= _MAX_SOURCES:
             break
-        if _safe_passage(source) is None:
+        if _safe_passages(source, allow_fragmented=allow_fragmented) is None:
             continue
         identifiers = set()
         source_id = source.get("source_id")
@@ -229,10 +253,10 @@ def linked_reference_sources(sources, attempted_queries):
     return tuple(result)
 
 
-def second_hop_queries(sources, attempted_queries, *, searched=()):
+def second_hop_queries(sources, attempted_queries, *, searched=(), allow_fragmented=False):
     """At most one new lead per endpoint, from identity-matched retrieved targets."""
-    resolved = linked_reference_sources(sources, attempted_queries)
-    return graph_queries(build_reference_graph(resolved),
+    resolved = linked_reference_sources(sources, attempted_queries, allow_fragmented=allow_fragmented)
+    return graph_queries(build_reference_graph(resolved, allow_fragmented=allow_fragmented),
                          searched=(*searched, *attempted_queries), limit=1)
 
 
@@ -266,7 +290,7 @@ def cgfp_snapshot_citation_keys(source):
         return ()
     seen = set()
     result = []
-    for edge in _snapshot_internal_edges(source, origin, full[:200000]):
+    for edge in _internal_cgfp_edges(source, origin, full[:200000]):
         key = (edge.kind, edge.target)
         if key not in seen:
             seen.add(key)

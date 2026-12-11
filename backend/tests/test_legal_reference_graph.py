@@ -177,3 +177,37 @@ def test_second_hop_resolves_verified_dila_version_alias_not_internal_citation_k
         {"source_id": "LEGIARTI000000000002"},
     ):
         assert second_hop_queries([{**exact, **patch}], [version]) == ([], [], [])
+
+
+def test_literal_selected_fragments_recover_links_without_crossing_fragment_boundaries():
+    first = "Le texte définit les conditions de la procédure territoriale. Voir l’article L. 612-2"
+    second = "du CGFP. La décision est prise dans les cas de l'article L. 612-3 du CGFP."
+    selected = source(first + "\n\n" + second, full_text=first + " pour le contexte. " + second)
+    assert build_reference_graph([selected]) == ()
+    assert [edge.target for edge in build_reference_graph([selected], allow_fragmented=True)] == ["L612-3"]
+    swapped = {**selected, "excerpt": first + "\n\n" + second.replace("612-3", "612-4")}
+    assert build_reference_graph([swapped], allow_fragmented=True) == ()
+
+
+def test_second_hop_recovers_reference_in_a_separate_literal_fragment():
+    from app.legal_reference_graph import second_hop_queries
+
+    title = "Code général de la fonction publique — article L612-1"
+    first = "Le premier paragraphe fixe les conditions de la procédure."
+    last = "Cette formalité est régie par l'article L612-2 du CGFP."
+    target = source(first + "\n\n" + last, full_text=first + " Un paragraphe omis. " + last, title=title)
+    assert second_hop_queries([target], [title]) == ([], [], [])
+    assert second_hop_queries([target], [title], allow_fragmented=True)[1] == ["article L612-2"]
+
+
+def test_verified_dila_cgfp_resolves_present_code_without_importing_foreign_articles():
+    passage = "Les articles L. 612-2 et L. 612-3 du présent code s'appliquent. L'article L. 123-1 du code du travail est exclu."
+    document = source(
+        passage, source_type="LEGIFRANCE_LEGI", source_key="DILA_LEGI_OPEN_DATA", document_kind="CODE",
+        raw_metadata={"instrument_id": "LEGITEXT000044416551", "article": "L612-1"},
+        citation_integrity={"valid": True, "text_hash_verified": True, "dila_legi_provenance_verified": True},
+    )
+    assert build_reference_graph([document]) == ()
+    assert [edge.target for edge in build_reference_graph([document], allow_fragmented=True)] == ["L612-2", "L612-3"]
+    document["raw_metadata"]["instrument_id"] = "LEGITEXT000006072050"
+    assert build_reference_graph([document], allow_fragmented=True) == ()

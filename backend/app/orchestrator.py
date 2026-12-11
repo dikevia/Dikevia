@@ -24,7 +24,7 @@ from .cgfp_relevance import search_cgfp
 from .fpt_scope import disciplinary_question_references_functionary
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
-from .legal_reference_graph import build_reference_graph, graph_queries, second_hop_queries, stored_reference_queries
+from .legal_reference_graph import build_reference_graph, graph_queries, linked_reference_sources, second_hop_queries, stored_reference_queries
 from .legal_coverage import framework_aspects, framework_queries, reserve_framework_sources, framework_evidence_labels, follow_requested_points, passage_addresses_point, point_facets, requested_search_leads
 from .evidence_text import normalize_evidence_text, locate_literal_evidence
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
@@ -628,14 +628,14 @@ def _linked_cgfp_queries(rows, axes, target, searched):
     return queries
 
 
-def _legal_graph_queries(rows, axes, target, searched=()):
+def _legal_graph_queries(rows, axes, target, searched=(), *, allow_fragmented=False):
     """Build only from relevant national corpus results; existing RLS is unchanged."""
     candidates = (
         item for batch in rows for item in batch
         if isinstance(item, dict) and not _is_private_test_source(item)
         and _citation_is_valid(item) and _source_relevant_for_target(axes, item, target)
     )
-    edges = build_reference_graph(candidates)
+    edges = build_reference_graph(candidates, allow_fragmented=allow_fragmented)
     return graph_queries(edges, searched=searched)
 
 
@@ -2784,6 +2784,7 @@ def _bound_generation_sources(
     coverage_aspects=(),
     reserve_defense_case_law: bool = False,
     request_grounded: bool = False,
+    reserve_linked_norms: bool = False,
 ) -> list[dict]:
     """Bound Gemini input while retaining evidence from independent axes.
 
@@ -2874,6 +2875,36 @@ def _bound_generation_sources(
                 if index not in chosen:
                     chosen.add(index)
                     already += 1
+
+    # Reserve at most one explicit normative dependency within the existing
+    # payload. The verifier still checks each premise and their legal link.
+    if reserve_linked_norms and len(chosen) < limit:
+        source_counts = Counter(item.get("source_id") for item in sources)
+        dated_norms = {
+            index: sources[index] for index in eligible
+            if sources[index].get("requested_effective_date")
+            and source_counts[sources[index].get("source_id")] == 1
+            and not _is_private_test_source(sources[index])
+            and is_verified_stored_normative_version(sources[index])
+        }
+        for index in sorted(chosen.intersection(dated_norms)):
+            origin = dated_norms[index]
+            keys, _, _ = graph_queries(build_reference_graph([origin], allow_fragmented=True), limit=3)
+            if not keys:
+                continue
+            matched = linked_reference_sources((
+                item for candidate, item in dated_norms.items()
+                if candidate not in chosen
+                and item["requested_effective_date"] == origin["requested_effective_date"]
+                and item.get("version_endpoint") == origin.get("version_endpoint")
+            ), keys, allow_fragmented=True)
+            if not matched:
+                continue
+            pairs, _ = prepare_claim_sources([origin, *matched], "FPT")
+            target = next((item for item in matched if len(pairs.get(item.get("source_id"), ())) == 1), None)
+            if target is not None and len(pairs.get(origin.get("source_id"), ())) == 1:
+                chosen.add(next(index for index in eligible if sources[index] is target))
+                break
 
     # Reserve complementary primary/implementing norms on the same research
     # axis, only in remaining slots. A relevant decree can specify conditions
@@ -5345,6 +5376,8 @@ class LegalOrchestrator:
                 graph_local, graph_code, graph_regulatory = _legal_graph_queries(
                     stored_by_query, research_axes or research_queries, request.public_service,
                     initial_document_queries,
+                    **({"allow_fragmented": True} if settings.juris_linked_evidence_enabled
+                       and request.public_service == "FPT" else {}),
                 )
                 if (settings.juris_persistent_graph_enabled and conn is not None
                         and any(stored_by_query) and not period_start and not period_end
@@ -5429,6 +5462,8 @@ class LegalOrchestrator:
                             next_local, next_code, next_regulatory = second_hop_queries(
                                 linked_candidates, links,
                                 searched=(*initial_document_queries, *graph_local, *graph_code, *graph_regulatory),
+                                **({"allow_fragmented": True} if settings.juris_linked_evidence_enabled
+                                   and request.public_service == "FPT" else {}),
                             )
                             graph_code = list(dict.fromkeys([*graph_code, *next_code]))[:3]
                             graph_regulatory = list(dict.fromkeys([*graph_regulatory, *next_regulatory]))[:3]
@@ -7024,6 +7059,8 @@ class LegalOrchestrator:
                         exact_ids=exact_ids,
                         coverage_aspects=coverage_aspects,
                         **({"request_grounded": True} if request_grounded else {}),
+                        **({"reserve_linked_norms": True} if settings.juris_linked_evidence_enabled
+                           and request.public_service == "FPT" else {}),
                         reserve_defense_case_law=(request.public_service == "FPT"
                             and question_intent == "PERSONAL_CASE"
                             and "RECOURS" in (legal_context.get("aspects_demandes") or ())),

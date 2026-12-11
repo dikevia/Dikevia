@@ -114,6 +114,7 @@ class Settings(BaseSettings):
     juris_corpus_crosscheck_enabled: bool = False
     juris_parallel_regulatory_prefetch_enabled: bool = False
     juris_family_hybrid_enabled: bool = False
+    juris_linked_evidence_enabled: bool = False
     ai_api_base_url: str = ""
     ai_api_key: str = ""
     ai_model: str = ""

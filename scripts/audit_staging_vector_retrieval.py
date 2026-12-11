@@ -300,6 +300,22 @@ async def _ranked_hits(conn, question, as_of, top_k, name, vector):
     )
 
 
+def reference_lead_counts(rows: list[dict]) -> dict:
+    """Measure literal discovery leads on identical passages, without fetching or grading law."""
+    from app.legal_reference_graph import build_reference_graph, graph_queries, linked_reference_sources
+
+    counts = {}
+    for name, fragmented in (("contiguous", False), ("literal_fragments", True)):
+        leads, _, _ = graph_queries(build_reference_graph(rows, allow_fragmented=fragmented))
+        counts[name] = {
+            "leads": len(leads),
+            "leads_with_matching_candidate": sum(
+                bool(linked_reference_sources(rows, [lead], allow_fragmented=fragmented)) for lead in leads
+            ),
+        }
+    return counts
+
+
 async def main(
     limit: int = 100, top_k: int = 5, *, method: str = "vector_only",
     pilot: bool = False, as_of: date | None = None, judgments_path: Path | None = None,
@@ -364,6 +380,7 @@ async def main(
                         "retrieval_elapsed_ms": elapsed,
                         "embedding_elapsed_ms": embedding_ms.get(case["id"], 0) if name != "lexical" else 0,
                         "top_hits": [public_reference(row) for row in rows],
+                        **({"reference_leads": reference_lead_counts(rows)} if method == "family-comparison" else {}),
                     })
 
             family_probes = await audit_source_families(conn, as_of, top_k) if method == "comparison" else []

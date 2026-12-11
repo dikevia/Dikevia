@@ -1617,3 +1617,40 @@ async def test_second_regulatory_prefetch_reuses_same_query_and_date(monkeypatch
     assert len(code) == len(set(code))
     assert all(query in [item[0] for item in regulatory] for query in planned)
     assert all(limit == 3 for _, _, limit in regulatory)
+
+
+def test_generation_retains_an_authenticated_dependency_inside_the_existing_source_limit():
+    from app.legal_corpus import sha256_text
+
+    def norm(number, identifier, passage, **overrides):
+        return {
+            "source_id": f"CORPUS_VERSION_{identifier}", "version_id": identifier,
+            "source_version_id": f"LEGIARTI{identifier:012}", "source_type": "LEGIFRANCE_LEGI",
+            "source_key": "DILA_LEGI_OPEN_DATA", "source_registry_status": "VERIFIED",
+            "source_full_text_ingestion_allowed": True, "official_source": True,
+            "document_kind": "CODE", "content_kind": "FULL_TEXT",
+            "title": f"Code général de la fonction publique — article {number}",
+            "temporal_status": "IN_FORCE_ON_REQUESTED_DATE", "version_status": "IN_FORCE",
+            "requested_effective_date": "2026-12-11", "public_service_scope": "FPT",
+            "full_text": passage, "excerpt": passage, "text_sha256": sha256_text(passage),
+            "analysis_eligible": True, "claim_eligible": True, "research_axis_relevant": True,
+            "citation_integrity": {"valid": True, "text_hash_verified": True,
+                                   "verification_scope": "SOURCE_ID_AND_STORED_VERSION",
+                                   "dila_legi_provenance_verified": True},
+            **overrides,
+        }
+
+    axis = "conditions de la procédure territoriale"
+    main = norm("L612-1", 1, "La procédure est soumise aux conditions prévues à l'article L612-3 du CGFP.",
+                research_axis_matches=[axis])
+    generic = norm("L612-2", 2, "Les conditions générales de la procédure sont portées à la connaissance de l'agent.")
+    linked = norm("L612-3", 3, "La procédure comporte une formalité préalable auprès du service territorial.")
+    assert orchestrator._bound_generation_sources([main, generic, linked], [axis], limit=2) == [main, generic]
+    assert orchestrator._bound_generation_sources(
+        [main, generic, linked], [axis], limit=2, reserve_linked_norms=True,
+    ) == [main, linked]
+    for overrides in ({"requested_effective_date": "2025-01-01"}, {"public_service_scope": "FPE"},
+                      {"text_sha256": "0" * 64}, {"raw_metadata": {"private_test_only": True}}):
+        assert orchestrator._bound_generation_sources(
+            [main, generic, {**linked, **overrides}], [axis], limit=2, reserve_linked_norms=True,
+        ) == [main, generic]
