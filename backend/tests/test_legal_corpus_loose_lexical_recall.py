@@ -127,3 +127,22 @@ async def test_trial_disables_only_lexical_topic_anchor():
     assert len(conn.args) == 4
     assert "d.source_id=$1" in conn.query
     assert "topic_anchor_query" not in conn.query
+
+
+@pytest.mark.asyncio
+async def test_family_hybrid_has_independent_candidate_lanes_in_one_bounded_read():
+    conn = CaptureConn()
+    vector = [1.0] + [0.0] * 383
+    await search_legal_corpus(conn, "conditions de la disponibilité", date(2026, 12, 11),
+                              query_embedding=vector, family_hybrid=True)
+    assert "VALUES ('NORMATIVE'), ('CASELAW'), ('DOCUMENTARY')" in conn.query
+    assert "CROSS JOIN LATERAL" in conn.query
+    assert "r.candidate_rank<=40 AND p.passage_rank<=2" in conn.query
+    assert "LIMIT 40) nearest" in conn.query
+    assert "family_rank <= $3::int / 3" in conn.query
+    assert conn.query.count("current_setting('app.private_cig_corpus',true) = 'on'") == 2
+
+    await search_legal_corpus(conn, "conditions de la disponibilité", date(2026, 12, 11),
+                              query_embedding=vector)
+    assert "lane.family" not in conn.query
+    assert "r.candidate_rank<=120 AND p.passage_rank<=2" in conn.query

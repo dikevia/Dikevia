@@ -4732,6 +4732,9 @@ class LegalOrchestrator:
                     kwargs["normative_date"] = facts_reference_date
                 if public_relevance_trial:
                     kwargs["disable_topic_anchor"] = True
+                if (settings.juris_family_hybrid_enabled and request.public_service == "FPT"
+                        and kwargs.get("query_embedding") is not None and not kwargs.get("semantic_only")):
+                    kwargs["family_hybrid"] = True
                 return await asyncio.wait_for(search_legal_corpus(*args, **kwargs), timeout=remaining)
             # Keep stable axis order and save each finished batch immediately,
             # even if a sibling lookup expires. A raw connection stays sequential.

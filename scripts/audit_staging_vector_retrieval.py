@@ -283,6 +283,9 @@ def retrieval_methods(method: str) -> tuple[str, ...]:
         return ("lexical", "semantic", "hybrid")
     if method == "comparison":
         return ("lexical", "hybrid")
+    if method == "family-comparison":
+        return ("hybrid", "family_hybrid")
+
     return (method,)
 
 
@@ -291,8 +294,9 @@ async def _ranked_hits(conn, question, as_of, top_k, name, vector):
 
     return await search_legal_corpus(
         conn, question, as_of, limit=top_k,
-        query_embedding=vector if name in {"semantic", "hybrid"} else None,
+        query_embedding=vector if name in {"semantic", "hybrid", "family_hybrid"} else None,
         semantic_only=name == "semantic",
+        **({"family_hybrid": True} if name == "family_hybrid" else {}),
     )
 
 
@@ -407,7 +411,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=100, help="Nombre maximal de questions (1 à 100).")
     parser.add_argument("--top-k", type=int, default=5, help="Profondeur du classement (1 à 20).")
-    parser.add_argument("--method", choices=("vector_only", "lexical", "hybrid", "comparison", "baseline"), default="vector_only")
+    parser.add_argument("--method", choices=("vector_only", "lexical", "hybrid", "comparison", "baseline", "family-comparison"), default="vector_only")
     parser.add_argument("--pilot", action="store_true", help="Utiliser les 15 cas du manifeste pilote.")
     parser.add_argument("--as-of", type=date.fromisoformat, help="Date documentaire ISO pour figer la comparaison.")
     parser.add_argument("--judgments", type=Path, help="Fichier JSON des références jugées pertinentes par un réviseur.")

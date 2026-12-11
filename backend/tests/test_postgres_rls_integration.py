@@ -442,6 +442,15 @@ async def _run_administrative_case_law_search_sql_scenario():
         assert vector_item["citation_integrity"]["text_hash_verified"] is True
         assert vector_item["citation_integrity"]["valid"] is True
 
+        family_results = await search_legal_corpus(
+            admin, "astreinte sans correspondance lexicale", date(2026, 11, 21),
+            limit=6, query_embedding=[1.0] + [0.0] * 383, family_hybrid=True,
+        )
+        family_item = next(row for row in family_results if row["source_id"] == source_id)
+        assert family_item["version_key"] == version_key
+        assert family_item["citation_integrity"]["text_hash_verified"] is True
+        assert all(row["version_key"] != future_item["version_key"] for row in family_results)
+
         # Semantic-only retrieval has no contribution from keyword matches.
         semantic = await search_legal_corpus(
             admin, "astreinte sans correspondance lexicale", date(2026, 11, 21),

@@ -10,6 +10,7 @@ on:
           - vector-full
           - comparison-pilot
           - baseline-pilot
+          - family-comparison
           - segment-comparison
       check_piste_production:
         description: Run read-only probes with dedicated PISTE production credentials
@@ -117,6 +118,22 @@ jobs:
         with:
           name: corpus-retrieval-baseline
           path: corpus-retrieval-baseline.json
+          if-no-files-found: error
+      - name: Compare global and family hybrid retrieval on pilot and full FPT sets
+        if: inputs.profile == 'family-comparison'
+        run: |
+          PYTHONPATH=backend:scripts python scripts/audit_staging_vector_retrieval.py \
+            --pilot --method family-comparison --top-k 12 --as-of 2026-12-11 > corpus-family-pilot.json
+          PYTHONPATH=backend:scripts python scripts/audit_staging_vector_retrieval.py \
+            --method family-comparison --top-k 12 --as-of 2026-12-11 > corpus-family-full.json
+      - name: Upload family comparison reports
+        if: inputs.profile == 'family-comparison'
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-family-comparison
+          path: |
+            corpus-family-pilot.json
+            corpus-family-full.json
           if-no-files-found: error
       - name: Compare stored mean and segment embeddings on bounded normative population
         if: inputs.profile == 'segment-comparison'

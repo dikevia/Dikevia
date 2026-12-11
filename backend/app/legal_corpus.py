@@ -20,6 +20,17 @@ from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC, normalize_administ
 CHUNK_SIZE = 4200
 CHUNK_OVERLAP = 300
 
+# Corpus identity only. Version/date/scope admissibility remains downstream.
+_RETRIEVAL_FAMILY_SQL = """CASE
+    WHEN d.source_type = 'CGFP_SNAPSHOT' OR (
+        d.document_kind IN ('CODE','LAW','ORDONNANCE','DECREE','ORDER','JOURNAL_OFFICIEL')
+        AND d.source_type IN ('LEGIFRANCE_LEGI','LEGIFRANCE_LODA','LEGIFRANCE_JORF','OTHER_OFFICIAL'))
+      THEN 'NORMATIVE'
+    WHEN d.document_kind = 'ADMIN_CASELAW' THEN 'CASELAW'
+    ELSE 'DOCUMENTARY'
+END"""
+
+
 
 def dila_legi_provenance_verified(payload: dict, version_id: str | None) -> bool:
     archive = str(payload.get("archive_url") or "")
@@ -731,6 +742,7 @@ async def search_legal_corpus(
     query_embedding: list[float] | None = None,
     *, normative_date: date | None = None, semantic_only: bool = False,
     disable_topic_anchor: bool = False,
+    family_hybrid: bool = False,
 ) -> list[dict]:
     if not isinstance(query, str) or len(query.strip()) < 2 or len(query) > 500:
         raise ValueError("La recherche documentaire doit contenir entre 2 et 500 caractères.")
@@ -746,6 +758,7 @@ async def search_legal_corpus(
             raise ValueError("Le vecteur de requête ne peut pas être nul.")
         vector_literal = "[" + ",".join(f"{float(value) / norm:.8f}" for value in query_embedding) + "]"
 
+    family_hybrid = bool(family_hybrid and vector_literal is not None and not semantic_only)
     if semantic_only and vector_literal is None:
         raise ValueError("La recherche vectorielle seule exige un vecteur de requête.")
     exact_article = vector_literal is None and re.fullmatch(r"LEGIARTI\d{12}", query.strip(), re.I)
@@ -836,7 +849,46 @@ async def search_legal_corpus(
         r"Code général de la fonction publique — article [LDR]\d+(?:-\d+)*[A-Z]?",
         query.strip(), re.I,
     ))
-    rows = await conn.fetch("""
+    lexical_family = f"({_RETRIEVAL_FAMILY_SQL})" if family_hybrid else "'ALL'"
+    lexical_limit = 40 if family_hybrid else 120
+    lexical_partition = "PARTITION BY family " if family_hybrid else ""
+    vector_select = """SELECT c.id chunk_id,c.version_id,c.ordinal,
+          row_number() OVER(ORDER BY c.embedding_384 <=> $4::vector) candidate_rank"""
+    vector_filter = ""
+    vector_end = "LIMIT 120"
+    final_candidates_sql = """final_candidates AS MATERIALIZED (
+        SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
+          selected_chunks.page_start,selected_chunks.page_end,selected_chunks.page_numbers
+        FROM document_metadata metadata JOIN selected_chunks USING(version_id)
+        ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
+      )"""
+    if family_hybrid:
+        vector_select = """SELECT nearest.chunk_id,nearest.version_id,nearest.ordinal,
+          row_number() OVER(PARTITION BY lane.family ORDER BY nearest.distance) candidate_rank
+        FROM (VALUES ('NORMATIVE'), ('CASELAW'), ('DOCUMENTARY')) AS lane(family)
+        CROSS JOIN LATERAL (
+          SELECT c.id chunk_id,c.version_id,c.ordinal,c.embedding_384 <=> $4::vector AS distance"""
+        vector_filter = f"AND lane.family = ({_RETRIEVAL_FAMILY_SQL})"
+        vector_end = "LIMIT 40) nearest"
+        final_candidates_sql = f"""family_ranked AS (
+        SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
+          selected_chunks.page_start,selected_chunks.page_end,selected_chunks.page_numbers,
+          {_RETRIEVAL_FAMILY_SQL} AS family,
+          row_number() OVER(
+            PARTITION BY {_RETRIEVAL_FAMILY_SQL}
+            ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST,metadata.version_id
+          ) family_rank
+        FROM document_metadata metadata JOIN selected_chunks USING(version_id)
+        JOIN legal_documents d ON d.id=metadata.document_id
+      ), final_candidates AS MATERIALIZED (
+        SELECT * FROM family_ranked
+        ORDER BY (rank >= 1.0) DESC,
+          (CASE family WHEN 'NORMATIVE' THEN family_rank <= $3::int / 3
+                       WHEN 'CASELAW' THEN family_rank <= $3::int / 6 ELSE false END) DESC,
+          rank DESC,publication_date DESC NULLS LAST LIMIT $3
+      )"""
+
+    rows = await conn.fetch(f"""
       -- Compute the tsquery expressions once, not again for every candidate.
       -- The candidate predicates and ranking are otherwise unchanged.
       WITH search_terms AS MATERIALIZED (
@@ -868,6 +920,7 @@ async def search_legal_corpus(
            OR lower(d.source_id) = lower($1)
       ), lexical_candidates AS (
         SELECT c.id chunk_id,c.version_id,c.ordinal,(exact.id IS NOT NULL) AS exact_match,
+          {lexical_family} AS family,
           -- Prefer titles about the recovered legal term before loose body hits.
           -- This ordering leaves the original and vector candidates eligible.
           CASE WHEN st.spelling_query IS NULL THEN false
@@ -912,17 +965,17 @@ async def search_legal_corpus(
         -- candidate budget. Repeated matches in a long document cannot fill
         -- the pool. Keep its runner-up passage for complementary evidence.
         SELECT version_id,
-          row_number() OVER(ORDER BY exact_match DESC,spelling_title_match DESC,topic_title_match DESC,
+          row_number() OVER({lexical_partition}ORDER BY exact_match DESC,spelling_title_match DESC,topic_title_match DESC,
                                      lexical_score DESC,chunk_id) candidate_rank
         FROM lexical_passages WHERE passage_rank=1
       ), vector_ranked AS (
-        SELECT c.id chunk_id,c.version_id,c.ordinal,
-          row_number() OVER(ORDER BY c.embedding_384 <=> $4::vector) candidate_rank
+        {vector_select}
         FROM legal_chunks c
         JOIN legal_document_versions v ON v.id=c.version_id
         JOIN legal_documents d ON d.id=v.document_id
         -- Vector recall is independent of lexical topic anchors.
         WHERE $4::vector IS NOT NULL
+          {vector_filter}
           AND (coalesce(d.raw_metadata ->> 'private_test_only','false') != 'true'
                OR current_setting('app.private_cig_corpus',true) = 'on')
           AND (v.valid_from IS NULL OR v.valid_from <=
@@ -934,7 +987,7 @@ async def search_legal_corpus(
           AND c.embedding_384_dimensions=384
           AND c.content_kind='FULL_TEXT'
         ORDER BY c.embedding_384 <=> $4::vector
-        LIMIT 120
+        {vector_end}
       ), candidate_scores AS (
         SELECT chunk_id,version_id,ordinal,sum(score) AS rank
         FROM (
@@ -944,7 +997,7 @@ async def search_legal_corpus(
                  2.0/(59.0+r.candidate_rank+p.passage_rank)
                  + CASE WHEN p.exact_match THEN 1.0 ELSE 0.0 END AS score
           FROM lexical_ranked r JOIN lexical_passages p USING(version_id)
-          WHERE r.candidate_rank<=120 AND p.passage_rank<=2
+          WHERE r.candidate_rank<={lexical_limit} AND p.passage_rank<=2
           UNION ALL
           SELECT chunk_id,version_id,ordinal,1.0/(60.0+candidate_rank) AS score
           FROM vector_ranked
@@ -1000,12 +1053,7 @@ async def search_legal_corpus(
         SELECT DISTINCT ON (version_id) document_id,version_id,publication_date,
           anchor,content_kind
         FROM ranked ORDER BY version_id,rank DESC,ordinal
-      ), final_candidates AS MATERIALIZED (
-        SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
-          selected_chunks.page_start,selected_chunks.page_end,selected_chunks.page_numbers
-        FROM document_metadata metadata JOIN selected_chunks USING(version_id)
-        ORDER BY selected_chunks.rank DESC,metadata.publication_date DESC NULLS LAST LIMIT $3
-      )
+      ), {final_candidates_sql}
       SELECT fc.document_id,fc.version_id,d.source_type,d.source_id,d.source_key,
         sr.authority_level source_authority_level,sr.verification_status source_registry_status,
         sr.license_name source_license_name,sr.full_text_ingestion_allowed source_full_text_ingestion_allowed,
