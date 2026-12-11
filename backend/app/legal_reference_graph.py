@@ -370,7 +370,7 @@ async def stored_reference_queries(conn, sources, *, searched=(), limit=2, state
     for source in sources:
         if len(origins) >= 12:
             break
-        if _safe_passage(source) is None:
+        if _safe_passages(source) is None:
             continue
         try:
             identifier = uuid.UUID(str(source.get("version_id")))
