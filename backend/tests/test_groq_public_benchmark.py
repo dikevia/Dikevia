@@ -846,3 +846,78 @@ def test_fictional_compact_synthesis_reduces_oversized_packet_without_rewriting_
     assert wire["qualification_juridique_pre_recherche"]["axes_recherche_documentaire"] == axes
     assert 0 < len(wire["extraits_documentaires_valides"]) < 4
     assert all(item["extrait"] == proof for item in wire["extraits_documentaires_valides"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("public_scope,source_type,expected_groq", [
+    (True, "LEGIFRANCE_API", True),
+    (False, "LEGIFRANCE_API", False),
+    (True, "PERSONAL_DOCUMENT", False),
+])
+async def test_entailment_all_gemini_models_on_cooldown_is_public_only(
+    groq_config, monkeypatch, caplog, public_scope, source_type, expected_groq,
+):
+    import json
+
+    monkeypatch.setattr(settings, "juris_provider_resilience_enabled", True)
+    monkeypatch.setattr(settings, "ai_fallback_models", "gemini-lite-test")
+    monkeypatch.setattr(provider, "_gemini_quota_cooldowns", {
+        "gemini-test": provider.time.monotonic() + 120,
+        "gemini-lite-test": provider.time.monotonic() + 120,
+    })
+    proof = "L'agent dispose d'un droit à communication de son dossier."
+    calls, events = [], []
+
+    def transport(request):
+        calls.append(request.url.host)
+        assert request.url.host == "api.groq.com"
+        assert request.headers["Authorization"] == "Bearer groq-test"
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"verdicts": [{
+            "claim_index": 0, "source_id": "SRC-TEST", "verdict": "SUPPORTED",
+            "support_quote": proof,
+        }]})}}]})
+
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original_client(
+        transport=httpx.MockTransport(transport), **kw))
+    kwargs = dict(question="Quels sont les droits en FPT ?",
+                  claims=[{"source_id": "SRC-TEST", "text": proof, "quote": proof}],
+                  sources=[{"source_id": "SRC-TEST", "source_type": source_type, "text": proof}],
+                  facts_period={"groq_public_benchmark": public_scope}, usage_events=events)
+    if expected_groq:
+        result = await provider.verify_claim_entailment(**kwargs)
+        assert result["supported_claim_indices"] == [0]
+        assert calls == ["api.groq.com"]
+        assert "operation=claim_entailment" in caplog.text
+        assert "provider=groq model=openai/gpt-oss-120b http_status=200" in caplog.text
+        assert events[0]["provider"] == "groq"
+    else:
+        with pytest.raises(provider.AIProviderQuotaUnavailable):
+            await provider.verify_claim_entailment(**kwargs)
+        assert calls == []
+        assert events[0]["outcome"] == "PROVIDER_ERROR"
+    assert proof not in caplog.text and "groq-test" not in caplog.text
+
+
+@pytest.mark.parametrize("host,model,expected", [
+    ("generativelanguage.googleapis.com", "gemini-test", ("gemini", "gemini-test")),
+    ("generativelanguage.googleapis.com", "gemini-lite-test", ("gemini", "gemini-lite-test")),
+    ("api.groq.com", "openai/gpt-oss-120b", ("groq", "openai/gpt-oss-120b")),
+    ("api.groq.com", "PRIVATE_MODEL_SENTINEL", ("groq", "unknown")),
+    ("example.com", "gemini-test", ("unknown", "unknown")),
+])
+def test_provider_result_attribution_is_bound_to_actual_request(
+    groq_config, monkeypatch, caplog, host, model, expected,
+):
+    monkeypatch.setattr(settings, "juris_provider_resilience_enabled", True)
+    monkeypatch.setattr(settings, "ai_fallback_models", "gemini-lite-test")
+    request = httpx.Request("POST", f"https://{host}/chat/completions",
+                            json={"model": model, "messages": ["PRIVATE_TEXT_SENTINEL"]})
+    response = httpx.Response(200, request=request, json={"model": "UNTRUSTED_OUTPUT_SENTINEL"})
+    assert provider._provider_response_identity(response) == expected
+    provider._log_provider_result("answer_generation", response, request_id="test-id")
+    assert f"provider={expected[0]} model={expected[1]}" in caplog.text
+    assert "request_id=test-id" in caplog.text
+    assert "PRIVATE_TEXT_SENTINEL" not in caplog.text
+    assert "PRIVATE_MODEL_SENTINEL" not in caplog.text
+    assert "UNTRUSTED_OUTPUT_SENTINEL" not in caplog.text

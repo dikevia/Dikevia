@@ -34,16 +34,52 @@ def _as_mapping(value: Any) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _provider_response_identity(response: httpx.Response) -> tuple[str, str]:
+    """Attribute an actual HTTP response using its request, not the route proposal."""
+    try:
+        request = response.request
+        host = request.url.host
+        model = _as_mapping(json.loads(request.content)).get("model")
+    except (RuntimeError, ValueError, TypeError):
+        return "unknown", "unknown"
+    if host == "api.groq.com":
+        provider = "groq"
+        allowed_models = {_GROQ_MODEL}
+    elif host == "generativelanguage.googleapis.com":
+        provider = "gemini"
+        allowed_models = {settings.ai_model, *_gemini_fallback_model_candidates(settings.ai_model)}
+    elif host == urlparse(settings.ai_api_base_url or "").hostname:
+        provider = "openai_compatible"
+        allowed_models = {settings.ai_model}
+    else:
+        return "unknown", "unknown"
+    # Never log arbitrary strings returned by a provider or submitted in a request.
+    if not isinstance(model, str) or model not in allowed_models or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}", model):
+        model = "unknown"
+    return provider, model
+
+
+def _log_provider_result(operation: str, response: httpx.Response, *, attempt: int = 1,
+                         request_id: str | None = None) -> None:
+    if not settings.juris_provider_resilience_enabled:
+        return
+    provider, model = _provider_response_identity(response)
+    safe_id = request_id if isinstance(request_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", request_id) else "unknown"
+    logger.warning("AI_PROVIDER_RESULT operation=%s request_id=%s attempt=%d provider=%s model=%s http_status=%d",
+                   operation, safe_id, attempt, provider, model, response.status_code)
+
+
 def _log_provider_failure(operation: str, exc: Exception) -> None:
     """Log actionable provider diagnostics without logging credentials or request payloads."""
     if isinstance(exc, httpx.HTTPStatusError):
         response = exc.response
         # Provider error bodies can echo request fragments. Never persist them in
         # application logs, even after credential masking.
+        provider, model = (_provider_response_identity(response) if settings.juris_provider_resilience_enabled else
+                           ("gemini" if _is_gemini_provider() else "openai_compatible", settings.ai_model or "not-configured"))
         logger.warning(
             "AI_PROVIDER_REQUEST_FAILED provider=%s model=%s operation=%s http_status=%s",
-            "gemini" if _is_gemini_provider() else "openai_compatible",
-            settings.ai_model or "not-configured", operation, response.status_code,
+            provider, model, operation, response.status_code,
         )
         return
     logger.warning(
@@ -1524,6 +1560,7 @@ async def evaluate_source_relevance(*, question: str, research_axes: list[str], 
                 client, _provider_api_base() + "/chat/completions", headers=headers,
                 payload=payload, budget_seconds=5.0, allow_groq=allow_groq,
             )
+            _log_provider_result("source_relevance", response)
             response.raise_for_status()
             data = response.json()
             if response.extensions.get("dikevia_provider") == "groq" and isinstance(data, dict):
@@ -1657,6 +1694,7 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
                 client, base + "/chat/completions", headers=headers, payload=payload,
                 budget_seconds=7.0, allow_groq=allow_groq, groq_messages=groq_messages,
             )
+            _log_provider_result("research_planning", response)
             response.raise_for_status()
             data = response.json()
             if response.extensions.get("dikevia_provider") == "groq" and isinstance(data, dict):
@@ -2136,6 +2174,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                     raise
                 response = exc.response
                 schema_rejected = True
+            _log_provider_result("answer_generation", response, request_id=diagnostic_request_id)
             data, invalid_envelope = _generation_envelope(response) if format_recovery else (response.json(), False)
             provider_used = "groq" if (response.extensions.get("dikevia_provider") == "groq"
                                       or (schema_rejected and str(response.request.url) == _GROQ_URL)) else None
@@ -2206,6 +2245,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                                 _gemini_quota_cooldowns[retry_model] = max(
                                     _gemini_quota_cooldowns.get(retry_model, 0.0), time.monotonic() + cooldown,
                                 )
+                    _log_provider_result("answer_generation", retry, attempt=2, request_id=diagnostic_request_id)
                     retry.raise_for_status()
                     data, invalid_envelope = _generation_envelope(retry)
                     if cross_provider:
@@ -2960,6 +3000,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
             )
             response = (await asyncio.wait_for(initial_call, timeout=first_budget)
                         if resilience else await initial_call)
+            _log_provider_result("claim_entailment", response)
             response.raise_for_status()
             if resilience:
                 data, parsed, status = _read_entailment_envelope(response)
@@ -2993,6 +3034,7 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                             groq_first=allow_groq and not first_was_groq,
                         ), timeout=remaining,
                     )
+                    _log_provider_result("claim_entailment", response, attempt=2)
                     response.raise_for_status()
                     data, parsed, status = _read_entailment_envelope(response)
                     logger.warning("JURIS_ENTAILMENT_FORMAT attempt=2 status=%s", status)
@@ -3029,6 +3071,10 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                        model_counts, rejection_counts)
         _record_provider_usage_event(usage_events, "claim_entailment", started_at, data)
         return verdicts
+    except AIProviderQuotaUnavailable as exc:
+        _record_provider_usage_event(usage_events, "claim_entailment", started_at, data, "PROVIDER_ERROR")
+        _log_provider_failure("claim_entailment", exc)
+        raise
     except (httpx.HTTPError, asyncio.TimeoutError, KeyError, IndexError, TypeError, ValueError) as exc:
         _record_provider_usage_event(usage_events, "claim_entailment", started_at, data, "PROVIDER_ERROR")
         _log_provider_failure("claim_entailment", exc)
