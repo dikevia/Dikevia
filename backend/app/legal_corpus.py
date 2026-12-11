@@ -870,7 +870,7 @@ async def search_legal_corpus(
           SELECT c.id chunk_id,c.version_id,c.ordinal,c.embedding_384 <=> $4::vector AS distance"""
         vector_filter = f"AND lane.family = ({_RETRIEVAL_FAMILY_SQL})"
         vector_end = "LIMIT 40) nearest"
-        final_candidates_sql = f"""family_ranked AS (
+        final_candidates_sql = """family_ranked AS (
         SELECT metadata.*,selected_chunks.content,selected_chunks.rank,
           selected_chunks.page_start,selected_chunks.page_end,selected_chunks.page_numbers,
           {_RETRIEVAL_FAMILY_SQL} AS family,
@@ -886,9 +886,11 @@ async def search_legal_corpus(
           (CASE family WHEN 'NORMATIVE' THEN family_rank <= $3::int / 3
                        WHEN 'CASELAW' THEN family_rank <= $3::int / 6 ELSE false END) DESC,
           rank DESC,publication_date DESC NULLS LAST LIMIT $3
-      )"""
+      )""".format_map({"_RETRIEVAL_FAMILY_SQL": _RETRIEVAL_FAMILY_SQL})
 
-    rows = await conn.fetch(f"""
+    # The format fields accept only the fixed query fragments selected above.
+    # Question text, vectors, dates and limits remain bound PostgreSQL parameters.
+    statement = """
       -- Compute the tsquery expressions once, not again for every candidate.
       -- The candidate predicates and ranking are otherwise unchanged.
       WITH search_terms AS MATERIALIZED (
@@ -1067,8 +1069,19 @@ async def search_legal_corpus(
       JOIN legal_documents d ON d.id=fc.document_id
       LEFT JOIN legal_source_registry sr ON sr.source_key=d.source_key
       ORDER BY fc.rank DESC,fc.publication_date DESC NULLS LAST
-    """, normalize_administrative_acronyms(query.strip()), expansion_expression, limit, vector_literal,
-        requested_date, spelling_term, title_expression, normative_date, exact_cgfp_title_only, semantic_only,
+    """.format_map({
+        "lexical_family": lexical_family,
+        "lexical_limit": lexical_limit,
+        "lexical_partition": lexical_partition,
+        "vector_select": vector_select,
+        "vector_filter": vector_filter,
+        "vector_end": vector_end,
+        "final_candidates_sql": final_candidates_sql,
+    })
+    rows = await conn.fetch(
+        statement, normalize_administrative_acronyms(query.strip()), expansion_expression, limit,
+        vector_literal, requested_date, spelling_term, title_expression, normative_date,
+        exact_cgfp_title_only, semantic_only,
         disable_topic_anchor)
     result = _decode_legal_search_rows(rows, requested_date, normative_date, vector_literal=vector_literal)
     if semantic_only:
