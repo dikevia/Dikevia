@@ -2857,24 +2857,42 @@ def _bound_generation_sources(
         if isinstance(axis, str) and axis.strip()
     ))
     eligible = [index for index, source in enumerate(sources) if _can_ground_claim(source)]
+    eligible_set = set(eligible)
     chosen = set([index for index in eligible if sources[index].get("source_id") in exact_ids][:limit])
+    # Classification is derived from the screened input, never a cached or
+    # caller-supplied legal_assurance field. No source is mutated in this pass.
+    family_by_index = {}
+
+    def source_family(index):
+        if index not in family_by_index:
+            family_by_index[index] = classify_legal_source(sources[index]).get("source_family")
+        return family_by_index[index]
+
+    primary_families = {"CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE", "ORDONNANCE"}
+    implementing_families = {"DECREE", "ORDER"}
+    normative_families = primary_families | implementing_families
+
+    def screened_normative_family(index, *, require_direct=False):
+        source = sources[index]
+        relevance = source.get("research_axis_relevant")
+        if (
+            source.get("claim_eligible") is not True
+            or relevance is False
+            or (require_direct and relevance is not True)
+            or source.get("analysis_eligible") is False
+            or source.get("content_kind") == "METADATA"
+            or _is_private_test_source(source)
+            or not _citation_is_valid(source)
+        ):
+            return None
+        family = source_family(index)
+        return family if family in normative_families else None
+
     # Maximize distinct evidence coverage within the fixed input budget.
     # At equal coverage, reserve an admissible normative text before case law.
     # Keep upstream rank within each priority and never broaden eligibility.
     def normative_priority(index):
-        source = sources[index]
-        return int(
-            source.get("claim_eligible") is True
-            and source.get("research_axis_relevant") is True
-            and source.get("analysis_eligible") is not False
-            and source.get("content_kind") != "METADATA"
-            and not _is_private_test_source(source)
-            and _citation_is_valid(source)
-            and classify_legal_source(source).get("source_family") in {
-                "CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE",
-                "ORDONNANCE", "DECREE", "ORDER",
-            }
-        )
+        return int(screened_normative_family(index, require_direct=True) is not None)
     match_field = "research_axis_evidence_matches" if request_grounded or passage_priorities else "research_axis_matches"
     uncovered = set(axes)
     for index in chosen:
@@ -2916,13 +2934,10 @@ def _bound_generation_sources(
     # Preserve up to three already admissible primary norms and one implementing
     # text, without replacing an explicit source or a transferred dossier.
     if settings.juris_corpus_crosscheck_enabled and not axes and limit >= 6:
-        primary_families = {"CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE", "ORDONNANCE"}
-        implementing_families = {"DECREE", "ORDER"}
         for families, maximum in ((primary_families, 3), (implementing_families, 1)):
             candidates = [
                 index for index in eligible
-                if normative_priority(index)
-                and classify_legal_source(sources[index]).get("source_family") in families
+                if screened_normative_family(index, require_direct=True) in families
             ]
             already = len(chosen.intersection(candidates))
             for index in candidates:
@@ -2967,24 +2982,11 @@ def _bound_generation_sources(
     # absent from a code article; another code article is not a substitute.
     # This is ordering only: never infer a legal dependency or relax admission.
     if axes and len(chosen) < limit:
-        primary = {"CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE", "ORDONNANCE"}
-        implementing = {"DECREE", "ORDER"}
-
         def normative_family(index):
-            source = sources[index]
-            if (
-                source.get("claim_eligible") is not True
-                or source.get("research_axis_relevant") is False
-                or source.get("analysis_eligible") is False
-                or source.get("content_kind") == "METADATA"
-                or _is_private_test_source(source)
-                or not _citation_is_valid(source)
-            ):
-                return None
-            family = classify_legal_source(source).get("source_family")
-            if family in primary:
+            family = screened_normative_family(index)
+            if family in primary_families:
                 return "PRIMARY"
-            if family in implementing:
+            if family in implementing_families:
                 return "IMPLEMENTING"
             return None
 
@@ -3004,10 +3006,10 @@ def _bound_generation_sources(
                 # Reserve a relevant norm for that axis if one exists, using
                 # the same two-slot complementary budget.
                 has_case_law = any(
-                    index in eligible
+                    index in eligible_set
                     and sources[index].get("research_axis_relevant") is True
                     and axis in (sources[index].get(match_field) or ())
-                    and classify_legal_source(sources[index]).get("source_family") == "ADMIN_CASELAW"
+                    and source_family(index) == "ADMIN_CASELAW"
                     for index in chosen
                 )
                 if not has_case_law:
@@ -3031,9 +3033,7 @@ def _bound_generation_sources(
         norm_axes = set()
         for index in chosen:
             source = sources[index]
-            if index in eligible and classify_legal_source(source).get("source_family") in {
-                "CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE", "ORDONNANCE", "DECREE", "ORDER",
-            }:
+            if index in eligible_set and source_family(index) in normative_families:
                 norm_axes.update(source.get(match_field) or ())
         norm_axes.intersection_update(axes)
         id_counts = Counter(source.get("source_id") for source in sources

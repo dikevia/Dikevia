@@ -200,3 +200,64 @@ def test_grounded_selection_preserves_exact_source_and_transferred_facts():
     sources = [other, exact, matched, personal]
     assert _bound_generation_sources(sources, ["a"], limit=3, exact_ids=frozenset({"exact"}),
                                      request_grounded=True) == [other, exact, personal]
+
+
+def test_generation_classifies_each_candidate_at_most_once(monkeypatch):
+    from collections import Counter
+    from app import orchestrator
+
+    original = orchestrator.classify_legal_source
+    calls = Counter()
+
+    def counted(source):
+        calls[source["source_id"]] += 1
+        return original(source)
+
+    monkeypatch.setattr(orchestrator, "classify_legal_source", counted)
+    def norm(identifier, family, axes, **extra):
+        return {
+            "source_id": identifier, "document_kind": family,
+            "source_type": "LEGIFRANCE_LEGI", "content_kind": "FULL_TEXT",
+            "claim_eligible": True, "analysis_eligible": True,
+            "research_axis_relevant": True, "research_axis_matches": axes,
+            "citation_integrity": {"valid": True}, **extra,
+        }
+
+    sources = [
+        norm("code-a", "CODE", ["a"]),
+        norm("code-b", "CODE", ["b"]),
+        *[norm(f"extra-{i}", "CODE", ["a"]) for i in range(10)],
+        norm("guide", "CODE", ["a"], source_type="INSTITUTIONAL_GUIDANCE",
+             legal_assurance={"source_family": "DECREE"}),
+        norm("decree", "DECREE", ["a"]),
+    ]
+    chosen = _bound_generation_sources(sources, ["a", "b"], limit=3)
+    assert [source["source_id"] for source in chosen] == ["code-a", "code-b", "decree"]
+    assert calls and max(calls.values()) == 1
+    assert sources[-2]["legal_assurance"] == {"source_family": "DECREE"}
+
+
+def test_generation_no_axes_reuses_classification_without_trusting_assurance(monkeypatch):
+    from collections import Counter
+    from app import orchestrator
+
+    monkeypatch.setattr(orchestrator.settings, "juris_corpus_crosscheck_enabled", True)
+    original = orchestrator.classify_legal_source
+    calls = Counter()
+
+    def counted(source):
+        calls[source["source_id"]] += 1
+        return original(source)
+
+    monkeypatch.setattr(orchestrator, "classify_legal_source", counted)
+    sources = [
+        {"source_id": str(i), "document_kind": "CODE", "source_type": "LEGIFRANCE_LEGI",
+         "claim_eligible": True, "research_axis_relevant": True,
+         "content_kind": "FULL_TEXT", "citation_integrity": {"valid": True}}
+        for i in range(12)
+    ]
+    decree = {**sources[0], "source_id": "decree", "document_kind": "DECREE"}
+    chosen = _bound_generation_sources([*sources, decree], [], limit=6)
+    assert decree in chosen
+    assert len(chosen) == 6
+    assert calls and max(calls.values()) == 1
