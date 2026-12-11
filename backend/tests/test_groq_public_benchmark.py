@@ -751,3 +751,98 @@ def test_continuity_accepts_national_selection_only_for_explicit_territorial_que
     assert not _groq_public_local_selection("NATIONAL", "Quel est le règlement intérieur en FPT ?", "selected")
     assert not _groq_public_local_selection("NATIONAL", "Quels sont les congés ?", "selected")
     assert not _groq_public_local_selection("Autre collectivité", "Quels congés existent en FPT ?", "selected")
+
+
+@pytest.mark.parametrize("founder,enabled,history,changes,accepted", [
+    (True, True, [], {}, True),
+    (False, True, [], {}, False),
+    (True, False, [], {}, False),
+    (True, True, [{"role": "user", "content": "ancien dossier"}], {}, False),
+    (True, True, [], {"confirm_local_document_ai_transfer": True}, False),
+    (True, True, [], {"facts_date": "2026-12-11"}, False),
+    (True, True, [], {"question": "[CAS FICTIF PUBLIC] Contact test@example.org"}, False),
+    (True, True, [], {"question": "[CAS FICTIF PUBLIC] Règles à Saint-Étienne ?"}, False),
+    (True, True, [], {"question": "Je suis fonctionnaire territorial."}, False),
+])
+def test_explicit_fictional_case_is_national_and_requires_isolation(
+    groq_config, monkeypatch, founder, enabled, history, changes, accepted,
+):
+    from uuid import uuid4
+    from app.schemas import AskRequest
+    from app.orchestrator import _groq_fictional_case_request
+
+    monkeypatch.setattr(settings, "juris_groq_fictional_case_enabled", enabled)
+    request = AskRequest(**{
+        "question": "[CAS FICTIF PUBLIC] Je suis fonctionnaire territorial.\nMa collectivité envisage une sanction.",
+        "employer": "Ville de Saint-Étienne",
+        "collectivity_id": uuid4(),
+        **changes,
+    })
+    result = _groq_fictional_case_request(
+        request, founder=founder, history=history,
+        allow_local_documents=False, additional_local_sources=[],
+    )
+    assert (result is not None) is accepted
+    if accepted:
+        assert result.employer == "NATIONAL"
+        assert result.collectivity_id is None
+        assert request.collectivity_id is not None
+        assert result.question.startswith("Je suis")
+        assert "CAS FICTIF PUBLIC" not in result.question
+        assert "Saint-Étienne" not in result.question
+        for kwargs in ({"allow_local_documents": True}, {"additional_local_sources": [{"source_id": "private"}]}):
+            params = {"founder": True, "history": [], "allow_local_documents": False,
+                      "additional_local_sources": [], **kwargs}
+            assert _groq_fictional_case_request(request, **params) is None
+
+
+def test_public_standalone_comparison_normalizes_only_whitespace():
+    from app.orchestrator import _groq_same_standalone_question
+
+    assert _groq_same_standalone_question("Question ?\n\nAutre point ?", "Question ? Autre point ?")
+    assert not _groq_same_standalone_question("Question ?", "Question ? Contexte antérieur")
+
+
+def test_fictional_compact_synthesis_can_preserve_partial_evidence():
+    import json
+    proof = "Le texte officiel décrit les conditions de la disposition applicable."
+    packet = {
+        "qualification_juridique_pre_recherche": {"axes_recherche_documentaire": ["AXE_1", "AXE_2"]},
+        "question_actuelle": "Quelles conditions s'appliquent ?",
+        "date_de_reference_pour_la_recherche": "2026-12-11",
+        "extraits_documentaires_valides": [{
+            "identifiant_source": "PUBLIC", "admissible_pour_citation": True,
+            "axes_citables": ["AXE_1"], "extrait": proof,
+        }],
+    }
+    assert provider._compact_public_synthesis(packet, {}) is None
+    messages = provider._compact_public_synthesis(packet, {}, allow_partial=True)
+    wire = json.loads(messages[1]["content"])
+    assert wire["qualification_juridique_pre_recherche"]["axes_recherche_documentaire"] == ["AXE_1", "AXE_2"]
+    assert wire["extraits_documentaires_valides"][0]["extrait"] == proof
+
+
+def test_fictional_compact_synthesis_reduces_oversized_packet_without_rewriting_passages():
+    import json
+    proof = "Texte officiel applicable. " * 35
+    axes = ["AXE_1", "AXE_2", "AXE_3", "AXE_4"]
+    packet = {
+        "qualification_juridique_pre_recherche": {
+            "axes_recherche_documentaire": axes,
+            "libelles_axes_recherche": {axis: "Question juridique distincte. " * 40 for axis in axes},
+        },
+        "question_actuelle": "Quelles conditions s'appliquent ?",
+        "date_de_reference_pour_la_recherche": "2026-12-11",
+        "extraits_documentaires_valides": [{
+            "identifiant_source": axis, "admissible_pour_citation": True,
+            "axes_citables": [axis], "extrait": proof,
+        } for axis in axes],
+    }
+    assert provider._compact_public_synthesis(packet, {}) is None
+    messages = provider._compact_public_synthesis(packet, {}, allow_partial=True)
+    assert messages is not None
+    wire = json.loads(messages[1]["content"])
+    assert len((messages[0]["content"] + messages[1]["content"]).encode("utf-8")) <= 9000
+    assert wire["qualification_juridique_pre_recherche"]["axes_recherche_documentaire"] == axes
+    assert 0 < len(wire["extraits_documentaires_valides"]) < 4
+    assert all(item["extrait"] == proof for item in wire["extraits_documentaires_valides"])

@@ -125,6 +125,7 @@ class Settings(BaseSettings):
     ai_legal_synthesis_json_schema_models: str = ""
     ai_fallback_models: str = "gemini-3.5-flash-lite"
     groq_public_benchmark_enabled: bool = False
+    juris_groq_fictional_case_enabled: bool = False
     ai_public_capacity_failover_enabled: bool = False
     juris_provider_resilience_enabled: bool = False
     groq_api_key: str = ""

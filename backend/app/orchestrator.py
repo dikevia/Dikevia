@@ -29,7 +29,8 @@ from .legal_coverage import framework_aspects, framework_queries, reserve_framew
 from .evidence_text import normalize_evidence_text, locate_literal_evidence
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
-from .ai_provider import AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed, groq_optional_available
+from .ai_provider import AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed, groq_optional_available, _groq_public_source
+from .ai_privacy import redact_direct_identifiers
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
 from .legal_corpus import (
@@ -2112,6 +2113,36 @@ _GROQ_BUILTIN_EMPLOYER_NAMES = frozenset({
 })
 
 
+_GROQ_FICTIONAL_PREFIX = "[CAS FICTIF PUBLIC]"
+
+
+def _groq_same_standalone_question(current: str, contextual: str) -> bool:
+    """Whitespace normalization is not additional conversational context."""
+    return " ".join(current.split()) == " ".join(contextual.split())
+
+
+def _groq_fictional_case_request(request: AskRequest, *, founder: bool, history,
+                                 allow_local_documents: bool, additional_local_sources) -> AskRequest | None:
+    """Explicit synthetic national pilot, never an authorization for a real case."""
+    if not (settings.juris_groq_fictional_case_enabled and settings.groq_public_benchmark_enabled
+            and founder and request.public_service == "FPT" and not history
+            and not allow_local_documents and not additional_local_sources
+            and not request.local_document_ids and not request.confirm_local_document_ai_transfer
+            and not request.facts_date and not request.facts_start_date and not request.facts_end_date
+            and not request.situation_ongoing
+            and request.question.startswith(_GROQ_FICTIONAL_PREFIX)):
+        return None
+    question = request.question[len(_GROQ_FICTIONAL_PREFIX):].strip()
+    if (not 0 < len(question) <= 500 or redact_direct_identifiers(question) != question
+            or "PIÈCES JOINTES TRANSMISES" in question.upper()
+            or _question_mentions_saint_etienne(question)):
+        return None
+    # Ignore the app's selected employer for this explicitly fictional turn.
+    # No tenant metadata or stored personal context is needed for national law.
+    return request.model_copy(update={"question": question, "employer": "NATIONAL",
+                                      "collectivity_id": None})
+
+
 def _groq_public_local_selection(employer: str, question: str, collectivity_id) -> bool:
     """A selected tenant is not permission to transfer its records.
 
@@ -4106,6 +4137,23 @@ class LegalOrchestrator:
         answer_started_at = None
 
         history = (conversation_history or [])[-CONVERSATION_HISTORY_MESSAGE_LIMIT:]
+        fictional_public = False
+        if request.question.startswith(_GROQ_FICTIONAL_PREFIX):
+            public_request = _groq_fictional_case_request(
+                request, founder=founder_cross_encoder_access, history=history,
+                allow_local_documents=allow_local_documents,
+                additional_local_sources=additional_local_sources,
+            )
+            if public_request is None:
+                return AskResponse(
+                    request_id=request_id, verification_status="NON_VERIFIE",
+                    diagnostic_reason="PUBLIC_FICTIONAL_SCOPE_REFUSED",
+                    answer="Le mode cas fictif public exige une nouvelle conversation FPT, sans pièce ni donnée réelle identifiable, et une autorisation du fondateur.",
+                )
+            request = public_request
+            fictional_public = True
+            # Disable personal retrieval, not the database role or its RLS.
+            personal_user_id = None
         prior_user_questions = [
             str(m.get("content", ""))[:5000]
             for m in history if m.get("role") == "user"
@@ -4478,13 +4526,13 @@ class LegalOrchestrator:
         # The provider additionally minimizes the Groq first-pass payload.
         groq_public_request = bool(
             settings.groq_public_benchmark_enabled and founder_cross_encoder_access
-            and request.public_service == "FPT" and question_intent == "GENERAL_INFORMATION"
+            and request.public_service == "FPT" and (question_intent == "GENERAL_INFORMATION" or fictional_public)
             and not history and not provider_history and not is_followup
             and not current_period_provided and not inherited_period_used
             and _groq_public_local_selection(conversation_employer, contextual_question, request.collectivity_id)
             and not request.local_document_ids
             and not request.confirm_local_document_ai_transfer and not allow_local_documents
-            and not additional_local_sources and contextual_question == current_question
+            and not additional_local_sources and _groq_same_standalone_question(current_question, contextual_question)
             and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()
             and _groq_public_employer_context(conversation_employer, contextual_question, legal_context) is not None
         )
@@ -6839,7 +6887,7 @@ class LegalOrchestrator:
             "enabled": settings.groq_public_benchmark_enabled,
             "founder": founder_cross_encoder_access,
             "fpt_public_scope": request.public_service == "FPT" and groq_public_context is not None,
-            "general_information": question_intent == "GENERAL_INFORMATION",
+            "general_information": question_intent == "GENERAL_INFORMATION" or fictional_public,
             "no_history": not history and not provider_history,
             "no_personal_period": not current_period_provided and not inherited_period_used,
             "not_followup": not is_followup,
@@ -6848,10 +6896,12 @@ class LegalOrchestrator:
             # independently rejects any private or unapproved source in its payload.
             "no_private_payload": not additional_local_sources and not personal_sources
                                   and _groq_only_local_documentary_cards(local_sources),
-            "standalone_question": contextual_question == current_question,
+            "standalone_question": _groq_same_standalone_question(current_question, contextual_question),
             "no_attachments": "PIÈCES JOINTES TRANSMISES" not in current_question.upper(),
         }
         temporal_context["groq_public_benchmark"] = all(groq_scope_checks.values())
+        if fictional_public:
+            temporal_context["groq_fictional_case"] = temporal_context["groq_public_benchmark"]
         if settings.groq_public_benchmark_enabled:
             logger.warning("JURIS_GROQ_SCOPE request_id=%s eligible=%s exclusions=%s local_blockers=%s",
                            request_id, temporal_context["groq_public_benchmark"],
@@ -6954,6 +7004,10 @@ class LegalOrchestrator:
                         cgfp_fallback_sources + verified_sources + context_guidance_sources
                         if verified_sources or cgfp_fallback_sources or context_guidance_sources else []
                     )
+                    if fictional_public:
+                        # The explicit fictional mode uses only public legal documents.
+                        # Private BIP stays in its separately authorized local display.
+                        base_ai_sources = [source for source in base_ai_sources if _groq_public_source(source)]
                     _log_documentary_stage(request_id, "generation_eligible", base_ai_sources)
                     # Deterministic reranking happens only after all admissibility,
                     # temporal, citation-integrity and FPT-scope filters. It changes

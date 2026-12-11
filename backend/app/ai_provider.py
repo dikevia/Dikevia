@@ -1800,7 +1800,8 @@ def _recover_unrepaired_ellipses(payload, wire_sources):
 
 
 
-def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, str]) -> list[dict] | None:
+def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, str], *,
+                              allow_partial: bool = False) -> list[dict] | None:
     """Bound the public pilot packet and keep citations tied to sent excerpts."""
     context = user_payload["qualification_juridique_pre_recherche"]
     axes = list(context.get("axes_recherche_documentaire") or [])
@@ -1828,7 +1829,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             "extrait": excerpt[:1100].rsplit(" ", 1)[0] if len(excerpt) > 1100 else excerpt,
         })
         remaining_axes.difference_update(item["axes_citables"])
-    if not selected or remaining_axes:
+    if not selected or (remaining_axes and not allow_partial):
         return None
     system = (
         "Juris répond en français clair à une question générale de droit de la fonction publique territoriale. "
@@ -1848,7 +1849,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
         "Indique les axes sans preuve dans uncovered_axes. Les questions indicatives ne sont pas des axes imposés. "
         "Vérifie les conditions, seuils et exceptions déterminants de la demande. N'invente aucun fait, délai ou référence."
     )
-    content = json.dumps({
+    compact_payload = {
         "question_actuelle": user_payload["question_actuelle"],
         "date_de_reference_pour_la_recherche": user_payload["date_de_reference_pour_la_recherche"],
         "qualification_juridique_pre_recherche": {
@@ -1861,11 +1862,18 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             **({"allow_unassigned_claims": True} if context.get("allow_unassigned_claims") else {}),
         },
         "extraits_documentaires_valides": selected,
-    }, ensure_ascii=False, separators=(",", ":"))
-    # Bytes are a conservative packet-size guard, never a tokenizer guarantee.
-    if len((system + content).encode("utf-8")) > 9000:
-        return None
-    return [{"role": "system", "content": system}, {"role": "user", "content": content}]
+    }
+    # Keep a bounded public packet. In the explicit fictional pilot only,
+    # dropping the lowest-ranked source is preferable to dropping the turn.
+    # Preserve all requested axes, and never invent or concatenate evidence.
+    while selected:
+        content = json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
+        if len((system + content).encode("utf-8")) <= 9000:
+            return [{"role": "system", "content": system}, {"role": "user", "content": content}]
+        if not allow_partial:
+            break
+        selected.pop()
+    return None
 
 
 async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None, generation_budget_seconds: float | None = None, diagnostic_request_id: str | None = None, usage_events: list[dict] | None = None) -> AIAnalysisResult | None:
@@ -2100,6 +2108,8 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         }
         groq_messages = _compact_public_synthesis(
             json.loads(payload["messages"][1]["content"]), preferred_passages,
+            allow_partial=(settings.juris_groq_fictional_case_enabled
+                           and period.get("groq_fictional_case") is True),
         )
         if groq_messages is None:
             allow_groq = False
