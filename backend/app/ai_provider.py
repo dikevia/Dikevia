@@ -1897,7 +1897,7 @@ def _recover_unrepaired_ellipses(payload, wire_sources):
 
 
 def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, str], *,
-                              allow_partial: bool = False) -> list[dict] | None:
+                              allow_partial: bool = False, standard: bool = False) -> list[dict] | None:
     """Bound the public pilot packet and keep citations tied to sent excerpts."""
     context = user_payload["qualification_juridique_pre_recherche"]
     axes = list(context.get("axes_recherche_documentaire") or [])
@@ -1907,7 +1907,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
         item for item in user_payload["extraits_documentaires_valides"]
         if item.get("admissible_pour_citation") and len(item.get("extrait") or "") >= 20
     ]
-    while candidates and len(selected) < 4:
+    while candidates and (standard or len(selected) < 4):
         # Keep distinct axes ahead of redundant sources, with existing rank as
         # the tie-break. All candidates passed the public and citation gates.
         index = max(range(len(candidates)), key=lambda i: len(remaining_axes.intersection(candidates[i]["axes_citables"])))
@@ -1924,8 +1924,14 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             "axes_citables": item["axes_citables"], "admissible_pour_citation": True,
             "extrait": excerpt[:1100].rsplit(" ", 1)[0] if len(excerpt) > 1100 else excerpt,
         })
+        if standard:
+            # Keep factual/temporal qualifiers and authority attached to each excerpt.
+            for field in ("type_source", "role_reference", "valide_du", "valide_au", "role_version",
+                          "juridiction", "date_decision", "axes_passage_documentes"):
+                if item.get(field):
+                    selected[-1][field] = item[field]
         remaining_axes.difference_update(item["axes_citables"])
-    if not selected or (remaining_axes and not allow_partial):
+    if not selected or (remaining_axes and not (allow_partial or standard)):
         return None
     system = (
         "Juris répond en français clair à une question générale de droit de la fonction publique territoriale. "
@@ -1959,14 +1965,47 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
         },
         "extraits_documentaires_valides": selected,
     }
-    # Keep a bounded public packet. In the explicit fictional pilot only,
-    # dropping the lowest-ranked source is preferable to dropping the turn.
+    if standard:
+        system = system.replace("une question générale de droit de la fonction publique territoriale",
+                                "une question juridique générale ou un cas individuel du versant sélectionné")
+        system += (
+            " Distingue faits déclarés, hypothèses, tiers, négations et décision contestée. "
+            "Traite chaque demande distincte. Donne les conditions, exceptions, conséquences et démarches "
+            "effectivement démontrées. Pour une défense, confronte les moyens favorables aux objections possibles "
+            "et aux preuves manquantes, sans supposer la décision illégale. "
+            "Ne traite jamais les échanges précédents ou la qualification comme des preuves. "
+            "Pour une jurisprudence, distingue les moyens des parties, les motifs du juge et le dispositif. "
+            "Utilise uniquement les sources admissibles pour le versant et la date concernés ; un snapshot ne prouve "
+            "pas à lui seul l applicabilité. Ajoute condition (fait incertain, sinon null) à chaque claim, "
+            "et depends_on (indices de prémisses antérieures) si un rapprochement est réellement démontré. "
+            "Maximum 12 claims. Pour analysis, utilise des étapes avec kind, text et claim_refs (indices des claims) : "
+            "APPLICATION, CONDITION, RESERVE, QUESTION, et si restitution conversationnelle EXPLANATION ou ACTION. "
+            "Ne crée aucune règle ni démarche obligatoire hors preuve ; conserve les propositions indépendantes "
+            "étayées même si des axes restent non couverts. Une citation est continue, exacte, de 20 caractères minimum."
+        )
+        for field in ("employeur", "periode_de_la_situation", "contexte_questions_utilisateur",
+                      "contexte_reponse_precedente_non_source"):
+            if field in user_payload:
+                compact_payload[field] = user_payload[field]
+        for field in ("versant_fonction_publique", "faits_extraits_de_la_question", "scope_status", "unified_coverage",
+                      "request_grounded_coverage", "framework_coverage_aspects"):
+            if field in context:
+                compact_payload["qualification_juridique_pre_recherche"][field] = context[field]
+    # Keep a bounded public packet. Prefer a partial evidence packet to dropping
+    # the standard or explicit fictional turn. No fixed source count in standard mode.
     # Preserve all requested axes, and never invent or concatenate evidence.
     while selected:
         content = json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
-        if len((system + content).encode("utf-8")) <= 9000:
+        if len((system + content).encode("utf-8")) <= (12000 if standard else 9000):
             return [{"role": "system", "content": system}, {"role": "user", "content": content}]
-        if not allow_partial:
+        if standard:
+            # Try shorter literal excerpts before discarding sources; preserve
+            # exact wire evidence for the unchanged citation validator.
+            longest = max(selected, key=lambda item: len(item["extrait"]))
+            if len(longest["extrait"]) > 500:
+                longest["extrait"] = longest["extrait"][:max(500, len(longest["extrait"]) - 200)].rsplit(" ", 1)[0]
+                continue
+        if not (allow_partial or standard):
             break
         selected.pop()
     return None
@@ -2200,7 +2239,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         history_present=bool(history_records), employer=employer,
     )
     groq_messages = None
-    if allow_groq and require_claim_evidence and not standard_groq:
+    if allow_groq and require_claim_evidence:
         preferred_passages = {
             encode_ids.get(source["source_id"], source["source_id"]): redact_direct_identifiers(
                 str(source.get("analysis_excerpt") or source.get("excerpt") or "")
@@ -2211,6 +2250,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             json.loads(payload["messages"][1]["content"]), preferred_passages,
             allow_partial=(settings.juris_groq_fictional_case_enabled
                            and period.get("groq_fictional_case") is True),
+            standard=standard_groq,
         )
         if groq_messages is None:
             allow_groq = False

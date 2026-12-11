@@ -970,7 +970,7 @@ def test_standard_groq_approved_guidance_is_context_only(groq_standard):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [200, 413])
-async def test_standard_groq_transmits_full_context_and_more_than_four_sources(groq_standard, monkeypatch, status):
+async def test_standard_groq_preserves_case_context_and_more_than_four_sources(groq_standard, monkeypatch, status):
     import json
     proof = "L'agent territorial peut demander un repos dans les conditions définies par le texte."
     sources = [{
