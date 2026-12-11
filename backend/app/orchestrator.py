@@ -1746,13 +1746,15 @@ def _build_targeted_cgfp_article_queries(question: str, public_service: str = "F
     return [f"article L822-{number}" for number in range(1, 6)]
 
 
-def _cgfp_discovery_leads(question: str, public_service: str, *, semantic_plan_active: bool = False) -> list[str]:
+def _cgfp_discovery_leads(question: str, public_service: str, *, semantic_plan_active: bool = False,
+                          article_leads: tuple[str, ...] | None = None) -> list[str]:
     """Preserve already configured disciplinary article leads alongside semantic search.
 
     In semantic mode these are optional retrieval queries, not required axes,
     inferred rights or a bypass of date, citation and relevance checks.
     """
-    leads = _build_targeted_cgfp_article_queries(question, public_service)
+    leads = (list(article_leads) if article_leads is not None
+             else _build_targeted_cgfp_article_queries(question, public_service))
     if not semantic_plan_active:
         return leads
     discipline_leads = {"article L532-5", "article L533-1", "article L532-4"}
@@ -1762,19 +1764,22 @@ def _cgfp_discovery_leads(question: str, public_service: str, *, semantic_plan_a
     return leads if set(leads) in (discipline_leads, schedule_leads) else []
 
 
-def _indexed_research_queries(question: str, public_service: str, axes: list[str]) -> list[str]:
+def _indexed_research_queries(question: str, public_service: str, axes: list[str], *,
+                              article_leads: tuple[str, ...] | None = None,
+                              rule_leads: tuple[tuple, ...] | None = None) -> list[str]:
     """Use known CGFP article titles as bounded exact-match Neon discovery leads.
 
     This is retrieval only; date, scope, source integrity and claim eligibility
     remain unchanged. Preserve all original axes for unrecognized questions.
     """
+    if article_leads is None:
+        article_leads = tuple(_build_targeted_cgfp_article_queries(question, public_service))
+    if rule_leads is None:
+        rule_leads = tuple(documentary_rule_leads(question, public_service))
     exact_titles = [
-        f"Code général de la fonction publique — {query}"
-        for query in _build_targeted_cgfp_article_queries(question, public_service)[:3]
+        f"Code général de la fonction publique — {query}" for query in article_leads[:3]
     ]
-    exact_regulatory_ids = [
-        lead[3] for lead in documentary_rule_leads(question, public_service)
-    ][:2]
+    exact_regulatory_ids = [lead[3] for lead in rule_leads[:2]]
     return list(dict.fromkeys([*exact_titles, *exact_regulatory_ids, *axes]))
 
 
@@ -4459,13 +4464,15 @@ class LegalOrchestrator:
             fallback_axes = [current_question]
         research_plan = None
         planning_started_at = time.perf_counter()
+        # Reuse the exact references throughout this turn, not retrieved evidence.
+        article_leads = tuple(_build_targeted_cgfp_article_queries(contextual_question, request.public_service))
         deterministic_first = bool(indemnity_definition_axes) or _prefer_deterministic_research(
             public_service=request.public_service, question_intent=question_intent,
             question=contextual_question, fallback_axes=fallback_axes,
             standalone=not (is_followup or current_period_provided or inherited_period_used
                             or additional_local_sources or getattr(request, "local_document_ids", None)),
             definition=legal_context.get("requested_response_mode") == "GENERAL_DEFINITION",
-            exact_leads=bool(_build_targeted_cgfp_article_queries(contextual_question, request.public_service))
+            exact_leads=bool(article_leads)
             or is_ihts_question(contextual_question),
         )
         # Reuse the founder public trial's privacy boundary before retrieval.
@@ -4684,6 +4691,18 @@ class LegalOrchestrator:
         if partial_axes is not None:
             partial_axes[:] = (list(research_axes) if unified_coverage else
                                list(dict.fromkeys(" ".join(query.split())[:250] for query in research_queries)))
+        # Freeze discovery leads once the semantic/deterministic route is known.
+        # Each connector still retrieves independently and enforces its own checks.
+        discovery_articles = tuple(_cgfp_discovery_leads(
+            contextual_question, request.public_service,
+            semantic_plan_active=semantic_plan_active, article_leads=article_leads,
+        ))
+        rule_leads = tuple(() if semantic_plan_active else documentary_rule_leads(
+            contextual_question, request.public_service,
+        ))
+        regulatory_leads = tuple(() if semantic_plan_active else _build_targeted_regulatory_queries(
+            contextual_question, request.public_service,
+        ))
         live_sources: list[dict] = []
         regulatory_sources: list[dict] = []
         case_law_sources: list[dict] = []
@@ -4713,10 +4732,7 @@ class LegalOrchestrator:
             cgfp_discovery_queries = refinement_queries
             if cgfp_discovery_queries is None:
                 cgfp_discovery_queries = list(dict.fromkeys([
-                    *_cgfp_discovery_leads(
-                        contextual_question, request.public_service,
-                        semantic_plan_active=semantic_plan_active,
-                    ),
+                    *discovery_articles,
                     *research_queries,
                 ]))[:12]
             results_by_query = await _bounded_cgfp_discovery(
@@ -5039,10 +5055,7 @@ class LegalOrchestrator:
             # additional budget for up to three exact CGFP article lookups.
             # Exact article calls are essential when lexical discovery identifies
             # a provision whose title/body does not repeat the user's wording.
-            targeted_cgfp_articles = _cgfp_discovery_leads(
-                contextual_question, request.public_service,
-                semantic_plan_active=semantic_plan_active,
-            )
+            targeted_cgfp_articles = list(discovery_articles)
             # Keep one exact graph identity within the existing query cap.
             # Ordinary research axes still keep their slots.
             exact_graph_ids = [query for query in bip_article_leads
@@ -5063,11 +5076,11 @@ class LegalOrchestrator:
             # query budgets and preserve the applicable FPT implementing texts.
             exact_rule_queries = [
                 f"{'loi' if lead[1] == '68-1250' else 'décret'} n° {lead[1]} article {lead[2]} {lead[0]}"
-                for lead in ([] if semantic_plan_active else documentary_rule_leads(contextual_question, request.public_service))
+                for lead in rule_leads
             ][:3]
             regulatory_queries = list(dict.fromkeys([
                 *exact_rule_queries,
-                *([] if semantic_plan_active else _build_targeted_regulatory_queries(contextual_question, request.public_service)),
+                *regulatory_leads,
                 *bip_regulatory_leads,
                 *research_queries,
             ]))
@@ -5327,12 +5340,11 @@ class LegalOrchestrator:
         if not semantic_plan_active:
             initial_document_queries = _indexed_research_queries(
                 contextual_question, request.public_service, initial_document_queries,
+                article_leads=article_leads, rule_leads=rule_leads,
             )
         else:
             initial_document_queries = list(dict.fromkeys([
-                *(f"Code général de la fonction publique — {query}" for query in _cgfp_discovery_leads(
-                    contextual_question, request.public_service, semantic_plan_active=True,
-                )),
+                *(f"Code général de la fonction publique — {query}" for query in discovery_articles),
                 *initial_document_queries,
             ]))
         stored_by_query: list[list[dict]] = []
@@ -6014,7 +6026,7 @@ class LegalOrchestrator:
                 )
 
         mark_stage("personal_documents")
-        documentary_leads = [] if semantic_plan_active else documentary_rule_leads(contextual_question, request.public_service)
+        documentary_leads = list(rule_leads)
         permanent_sources: list[dict] = []
         permanent_issue = None
         if conn is not None:
