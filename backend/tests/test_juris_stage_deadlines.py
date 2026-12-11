@@ -1550,3 +1550,70 @@ def test_live_loda_refinement_uses_live_scope_without_promoting_indexed_rows():
     assert orchestrator._needs_research_refinement(
         [[source]], [point], "FPT", [], unified_coverage=True, request_grounded=True,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled, early_failure", [(False, False), (True, False), (True, True)])
+async def test_second_regulatory_prefetch_reuses_same_query_and_date(monkeypatch, enabled, early_failure):
+    from app.ai_provider import LegalResearchPlan
+    from app.schemas import AskRequest
+
+    index_started = asyncio.Event()
+    release_index = asyncio.Event()
+    planned = ["agents territoriaux remboursement du déplacement", "frais de déplacement autorité compétente"]
+    regulatory = []
+    code = []
+    early_regulatory = []
+
+    async def plan(**kwargs):
+        return LegalResearchPlan(queries=planned, legal_issues=[])
+
+    async def indexed(*args, **kwargs):
+        index_started.set()
+        await release_index.wait()
+        return []
+
+    async def token(self):
+        return "mock"
+
+    async def loda(query, effective_date, **kwargs):
+        regulatory.append((query, effective_date, kwargs.get("limit")))
+        if not release_index.is_set():
+            early_regulatory.append(query)
+            if len(early_regulatory) == (2 if enabled else 1):
+                release_index.set()
+            if early_failure and query == planned[1]:
+                raise TimeoutError
+        return []
+
+    async def articles(query, effective_date, **kwargs):
+        code.append((query, effective_date))
+        return []
+
+    async def cases(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(orchestrator.settings, "juris_parallel_regulatory_prefetch_enabled", enabled)
+    monkeypatch.setattr(orchestrator.settings, "juris_corpus_crosscheck_enabled", True)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(orchestrator, "plan_legal_research", plan)
+    monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: False)
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", indexed)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
+    monkeypatch.setattr(type(orchestrator.legifrance), "_get_token", token)
+    monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", loda)
+    monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", articles)
+    monkeypatch.setattr(orchestrator.case_law_connector, "search", cases)
+
+    await asyncio.wait_for(orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Quelles conditions pour obtenir le remboursement d'un déplacement professionnel ?"),
+        "00000000-0000-0000-0000-000000000001", conn=object(),
+    ), timeout=3)
+
+    assert index_started.is_set()
+    assert early_regulatory == planned[:2 if enabled else 1]
+    assert len(regulatory) - len(set(regulatory)) == int(early_failure)
+    assert sum(query == planned[1] for query, _, _ in regulatory) == 1 + int(early_failure)
+    assert len(code) == len(set(code))
+    assert all(query in [item[0] for item in regulatory] for query in planned)
+    assert all(limit == 3 for _, _, limit in regulatory)

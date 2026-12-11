@@ -4861,6 +4861,7 @@ class LegalOrchestrator:
         early_case_task: asyncio.Task | None = None
         early_token_task: asyncio.Task | None = None
         early_official_tasks: dict[tuple, asyncio.Task] = {}
+        optional_regulatory_seed: tuple | None = None
 
         async def prefetch_piste_token(deadline: float):
             try:
@@ -4877,22 +4878,10 @@ class LegalOrchestrator:
             try:
                 if await token_task is not None:
                     return {}
-                async def consult(query):
-                    try:
-                        remaining = deadline - asyncio.get_running_loop().time()
-                        if remaining <= 0:
-                            raise asyncio.TimeoutError
-                        result = await asyncio.wait_for(
-                            case_law_connector.search(query, effective_date), timeout=remaining,
-                        )
-                        if isinstance(result, list):
-                            completed_official_searches[
-                                (case_law_connector.search, (query, effective_date), ())
-                            ] = result
-                        return result
-                    except Exception as exc:
-                        return exc
-                results = await asyncio.gather(*(consult(query) for query in queries))
+                results = await asyncio.gather(*(
+                    prefetch_official_seed(case_law_connector.search, (query, effective_date), {}, token_task, deadline)
+                    for query in queries
+                ))
                 return dict(zip(queries, results))
             finally:
                 log_retrieval_time("cetat_prefetch", started)
@@ -4930,9 +4919,13 @@ class LegalOrchestrator:
                     else:
                         result = await asyncio.wait_for(early_task, timeout=max(0.001, deadline - loop.time()))
                     logger.info("JURIS_PISTE_PARALLEL_REUSED request_id=%s", request_id)
-                    if isinstance(result, Exception):
+                    if not isinstance(result, Exception):
+                        return result
+                    if key != optional_regulatory_seed:
                         raise result
-                    return result
+                    # The optional seed must not consume the normal lookup
+                    # when it fails before the PISTE search phase begins.
+                    logger.info("JURIS_PISTE_OPTIONAL_SEED_FALLBACK request_id=%s", request_id)
                 if key in completed_official_searches:
                     return completed_official_searches[key]
                 remaining = deadline - loop.time()
@@ -5320,12 +5313,19 @@ class LegalOrchestrator:
                     prefetch_case_law(tuple(research_queries), early_token_task, early_deadline)
                 )
                 if corpus_crosscheck:
-                    # At most one existing query per endpoint, for the current effective date.
-                    # The normal planner keeps all later graph/snapshot leads and historical dates.
-                    # No private document text is introduced into these queries.
+                    # Prefetch only queries already guaranteed to run at the
+                    # current effective date. Corpus/snapshot leads stay in the
+                    # normal planning stage and reuse completed responses.
                     code_seed = next((query for query in _build_code_research_queries(research_queries, max_queries=8)
                                       if not (career_dispute and query == career_dispute[1])), None)
-                    seeds = [(legifrance.search_regulatory_texts, (research_queries[0], effective_date), {"limit": 3})]
+                    regulatory_prefetch_limit = 2 if settings.juris_parallel_regulatory_prefetch_enabled else 1
+                    seeds = [
+                        (legifrance.search_regulatory_texts, (query, effective_date), {"limit": 3})
+                        for query in research_queries[:regulatory_prefetch_limit]
+                    ]
+                    if regulatory_prefetch_limit == 2 and len(seeds) == 2:
+                        search, args, kwargs = seeds[1]
+                        optional_regulatory_seed = (search, args, tuple(kwargs.items()))
                     if code_seed:
                         seeds.append((legifrance.search_code_articles, (code_seed, effective_date), {}))
                     for search, args, kwargs in seeds:
