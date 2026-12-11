@@ -1905,12 +1905,15 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
     remaining_axes = set(axes)
     candidates = [
         item for item in user_payload["extraits_documentaires_valides"]
-        if item.get("admissible_pour_citation") and len(item.get("extrait") or "") >= 20
+        if (standard or item.get("admissible_pour_citation")) and len(item.get("extrait") or "") >= 20
     ]
     while candidates and (standard or len(selected) < 4):
         # Keep distinct axes ahead of redundant sources, with existing rank as
         # the tie-break. All candidates passed the public and citation gates.
-        index = max(range(len(candidates)), key=lambda i: len(remaining_axes.intersection(candidates[i]["axes_citables"])))
+        index = max(range(len(candidates)), key=lambda i: (
+            bool(candidates[i].get("admissible_pour_citation")),
+            len(remaining_axes.intersection(candidates[i]["axes_citables"])),
+        ))
         item = candidates.pop(index)
         excerpt = item["extrait"]
         preferred = preferred_passages.get(item["identifiant_source"], "")
@@ -1921,7 +1924,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             "article": item.get("article"), "numero_officiel": item.get("numero_officiel"),
             "statut_temporel": item.get("statut_temporel"), "type_contenu": item.get("type_contenu"),
             "perimetre_fonction_publique": item.get("perimetre_fonction_publique"),
-            "axes_citables": item["axes_citables"], "admissible_pour_citation": True,
+            "axes_citables": item["axes_citables"], "admissible_pour_citation": bool(item["admissible_pour_citation"]),
             "extrait": excerpt[:1100].rsplit(" ", 1)[0] if len(excerpt) > 1100 else excerpt,
         })
         if standard:
@@ -1931,7 +1934,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
                 if item.get(field):
                     selected[-1][field] = item[field]
         remaining_axes.difference_update(item["axes_citables"])
-    if not selected or (remaining_axes and not (allow_partial or standard)):
+    if not any(item["admissible_pour_citation"] for item in selected) or (remaining_axes and not (allow_partial or standard)):
         return None
     system = (
         "Juris répond en français clair à une question générale de droit de la fonction publique territoriale. "
@@ -1974,6 +1977,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             "effectivement démontrées. Pour une défense, confronte les moyens favorables aux objections possibles "
             "et aux preuves manquantes, sans supposer la décision illégale. "
             "Ne traite jamais les échanges précédents ou la qualification comme des preuves. "
+            "Une fiche ou un guide non citable ne sert que de contexte pédagogique, jamais de fondement juridique. "
             "Pour une jurisprudence, distingue les moyens des parties, les motifs du juge et le dispositif. "
             "Utilise uniquement les sources admissibles pour le versant et la date concernés ; un snapshot ne prouve "
             "pas à lui seul l applicabilité. Ajoute condition (fait incertain, sinon null) à chaque claim, "
@@ -2229,11 +2233,20 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
     if on_evidence_prepared is not None:
         on_evidence_prepared(sources)
     generation_started = time.monotonic()
+    # Standard structured synthesis can use the authorized public subset of a
+    # mixed retrieval. Gemini retains its original packet. No unauthorized
+    # document is added to the Groq wire packet or its citation map.
     standard_groq = groq_standard_allowed(
-        question, sources, period, allow_local_documents=allow_local_documents, history=history_records,
+        question, None if require_claim_evidence else sources, period,
+        allow_local_documents=allow_local_documents, history=history_records,
     )
+    standard_source_ids = {
+        encode_ids.get(source.get("source_id"), source.get("source_id"))
+        for source in sources if _groq_standard_source(source)
+    } if standard_groq else set()
     if standard_groq:
-        logger.warning("AI_PROVIDER_ROUTE stage=synthesis provider=groq reason=STANDARD source_count=%d", len(sources))
+        logger.warning("AI_PROVIDER_ROUTE stage=synthesis provider=groq reason=STANDARD source_count=%d excluded_count=%d",
+                       len(standard_source_ids), len(sources) - len(standard_source_ids))
     allow_groq = standard_groq or _log_groq_route(
         question, sources, period, allow_local_documents=allow_local_documents,
         history_present=bool(history_records), employer=employer,
@@ -2246,8 +2259,14 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             ).strip()
             for source in sources if is_citable(source)
         }
+        groq_user_payload = json.loads(payload["messages"][1]["content"])
+        if standard_groq:
+            groq_user_payload["extraits_documentaires_valides"] = [
+                item for item in groq_user_payload["extraits_documentaires_valides"]
+                if item["identifiant_source"] in standard_source_ids
+            ]
         groq_messages = _compact_public_synthesis(
-            json.loads(payload["messages"][1]["content"]), preferred_passages,
+            groq_user_payload, preferred_passages,
             allow_partial=(settings.juris_groq_fictional_case_enabled
                            and period.get("groq_fictional_case") is True),
             standard=standard_groq,
@@ -3089,8 +3108,11 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
     started_at = time.perf_counter()
     data = None
     resilience = settings.juris_provider_resilience_enabled
+    # Entailment transmits only cited sources. An unrelated unapproved source
+    # must not veto an otherwise authorized verification packet.
     allow_groq = groq_standard_allowed(
-        question, sources, period, allow_local_documents=allow_local_documents,
+        question, [source_by_id[key][0] for key in source_evidence], period,
+        allow_local_documents=allow_local_documents,
     ) or groq_public_benchmark_allowed(
         question, sources, period, allow_local_documents=allow_local_documents,
     )

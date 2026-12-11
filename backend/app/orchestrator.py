@@ -28,7 +28,7 @@ from .legal_coverage import framework_aspects, framework_queries, reserve_framew
 from .evidence_text import normalize_evidence_text, locate_literal_evidence
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
-from .ai_provider import AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed, groq_optional_available, _groq_public_source, groq_standard_allowed, groq_standard_context_safe
+from .ai_provider import AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed, groq_optional_available, _groq_public_source, groq_standard_allowed, groq_standard_context_safe, _groq_standard_source
 from .ai_privacy import redact_direct_identifiers
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
@@ -6831,10 +6831,12 @@ class LegalOrchestrator:
             # plan refusals still block it.
             allow_public_rescue = (
                 provider_status.get("status") in {"QUOTA_OR_RATE_LIMIT", "HTTP_ERROR"}
-                and (groq_standard_allowed(
-                    contextual_question, [*usable_official, *usable_permanent, *usable_snapshot_fallback],
-                    temporal_context, allow_local_documents=allow_local_documents, history=provider_history,
-                ) or groq_public_benchmark_allowed(
+                and ((groq_standard_allowed(
+                    contextual_question, None, temporal_context,
+                    allow_local_documents=allow_local_documents, history=provider_history,
+                ) and any(_groq_standard_source(source) for source in
+                          [*usable_official, *usable_permanent, *usable_snapshot_fallback]))
+                     or groq_public_benchmark_allowed(
                     contextual_question, [*usable_official, *usable_permanent, *usable_snapshot_fallback],
                     temporal_context, allow_local_documents=allow_local_documents,
                 ))
