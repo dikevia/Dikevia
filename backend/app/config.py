@@ -126,6 +126,7 @@ class Settings(BaseSettings):
     ai_fallback_models: str = "gemini-3.5-flash-lite"
     groq_public_benchmark_enabled: bool = False
     ai_public_capacity_failover_enabled: bool = False
+    juris_provider_resilience_enabled: bool = False
     groq_api_key: str = ""
     ai_timeout_seconds: float = 35.0
     ai_local_document_review_enabled: bool = False

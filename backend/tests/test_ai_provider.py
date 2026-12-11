@@ -3431,3 +3431,175 @@ async def test_generation_passage_priority_sends_the_selected_fragments_with_the
     assert seen[0]["extrait"] == result.transmitted_excerpts[source_id] == expected
     assert seen[0]["axes_passage_documentes"] == ["AXE_1"]
     assert seen[0]["article"] == "4"
+
+
+@pytest.mark.asyncio
+async def test_resilience_skips_repeated_gemini_503_and_uses_configured_fallback(monkeypatch):
+    import httpx
+    from app import ai_provider
+
+    monkeypatch.setattr(settings, "juris_provider_resilience_enabled", True)
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(settings, "ai_model", "gemini-2.5-flash")
+    monkeypatch.setattr(settings, "ai_fallback_models", "gemini-2.5-flash-lite")
+    monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {})
+    calls = []
+
+    def handler(request):
+        model = json.loads(request.content)["model"]
+        calls.append(model)
+        if model == "gemini-2.5-flash":
+            return httpx.Response(503, json={"error": {"message": "unavailable"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        response = await ai_provider._post_chat_completion(
+            client, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            headers={"Authorization": "Bearer test"}, payload={"model": "gemini-2.5-flash"},
+        )
+    assert response.status_code == 200
+    assert calls == ["gemini-2.5-flash", "gemini-3.5-flash-lite"]
+    assert ai_provider._gemini_model_cooling_down("gemini-2.5-flash")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first,second,expected_calls,supported,raises", [
+    ("invalid", "SUPPORTED", 2, True, False),
+    ("empty", "SUPPORTED", 2, True, False),
+    ("invalid", "invalid", 2, False, True),
+    ("INSUFFICIENT", "SUPPORTED", 1, False, False),
+    ("CONTRADICTED", "SUPPORTED", 1, False, False),
+    ("refusal", "SUPPORTED", 1, False, True),
+    ("invalid", "bad_quote", 2, False, False),
+])
+async def test_entailment_format_recovery_preserves_fail_closed_validation(
+    monkeypatch, first, second, expected_calls, supported, raises,
+):
+    import httpx
+    from app import ai_provider
+
+    monkeypatch.setattr(settings, "juris_provider_resilience_enabled", True)
+    monkeypatch.setattr(settings, "ai_api_key", "test-token")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://gateway.example/v1")
+    monkeypatch.setattr(settings, "groq_public_benchmark_enabled", False)
+    passage = "Les heures supplémentaires peuvent ouvrir droit à compensation selon les règles applicables."
+    calls = []
+    usage = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        kind = first if len(calls) == 1 else second
+        if kind == "invalid":
+            message = {"content": "sortie invalide"}
+        elif kind == "empty":
+            message = {"content": json.dumps({"verdicts": []})}
+        elif kind == "refusal":
+            message = {"content": "", "refusal": "refused"}
+        else:
+            message = {"content": json.dumps({"verdicts": [{
+                "claim_index": 0, "source_id": "SRC-TEST",
+                "verdict": "SUPPORTED" if kind == "bad_quote" else kind,
+                "support_quote": "Citation inventée." if kind == "bad_quote" else passage,
+            }]})}
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    kwargs = {
+        "question": "Les heures supplémentaires sont-elles compensées ?",
+        "claims": [{"source_id": "SRC-TEST", "text": passage, "quote": passage}],
+        "sources": [{"source_id": "SRC-TEST", "text": passage}],
+        "usage_events": usage,
+    }
+    if raises:
+        with pytest.raises(ai_provider.AIProviderInvalidOutput):
+            await ai_provider.verify_claim_entailment(**kwargs)
+    else:
+        result = await ai_provider.verify_claim_entailment(**kwargs)
+        assert bool(result.get("supported_claim_indices")) is supported
+    assert len(calls) == expected_calls
+    assert len(usage) == expected_calls
+    if expected_calls == 2:
+        assert calls[0]["messages"] == calls[1]["messages"][:2]
+        assert usage[0]["outcome"] == "PROVIDER_ERROR"
+
+
+@pytest.mark.asyncio
+async def test_optional_timeout_cooldown_preserves_mandatory_inference(monkeypatch):
+    import httpx
+    from app import ai_provider
+
+    monkeypatch.setattr(settings, "juris_provider_resilience_enabled", True)
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(settings, "ai_model", "gemini-test")
+    monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {})
+    monkeypatch.setattr(ai_provider, "_gemini_optional_cooldowns", {})
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content)["model"])
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("optional stage timeout", request=request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        kwargs = dict(headers={"Authorization": "Bearer test"}, payload={"model": "gemini-test"},
+                      budget_seconds=7)
+        with pytest.raises(httpx.TimeoutException):
+            await ai_provider._post_chat_completion(client, url, reserve_fallback_for_answer=True, **kwargs)
+        assert ai_provider.gemini_primary_in_cooldown()
+        assert not ai_provider._gemini_model_cooling_down("gemini-test")
+        with pytest.raises(ai_provider.AIProviderTimeout):
+            await ai_provider._post_chat_completion(client, url, reserve_fallback_for_answer=True, **kwargs)
+        response = await ai_provider._post_chat_completion(client, url, **kwargs)
+    assert response.status_code == 200
+    assert calls == ["gemini-test", "gemini-test"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source_type,public_scope,expected_hosts", [
+    ("LEGIFRANCE_API", True, ["generativelanguage.googleapis.com", "api.groq.com"]),
+    ("LEGIFRANCE_API", False, ["generativelanguage.googleapis.com"] * 2),
+    ("PERSONAL_DOCUMENT", True, ["generativelanguage.googleapis.com"] * 2),
+])
+async def test_entailment_format_relay_cannot_expand_public_scope(monkeypatch, source_type, public_scope, expected_hosts):
+    import httpx
+    from app import ai_provider
+
+    monkeypatch.setattr(settings, "juris_provider_resilience_enabled", True)
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(settings, "ai_api_key", "gemini-test")
+    monkeypatch.setattr(settings, "ai_model", "gemini-test")
+    monkeypatch.setattr(settings, "groq_public_benchmark_enabled", True)
+    monkeypatch.setattr(settings, "groq_api_key", "groq-test")
+    monkeypatch.setattr(ai_provider, "_gemini_quota_cooldowns", {})
+    monkeypatch.setattr(ai_provider, "_groq_quota_cooldowns", {})
+    passage = "Les heures supplémentaires peuvent ouvrir droit à compensation selon les règles applicables."
+    calls = []
+
+    def handler(request):
+        calls.append((request.url.host, request.headers["Authorization"], json.loads(request.content)))
+        content = "JSON invalide" if len(calls) == 1 else json.dumps({"verdicts": [{
+            "claim_index": 0, "source_id": "SRC-TEST", "verdict": "SUPPORTED",
+            "support_quote": passage,
+        }]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    result = await ai_provider.verify_claim_entailment(
+        question="Les heures supplémentaires sont-elles compensées en FPT ?",
+        claims=[{"source_id": "SRC-TEST", "text": passage, "quote": passage}],
+        sources=[{"source_id": "SRC-TEST", "source_type": source_type, "text": passage}],
+        facts_period={"groq_public_benchmark": public_scope},
+    )
+    assert result["supported_claim_indices"] == [0]
+    assert [host for host, _, _ in calls] == expected_hosts
+    for host, authorization, _ in calls:
+        assert authorization == ("Bearer groq-test" if host == "api.groq.com" else "Bearer gemini-test")
+    assert calls[0][2]["messages"] == calls[1][2]["messages"][:2]

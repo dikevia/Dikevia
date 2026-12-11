@@ -477,6 +477,8 @@ def _is_gemini_model_not_found_response(response: httpx.Response) -> bool:
 
 # Process-local, bounded cooldowns for configured Gemini models only.
 _gemini_quota_cooldowns: dict[str, float] = {}
+# Optional-stage timeouts must never prevent mandatory legal inference.
+_gemini_optional_cooldowns: dict[str, float] = {}
 _gemini_quota_lock = threading.Lock()
 
 
@@ -490,8 +492,22 @@ def _gemini_model_cooling_down(model: str | None) -> bool:
         return False
 
 
+def _gemini_optional_cooling_down(model: str | None) -> bool:
+    if not model or not settings.juris_provider_resilience_enabled:
+        return False
+    with _gemini_quota_lock:
+        if _gemini_optional_cooldowns.get(model, 0.0) > time.monotonic():
+            return True
+        _gemini_optional_cooldowns.pop(model, None)
+        return False
+
+
 def gemini_primary_in_cooldown() -> bool:
-    return _is_gemini_provider() and _gemini_model_cooling_down(settings.ai_model)
+    # Called by optional planning/relevance/refinement, not mandatory inference.
+    return _is_gemini_provider() and (
+        _gemini_model_cooling_down(settings.ai_model)
+        or _gemini_optional_cooling_down(settings.ai_model)
+    )
 
 
 def _gemini_quota_details(response) -> tuple[str, float | None]:
@@ -579,6 +595,10 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
     """
     transient_statuses = {429, 500, 502, 503, 504}
     primary_model = payload.get("model")
+    if (reserve_fallback_for_answer and _is_gemini_provider()
+            and _gemini_optional_cooling_down(primary_model)):
+        logger.info("AI_PROVIDER_OPTIONAL_COOLDOWN provider=gemini model=%s", primary_model)
+        raise AIProviderTimeout("Consultation IA optionnelle temporairement suspendue.")
     fallback_models = (
         _gemini_fallback_model_candidates(primary_model)
         if _is_gemini_provider() and not reserve_fallback_for_answer else []
@@ -653,6 +673,13 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 # the explicitly configured fallback model.
                 last_timeout = exc
                 observed_timeout = exc
+                if (settings.juris_provider_resilience_enabled and _is_gemini_provider()
+                        and reserve_fallback_for_answer and model and budget is not None and budget >= 4.0):
+                    with _gemini_quota_lock:
+                        _gemini_optional_cooldowns[model] = max(
+                            _gemini_optional_cooldowns.get(model, 0.0), time.monotonic() + 45.0,
+                        )
+                    logger.info("AI_PROVIDER_OPTIONAL_TIMEOUT_COOLDOWN provider=gemini model=%s seconds=45", model)
                 logger.warning(
                     "AI_PROVIDER_MODEL_TIMEOUT provider=%s model=%s attempt=%s",
                     "gemini" if _is_gemini_provider() else "openai_compatible",
@@ -667,7 +694,8 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
                 response.raise_for_status()
                 return response
             if response.status_code == 503:
-                if attempt + 1 < max_attempts and not skip_capacity_retry:
+                if (attempt + 1 < max_attempts and not skip_capacity_retry
+                        and not (settings.juris_provider_resilience_enabled and _is_gemini_provider())):
                     await asyncio.sleep(0.6)
                     continue
                 if _is_gemini_provider() and model:
@@ -2718,6 +2746,25 @@ def _entailment_diagnostic_counts(parsed, validation):
     return dict(sorted(model_counts.items())), dict(sorted(rejection_counts.items()))
 
 
+def _read_entailment_envelope(response):
+    """Classify a broken verifier response without changing legal verdicts."""
+    data, invalid_envelope = _generation_envelope(response)
+    data = dict(_as_mapping(data))
+    if response.extensions.get("dikevia_provider") == "groq":
+        data["_dikevia_provider"] = "groq"
+    choices = data.get("choices")
+    choice = _as_mapping(choices[0]) if isinstance(choices, list) and choices else {}
+    message = _as_mapping(choice.get("message"))
+    if message.get("refusal") or choice.get("finish_reason") == "content_filter":
+        return data, None, "PROVIDER_REFUSAL"
+    raw = message.get("content")
+    parsed = parse_structured_answer(raw) if isinstance(raw, str) and raw.strip() else None
+    if invalid_envelope or not isinstance(parsed, dict) or not isinstance(parsed.get("verdicts"), list) or not parsed["verdicts"]:
+        return data, parsed, "INVALID_FORMAT"
+    # Never ask another model to overturn an actual negative or partial verdict.
+    return data, parsed, "OK"
+
+
 async def verify_claim_entailment(*, question: str, claims: list[dict], sources: list[dict], public_service: str = "FPT", allow_local_documents: bool = False, facts_period: dict | None = None, usage_events: list[dict] | None = None, preferred_model: str | None = None) -> dict:
     """Ask the configured model for a conservative second-stage entailment check.
 
@@ -2888,21 +2935,68 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
     headers = {"Authorization": f"Bearer {settings.ai_api_key}", "Content-Type": "application/json"}
     started_at = time.perf_counter()
     data = None
+    resilience = settings.juris_provider_resilience_enabled
+    allow_groq = groq_public_benchmark_allowed(
+        question, sources, period, allow_local_documents=allow_local_documents,
+    )
+    deadline = time.monotonic() + min(18.0, float(settings.ai_timeout_seconds))
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_mandatory_completion(
+            first_budget = max(0.0, deadline - time.monotonic() - 0.2) if resilience else 18.0
+            initial_call = _post_mandatory_completion(
                 client, _provider_api_base() + "/chat/completions", headers=headers, payload=payload,
-                budget_seconds=18.0, preferred_model=preferred_model,
-                allow_groq=groq_public_benchmark_allowed(
-                    question, sources, period, allow_local_documents=allow_local_documents,
-                ),
+                budget_seconds=first_budget, preferred_model=preferred_model,
+                allow_groq=allow_groq,
             )
+            response = (await asyncio.wait_for(initial_call, timeout=first_budget)
+                        if resilience else await initial_call)
             response.raise_for_status()
-            data = response.json()
-            if response.extensions.get("dikevia_provider") == "groq" and isinstance(data, dict):
-                data["_dikevia_provider"] = "groq"
-        content = data["choices"][0]["message"]["content"]
-        parsed = parse_structured_answer(content)
+            if resilience:
+                data, parsed, status = _read_entailment_envelope(response)
+                logger.warning("JURIS_ENTAILMENT_FORMAT attempt=1 status=%s", status)
+                remaining = min(6.0, deadline - time.monotonic() - 0.2)
+                if status == "INVALID_FORMAT" and remaining >= 2.5:
+                    _record_provider_usage_event(
+                        usage_events, "claim_entailment", started_at, data, "PROVIDER_ERROR",
+                    )
+                    first_was_groq = response.extensions.get("dikevia_provider") == "groq"
+                    started_at = time.perf_counter()
+                    data = None
+                    correction = {
+                        "role": "user",
+                        "content": (
+                            "Retourne uniquement un objet JSON avec le tableau verdicts. "
+                            "Respecte les claim_index et source_id transmis, verdict et support_quote. "
+                            "Ne change pas les critères de vérification. "
+                            "En cas d'appui insuffisant, utilise INSUFFICIENT."
+                        ),
+                    }
+                    retry_payload = {**payload, "messages": [*payload["messages"], correction]}
+                    # Only the original, already-authorized public packet may
+                    # reach Groq. A refusal never triggers a retry.
+                    response = await asyncio.wait_for(
+                        _post_mandatory_completion(
+                            client, _provider_api_base() + "/chat/completions", headers=headers,
+                            payload=retry_payload, budget_seconds=remaining,
+                            preferred_model=preferred_model,
+                            allow_groq=allow_groq and not first_was_groq,
+                            groq_first=allow_groq and not first_was_groq,
+                        ), timeout=remaining,
+                    )
+                    response.raise_for_status()
+                    data, parsed, status = _read_entailment_envelope(response)
+                    logger.warning("JURIS_ENTAILMENT_FORMAT attempt=2 status=%s", status)
+                if status != "OK":
+                    _record_provider_usage_event(
+                        usage_events, "claim_entailment", started_at, data, "PROVIDER_ERROR",
+                    )
+                    raise AIProviderInvalidOutput("Verdicts du contrôle contradictoire indisponibles ou invalides.")
+            else:
+                data = response.json()
+                if response.extensions.get("dikevia_provider") == "groq" and isinstance(data, dict):
+                    data["_dikevia_provider"] = "groq"
+                content = data["choices"][0]["message"]["content"]
+                parsed = parse_structured_answer(content)
         parsed = _restore_document_ids(parsed, "verdicts", decode_ids)
         if skipped_indices and isinstance(parsed, dict) and isinstance(parsed.get("verdicts"), list):
             # Never accept a verdict for an item that was not sent to the checker.
@@ -2925,11 +3019,11 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
                        model_counts, rejection_counts)
         _record_provider_usage_event(usage_events, "claim_entailment", started_at, data)
         return verdicts
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+    except (httpx.HTTPError, asyncio.TimeoutError, KeyError, IndexError, TypeError, ValueError) as exc:
         _record_provider_usage_event(usage_events, "claim_entailment", started_at, data, "PROVIDER_ERROR")
         _log_provider_failure("claim_entailment", exc)
         if _is_gemini_provider() and isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
             raise AIProviderQuotaUnavailable("Le quota Gemini est temporairement indisponible.") from exc
-        if isinstance(exc, httpx.TimeoutException):
+        if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)):
             raise AIProviderTimeout("Le contrôle contradictoire a dépassé son délai.") from exc
         raise AIProviderUnavailable("Le contrôle contradictoire des affirmations a échoué.") from exc
