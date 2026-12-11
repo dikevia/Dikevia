@@ -522,3 +522,38 @@ def test_clear_document_use_and_public_definitions_do_not_get_ambiguous_case_rev
 
     assert ambiguous_document_dispute_review("Je conteste le procès-verbal de mon enquête administrative.") is None
     assert classify_question_intent("Qu'est-ce qu'un recours contre un rapport pour un agent territorial ?") == "GENERAL_INFORMATION"
+
+
+def test_deadline_reserve_keeps_exact_article_ahead_of_unrelated_direct_hits():
+    from app.orchestrator import _save_public_documentary_sources
+
+    sources = [
+        {"source_type": "LEGIFRANCE_API", "source_id": f"article-{number}",
+         "title": f"Article L822-{number}", "article": f"L822-{number}",
+         "semantic_relevance": "DIRECT", "research_axis_relevant": True,
+         "citation_integrity": {"valid": True}, "excerpt": f"Passage {number}"}
+        for number in range(1, 6)
+    ]
+    checkpoint = []
+    _save_public_documentary_sources(checkpoint, sources, "Que prévoit l'article L822-5 ?")
+    assert [card["article"] for card in checkpoint] == ["L822-5"]
+    assert checkpoint[0]["excerpt"] == "Passage 5"
+    assert checkpoint[0]["claim_eligible"] is False
+    _save_public_documentary_sources(checkpoint, sources, "Que prévoit l'article L822-9 ?")
+    assert checkpoint == []
+
+
+def test_deadline_reserve_prefers_literal_passages_to_empty_discovery_cards():
+    from app.orchestrator import _save_public_documentary_sources
+
+    base = {"source_type": "LEGIFRANCE_API", "semantic_relevance": "DIRECT",
+            "research_axis_relevant": True, "citation_integrity": {"valid": True}}
+    sources = [{**base, "source_id": str(i), "title": f"Article {i}"} for i in range(4)]
+    sources.append({**base, "source_id": "useful", "title": "Article utile",
+                    "excerpt": "Passage officiel disponible."})
+    checkpoint = []
+    _save_public_documentary_sources(checkpoint, sources, "Quels sont mes droits ?")
+    assert len(checkpoint) == 3
+    assert checkpoint[0]["source_id"] == "useful"
+    assert checkpoint[0]["excerpt"] == "Passage officiel disponible."
+    assert all(card["claim_eligible"] is False for card in checkpoint)

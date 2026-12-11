@@ -28,6 +28,42 @@ def _normalise_reference(value: object) -> str:
     return (match.group(1) + match.group(2)).upper() if match else ""
 
 
+def direct_article_references(question: str) -> tuple[str, ...]:
+    """Return exact requested references only for direct article lookup intent."""
+    question_text = str(question or "").strip()
+    if not _DIRECT_LOOKUP_INTENT.search(_fold(question_text)):
+        return ()
+    return tuple(dict.fromkeys(
+        (match.group(1) + match.group(2)).upper()
+        for match in _ARTICLE_REFERENCE.finditer(question_text)
+    ))
+
+
+def verified_direct_article_reference(source: dict) -> str:
+    """Identify a direct-lookup candidate using the existing citation guard."""
+    if not isinstance(source, dict):
+        return ""
+    stored_cgfp_article = (
+        source.get("source_type") == "LEGIFRANCE_LEGI"
+        and _fold(source.get("title")).startswith("code general de la fonction publique")
+        and is_verified_stored_normative_version(source)
+    )
+    if not stored_cgfp_article and source.get("source_type") not in {
+        "LEGIFRANCE_API", "CGFP_SNAPSHOT",
+    }:
+        return ""
+    integrity = source.get("citation_integrity")
+    if not isinstance(integrity, dict) or integrity.get("valid") is not True:
+        return ""
+    if source.get("content_kind") == "METADATA":
+        return ""
+    return (
+        _normalise_reference(source.get("article"))
+        or _normalise_reference(source.get("requested_reference"))
+        or _normalise_reference(source.get("official_number"))
+    )
+
+
 def missing_direct_article_reference(question: str, sources: list[dict]) -> str | None:
     """Return a requested CGFP article ref when a direct lookup has no exact verified source.
 
@@ -35,40 +71,11 @@ def missing_direct_article_reference(question: str, sources: list[dict]) -> str 
     cite an article. Related decrees and case law remain available when the exact article
     itself has been retrieved and validated.
     """
-    question_text = str(question or "").strip()
-    requested_refs = list(dict.fromkeys(
-        (match.group(1) + match.group(2)).upper()
-        for match in _ARTICLE_REFERENCE.finditer(question_text)
-    ))
-    if not requested_refs or not _DIRECT_LOOKUP_INTENT.search(_fold(question_text)):
+    requested_refs = direct_article_references(question)
+    if not requested_refs:
         return None
-
-    verified_refs: set[str] = set()
     source_records = sources if isinstance(sources, (list, tuple)) else []
-    for source in source_records:
-        if not isinstance(source, dict):
-            continue
-        stored_cgfp_article = (
-            source.get("source_type") == "LEGIFRANCE_LEGI"
-            and _fold(source.get("title")).startswith("code general de la fonction publique")
-            and is_verified_stored_normative_version(source)
-        )
-        if not stored_cgfp_article and source.get("source_type") not in {
-            "LEGIFRANCE_API", "CGFP_SNAPSHOT",
-        }:
-            continue
-        integrity = source.get("citation_integrity")
-        if not isinstance(integrity, dict) or integrity.get("valid") is not True:
-            continue
-        if source.get("content_kind") == "METADATA":
-            continue
-        candidate = (
-            _normalise_reference(source.get("article"))
-            or _normalise_reference(source.get("requested_reference"))
-            or _normalise_reference(source.get("official_number"))
-        )
-        if candidate:
-            verified_refs.add(candidate)
+    verified_refs = {verified_direct_article_reference(source) for source in source_records}
     return next((reference for reference in requested_refs if reference not in verified_refs), None)
 
 

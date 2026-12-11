@@ -44,7 +44,8 @@ from .legal_assurance import (
 )
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .personal_documents import search_personal_document_hits
-from .article_lookup import exact_temporal_cgfp_candidates, missing_direct_article_reference
+from .article_lookup import (exact_temporal_cgfp_candidates, missing_direct_article_reference,
+                             direct_article_references, verified_direct_article_reference)
 from .case_facts import extract_case_facts, institutional_scope_candidate, semantic_plan_should_degrade
 from .documentary_fallback import (
     documentary_next_step, render_documentary_evidence, render_defense_documentary_support,
@@ -1377,6 +1378,16 @@ def _save_public_documentary_sources(
     if missing_direct_article_reference(question, candidates):
         checkpoint.clear()
         return
+    requested = set(direct_article_references(question))
+    if requested:
+        # A deadline must not crowd the requested article out with unrelated
+        # passages. Reuse exactly the same identity and integrity guard.
+        candidates = [source for source in candidates
+                      if verified_direct_article_reference(source) in requested]
+    # Keep useful literal excerpts ahead of title-only discovery leads in the
+    # deadline reserve. All cards remain non-citable, even after this ranking.
+    cards = _documentary_source_cards(candidates, limit=len(candidates))
+    cards.sort(key=lambda card: not bool(card.get("excerpt")))
     checkpoint[:] = [
         {
             key: card[key] for key in (
@@ -1384,7 +1395,7 @@ def _save_public_documentary_sources(
                 "excerpt", "excerpt_truncated", "reference_role", "analysis_eligible", "claim_eligible",
             ) if key in card
         }
-        for card in _documentary_source_cards(candidates)
+        for card in cards[:3]
     ]
 
 
