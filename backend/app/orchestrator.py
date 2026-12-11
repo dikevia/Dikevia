@@ -39,7 +39,7 @@ from .legal_corpus import (
 from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence, prepare_claim_sources
 from .legal_assurance import (
     dedupe_versioned_sources, validate_reasoning_section,
-    prepare_reasoning_entailment, retain_verified_reasoning,
+    prepare_reasoning_entailment, retain_verified_reasoning, summarize_rejection_codes,
 )
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .personal_documents import search_personal_document_hits
@@ -7130,6 +7130,7 @@ class LegalOrchestrator:
                             transmitted_excerpts=provider_result.transmitted_excerpts if provider_result else None,
                             **({"allow_unassigned_axes": True} if unified_coverage and legal_context["allow_unassigned_claims"] else {}),
                             **({"allow_axis_mismatch_as_unassigned": True} if request_grounded else {}),
+                            **({"audit_sources": True} if settings.juris_rejection_audit_enabled else {}),
                         )
                         rejection_counts = Counter()
                         for rejection in claim_validation.get("invalid_claims", []):
@@ -7147,6 +7148,23 @@ class LegalOrchestrator:
                                 coverage["status"] for coverage in claim_validation.get("axis_coverage", [])
                             ).items())),
                         )
+                        if settings.juris_rejection_audit_enabled:
+                            claim_classes = summarize_rejection_codes(rejection_counts)
+                            admission = claim_validation.get("source_admission")
+                            if admission is not None:
+                                logger.warning(
+                                    "JURIS_REJECTION_AUDIT request_id=%s offered=%d eligible=%d source_rejections=%s "
+                                    "source_classes=%s source_relevant_potential_loss=%d claim_classes=%s claim_potential_loss=%d",
+                                    request_id, admission["offered"], admission["eligible"],
+                                    admission["rejections"], admission["by_class"],
+                                    admission["relevant_potential_loss"],
+                                    claim_classes["by_class"], claim_classes["potential_loss"],
+                                )
+                            else:
+                                logger.warning(
+                                    "JURIS_REJECTION_AUDIT request_id=%s admission=NOT_RUN claim_classes=%s claim_potential_loss=%d",
+                                    request_id, claim_classes["by_class"], claim_classes["potential_loss"],
+                                )
                         if claim_validation.get("source_binding_rejections"):
                             logger.warning(
                                 "JURIS_CLAIM_SOURCE_BINDING request_id=%s counts=%s",

@@ -736,8 +736,166 @@ def _evidence_tokens(value: Any) -> set[str]:
     return tokens - _EVIDENCE_STOPWORDS
 
 
-def prepare_claim_sources(source_records, public_service: str):
-    """Apply the same admissibility checks for generation and claim validation."""
+# --- Observabilité de l'admission documentaire (étape 0) ------------------------------
+# Aucune décision n'en dépend : ces constantes et fonctions ne servent qu'à compter et à
+# classer. Un code est une constante [a-z_]+ ; jamais de titre, d'extrait, de question ni
+# de libellé d'axe.
+#   GARDE              contrôle substantiel attendu (périmètre, nature de la source, chiffre
+#                      ou date non étayé) : le rejet est le comportement voulu.
+#   PREUVE_INCOMPLETE  métadonnée ou preuve absente : perte potentielle à examiner.
+#   DEFAUT_MECANIQUE   défaut de forme (enregistrement ou sortie du modèle) : perte
+#                      potentielle à examiner.
+# La classe est un tri pour la revue humaine, pas un jugement juridique.
+REJECTION_CLASS_BY_CODE: dict[str, str] = {
+    # Admission d'une source (prepare_claim_sources), dans l'ordre des contrôles.
+    "source_not_a_record": "DEFAUT_MECANIQUE",
+    "source_id_missing": "DEFAUT_MECANIQUE",
+    "citation_integrity_invalid": "PREUVE_INCOMPLETE",
+    "version_hash_malformed": "PREUVE_INCOMPLETE",
+    "version_full_text_missing": "PREUVE_INCOMPLETE",
+    "version_hash_mismatch": "GARDE",
+    "version_hash_flag_not_set": "PREUVE_INCOMPLETE",
+    "version_excerpt_not_in_full_text": "GARDE",
+    "version_binding_unverified": "PREUVE_INCOMPLETE",
+    "normative_version_not_verified": "PREUVE_INCOMPLETE",
+    "search_result_not_full_text": "GARDE",
+    "snapshot_not_fallback_evidence": "GARDE",
+    "metadata_only": "GARDE",
+    "context_only_not_citable": "GARDE",
+    "analysis_excluded": "GARDE",
+    "analysis_eligibility_unconfirmed": "PREUVE_INCOMPLETE",
+    "public_service_scope_missing": "PREUVE_INCOMPLETE",
+    "public_service_scope_unconfirmed": "PREUVE_INCOMPLETE",
+    "public_service_scope_excluded": "GARDE",
+    "temporal_applicability_unproven": "PREUVE_INCOMPLETE",
+    "decision_posterior_to_facts": "GARDE",
+    "temporal_scope_incomplete": "PREUVE_INCOMPLETE",
+    "temporal_status_not_eligible": "PREUVE_INCOMPLETE",
+    "local_document_not_validated": "GARDE",
+    "official_source_not_registered": "GARDE",
+    "source_not_official": "GARDE",
+    "evidence_text_too_short": "PREUVE_INCOMPLETE",
+    # Validation des propositions (validate_claim_evidence).
+    "not_an_object": "DEFAUT_MECANIQUE",
+    "missing_or_unknown_research_axis": "DEFAUT_MECANIQUE",
+    "invalid_text": "DEFAUT_MECANIQUE",
+    "invalid_condition": "DEFAUT_MECANIQUE",
+    "invalid_source_id": "DEFAUT_MECANIQUE",
+    "invalid_quote": "DEFAUT_MECANIQUE",
+    "source_missing_ineligible_or_ambiguous": "GARDE",
+    "source_not_matched_to_research_axis": "PREUVE_INCOMPLETE",
+    "quote_not_in_transmitted_excerpt": "GARDE",
+    "quote_not_exactly_found_in_source": "DEFAUT_MECANIQUE",
+    "quote_not_relevantly_aligned": "DEFAUT_MECANIQUE",
+    "state_reference_scope_not_stated": "GARDE",
+    "period_endpoint_not_date_scoped": "GARDE",
+    "unsupported_whole_period_assertion": "GARDE",
+    "unsupported_numeric_or_date_detail": "GARDE",
+    "invalid_evidence_dependencies": "DEFAUT_MECANIQUE",
+    "missing_or_incompatible_evidence_dependency": "DEFAUT_MECANIQUE",
+    "missing_explicit_source_citation": "GARDE",
+    "structured_claims_missing_or_invalid": "DEFAUT_MECANIQUE",
+    "invalid_uncovered_research_axes": "DEFAUT_MECANIQUE",
+    "unknown_or_invalid_uncovered_research_axis": "DEFAUT_MECANIQUE",
+    "duplicate_uncovered_research_axis": "DEFAUT_MECANIQUE",
+    "research_axis_marked_both_covered_and_uncovered": "DEFAUT_MECANIQUE",
+    "claims_beyond_limit_ignored": "GARDE",
+}
+POTENTIAL_LOSS_CLASSES = frozenset({"PREUVE_INCOMPLETE", "DEFAUT_MECANIQUE"})
+_SCOPE_UNCONFIRMED = frozenset({
+    "SCOPE_TO_VERIFY", "GENERAL_PUBLIC_SERVICE",
+    "OUT_OF_SCOPE_OR_UNCONFIRMED", "MIXED_OR_CONFLICTING_PUBLIC_SERVICE_SCOPE",
+})
+
+
+def classify_rejection(code: str) -> str:
+    """Classe d'un code ; un code absent du tableau reste visible (INCONNU)."""
+    return REJECTION_CLASS_BY_CODE.get(code, "INCONNU")
+
+
+def rejection_code(raw: Any) -> str | None:
+    """Code machine d'un motif ``claim_N:code`` ou ``code[:suffixe]``.
+
+    Le suffixe d'un motif global peut contenir un libellé d'axe : il n'est jamais renvoyé.
+    """
+    prefix, _, suffix = str(raw).partition(":")
+    code = suffix if re.fullmatch(r"claim_\d+", prefix) else prefix
+    return code if re.fullmatch(r"[a-z_]+", code) else None
+
+
+def summarize_rejection_codes(counts: Any) -> dict[str, Any]:
+    """Agrège des compteurs {code: n} par classe ; ne lit que des codes et des entiers."""
+    by_class: Counter = Counter()
+    for code, number in dict(counts or {}).items():
+        if isinstance(code, str) and type(number) is int and number > 0:
+            by_class[classify_rejection(code)] += number
+    return {
+        "by_class": dict(sorted(by_class.items())),
+        "potential_loss": sum(n for cls, n in by_class.items() if cls in POTENTIAL_LOSS_CLASSES),
+    }
+
+
+def _has_relevance_signal(source: dict[str, Any]) -> bool:
+    """Signal de pertinence déjà calculé en amont ; n'influence aucune décision."""
+    matches = source.get("research_axis_matches")
+    return source.get("research_axis_relevant") is True or (
+        isinstance(matches, (list, tuple, set)) and bool(matches)
+    )
+
+
+def _version_binding_failure(source: dict[str, Any], integrity: dict[str, Any]) -> str:
+    """Premier contrôle de version en échec, dans l'ordre de prepare_claim_sources."""
+    stored_hash = source.get("text_sha256")
+    full_text = source.get("full_text")
+    if not isinstance(stored_hash, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", stored_hash):
+        return "version_hash_malformed"
+    if not isinstance(full_text, str) or not full_text:
+        return "version_full_text_missing"
+    if hashlib.sha256(full_text.encode("utf-8")).hexdigest() != stored_hash.casefold():
+        return "version_hash_mismatch"
+    if integrity.get("text_hash_verified") is not True:
+        return "version_hash_flag_not_set"
+    if not _versioned_excerpt_matches_full_text(
+        full_text, source.get("excerpt") or source.get("analysis_excerpt")
+    ):
+        return "version_excerpt_not_in_full_text"
+    return "version_binding_unverified"
+
+
+def _admission_summary(trace: dict[str, Any]) -> dict[str, Any]:
+    rejections = dict(sorted(trace.get("rejections", {}).items()))
+    relevant = dict(sorted(trace.get("relevant_rejections", {}).items()))
+    return {
+        "offered": int(trace.get("offered", 0)),
+        "eligible": int(trace.get("eligible", 0)),
+        "rejections": rejections,
+        "by_class": summarize_rejection_codes(rejections)["by_class"],
+        "relevant_rejections": relevant,
+        "relevant_potential_loss": sum(relevant.values()),
+    }
+
+
+def prepare_claim_sources(source_records, public_service: str, trace: dict[str, Any] | None = None):
+    """Apply the same admissibility checks for generation and claim validation.
+
+    ``trace`` est facultatif et purement observationnel : lorsqu'il est fourni, il reçoit
+    ``offered``, ``eligible``, ``rejections`` et ``relevant_rejections`` (codes de
+    REJECTION_CLASS_BY_CODE). Chaque source offerte est comptée exactement une fois :
+    offered == eligible + somme(rejections). Il ne modifie aucune décision.
+    """
+    if trace is not None:
+        trace.update(offered=0, eligible=0, rejections=Counter(), relevant_rejections=Counter())
+
+    def reject(code: str, source: Any = None) -> None:
+        if trace is None:
+            return
+        trace["rejections"][code] += 1
+        if (
+            REJECTION_CLASS_BY_CODE.get(code) in POTENTIAL_LOSS_CLASSES
+            and isinstance(source, dict) and _has_relevance_signal(source)
+        ):
+            trace["relevant_rejections"][code] += 1
+
     selected_versant = str(public_service or "FPT").upper()
     if selected_versant not in {"FPT", "FPE", "FPH"}:
         selected_versant = "FPT"
@@ -751,15 +909,20 @@ def prepare_claim_sources(source_records, public_service: str):
     eligible_by_id: dict[str, list[dict[str, Any]]] = {}
     temporal_reservations: list[dict[str, str]] = []
     for source in source_records:
+        if trace is not None:
+            trace["offered"] += 1
         if not isinstance(source, dict):
+            reject("source_not_a_record")
             continue
         source_id = source.get("source_id")
         if not isinstance(source_id, str) or not source_id:
+            reject("source_id_missing", source)
             continue
         source_type = str(source.get("source_type") or "")
         integrity = source.get("citation_integrity")
         temporal_status = source.get("temporal_status")
         if not isinstance(integrity, dict) or integrity.get("valid") is not True:
+            reject("citation_integrity_invalid", source)
             continue
         # Versioned corpus evidence must independently match its stored full-text
         # digest at the claim-validation boundary. A caller-provided "valid" flag
@@ -778,6 +941,8 @@ def prepare_claim_sources(source_records, public_service: str):
                     full_text, source.get("excerpt") or source.get("analysis_excerpt")
                 )
             ):
+                if trace is not None:
+                    reject(_version_binding_failure(source, integrity), source)
                 continue
         snapshot_fallback_evidence = (
             source_type == "CGFP_SNAPSHOT"
@@ -793,17 +958,22 @@ def prepare_claim_sources(source_records, public_service: str):
             )
         )
         if source_type == "LEGIFRANCE_LEGI" and not is_verified_stored_normative_version(source):
+            reject("normative_version_not_verified", source)
             continue
         if source_type == "LEGIFRANCE_CETAT_SEARCH":
+            reject("search_result_not_full_text", source)
             continue
         if source_type == "CGFP_SNAPSHOT" and not snapshot_fallback_evidence:
+            reject("snapshot_not_fallback_evidence", source)
             continue
         if source.get("content_kind") == "METADATA":
+            reject("metadata_only", source)
             continue
         if source.get("reference_role") in {
             "BASELINE_CONTEXT_ONLY", "INTERPRETIVE_CONTEXT_ONLY",
             "GENERAL_PUBLIC_SERVICE_CONTEXT_ONLY",
         } or source.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY" or source.get("claim_eligible") is False:
+            reject("context_only_not_citable", source)
             continue
         source_scope = str(source.get("public_service_scope") or "").upper()
         is_local_document = source_type in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"}
@@ -827,6 +997,20 @@ def prepare_claim_sources(source_records, public_service: str):
             or (source_scope in {"FPT", "FPE", "FPH"} and source_scope != selected_versant)
             or (source_scope == "FPT_REFERENCE" and selected_versant != "FPT")
         ):
+            if source.get("analysis_eligible") is False:
+                scope_code = "analysis_excluded"
+            elif (
+                source.get("analysis_eligible") is not True
+                and not is_local_document and not snapshot_fallback_evidence
+            ):
+                scope_code = "analysis_eligibility_unconfirmed"
+            elif not source_scope:
+                scope_code = "public_service_scope_missing"
+            elif source_scope in _SCOPE_UNCONFIRMED:
+                scope_code = "public_service_scope_unconfirmed"
+            else:
+                scope_code = "public_service_scope_excluded"
+            reject(scope_code, source)
             continue
         general_information_only = (
             temporal_status == "TEMPORAL_SCOPE_INCOMPLETE"
@@ -841,6 +1025,7 @@ def prepare_claim_sources(source_records, public_service: str):
                 "source_title": str(source.get("title") or source_id)[:240],
                 "reason": str(temporal_applicability.get("reason") or "Applicabilité temporelle non démontrée.")[:500],
             })
+            reject("temporal_applicability_unproven", source)
             continue
         if (
             temporal_status not in eligible_statuses
@@ -854,14 +1039,23 @@ def prepare_claim_sources(source_records, public_service: str):
             and not general_information_only
             and not snapshot_fallback_evidence
         ):
+            if temporal_status == "DECISION_POSTERIOR_TO_FACTS":
+                reject("decision_posterior_to_facts", source)
+            elif temporal_status == "TEMPORAL_SCOPE_INCOMPLETE":
+                reject("temporal_scope_incomplete", source)
+            else:
+                reject("temporal_status_not_eligible", source)
             continue
         if (
             temporal_applicability.get("required") is True
             and temporal_applicability.get("applicable") is not True
         ):
+            # Inatteignable : le même contrôle a déjà écarté la source plus haut.
+            reject("temporal_applicability_unproven", source)
             continue
         if source_type in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"}:
             if source.get("validation_status") not in {"VERIFIED_APPLICABLE", "VERIFIED_HISTORICAL"}:
+                reject("local_document_not_validated", source)
                 continue
         elif source_type == "OTHER_OFFICIAL":
             # Bulk administrative case-law XML is eligible only through the
@@ -873,11 +1067,13 @@ def prepare_claim_sources(source_records, public_service: str):
                 and source.get("document_kind") == "ADMIN_CASELAW"
                 and source.get("official_source") is True
             ):
+                reject("official_source_not_registered", source)
                 continue
         elif source_type not in {
             "LEGIFRANCE_API", "LEGIFRANCE_LODA", "LEGIFRANCE_CETAT_FULL_TEXT",
             "CGFP_SNAPSHOT",
         } and source.get("official_source") is not True:
+            reject("source_not_official", source)
             continue
         evidence_text = build_legal_evidence_text(
             source.get("full_text") or source.get("text") or "",
@@ -885,12 +1081,15 @@ def prepare_claim_sources(source_records, public_service: str):
         )
         normalized_evidence = _normalized_evidence_text(evidence_text)
         if len(normalized_evidence) < 20:
+            reject("evidence_text_too_short", source)
             continue
         eligible_by_id.setdefault(source_id, []).append({
             "source": source,
             "normalized_evidence": normalized_evidence,
         })
 
+    if trace is not None:
+        trace["eligible"] = sum(len(entries) for entries in eligible_by_id.values())
     return eligible_by_id, temporal_reservations
 
 
@@ -927,7 +1126,7 @@ def validate_claim_evidence(
     payload: Any, sources: list[dict[str, Any]], required_axes: list[str] | None = None,
     facts_period: dict[str, Any] | None = None, public_service: str = "FPT",
     *, transmitted_excerpts: dict[str, str] | None = None, allow_unassigned_axes: bool = False,
-    allow_axis_mismatch_as_unassigned: bool = False,
+    allow_axis_mismatch_as_unassigned: bool = False, audit_sources: bool = False,
 ) -> dict[str, Any]:
     """Fail closed unless each generated legal claim quotes its own eligible source.
 
@@ -954,7 +1153,8 @@ def validate_claim_evidence(
     # ignored: an over-long answer no longer discards its valid leading claims.
     raw_claims = raw_claims[:MAX_GENERATED_CLAIMS]
 
-    eligible_by_id, temporal_reservations = prepare_claim_sources(source_records, public_service)
+    admission_trace: dict[str, Any] | None = {} if audit_sources else None
+    eligible_by_id, temporal_reservations = prepare_claim_sources(source_records, public_service, trace=admission_trace)
     offered_ids = Counter(
         source["source_id"] for source in source_records
         if isinstance(source, dict) and isinstance(source.get("source_id"), str)
@@ -1212,6 +1412,7 @@ def validate_claim_evidence(
         "uncovered_axes": uncovered_axes,
         "axis_coverage": axis_coverage,
         "temporal_reservations": temporal_reservations,
+        **({"source_admission": _admission_summary(admission_trace)} if admission_trace is not None else {}),
         "verification_scope": "PER_CLAIM_EXACT_QUOTE_SOURCE_DATE_SCOPE_NUMERIC_AND_LEXICAL_RELEVANCE_CHECKS_NOT_SEMANTIC_ENTAILMENT",
     }
 

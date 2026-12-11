@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     juris_short_citation_ids_enabled: bool = False
     juris_literal_ellipsis_repair_enabled: bool = False
     juris_generation_format_recovery_enabled: bool = False
+    juris_rejection_audit_enabled: bool = False
     # Founder-only public relevance ablation; legal and privacy checks are unchanged.
     juris_public_relevance_trial_enabled: bool = False
     juris_article_links_enabled: bool = False
