@@ -1586,3 +1586,45 @@ def test_loda_extraction_cache_never_admits_mismatched_response(monkeypatch):
         assert not state.loda_texts
         assert state.loda_extractions == 2
         assert state.loda_text_reuses == 0
+
+
+def test_article_excerpt_pair_ranks_sentences_only_once(monkeypatch):
+    import re
+    from app.legifrance import LegifranceConnector
+
+    rule = "Le report du congé annuel est autorisé."
+    exception = "Toutefois, cette règle est soumise à une condition."
+    text = ("Disposition indépendante. " * 400) + rule + " " + exception
+    calls = []
+    original = re.split
+
+    def counted_split(pattern, value, *args, **kwargs):
+        calls.append(pattern)
+        return original(pattern, value, *args, **kwargs)
+
+    monkeypatch.setattr(re, "split", counted_split)
+    compact, expanded = LegifranceConnector._relevant_excerpts(text, "report congé annuel", (1800, 8000))
+    assert len(calls) == 1
+    assert compact == expanded == rule + " " + exception
+
+
+def test_article_excerpt_pair_keeps_independent_rendering_budgets():
+    from app.legifrance import LegifranceConnector
+
+    rule = "Le report du congé annuel est autorisé."
+    exception = "Toutefois, cette règle est soumise à une condition."
+    text = ("Disposition indépendante. " * 400) + rule + " " + exception
+    compact, expanded = LegifranceConnector._relevant_excerpts(
+        text, "report congé annuel", (len(rule) + 3, 8000),
+    )
+    assert compact == rule
+    assert expanded == rule + " " + exception
+
+
+def test_article_excerpt_pair_preserves_complete_matching_article():
+    from app.legifrance import LegifranceConnector
+
+    target = "Article 2\nLe report du congé annuel est autorisé."
+    text = "Article 1\n" + ("Disposition indépendante. " * 400) + "\n" + target
+    assert LegifranceConnector._relevant_excerpts(text, "report congé annuel", (1800, 8000)) == (target, target)
+    assert LegifranceConnector._relevant_excerpts("Texte court.", "de la", (5, 8000)) == ("Texte", "Texte court.")

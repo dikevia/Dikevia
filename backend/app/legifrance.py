@@ -585,6 +585,11 @@ class LegifranceConnector:
     @staticmethod
     def _relevant_excerpt(text: str, query: str, max_chars: int = 1800) -> str:
         """Select query-relevant sentences from a long official text, preserving order."""
+        return LegifranceConnector._relevant_excerpts(text, query, (max_chars,))[0]
+
+    @staticmethod
+    def _relevant_excerpts(text: str, query: str, limits: tuple[int, ...]) -> tuple[str, ...]:
+        """Rank once, then render each budget independently with the original rules."""
         stopwords = {
             "dans", "avec", "pour", "sans", "sous", "entre", "chez", "être", "avoir",
             "quel", "quelle", "quels", "quelles", "comment", "quand", "est", "sont",
@@ -597,6 +602,7 @@ class LegifranceConnector:
             if token.casefold() not in stopwords
         }
         headings = list(_REGULATORY_ARTICLE_HEADING.finditer(text))
+        best_article = None
         if terms and len(headings) > 1:
             passages = [
                 text[heading.start():end].strip()
@@ -609,12 +615,16 @@ class LegifranceConnector:
                  for passage in passages),
                 key=lambda item: item[0],
             )
-            if score and len(best) <= max_chars:
-                return best
-        if len(text) <= max_chars or not terms:
-            return text[:max_chars]
-        # Retain separators to keep adjacent provisions quotable verbatim.
-        parts = re.split(r"((?<=[.!?;])\s+|\n+)", text)
+            if score:
+                best_article = best
+
+        # A complete matching article or an untruncated text needs no sentence ranking.
+        # Only perform the shared split/ranking when at least one budget requires it.
+        needs_ranking = bool(terms) and any(
+            len(text) > limit and (best_article is None or len(best_article) > limit)
+            for limit in limits
+        )
+        parts = re.split(r"((?<=[.!?;])\s+|\n+)", text) if needs_ranking else []
         sentences = parts[::2]
         ranked = []
         for index, sentence in enumerate(sentences):
@@ -622,43 +632,49 @@ class LegifranceConnector:
             score = sum(1 for term in terms if term in folded)
             if score:
                 ranked.append((score, index, sentence))
-        if not ranked:
-            return text[:max_chars]
         ranked.sort(key=lambda item: (-item[0], item[1]))
-        chosen: set[int] = set()
-        used = 0
-        for _, index, sentence in ranked:
-            if index in chosen:
-                continue
-            separator_budget = max(3, len(parts[index * 2 - 1])) if index else 3
-            cost = len(sentence) + separator_budget
-            if used + cost > max_chars:
-                continue
-            chosen.add(index)
-            used += cost
-            following = index + 1
-            if following < len(sentences) and following not in chosen:
-                next_sentence = sentences[following]
-                next_cost = max(3, len(parts[index * 2 + 1])) + len(next_sentence)
-                # Exceptions and conditions can refer back to the rule without
-                # sharing any of its search terms.
-                if re.match(
-                    r"\s*(?:toutefois|cependant|néanmoins|sauf|par dérogation|sous réserve|à condition)\b",
-                    next_sentence, re.IGNORECASE,
-                ) and used + next_cost <= max_chars:
-                    chosen.add(following)
-                    used += next_cost
-        if not chosen:
-            return text[:max_chars]
-        passages: list[str] = []
-        previous = -2
-        for index in sorted(chosen):
-            if index == previous + 1:
-                passages[-1] += parts[index * 2 - 1] + sentences[index]
-            else:
-                passages.append(sentences[index])
-            previous = index
-        return " … ".join(passages).strip()
+
+        def render(max_chars: int) -> str:
+            if best_article is not None and len(best_article) <= max_chars:
+                return best_article
+            if len(text) <= max_chars or not terms or not ranked:
+                return text[:max_chars]
+            chosen: set[int] = set()
+            used = 0
+            for _, index, sentence in ranked:
+                if index in chosen:
+                    continue
+                separator_budget = max(3, len(parts[index * 2 - 1])) if index else 3
+                cost = len(sentence) + separator_budget
+                if used + cost > max_chars:
+                    continue
+                chosen.add(index)
+                used += cost
+                following = index + 1
+                if following < len(sentences) and following not in chosen:
+                    next_sentence = sentences[following]
+                    next_cost = max(3, len(parts[index * 2 + 1])) + len(next_sentence)
+                    # Exceptions and conditions can refer back to the rule without
+                    # sharing any of its search terms.
+                    if re.match(
+                        r"\s*(?:toutefois|cependant|néanmoins|sauf|par dérogation|sous réserve|à condition)\b",
+                        next_sentence, re.IGNORECASE,
+                    ) and used + next_cost <= max_chars:
+                        chosen.add(following)
+                        used += next_cost
+            if not chosen:
+                return text[:max_chars]
+            passages: list[str] = []
+            previous = -2
+            for index in sorted(chosen):
+                if index == previous + 1:
+                    passages[-1] += parts[index * 2 - 1] + sentences[index]
+                else:
+                    passages.append(sentences[index])
+                previous = index
+            return " … ".join(passages).strip()
+
+        return tuple(render(limit) for limit in limits)
 
     @staticmethod
     def _requested_article_excerpt(text: str, query: str, max_chars: int = 10000) -> str:
@@ -1190,13 +1206,14 @@ class LegifranceConnector:
                     valid_to.isoformat() if valid_to else None,
                 )
                 return None
+            excerpt, analysis_excerpt = self._relevant_excerpts(text, query.strip(), (1800, 8000))
             return {
                 "source_type": "LEGIFRANCE_API", "source_id": article_id, "article": article_label,
                 "article_id": article_id, "source_version_id": article_id,
                 "title": f"{returned_code_name or code_name or settings.legifrance_code_name} — {article_label or article_id}",
                 "text": text[:20000],
-                "excerpt": self._relevant_excerpt(text, query.strip(), max_chars=1800),
-                "analysis_excerpt": self._relevant_excerpt(text, query.strip(), max_chars=8000),
+                "excerpt": excerpt,
+                "analysis_excerpt": analysis_excerpt,
                 "effective_date_requested": effective_date.isoformat(),
                 "requested_effective_date": effective_date.isoformat(),
                 "valid_from": valid_from.isoformat() if valid_from else None,
