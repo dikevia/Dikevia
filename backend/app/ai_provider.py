@@ -840,6 +840,56 @@ def _groq_public_source(source):
     )
 
 
+def _groq_standard_source(source):
+    """Reuse approved public corpus evidence, never tenant/private/unknown documents."""
+    if not isinstance(source, dict):
+        return False
+    metadata = _as_mapping(source.get("raw_metadata"))
+    records = (source, metadata, _as_mapping(source.get("raw_payload")))
+    if any(record.get("private_test_only") or record.get("transfer_status")
+           or str(record.get("source_id") or "").startswith("BIP:") for record in records):
+        return False
+    if source.get("source_type") in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT"}:
+        return False
+    if source.get("content_kind") == "METADATA":
+        return False
+    if _groq_public_source(source):
+        return True
+    # Public institutional guides are admissible context, not legal authority.
+    # Require the same explicit resource-level reuse approval as corpus import.
+    if source.get("source_type") == "INSTITUTIONAL_GUIDANCE":
+        return bool(
+            source.get("source_full_text_ingestion_allowed") is True
+            and metadata.get("source_registry_status") in {"REUSE_APPROVED", "APPROVED"}
+            and metadata.get("reuse_status") in {"REUSE_APPROVED", "APPROVED"}
+            and _as_mapping(source.get("citation_integrity")).get("valid") is True
+            and _as_mapping(source.get("citation_integrity")).get("text_hash_verified") is True
+        )
+    return False
+
+
+def groq_standard_context_safe(question, history=()):
+    """The common pilot allows fictitious/anonymized chat, not attached case files."""
+    return isinstance(question, str) and bool(question.strip()) and all(
+        "PIÈCES JOINTES TRANSMISES" not in value.upper()
+        for value in [question, *(str(item.get("content") or "") for item in (history or [])
+                                  if isinstance(item, dict))]
+    )
+
+
+def groq_standard_allowed(question, sources, facts_period, *, allow_local_documents=False, history=()):
+    """Server-authorized ordinary chat; retain source authorization and redaction."""
+    return bool(
+        settings.juris_groq_standard_enabled and settings.groq_api_key.strip()
+        and _is_gemini_provider()
+        and _as_mapping(facts_period).get("groq_standard") is True
+        and not allow_local_documents and groq_standard_context_safe(question, history)
+        and (sources is None or (
+            isinstance(sources, (list, tuple)) and all(_groq_standard_source(s) for s in sources)
+        ))
+    )
+
+
 def groq_public_benchmark_allowed(question, sources, facts_period, *, allow_local_documents=False):
     """Defense in depth for the explicitly enabled founder public-only trial.
 
@@ -1010,8 +1060,11 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
     return await groq(remaining())
 
 
-def groq_optional_available(question, *, public_request=False):
-    """Explicit founder public scope only; a quota error never grants access."""
+def groq_optional_available(question, *, public_request=False, standard_request=False):
+    """Explicitly authorized standard or legacy trial; quota is not authorization."""
+    if (standard_request and groq_standard_allowed(question, None, {"groq_standard": True})
+            and not _groq_model_cooling_down()):
+        return True
     return bool(
         public_request and settings.groq_public_benchmark_enabled
         and settings.groq_api_key.strip() and _is_gemini_provider()
@@ -1495,7 +1548,7 @@ def validate_source_relevance_verdicts(payload, sources: list[dict]) -> dict[str
     return verdicts
 
 
-async def evaluate_source_relevance(*, question: str, research_axes: list[str], sources: list[dict], usage_events: list[dict] | None = None, groq_public_request: bool = False) -> dict[str, str]:
+async def evaluate_source_relevance(*, question: str, research_axes: list[str], sources: list[dict], usage_events: list[dict] | None = None, groq_public_request: bool = False, groq_standard_request: bool = False) -> dict[str, str]:
     """Semantically assess retrieved document relevance without certifying legal applicability."""
     if not (settings.ai_api_key and settings.ai_model and settings.ai_api_base_url):
         return {}
@@ -1550,7 +1603,9 @@ async def evaluate_source_relevance(*, question: str, research_axes: list[str], 
     data = None
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            allow_groq = (
+            allow_groq = groq_standard_allowed(
+                question, source_records, {"groq_standard": groq_standard_request},
+            ) or (
                 groq_optional_available(question, public_request=groq_public_request)
                 and all(_groq_public_source(source) for source in source_records)
                 and all(isinstance(axis, str) and redact_direct_identifiers(axis) == axis
@@ -1673,7 +1728,10 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
     data = None
     try:
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            allow_groq = (
+            standard_groq = groq_standard_allowed(
+                question, evidence_records, period, history=history_records,
+            )
+            allow_groq = standard_groq or (
                 groq_optional_available(question, public_request=groq_public_request)
                 and selected_versant == "FPT"
                 and employer in {"NATIONAL", "VILLE_SAINT_ETIENNE", "SAINT_ETIENNE_METROPOLE"}
@@ -1689,7 +1747,7 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
                     "employer": "NATIONAL",
                     "deterministic_scope_hints_not_legal_evidence": {"versant_fonction_publique": "FPT"}},
                     ensure_ascii=False)},
-            ] if allow_groq else None
+            ] if allow_groq and not standard_groq else None
             response = await _post_optional_completion(
                 client, base + "/chat/completions", headers=headers, payload=payload,
                 budget_seconds=7.0, allow_groq=allow_groq, groq_messages=groq_messages,
@@ -2132,12 +2190,17 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
     if on_evidence_prepared is not None:
         on_evidence_prepared(sources)
     generation_started = time.monotonic()
-    allow_groq = _log_groq_route(
+    standard_groq = groq_standard_allowed(
+        question, sources, period, allow_local_documents=allow_local_documents, history=history_records,
+    )
+    if standard_groq:
+        logger.warning("AI_PROVIDER_ROUTE stage=synthesis provider=groq reason=STANDARD source_count=%d", len(sources))
+    allow_groq = standard_groq or _log_groq_route(
         question, sources, period, allow_local_documents=allow_local_documents,
         history_present=bool(history_records), employer=employer,
     )
     groq_messages = None
-    if allow_groq and require_claim_evidence:
+    if allow_groq and require_claim_evidence and not standard_groq:
         preferred_passages = {
             encode_ids.get(source["source_id"], source["source_id"]): redact_direct_identifiers(
                 str(source.get("analysis_excerpt") or source.get("excerpt") or "")
@@ -2986,7 +3049,9 @@ async def verify_claim_entailment(*, question: str, claims: list[dict], sources:
     started_at = time.perf_counter()
     data = None
     resilience = settings.juris_provider_resilience_enabled
-    allow_groq = groq_public_benchmark_allowed(
+    allow_groq = groq_standard_allowed(
+        question, sources, period, allow_local_documents=allow_local_documents,
+    ) or groq_public_benchmark_allowed(
         question, sources, period, allow_local_documents=allow_local_documents,
     )
     deadline = time.monotonic() + min(18.0, float(settings.ai_timeout_seconds))

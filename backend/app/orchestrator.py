@@ -28,7 +28,7 @@ from .legal_coverage import framework_aspects, framework_queries, reserve_framew
 from .evidence_text import normalize_evidence_text, locate_literal_evidence
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
-from .ai_provider import AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed, groq_optional_available, _groq_public_source
+from .ai_provider import AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed, groq_optional_available, _groq_public_source, groq_standard_allowed, groq_standard_context_safe
 from .ai_privacy import redact_direct_identifiers
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
@@ -3160,6 +3160,7 @@ async def apply_semantic_source_relevance(
     exact_ids: frozenset[str] = frozenset(),
     semantic_priority: bool = False,
     groq_public_request: bool = False,
+    groq_standard_request: bool = False,
 ) -> None:
     """Apply provider relevance verdicts while preserving lexical fallback on provider failure."""
     for source in sources:
@@ -3201,6 +3202,7 @@ async def apply_semantic_source_relevance(
                 research_axes=research_axes,
                 sources=semantic_candidates,
                 **({"groq_public_request": True} if groq_public_request and not allow_local_documents else {}),
+                **({"groq_standard_request": True} if groq_standard_request and not allow_local_documents else {}),
                 **_provider_usage_kwargs(evaluate_source_relevance, usage_events if usage_events is not None else []),
             ),
             timeout=timeout,
@@ -4439,8 +4441,20 @@ class LegalOrchestrator:
             and "PIÈCES JOINTES TRANSMISES" not in current_question.upper()
             and _groq_public_employer_context(conversation_employer, contextual_question, legal_context) is not None
         )
+        # A collectivity selection, personal-case intent, date and follow-up are
+        # not private file transfers. Standard pilot uses the common redacted
+        # chat packet. Explicit attachments/transfer and private history stay out.
+        groq_standard_scope = bool(
+            settings.juris_groq_standard_enabled and not fictional_public
+            and not allow_local_documents and not additional_local_sources
+            and not request.local_document_ids and not request.confirm_local_document_ai_transfer
+            and groq_standard_context_safe(current_question, history)
+            and groq_standard_context_safe(contextual_question, provider_history)
+        )
+        if settings.juris_groq_standard_enabled:
+            temporal_context["groq_standard"] = groq_standard_scope
         primary_cooling_down = gemini_primary_in_cooldown() and not groq_optional_available(
-            contextual_question, public_request=groq_public_request,
+            contextual_question, public_request=groq_public_request, standard_request=groq_standard_scope,
         )
 
         async def remote_research_plan():
@@ -5514,7 +5528,9 @@ class LegalOrchestrator:
             # when the initial indexed search already returned candidates.
             # Compound cases retain refinement; all evidence checks remain downstream.
             and (question_intent == "PERSONAL_CASE" or len(fallback_axes) > 1)
-            and not gemini_primary_in_cooldown()
+            and (not gemini_primary_in_cooldown() or groq_optional_available(
+                contextual_question, standard_request=groq_standard_scope,
+            ))
             and remaining_stage_budget(30.0) >= 30.0
             # Keep the existing generation/verification reserve when expanding
             # the discovery coverage check. No extra refinement round.
@@ -6385,6 +6401,7 @@ class LegalOrchestrator:
             optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)
             if (not gemini_primary_in_cooldown() or groq_optional_available(
                 contextual_question, public_request=groq_relevance_scope,
+                standard_request=groq_standard_scope,
             ))
             and (semantic_plan_active or not statutory_sources or not set(deterministic_axes).issubset(covered_axes))
             else 0.0
@@ -6399,6 +6416,7 @@ class LegalOrchestrator:
             remaining_budget=semantic_budget,
             exact_ids=exact_ids,
             **({"groq_public_request": True} if groq_relevance_scope else {}),
+            **({"groq_standard_request": True} if groq_standard_scope else {}),
             **({"semantic_priority": True} if semantic_plan_active else {}),
         )
 
@@ -6777,7 +6795,10 @@ class LegalOrchestrator:
             "standalone_question": _groq_same_standalone_question(current_question, contextual_question),
             "no_attachments": "PIÈCES JOINTES TRANSMISES" not in current_question.upper(),
         }
-        temporal_context["groq_public_benchmark"] = all(groq_scope_checks.values())
+        # Do not rewrite ordinary employer/history to fit the legacy trial.
+        temporal_context["groq_public_benchmark"] = all(groq_scope_checks.values()) and not groq_standard_scope
+        if settings.juris_groq_standard_enabled:
+            logger.warning("JURIS_GROQ_STANDARD_SCOPE request_id=%s eligible=%s", request_id, groq_standard_scope)
         if fictional_public:
             temporal_context["groq_fictional_case"] = temporal_context["groq_public_benchmark"]
         if settings.groq_public_benchmark_enabled:
@@ -6810,10 +6831,13 @@ class LegalOrchestrator:
             # plan refusals still block it.
             allow_public_rescue = (
                 provider_status.get("status") in {"QUOTA_OR_RATE_LIMIT", "HTTP_ERROR"}
-                and groq_public_benchmark_allowed(
+                and (groq_standard_allowed(
+                    contextual_question, [*usable_official, *usable_permanent, *usable_snapshot_fallback],
+                    temporal_context, allow_local_documents=allow_local_documents, history=provider_history,
+                ) or groq_public_benchmark_allowed(
                     contextual_question, [*usable_official, *usable_permanent, *usable_snapshot_fallback],
                     temporal_context, allow_local_documents=allow_local_documents,
-                )
+                ))
             )
             if not _provider_catalog_allows_inference(provider_status, allow_public_rescue=allow_public_rescue):
                 diagnostic_reason = "PROVIDER_PRECHECK_REFUSAL"

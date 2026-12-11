@@ -921,3 +921,90 @@ def test_provider_result_attribution_is_bound_to_actual_request(
     assert "PRIVATE_TEXT_SENTINEL" not in caplog.text
     assert "PRIVATE_MODEL_SENTINEL" not in caplog.text
     assert "UNTRUSTED_OUTPUT_SENTINEL" not in caplog.text
+
+
+@pytest.fixture
+def groq_standard(groq_config, monkeypatch):
+    monkeypatch.setattr(settings, "juris_groq_standard_enabled", True)
+    monkeypatch.setattr(settings, "groq_public_benchmark_enabled", False)
+
+
+def test_standard_groq_is_independent_of_legacy_public_benchmark(groq_standard, monkeypatch):
+    question = "Ma collectivité a modifié mes fonctions. " * 20
+    period = {"groq_standard": True, "period_start": "2025-01-01"}
+    docs = [{"source_type": "LEGIFRANCE_API"}]
+    assert len(question) > 500
+    assert provider.groq_standard_allowed(question, docs, period, history=[{"role": "user", "content": "Je suis titulaire."}])
+    assert provider.groq_optional_available(question, standard_request=True)
+    assert not provider.groq_standard_allowed(question, docs, {})
+    assert not provider.groq_standard_allowed(question, docs, period, allow_local_documents=True)
+    assert not provider.groq_standard_allowed(question, docs, period, history=[{"content": "PIÈCES JOINTES TRANSMISES"}])
+    monkeypatch.setattr(settings, "juris_groq_standard_enabled", False)
+    assert not provider.groq_standard_allowed(question, docs, period)
+
+
+@pytest.mark.parametrize("private", [
+    {"source_type": "LOCAL_DOCUMENT"}, {"source_type": "PERSONAL_DOCUMENT"},
+    {"source_type": "LOCAL_COLLECTIVITY_DOCUMENT"},
+    {"source_type": "LEGIFRANCE_API", "private_test_only": True},
+    {"source_type": "LEGIFRANCE_API", "raw_metadata": {"private_test_only": True}},
+    {"source_type": "LEGIFRANCE_API", "raw_payload": {"transfer_status": "TRANSMITTED_FOR_THIS_REQUEST"}},
+    {"source_type": "INSTITUTIONAL_GUIDANCE", "source_full_text_ingestion_allowed": True},
+    {"source_type": "OTHER_OFFICIAL"},
+])
+def test_standard_groq_blocks_private_or_unapproved_sources(groq_standard, private):
+    assert not provider.groq_standard_allowed(
+        "Question FPT", [{"source_type": "LEGIFRANCE_API"}, private], {"groq_standard": True},
+    )
+
+
+def test_standard_groq_approved_guidance_is_context_only(groq_standard):
+    guidance = {
+        "source_type": "INSTITUTIONAL_GUIDANCE", "source_full_text_ingestion_allowed": True,
+        "raw_metadata": {"source_registry_status": "REUSE_APPROVED", "reuse_status": "REUSE_APPROVED"},
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+    }
+    assert provider.groq_standard_allowed("Question FPT", [guidance], {"groq_standard": True})
+    assert not provider.groq_standard_allowed("Question FPT", [{**guidance, "raw_metadata": {}}], {"groq_standard": True})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [200, 413])
+async def test_standard_groq_transmits_full_context_and_more_than_four_sources(groq_standard, monkeypatch, status):
+    import json
+    proof = "L'agent territorial peut demander un repos dans les conditions définies par le texte."
+    sources = [{
+        "source_type": "LEGIFRANCE_API", "source_id": f"PUBLIC_{i}",
+        "article": "L123-4", "title": f"Disposition publique de test {i}", "excerpt": proof,
+        "full_text": proof, "content_kind": "FULL_TEXT", "requested_effective_date": "2026-12-10",
+        "temporal_status": "IN_FORCE_ON_REQUESTED_DATE", "public_service_scope": "FPT",
+        "analysis_eligible": True, "official_source": True, "citation_integrity": {"valid": True},
+    } for i in range(6)]
+    calls = []
+    def transport(request):
+        data = json.loads(request.content)
+        user = json.loads(data["messages"][1]["content"])
+        calls.append(request.url.host)
+        assert user["employeur"] == "VILLE_TEST"
+        assert len(user["extraits_documentaires_valides"]) == 6
+        assert user["contexte_questions_utilisateur"]
+        if request.url.host == "api.groq.com":
+            assert request.headers["Authorization"] == "Bearer groq-test"
+            if status == 413:
+                return httpx.Response(413)
+        else:
+            assert request.headers["Authorization"] == "Bearer gemini-test"
+        source_id = user["extraits_documentaires_valides"][0]["identifiant_source"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"claims": [
+            {"text": proof, "source_id": source_id, "quote": proof},
+        ]})}}]})
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original_client(transport=httpx.MockTransport(transport), **kw))
+    result = await provider.analyze_question(
+        question="Mon employeur a changé mes fonctions, puis-je contester ?",
+        employer="VILLE_TEST", facts_date="2026-12-10", sources=sources,
+        conversation_history=[{"role": "user", "content": "Je suis titulaire."}],
+        facts_period={"groq_standard": True}, require_claim_evidence=True,
+    )
+    assert calls == (["api.groq.com"] if status == 200 else ["api.groq.com", "generativelanguage.googleapis.com"])
+    assert len(result.transmitted_source_ids) == 6

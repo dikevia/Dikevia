@@ -118,6 +118,8 @@ class Settings(BaseSettings):
     ai_legal_synthesis_json_schema_models: str = ""
     ai_fallback_models: str = "gemini-3.5-flash-lite"
     groq_public_benchmark_enabled: bool = False
+    # Explicit pilot opt-in; ordinary anonymized chat, not private file transfer.
+    juris_groq_standard_enabled: bool = False
     juris_groq_fictional_case_enabled: bool = False
     ai_public_capacity_failover_enabled: bool = False
     juris_provider_resilience_enabled: bool = False
@@ -291,8 +293,8 @@ def validate_runtime_configuration(config: Settings) -> None:
             raise RuntimeError("AI_API_BASE_URL doit être une origine, /v1 ou /v1beta/openai sans paramètres.")
         if config.app_env == "production" and ai_url.scheme != "https":
             raise RuntimeError("AI_API_BASE_URL doit utiliser HTTPS en production.")
-    if config.groq_public_benchmark_enabled and not config.groq_api_key.strip():
-        raise RuntimeError("GROQ_API_KEY requis pour le benchmark Groq explicitement activé.")
+    if (config.groq_public_benchmark_enabled or config.juris_groq_standard_enabled) and not config.groq_api_key.strip():
+        raise RuntimeError("GROQ_API_KEY requis lorsque Groq est explicitement activé.")
     if not 2 <= config.ai_timeout_seconds <= 120:
         raise RuntimeError("AI_TIMEOUT_SECONDS doit être compris entre 2 et 120.")
     if not 1 <= config.chat_rate_limit_per_minute <= 120:
