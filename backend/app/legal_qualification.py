@@ -243,7 +243,9 @@ def _current_turn_request_text(question: str) -> str:
 
 _REQUEST_CLAUSE_START = re.compile(
     r"^(?:et\s+)?(?:quels?|quelles?|comment|combien|pourquoi|quand|où|quid|que|"
-    r"est-ce|(?:puis|dois|peux|peut|doit)[ -](?:je|on|il|elle)|expliquez?|précisez?)\b",
+    r"est-ce|(?:puis|dois|peux|peut|doit)[ -](?:je|on|il|elle)|expliquez?|précisez?|"
+    r"(?:je (?:souhaite|veux|voudrais)|j['’]aimerais) savoir\s+(?:si|comment|quand|où|pourquoi|quel(?:le)?s?)|"
+    r"(?:pouvez|pourriez)[ -]vous (?:me )?(?:dire|expliquer|préciser))\b",
     re.IGNORECASE,
 )
 _REQUEST_CLAUSE_BREAK = re.compile(

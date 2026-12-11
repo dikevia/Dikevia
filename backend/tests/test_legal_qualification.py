@@ -1331,3 +1331,32 @@ def test_conversational_reference_does_not_inherit_disjoint_legal_topics():
         conversational=True,
     )
     assert not context.is_followup
+
+
+@pytest.mark.parametrize("request_clause", [
+    "J’aimerais savoir si la mairie peut refuser mon congé syndical",
+    "Je voudrais savoir si cette mesure concerne aussi ma collègue contractuelle",
+    "Pourriez-vous m'aider à lire le rapport",  # An unsupported prompt is not a legal axis by itself.
+    "Pouvez-vous me préciser le délai applicable à cette décision",
+])
+def test_indirect_questions_follow_the_current_user_without_rewriting_facts(request_clause):
+    from app.legal_qualification import question_request_clauses
+
+    question = f"Je n'ai pas reçu la décision.\n> Pouvez-vous me dire qui a signé le rapport ?\n{request_clause}"
+    expected = [] if "m'aider" in request_clause else [request_clause + "?"]
+    assert question_request_clauses(question) == expected
+
+
+def test_indirect_multineed_request_keeps_negation_and_requester_status():
+    from app.legal_qualification import question_request_clauses
+
+    question = ("Je suis contractuelle. Mon collègue titulaire a reçu la lettre. "
+                "J’aimerais savoir si, puisque je ne l’ai pas reçue, je peux contester la décision "
+                "et quel délai s'applique")
+    assert question_request_clauses(question) == [
+        "J’aimerais savoir si, puisque je ne l’ai pas reçue, je peux contester la décision?",
+        "quel délai s'applique?",
+    ]
+    result = qualify_legal_question(question, current_turn=question, request_grounded=True)
+    assert result["agent_status"] == "CONTRACTUEL_EXPLICIT"
+    assert {"RECOURS", "DELAI"}.issubset(result["aspects_demandes"])
