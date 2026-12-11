@@ -208,6 +208,23 @@ jobs:
           TEST_DATABASE_URL: postgresql://cfdt_juris_app:ci-app-password@127.0.0.1:5432/cfdt_juris
           TEST_PLATFORM_ADMIN_DATABASE_URL: postgresql://cfdt_juris_platform_admin:ci-platform-admin-password@127.0.0.1:5432/cfdt_juris
         run: pytest -q backend/tests
+      - name: Compare offline FPT retrieval and qualification with pre-cleanup revision
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[offline-parity]')
+        timeout-minutes: 8
+        run: |
+          baseline="$RUNNER_TEMP/dikevia-pre-cleanup"
+          git fetch --no-tags --depth=1 origin e3bd503649e80afdaf903227b84384d80520611c
+          git worktree add --detach "$baseline" FETCH_HEAD
+          trap 'git worktree remove --force "$baseline"' EXIT
+          python scripts/compare_offline_fpt_pipeline.py "$baseline" "$PWD" | tee offline-fpt-parity.json
+      - name: Publish offline FPT parity report
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[offline-parity]')
+        uses: actions/upload-artifact@v7
+        with:
+          name: dikevia-offline-fpt-parity
+          path: offline-fpt-parity.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Report FPT legal release readiness (informational, fail-closed)
         run: |
           python scripts/legal_release_readiness.py \
