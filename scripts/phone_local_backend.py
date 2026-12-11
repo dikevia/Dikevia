@@ -146,8 +146,7 @@ def local_tokens():
     if folder.is_symlink() or stat.S_IMODE(folder.stat().st_mode) & 0o077:
         raise RuntimeError("PRIVATE_CONFIG_DIRECTORY_REQUIRED")
     result = {}
-    for key, name in (("JURIS_SOLON_PROBE_TOKEN", "local-model-token"),
-                      ("JURIS_QWEN_OBSERVATION_TOKEN", "local-qwen-token")):
+    for key, name in (("JURIS_SOLON_PROBE_TOKEN", "local-model-token"),):
         path = folder / name
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -183,16 +182,10 @@ def serve(root, env_path):
         # Separate local worker tokens; never reuse cloud probe credentials.
         env.update(local_tokens())
         env.update(JURIS_GEMMA_NLU_BENCHMARK_ENABLED="true",
-                   JURIS_SOLON_RAG_BENCHMARK_ENABLED="true",
-                   JURIS_QWEN_OBSERVATION_ENABLED="true",
-                   JURIS_SOLON_PROBE_ENABLED="false",
-                   JURIS_SOLON_QUEUE_PROBE_ENABLED="false")
+                   JURIS_SOLON_RAG_BENCHMARK_ENABLED="true")
     else:
         env.update(JURIS_GEMMA_NLU_BENCHMARK_ENABLED="false",
-                   JURIS_SOLON_RAG_BENCHMARK_ENABLED="false",
-                   JURIS_QWEN_OBSERVATION_ENABLED="false",
-                   JURIS_SOLON_PROBE_ENABLED="false",
-                   JURIS_SOLON_QUEUE_PROBE_ENABLED="false")
+                   JURIS_SOLON_RAG_BENCHMARK_ENABLED="false")
     print(f"LOCAL_BACKEND_START http://127.0.0.1:{PORT}", flush=True)
     os.chdir(root)
     os.execve(str(python), [str(python), "-m", "uvicorn", "app.main:app",

@@ -449,14 +449,6 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 app.mount("/static", StaticFiles(directory=str(FRONTEND)), name="static")
 app.include_router(personal_documents_router, dependencies=[Depends(require_syndicate_subscription)])
 app.include_router(oidc_sessions_router)
-# Explicit one-shot synthetic probe only; never used by chat or the corpus.
-if settings.juris_solon_probe_enabled:
-    from .solon_probe import build_solon_probe_router
-    app.include_router(build_solon_probe_router(settings.juris_solon_probe_token))
-# Queue transport remains synthetic and separately opt-in.
-if settings.juris_solon_queue_probe_enabled:
-    from .solon_queue_probe import build_queue_probe_router
-    app.include_router(build_queue_probe_router(settings.juris_solon_probe_token))
 if settings.juris_solon_rag_benchmark_enabled:
     from .solon_rag_benchmark import build_benchmark_router
     app.include_router(build_benchmark_router(settings.juris_solon_probe_token))
@@ -466,9 +458,6 @@ if settings.juris_gemma_nlu_benchmark_enabled:
 if settings.juris_personal_phone_models_enabled and settings.juris_solon_probe_token:
     from .qwen_planner import build_router as build_qwen_planner_router
     app.include_router(build_qwen_planner_router(settings.juris_solon_probe_token))
-if settings.juris_qwen_observation_enabled:
-    from .qwen_observation import build_router as build_qwen_observation_router
-    app.include_router(build_qwen_observation_router(settings.juris_qwen_observation_token))
 if settings.juris_phone_hybrid_verify_enabled:
     from .phone_hybrid_verifier import router as phone_hybrid_verifier_router
     app.include_router(phone_hybrid_verifier_router)
