@@ -133,3 +133,28 @@ def test_guidance_scope_metrics_respects_rank_and_case_denominators():
     }
     assert report["lexical"]["different_branch_title_occurrences"] == 0
     assert audit.guidance_scope_metrics(results, 2)["hybrid"]["different_branch_title_occurrences"] == 2
+
+
+def test_baseline_uses_three_comparable_production_search_modes():
+    assert audit.retrieval_methods("baseline") == ("lexical", "semantic", "hybrid")
+    assert audit.retrieval_methods("comparison") == ("lexical", "hybrid")
+    assert audit.retrieval_methods("vector_only") == ("vector_only",)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,expected_vector,semantic_only", [
+    ("lexical", False, False), ("semantic", True, True), ("hybrid", True, False),
+])
+async def test_baseline_keeps_common_corpus_search_and_only_switches_mode(monkeypatch, name, expected_vector, semantic_only):
+    from app import legal_corpus
+
+    vector = [0.0] * 383 + [1.0]
+    as_of = date(2026, 12, 11)
+    conn = object()
+    async def search(actual_conn, query, requested_date, **kwargs):
+        assert (actual_conn, query, requested_date) == (conn, "question", as_of)
+        assert kwargs == {"limit": 12, "query_embedding": vector if expected_vector else None,
+                          "semantic_only": semantic_only}
+        return [ref("one")]
+    monkeypatch.setattr(legal_corpus, "search_legal_corpus", search)
+    assert await audit._ranked_hits(conn, "question", as_of, 12, name, vector) == [ref("one")]

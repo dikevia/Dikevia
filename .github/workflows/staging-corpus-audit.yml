@@ -9,6 +9,7 @@ on:
         options:
           - vector-full
           - comparison-pilot
+          - baseline-pilot
           - segment-comparison
       check_piste_production:
         description: Run read-only probes with dedicated PISTE production credentials
@@ -94,6 +95,28 @@ jobs:
         with:
           name: corpus-retrieval-pilot
           path: corpus-retrieval-pilot.json
+          if-no-files-found: error
+      - name: Compare three corpus search modes on the same 15 pilot cases
+        if: inputs.profile == 'baseline-pilot'
+        run: |
+          PYTHONPATH=backend:scripts python scripts/audit_staging_vector_retrieval.py \
+            --pilot --method baseline --top-k 12 --as-of 2026-12-11 > corpus-retrieval-baseline.json
+          python - <<'PY'
+          import json
+          with open("corpus-retrieval-baseline.json", encoding="utf-8") as handle:
+              report = json.load(handle)
+          assert report["database_writes"] == 0 and report["queries"] == 15
+          assert len(report["results"]) == 45
+          print(json.dumps({key: report[key] for key in (
+              "queries", "top_k", "as_of", "coverage", "relevance_metrics", "human_judgments_provided"
+          )}))
+          PY
+      - name: Upload three-way corpus search baseline
+        if: inputs.profile == 'baseline-pilot'
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-retrieval-baseline
+          path: corpus-retrieval-baseline.json
           if-no-files-found: error
       - name: Compare stored mean and segment embeddings on bounded normative population
         if: inputs.profile == 'segment-comparison'

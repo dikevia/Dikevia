@@ -278,6 +278,24 @@ async def audit_source_families(conn, as_of: date, top_k: int) -> list[dict]:
     return results
 
 
+def retrieval_methods(method: str) -> tuple[str, ...]:
+    if method == "baseline":
+        return ("lexical", "semantic", "hybrid")
+    if method == "comparison":
+        return ("lexical", "hybrid")
+    return (method,)
+
+
+async def _ranked_hits(conn, question, as_of, top_k, name, vector):
+    from app.legal_corpus import search_legal_corpus
+
+    return await search_legal_corpus(
+        conn, question, as_of, limit=top_k,
+        query_embedding=vector if name in {"semantic", "hybrid"} else None,
+        semantic_only=name == "semantic",
+    )
+
+
 async def main(
     limit: int = 100, top_k: int = 5, *, method: str = "vector_only",
     pilot: bool = False, as_of: date | None = None, judgments_path: Path | None = None,
@@ -293,9 +311,7 @@ async def main(
     judgments = (
         load_judgments(judgments_path, {case["id"] for case in cases}, as_of) if judgments_path else {}
     )
-    methods = ("lexical", "hybrid") if method == "comparison" else (method,)
-    if method != "vector_only":
-        from app.legal_corpus import search_legal_corpus
+    methods = retrieval_methods(method)
 
     model = None
     if any(name != "lexical" for name in methods):
@@ -303,7 +319,13 @@ async def main(
 
         model = TextEmbedding(model_name=MODEL_NAME)
 
-    vectors = {case["id"]: _query_vector(model, case["question"]) for case in cases} if model is not None else {}
+    vectors = {}
+    embedding_ms = {}
+    if model is not None:
+        for case in cases:
+            started = time.perf_counter()
+            vectors[case["id"]] = _query_vector(model, case["question"])
+            embedding_ms[case["id"]] = round((time.perf_counter() - started) * 1000)
     conn = await asyncpg.connect(database_url, command_timeout=30)
     try:
         # Keep corpus versions and filters identical across ranking methods.
@@ -322,22 +344,21 @@ async def main(
             for index, case in enumerate(cases):
                 question = case["question"]
                 vector = vectors.get(case["id"])
-                # Alternate execution order to balance shared database cache effects.
-                for name in methods if index % 2 == 0 else reversed(methods):
+                # Rotate methods to balance shared database cache effects.
+                offset = index % len(methods)
+                for name in methods[offset:] + methods[:offset]:
                     started = time.perf_counter()
                     if name == "vector_only":
                         rows = await _vector_hits(conn, vector, as_of, top_k)
                         if len(rows) < top_k:
                             raise RuntimeError(f"Résultats vectoriels incomplets pour {case['id']}.")
                     else:
-                        rows = await search_legal_corpus(
-                            conn, question, as_of, limit=top_k,
-                            query_embedding=vector if name == "hybrid" else None,
-                        )
+                        rows = await _ranked_hits(conn, question, as_of, top_k, name, vector)
                     elapsed = round((time.perf_counter() - started) * 1000)
                     results.append({
                         "case_id": case["id"], "method": name, "category": case.get("category"),
                         "retrieval_elapsed_ms": elapsed,
+                        "embedding_elapsed_ms": embedding_ms.get(case["id"], 0) if name != "lexical" else 0,
                         "top_hits": [public_reference(row) for row in rows],
                     })
 
@@ -347,11 +368,14 @@ async def main(
         for name in methods:
             entries = [result for result in results if result["method"] == name]
             durations = sorted(result["retrieval_elapsed_ms"] for result in entries)
+            totals = sorted(result["retrieval_elapsed_ms"] + result["embedding_elapsed_ms"] for result in entries)
             coverage[name] = {
                 "queries_with_hits": sum(bool(result["top_hits"]) for result in entries),
                 "queries_with_k_hits": sum(len(result["top_hits"]) == top_k for result in entries),
                 "p50_retrieval_ms": durations[(50 * len(durations) + 99) // 100 - 1],
                 "p95_retrieval_ms": durations[(95 * len(durations) + 99) // 100 - 1],
+                "p50_retrieval_with_embedding_ms": totals[(50 * len(totals) + 99) // 100 - 1],
+                "p95_retrieval_with_embedding_ms": totals[(95 * len(totals) + 99) // 100 - 1],
             }
 
         print(json.dumps({
@@ -383,7 +407,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=100, help="Nombre maximal de questions (1 à 100).")
     parser.add_argument("--top-k", type=int, default=5, help="Profondeur du classement (1 à 20).")
-    parser.add_argument("--method", choices=("vector_only", "lexical", "hybrid", "comparison"), default="vector_only")
+    parser.add_argument("--method", choices=("vector_only", "lexical", "hybrid", "comparison", "baseline"), default="vector_only")
     parser.add_argument("--pilot", action="store_true", help="Utiliser les 15 cas du manifeste pilote.")
     parser.add_argument("--as-of", type=date.fromisoformat, help="Date documentaire ISO pour figer la comparaison.")
     parser.add_argument("--judgments", type=Path, help="Fichier JSON des références jugées pertinentes par un réviseur.")
