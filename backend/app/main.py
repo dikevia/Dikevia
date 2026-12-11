@@ -609,6 +609,9 @@ class _TenantScopedReadConnection:
                     "SELECT set_config('app.private_cig_corpus',$1,true)",
                     "on" if self._include_private_cig else "off",
                 )
+                if statement_timeout_ms is not None:
+                    await conn.execute("SELECT set_config('statement_timeout',$1,true)",
+                                       str(max(1, min(1000, int(statement_timeout_ms)))))
                 # Increase ANN recall only for hybrid corpus queries with a vector.
                 # Transaction-local setting is reset before returning to the pool.
                 if "vector_ranked AS (" in query and len(args) >= 4 and args[3] is not None:

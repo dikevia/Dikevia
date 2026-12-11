@@ -3393,3 +3393,41 @@ async def test_schema_specific_error_and_invalid_http_envelope_use_one_retry(mon
     assert len(calls) == expected_calls
     assert calls[0]["response_format"]["type"] == "json_schema"
     assert "fixture privée" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_generation_passage_priority_sends_the_selected_fragments_with_their_boundaries(monkeypatch):
+    import json
+    import httpx
+    from app.ai_provider import analyze_question
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-key")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://example.test/v1")
+    monkeypatch.setattr(settings, "juris_evidence_continuity_enabled", True)
+    source_id = "LEGITEXT000012345678"
+    first = "La demande répond aux formalités de la disposition principale."
+    second = "Une exception concerne les demandes présentées antérieurement."
+    expected = first + "\n\n[Passage non contigu]\n\n" + second
+    seen = []
+
+    def handler(request):
+        wire = json.loads(json.loads(request.content)["messages"][1]["content"])
+        source, = wire["extraits_documentaires_valides"]
+        seen.append(source)
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"claims": []}'}}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    result = await analyze_question(
+        question="Quelles conditions pour cette demande ?", employer="NATIONAL", facts_date="2026-12-11",
+        legal_context={"axes_recherche_documentaire": ["conditions"], "versant_fonction_publique": "FPT"},
+        sources=[{"source_id": source_id, "source_type": "LEGIFRANCE_LODA", "article": "4",
+                  "requested_effective_date": "2026-12-11", "excerpt": first + "\n\n" + second,
+                  "full_text": first + " Disposition sur un autre objet. " + second,
+                  "research_axis_evidence_matches": ["conditions"]}],
+    )
+    assert len(seen) == 1
+    assert seen[0]["extrait"] == result.transmitted_excerpts[source_id] == expected
+    assert seen[0]["axes_passage_documentes"] == ["AXE_1"]
+    assert seen[0]["article"] == "4"

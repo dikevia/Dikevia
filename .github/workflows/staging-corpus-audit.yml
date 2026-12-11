@@ -11,6 +11,7 @@ on:
           - comparison-pilot
           - baseline-pilot
           - family-comparison
+          - continuity-comparison
           - segment-comparison
       check_piste_production:
         description: Run read-only probes with dedicated PISTE production credentials
@@ -134,6 +135,22 @@ jobs:
           path: |
             corpus-family-pilot.json
             corpus-family-full.json
+          if-no-files-found: error
+      - name: Compare evidence selection across stages on the same corpus passages
+        if: inputs.profile == 'continuity-comparison'
+        run: |
+          PYTHONPATH=backend:scripts python scripts/audit_staging_vector_retrieval.py \
+            --pilot --method continuity-comparison --top-k 12 --as-of 2026-12-11 > corpus-continuity-pilot.json
+          PYTHONPATH=backend:scripts python scripts/audit_staging_vector_retrieval.py \
+            --method continuity-comparison --top-k 12 --as-of 2026-12-11 > corpus-continuity-full.json
+      - name: Upload evidence continuity reports
+        if: inputs.profile == 'continuity-comparison'
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-continuity-comparison
+          path: |
+            corpus-continuity-pilot.json
+            corpus-continuity-full.json
           if-no-files-found: error
       - name: Compare stored mean and segment embeddings on bounded normative population
         if: inputs.profile == 'segment-comparison'

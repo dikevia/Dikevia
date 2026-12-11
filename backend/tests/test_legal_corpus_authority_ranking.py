@@ -423,3 +423,18 @@ async def test_upsert_rejects_source_key_spoofing_before_database_access():
             "raw_metadata": {"source_id": "weka"},
             "full_text": "Texte éditorial de test non autorisé. " * 20,
         })
+
+
+def test_interleave_uses_a_better_passage_of_the_same_version_before_truncation():
+    from app.legal_corpus import select_multi_source_chunks
+
+    def hit(version, kind, excerpt, *points):
+        return {"version_id": version, "document_kind": kind, "excerpt": excerpt, "points": frozenset(points)}
+
+    incidental = hit("procedure", "CODE", "Mention d'une procédure")
+    operative = hit("procedure", "CODE", "Règle et condition", "condition")
+    comparison = hit("other", "ADMIN_CASELAW", "Affaire proche")
+    remedy = hit("remedy", "INSTITUTIONAL_GUIDANCE", "Démarche à effectuer", "démarche")
+    batches = [[incidental, comparison], [operative, remedy]]
+    assert select_multi_source_chunks(batches, limit=2) == [incidental, comparison]
+    assert select_multi_source_chunks(batches, limit=2, passage_points=lambda item: item["points"]) == [operative, remedy]

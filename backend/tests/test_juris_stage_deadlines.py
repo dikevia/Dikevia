@@ -1654,3 +1654,16 @@ def test_generation_retains_an_authenticated_dependency_inside_the_existing_sour
         assert orchestrator._bound_generation_sources(
             [main, generic, {**linked, **overrides}], [axis], limit=2, reserve_linked_norms=True,
         ) == [main, generic]
+
+
+def test_generation_prefers_passage_evidence_to_repeated_theme_matches():
+    axes = ["conditions", "conséquences"]
+    candidates = [
+        {"source_id": "mentions", "claim_eligible": True, "research_axis_matches": axes},
+        {"source_id": "rule", "claim_eligible": True, "research_axis_matches": axes,
+         "research_axis_evidence_matches": ["conditions"]},
+        {"source_id": "effect", "claim_eligible": True, "research_axis_matches": axes,
+         "research_axis_evidence_matches": ["conséquences"]},
+    ]
+    assert orchestrator._bound_generation_sources(candidates, axes, limit=2) == candidates[:2]
+    assert orchestrator._bound_generation_sources(candidates, axes, limit=2, passage_priorities=True) == candidates[1:]

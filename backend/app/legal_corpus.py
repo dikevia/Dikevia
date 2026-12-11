@@ -11,6 +11,7 @@ import json
 import html
 import re
 from datetime import date
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
 
@@ -667,7 +668,10 @@ def _legal_source_family(item: dict) -> str:
     return "OTHER"
 
 
-def interleave_legal_corpus_results(results_by_query: list[list[dict]], limit: int = 12) -> list[dict]:
+def interleave_legal_corpus_results(
+    results_by_query: list[list[dict]], limit: int = 12, *,
+    passage_points: Callable[[dict], frozenset[str]] | None = None,
+) -> list[dict]:
     """Interleave research axes while reserving room for complementary legal families.
 
     This is retrieval diversity only. It does not promote a source to legal evidence:
@@ -677,7 +681,8 @@ def interleave_legal_corpus_results(results_by_query: list[list[dict]], limit: i
         raise ValueError("La limite de résultats du corpus doit être comprise entre 1 et 30.")
 
     interleaved: list[dict] = []
-    seen: set[str] = set()
+    seen: dict[str, int] = {}
+    point_sets: dict[str, frozenset[str]] = {}
     max_depth = max((len(items) for items in results_by_query), default=0)
     for depth in range(max_depth):
         for items in results_by_query:
@@ -692,10 +697,30 @@ def interleave_legal_corpus_results(results_by_query: list[list[dict]], limit: i
                 if isinstance(item.get("source_id"), str) and item.get("source_id")
                 else None
             )
-            if identifier is None or identifier in seen:
+            if identifier is None:
                 continue
-            seen.add(identifier)
+            points = passage_points(item) if passage_points is not None else frozenset()
+            if identifier in seen:
+                # The same immutable version can be represented by different
+                # retrieved passages. Keep the one answering more needs.
+                if len(points) > len(point_sets[identifier]):
+                    interleaved[seen[identifier]] = item
+                    point_sets[identifier] = points
+                continue
+            seen[identifier] = len(interleaved)
+            point_sets[identifier] = points
             interleaved.append(item)
+
+    if passage_points is not None and any(point_sets.values()):
+        remaining = list(seen)
+        uncovered = set().union(*point_sets.values())
+        selected = []
+        while uncovered and len(selected) < limit:
+            winner = max(remaining, key=lambda identifier: len(point_sets[identifier] & uncovered))
+            selected.append(interleaved[seen[winner]])
+            remaining.remove(winner)
+            uncovered.difference_update(point_sets[winner])
+        return (selected + [interleaved[seen[identifier]] for identifier in remaining])[:limit]
 
     # First reserve the best retrieved candidate from each available legal family.
     # This prevents a large family (usually codes or decrees) from crowding out
@@ -727,14 +752,17 @@ def interleave_legal_corpus_results(results_by_query: list[list[dict]], limit: i
     return selected
 
 
-def select_multi_source_chunks(results_by_query: list[list[dict]], limit: int = 12) -> list[dict]:
+def select_multi_source_chunks(
+    results_by_query: list[list[dict]], limit: int = 12, *,
+    passage_points: Callable[[dict], frozenset[str]] | None = None,
+) -> list[dict]:
     """Select multi-axis corpus results without inventing or recomputing relevance scores.
 
     Each inner list is the ranked output of one independent legal research query.
     Round-robin interleaving prevents the first query from crowding out complementary
-    legal sources. Existing temporal, authority and public-service guards remain    responsible for deciding whether a retrieved source may support an answer.
+    legal sources. Existing temporal, authority and public-service guards remain responsible for deciding whether a retrieved source may support an answer.
     """
-    return interleave_legal_corpus_results(results_by_query, limit=limit)
+    return interleave_legal_corpus_results(results_by_query, limit=limit, passage_points=passage_points)
 
 
 async def search_legal_corpus(

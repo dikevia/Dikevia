@@ -61,6 +61,20 @@ def bound_evidence_text(value: object, max_chars: int = 12000, head_chars: int =
         return text[:max_chars]
     return text[:head] + marker + text[-tail:]
 
+def selected_legal_evidence_text(full_text: object, selected_excerpt: object) -> str:
+    """Use literal retrieved passages and mark breaks before making them citable."""
+    full = str(full_text or "").strip()
+    excerpt = str(selected_excerpt or "").strip()
+    if not full or not excerpt:
+        return ""
+    if excerpt in full:
+        return bound_evidence_text(excerpt, max_chars=8500, head_chars=5600)
+    parts = [part.strip() for part in re.split(r"\n\s*\n", excerpt) if part.strip()]
+    if not parts or any(part not in full for part in parts):
+        return ""
+    return bound_evidence_text("\n\n[Passage non contigu]\n\n".join(parts), max_chars=8500, head_chars=5600)
+
+
 def build_legal_evidence_text(
     full_text: object,
     selected_excerpt: object = None,

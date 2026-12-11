@@ -242,6 +242,14 @@ async def test_tenant_scoped_read_adapter_applies_all_rls_gucs_and_releases_conn
     configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
     assert len(configured) == 2  # tenant RLS and private-corpus scope only
 
+    events.clear()
+    await _TenantScopedReadConnection(Pool(), context).fetch("SELECT 1", 42, statement_timeout_ms=400)
+    configured = [event for event in events if isinstance(event, tuple) and event[0] == "execute"]
+    assert configured[-1] == ("execute", "SELECT set_config('statement_timeout',$1,true)", ("400",))
+    assert "app.current_org_id" in configured[0][1]
+    assert "app.private_cig_corpus" in configured[1][1]
+    assert events[-2:] == ["transaction_exit", "release"]
+
     monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", True)
     events.clear()
     await _TenantScopedReadConnection(Pool(), context).fetch("SELECT 1", 42)

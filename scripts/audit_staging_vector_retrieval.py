@@ -285,6 +285,8 @@ def retrieval_methods(method: str) -> tuple[str, ...]:
         return ("lexical", "hybrid")
     if method == "family-comparison":
         return ("hybrid", "family_hybrid")
+    if method == "continuity-comparison":
+        return ("continuity_off", "continuity_on")
 
     return (method,)
 
@@ -314,6 +316,58 @@ def reference_lead_counts(rows: list[dict]) -> dict:
             ),
         }
     return counts
+
+
+def continuity_selections(batches, question, limit):
+    """Replay both selection stages on the same Neon passages and deterministic plan."""
+    from app.legal_assurance import prepare_claim_sources
+    from app.legal_corpus import select_multi_source_chunks
+    from app.legal_coverage import follow_requested_points
+    from app.legal_qualification import qualify_legal_question
+    from app.legal_search_plan import build_official_research_axes
+    from app.orchestrator import (
+        _bound_generation_sources, _classify_permanent_source_scope,
+        _indexed_passage_points, _source_relevant_for_target,
+    )
+
+    context = qualify_legal_question(question, current_turn=question, request_grounded=True)
+    axes = follow_requested_points(
+        build_official_research_axes(question), question, context["aspects_demandes"], None, request_grounded=True,
+    )
+
+    def passage_points(item):
+        return _indexed_passage_points(item, axes, "FPT")
+
+    def count_points(items):
+        return len(set().union(*(passage_points(item) for item in items)))
+
+    for enabled in (False, True):
+        started = time.perf_counter()
+        selected = select_multi_source_chunks(batches, limit=18, passage_points=passage_points if enabled else None)
+        candidates = []
+        for item in selected:
+            scope = _classify_permanent_source_scope(item, "FPT", agent_status=context["agent_status"])
+            if scope.get("analysis_eligible") is not True:
+                continue
+            item = {**item, "public_service_scope": scope["scope"], "analysis_eligible": True,
+                    "claim_eligible": scope.get("claim_eligible")}
+            points = passage_points(item)
+            item["research_axis_matches"] = [axis for axis in axes if _source_relevant_for_target([axis], item, "FPT")]
+            item["research_axis_evidence_matches"] = list(points)
+            candidates.append(item)
+        admissible, _ = prepare_claim_sources(candidates, "FPT")
+        sources = _bound_generation_sources(
+            [item for item in candidates if len(admissible.get(item["source_id"], ())) == 1], axes, limit=limit,
+            passage_priorities=enabled,
+        )
+        elapsed = (time.perf_counter() - started) * 1000
+        yield ("continuity_on" if enabled else "continuity_off", sources, round(elapsed, 2), {
+            "points": len(axes), "indexed_occurrences": sum(map(len, batches)),
+            "interleaved_candidates": len(selected), "interleaved_points": count_points(selected),
+            "generation_candidates": len(sources), "generation_points": count_points(sources),
+            "interleaved_source_type_counts": {kind: sum(item["source_type"] == kind for item in selected)
+                                               for kind in sorted({item["source_type"] for item in selected})},
+        })
 
 
 async def main(
@@ -364,6 +418,18 @@ async def main(
             for index, case in enumerate(cases):
                 question = case["question"]
                 vector = vectors.get(case["id"])
+                if method == "continuity-comparison":
+                    from app.legal_search_plan import build_official_search_queries, unique_research_queries
+
+                    queries = unique_research_queries(build_official_search_queries(question), excluding=[question])[:3]
+                    batches = [await _ranked_hits(conn, question, as_of, top_k, "family_hybrid", vector)]
+                    for query in queries:
+                        batches.append(await _ranked_hits(conn, query, as_of, top_k, "lexical", None))
+                    for name, rows, elapsed, stages in continuity_selections(batches, question, top_k):
+                        results.append({"case_id": case["id"], "method": name, "category": case.get("category"),
+                                        "retrieval_elapsed_ms": elapsed, "embedding_elapsed_ms": 0,
+                                        "selection_stages": stages, "top_hits": [public_reference(row) for row in rows]})
+                    continue
                 # Rotate methods to balance shared database cache effects.
                 offset = index % len(methods)
                 for name in methods[offset:] + methods[:offset]:
@@ -411,6 +477,7 @@ async def main(
             "hnsw_ef_search": 160,
             "database_writes": 0,
             "database_transaction": "READ ONLY",
+            **({"timing_scope": "IN_MEMORY_SELECTION_ONLY"} if method == "continuity-comparison" else {}),
             "coverage": coverage,
             "relevance_metrics": score_rankings(results, judgments, top_k),
             "source_mix_metrics": source_mix_metrics(results, top_k),
@@ -428,7 +495,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=100, help="Nombre maximal de questions (1 à 100).")
     parser.add_argument("--top-k", type=int, default=5, help="Profondeur du classement (1 à 20).")
-    parser.add_argument("--method", choices=("vector_only", "lexical", "hybrid", "comparison", "baseline", "family-comparison"), default="vector_only")
+    parser.add_argument("--method", choices=("vector_only", "lexical", "hybrid", "comparison", "baseline", "family-comparison", "continuity-comparison"), default="vector_only")
     parser.add_argument("--pilot", action="store_true", help="Utiliser les 15 cas du manifeste pilote.")
     parser.add_argument("--as-of", type=date.fromisoformat, help="Date documentaire ISO pour figer la comparaison.")
     parser.add_argument("--judgments", type=Path, help="Fichier JSON des références jugées pertinentes par un réviseur.")

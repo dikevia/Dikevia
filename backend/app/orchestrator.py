@@ -167,6 +167,19 @@ def _passage_supports_research_point(point: str, passage: str, *, request_ground
     )
 
 
+def _indexed_passage_points(source: dict, points: list[str], target: str) -> frozenset[str]:
+    """Use a retrieved passage to prioritize discovery without granting claim coverage."""
+    if _is_private_test_source(source) or not _citation_is_valid(source):
+        return frozenset()
+    passage = source.get("excerpt") or ""
+    supported = [point for point in points if _passage_supports_research_point(point, passage)]
+    if not supported or _classify_permanent_source_scope(source, target).get("analysis_eligible") is not True:
+        return frozenset()
+    return frozenset(
+        point for point in supported if _source_relevant_for_target([point], source, target)
+    )
+
+
 def _defense_claim_prefix(claim: dict) -> str:
     role = claim.get("defense_role")
     if not isinstance(role, str):
@@ -464,7 +477,7 @@ def _is_private_test_source(source: dict) -> bool:
 
 
 def _private_bip_cards(rows, axes, target, *, authorized=False, question="", agent_status=None,
-                       reference_passages=None):
+                       reference_passages=None, passage_priorities=False):
     """Literal founder-only excerpts; optionally retain longer, local-only reference passages."""
     if authorized is not True or target != "FPT":
         return []
@@ -513,6 +526,10 @@ def _private_bip_cards(rows, axes, target, *, authorized=False, question="", age
             # questions retain the existing recall path.
             if question_topics and not question_topics.intersection(
                 title_topics | _matched_topic_families(excerpt)
+            ):
+                continue
+            if passage_priorities and not question_topics.intersection(title_topics) and not any(
+                _passage_supports_research_point(point, excerpt) for point in axes
             ):
                 continue
             cards.append({
@@ -1041,7 +1058,7 @@ def _verified_documentary_excerpts(sources: list[dict], question: str, axes: lis
 
 def _literal_complementary_documentary_cards(
     sources: list[dict], literal_sources: list[dict], question: str, axes: list[str],
-    *, limit: int | None = None,
+    *, limit: int | None = None, passage_priorities: bool = False,
 ) -> list[dict]:
     """Retain independently relevant, date-checked passages for uncovered parts.
 
@@ -1070,6 +1087,8 @@ def _literal_complementary_documentary_cards(
     selected = []
     for card in cards:
         matches = uncovered.intersection(card.get("research_axis_matches") or ())
+        if passage_priorities:
+            matches = {point for point in matches if _passage_supports_research_point(point, card.get("excerpt") or "")}
         if not matches or card.get("source_id") in covered_ids:
             continue
         selected.append(card)
@@ -1082,7 +1101,7 @@ def _literal_complementary_documentary_cards(
 
 def _documentary_context_leads(
     sources: list[dict], *, limit: int = 3, axes: list[str] | None = None,
-    covered_ids=(), covered_axes=(), require_direct: bool = False,
+    covered_ids=(), covered_axes=(), require_direct: bool = False, passage_priorities: bool = False,
 ) -> list[dict]:
     """Show usable public quotations after failed synthesis without certifying legal effect.
 
@@ -1108,6 +1127,10 @@ def _documentary_context_leads(
             continue
         passage, recovered = _recover_documentary_passage(source)
         if not passage:
+            continue
+        if passage_priorities and axes and source.get("semantic_relevance") != "DIRECT" and not any(
+            _passage_supports_research_point(point, passage[:900]) for point in axes
+        ):
             continue
         result = _documentary_source_cards([source], limit=1)
         if not result:
@@ -2099,7 +2122,8 @@ def _groq_public_local_selection(employer: str, question: str, collectivity_id) 
         return True
     if not settings.juris_corpus_crosscheck_enabled:
         return False
-    if _fold(str(employer or "")) not in _GROQ_BUILTIN_EMPLOYER_NAMES:
+    if (_fold(str(employer or "")) not in _GROQ_BUILTIN_EMPLOYER_NAMES
+            and not (settings.juris_evidence_continuity_enabled and employer == "NATIONAL")):
         return False
     return bool(re.search(
         r"\b(?:fpt|fonction publique territoriale|fonctionnaires? territoria(?:l|le|ux|les)|agents? territoria(?:l|le|ux|les))\b",
@@ -2785,6 +2809,7 @@ def _bound_generation_sources(
     reserve_defense_case_law: bool = False,
     request_grounded: bool = False,
     reserve_linked_norms: bool = False,
+    passage_priorities: bool = False,
 ) -> list[dict]:
     """Bound Gemini input while retaining evidence from independent axes.
 
@@ -2819,7 +2844,7 @@ def _bound_generation_sources(
                 "ORDONNANCE", "DECREE", "ORDER",
             }
         )
-    match_field = "research_axis_evidence_matches" if request_grounded else "research_axis_matches"
+    match_field = "research_axis_evidence_matches" if request_grounded or passage_priorities else "research_axis_matches"
     uncovered = set(axes)
     for index in chosen:
         uncovered.difference_update(sources[index].get(match_field) or ())
@@ -3068,7 +3093,7 @@ def _bound_generation_sources(
     # candidates exist; this is prioritization, not a new admissibility gate.
     grounded_fillers = [
         index for index in eligible
-        if request_grounded and axes
+        if (request_grounded or passage_priorities) and axes
         and set(sources[index].get(match_field) or ()).intersection(axes)
     ]
     for index in (*grounded_fillers, *eligible, *range(len(sources))):
@@ -4223,6 +4248,7 @@ class LegalOrchestrator:
                             and settings.juris_simple_pipeline_enabled and request.public_service == "FPT"
                             and solon_benchmark_mode is None)
         request_grounded = unified_coverage and settings.juris_request_grounded_coverage_enabled
+        evidence_continuity = settings.juris_evidence_continuity_enabled and request.public_service == "FPT"
         legal_context = qualify_legal_question(
             contextual_question,
             _effective_employer_for_versant(request.public_service, conversation_employer),
@@ -5381,7 +5407,9 @@ class LegalOrchestrator:
                 )
                 if (settings.juris_persistent_graph_enabled and conn is not None
                         and any(stored_by_query) and not period_start and not period_end
-                        and getattr(conn, "supports_parallel_corpus_reads", False) is True):
+                        and getattr(conn, "supports_parallel_corpus_reads", False) is True
+                        and not (evidence_continuity and settings.juris_linked_evidence_enabled and graph_local)):
+                    # Keep time for a confirmed local lead before querying the optional stored graph.
                     # Retain completed batches after a partial failure, but never
                     # extend the exhausted Neon deadline for optional graph I/O.
                     # A fast failure can still leave time for useful graph leads.
@@ -5395,7 +5423,7 @@ class LegalOrchestrator:
                     )
                     # The optional graph should not start a DB transaction
                     # with almost no time for acquisition, RLS or rollback.
-                    graph_min_budget = 0.6 if settings.juris_corpus_crosscheck_enabled else 0.1
+                    graph_min_budget = 0.6 if settings.juris_corpus_crosscheck_enabled or evidence_continuity else 0.1
                     if graph_budget <= graph_min_budget:
                         logger.info("JURIS_PERSISTENT_GRAPH_SKIPPED request_id=%s reason=BUDGET_EXHAUSTED",
                                     request_id)
@@ -5408,17 +5436,19 @@ class LegalOrchestrator:
                                 research_axes or research_queries, item, request.public_service,
                             )
                         )
+                        graph_started = time.perf_counter()
                         try:
                             persistent_local, persistent_code, persistent_regulatory = await asyncio.wait_for(
                                 stored_reference_queries(conn, candidates,
                                     searched=(*initial_document_queries, *graph_local, *graph_code, *graph_regulatory),
                                     **({"statement_timeout_ms": max(1, int((graph_budget - 0.35) * 1000))}
-                                       if settings.juris_corpus_crosscheck_enabled else {})),
+                                       if settings.juris_corpus_crosscheck_enabled or evidence_continuity else {})),
                                 timeout=graph_budget,
                             )
                         except Exception as exc:
-                            logger.warning("JURIS_PERSISTENT_GRAPH_FALLBACK request_id=%s error_type=%s",
-                                           request_id, type(exc).__name__)
+                            logger.warning("JURIS_PERSISTENT_GRAPH_FALLBACK request_id=%s error_type=%s elapsed_ms=%d budget_ms=%d",
+                                           request_id, type(exc).__name__, round((time.perf_counter() - graph_started) * 1000),
+                                           round(graph_budget * 1000))
                         else:
                             graph_local = list(dict.fromkeys([*graph_local, *persistent_local]))[:3]
                             merged_code = list(dict.fromkeys([*graph_code, *persistent_code]))
@@ -5431,7 +5461,9 @@ class LegalOrchestrator:
                                            request_id, len(persistent_local), len(persistent_code), len(persistent_regulatory))
                 logger.info("JURIS_LEGAL_GRAPH request_id=%s local=%d code=%d regulatory=%d",
                             request_id, len(graph_local), len(graph_code), len(graph_regulatory))
-            if (settings.juris_article_links_enabled or settings.juris_legal_graph_enabled) and not stored_search_failed and not period_start and not period_end:
+            if ((settings.juris_article_links_enabled or settings.juris_legal_graph_enabled)
+                    and (not stored_search_failed or (evidence_continuity and graph_local))
+                    and not period_start and not period_end):
                 spare = min(1.0, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - (time.perf_counter() - index_start),
                             remaining_stage_budget(1.0))
                 if spare > 0.3:
@@ -5487,6 +5519,7 @@ class LegalOrchestrator:
                     stored_by_query, research_axes or research_queries, request.public_service,
                     authorized=getattr(conn, '_include_private_cig', False) is True,
                     question=contextual_question, agent_status=legal_context.get("agent_status"),
+                    **({"passage_priorities": True} if evidence_continuity else {}),
                     **({"reference_passages": bip_reference_passages}
                        if bip_reference_passages is not None else {}),
                 ))
@@ -5559,12 +5592,13 @@ class LegalOrchestrator:
             and remaining_stage_budget(30.0) >= 30.0
             # Keep the existing generation/verification reserve when expanding
             # the discovery coverage check. No extra refinement round.
-            and (not (unified_coverage or settings.juris_answer_completeness_enabled) or optional_ai_budget(15.0) >= 15.0)
+            and (not (unified_coverage or evidence_continuity or settings.juris_answer_completeness_enabled)
+                 or optional_ai_budget(15.0) >= 15.0)
             and _needs_research_refinement(
                 stored_by_query, refinement_axes, request.public_service,
                 [*live_sources, *regulatory_sources, *case_law_sources],
-                **({"unified_coverage": True} if unified_coverage else {}),
-                **({"request_grounded": True} if request_grounded else {}),
+                **({"unified_coverage": True} if unified_coverage or evidence_continuity else {}),
+                **({"request_grounded": True} if request_grounded or evidence_continuity else {}),
             )
         ):
             defense_decisions = (
@@ -5979,6 +6013,8 @@ class LegalOrchestrator:
             try:
                 stored = select_multi_source_chunks(
                     stored_by_query, limit=30 if public_relevance_trial else LEGAL_CORPUS_INTERLEAVED_LIMIT,
+                    **({"passage_points": lambda item: _indexed_passage_points(item, research_axes, request.public_service)}
+                       if evidence_continuity and research_axes else {}),
                 )
                 indexed_hits = [item for batch in stored_by_query for item in batch]
                 _log_documentary_stage(request_id, "neon_retrieved", indexed_hits)
@@ -6367,7 +6403,7 @@ class LegalOrchestrator:
                 source["research_axis_matches"] = [
                     axis for axis in source.get("research_axis_matches", []) if axis != regional_axis
                 ]
-            if request_grounded and research_axes:
+            if (request_grounded or evidence_continuity) and research_axes:
                 passage = source.get("analysis_excerpt") or source.get("excerpt") or ""
                 source["research_axis_evidence_matches"] = [
                     point for point in source["research_axis_matches"]
@@ -7059,6 +7095,7 @@ class LegalOrchestrator:
                         exact_ids=exact_ids,
                         coverage_aspects=coverage_aspects,
                         **({"request_grounded": True} if request_grounded else {}),
+                        **({"passage_priorities": True} if evidence_continuity else {}),
                         **({"reserve_linked_norms": True} if settings.juris_linked_evidence_enabled
                            and request.public_service == "FPT" else {}),
                         reserve_defense_case_law=(request.public_service == "FPT"
@@ -7557,6 +7594,7 @@ class LegalOrchestrator:
             complementary_cards = (
                 _literal_complementary_documentary_cards(
                     documentary_pool, literal_sources, contextual_question, research_axes,
+                    passage_priorities=evidence_continuity,
                 ) if settings.juris_structured_documentary_fallback_enabled else []
             )
             if complementary_cards:
@@ -7634,6 +7672,7 @@ class LegalOrchestrator:
                     )
                     completion_cards = _literal_complementary_documentary_cards(
                         documentary_pool, cited_sources_for_status, contextual_question, uncovered_final_axes, limit=2,
+                        passage_priorities=evidence_continuity,
                     )
                     logger.info("JURIS_COMPLETENESS request_id=%s uncovered_axes=%d documentary_leads=%d",
                                 request_id, len(uncovered_final_axes), len(completion_cards))
@@ -7699,7 +7738,7 @@ class LegalOrchestrator:
                 _documentary_context_leads(
                     fallback_context, limit=3 - len(fallback_sources) - len(temporal_leads),
                     axes=research_axes, covered_ids=fallback_ids | {card.get("source_id") for card in temporal_leads},
-                    require_direct=not technical_failure,
+                    require_direct=not technical_failure, passage_priorities=evidence_continuity,
                     covered_axes=covered_axes | {
                         axis for card in temporal_leads for axis in (card.get("research_axis_matches") or ())
                     },

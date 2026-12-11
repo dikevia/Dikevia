@@ -113,6 +113,7 @@ class Settings(BaseSettings):
     # Founder pilot: parallel public PISTE seeds and existing corpus retrieval.
     juris_corpus_crosscheck_enabled: bool = False
     juris_parallel_regulatory_prefetch_enabled: bool = False
+    juris_evidence_continuity_enabled: bool = False
     juris_family_hybrid_enabled: bool = False
     juris_linked_evidence_enabled: bool = False
     ai_api_base_url: str = ""

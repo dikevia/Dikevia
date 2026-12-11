@@ -740,3 +740,14 @@ async def test_invalid_format_relay_preserves_exact_packet_and_usage(groq_config
         assert result.provider_latency_ms is not None
     assert validate_claim_evidence(provider.parse_generated_claims(result.content), sources,
                                    transmitted_excerpts=result.transmitted_excerpts)["claims"]
+
+
+def test_continuity_accepts_national_selection_only_for_explicit_territorial_question(monkeypatch):
+    from app.orchestrator import _groq_public_local_selection, settings
+
+    monkeypatch.setattr(settings, "juris_corpus_crosscheck_enabled", True)
+    monkeypatch.setattr(settings, "juris_evidence_continuity_enabled", True)
+    assert _groq_public_local_selection("NATIONAL", "Quels congés existent en FPT ?", "selected")
+    assert not _groq_public_local_selection("NATIONAL", "Quel est le règlement intérieur en FPT ?", "selected")
+    assert not _groq_public_local_selection("NATIONAL", "Quels sont les congés ?", "selected")
+    assert not _groq_public_local_selection("Autre collectivité", "Quels congés existent en FPT ?", "selected")

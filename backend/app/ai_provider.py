@@ -22,7 +22,7 @@ from .config import settings
 from .legal_qualification import RECENT_USER_CONTEXT_LIMIT
 from .legal_playbooks import legal_playbook_guidance, defense_strategy_guidance
 from .legal_coverage import framework_aspects, coverage_guidance
-from .evidence_text import build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
+from .evidence_text import selected_legal_evidence_text, build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
 from .ai_privacy import redact_direct_identifiers, redact_provider_payload
 from .legal_assurance import ARTICLE_NUMBER_PATTERN, CODE_ARTICLE_CITATION_RE, CONVERSATIONAL_REASONING_KINDS, prepare_claim_sources
 
@@ -1902,6 +1902,21 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             if not isinstance(matches, (list, tuple, set)) or label in matches
         ]
 
+    passage_priorities = settings.juris_evidence_continuity_enabled and context.get("versant_fonction_publique", "FPT") == "FPT"
+
+    def wire_excerpt(source: dict) -> str:
+        full = source.get("full_text") or source.get("text") or ""
+        excerpt = source.get("analysis_excerpt") or source.get("excerpt")
+        if passage_priorities and not source.get("transfer_status") and source.get("source_type") not in {
+            "LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT", "PERSONAL_DOCUMENT",
+        }:
+            selected = selected_legal_evidence_text(full, excerpt)
+            if selected:
+                return selected
+        return build_legal_evidence_text(
+            full, excerpt, max_chars=8500, prioritize_excerpt=source.get("source_type") == "LEGIFRANCE_LODA",
+        )
+
     payload = {
         "model": settings.ai_model,
         "temperature": 0.1,
@@ -1976,6 +1991,12 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                     ),
                 ) if settings.juris_legal_playbooks_enabled else "")
                 + (defense_strategy_guidance(context) if settings.juris_legal_playbooks_enabled else "")
+                + ("\nPREUVES PAR BESOIN : pars des axes_passage_documentes pour répartir les propositions, puis vérifie "
+                   "le passage et les faits. Pour appliquer une règle, explicite la condition déterminante et sa conséquence. "
+                   "Une citation doit rester entre deux séparateurs du même passage. Utilise les références indiquées "
+                   "par le document auquel tu lies la proposition ; un renvoi cité dans le texte ne dispense pas de "
+                   "documenter la disposition à laquelle il renvoie. Évite de répéter la règle générale lorsqu'une "
+                   "conséquence distincte peut être étayée." if passage_priorities else "")
             )},
             {"role": "user", "content": json.dumps(redact_provider_payload({
                 "question_actuelle": redact_direct_identifiers(question), "employeur": employer, "date_de_reference_pour_la_recherche": facts_date,
@@ -2022,15 +2043,9 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                     "borne_periode": s.get("version_endpoint"),
                     "url_officielle": s.get("official_url") or s.get("source_url"),
                     "pages_pdf": [s.get("page_start"), s.get("page_end")],
-                    "extrait": build_legal_evidence_text(
-                        s.get("full_text") or s.get("text") or "",
-                        s.get("analysis_excerpt") or s.get("excerpt"),
-                        # Preserve the selected legal passage plus bounded
-                        # surroundings; avoid 12k chars per source in huge
-                        # LODA instruments before a second verifier call.
-                        max_chars=8500,
-                        prioritize_excerpt=s.get("source_type") == "LEGIFRANCE_LODA",
-                    ),
+                    "extrait": wire_excerpt(s),
+                    **({"axes_passage_documentes": [key for key, label in axis_labels.items()
+                         if label in (s.get("research_axis_evidence_matches") or ())]} if passage_priorities else {}),
                     "statut_source": s.get("source_status"), "type_contenu": s.get("content_kind"),
                     "type_document_local": s.get("local_document_type"), "statut_validation_locale": s.get("validation_status"),
                     "collectivite": s.get("collectivity"), "classement_juridique": _as_mapping(s.get("legal_assurance")),
