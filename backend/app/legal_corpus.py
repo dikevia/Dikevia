@@ -117,6 +117,16 @@ def split_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
     return chunks
 
 
+def _json_mapping(value: Any) -> dict:
+    """Decode a stored JSON object once; non-object metadata cannot establish provenance."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (ValueError, TypeError):
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
 def temporal_status(valid_from: date | None, valid_to: date | None, requested: date,
                     document_kind: str | None = None, signature_date: date | None = None,
                     raw_payload: dict | None = None, version_status: str | None = None,
@@ -126,12 +136,7 @@ def temporal_status(valid_from: date | None, valid_to: date | None, requested: d
             return "TEMPORAL_SCOPE_INCOMPLETE"
         return "DECISION_AVAILABLE_BY_REQUESTED_DATE" if signature_date <= requested else "DECISION_POSTERIOR_TO_REQUESTED_DATE"
     if document_kind in {"CODE", "LAW", "ORDONNANCE", "DECREE", "ORDER"}:
-        if isinstance(raw_payload, str):
-            try:
-                raw_payload = json.loads(raw_payload)
-            except (ValueError, TypeError):
-                raw_payload = {}
-        payload = raw_payload or {}
+        payload = _json_mapping(raw_payload)
         if payload.get("import_method") == LEGI_METHOD:
             if valid_from and requested < valid_from:
                 return "NOT_YET_EFFECTIVE"
@@ -151,13 +156,11 @@ def temporal_status(valid_from: date | None, valid_to: date | None, requested: d
         # Historical applicability still requires an independently verified version.
         if version_status in {"REPEALED", "NOT_IN_FORCE"}:
             return "NO_LONGER_IN_FORCE"
-        if (raw_payload or {}).get("temporal_scope") == "CURRENT_CODE_SNAPSHOT":
+        if payload.get("temporal_scope") == "CURRENT_CODE_SNAPSHOT":
             return "TEMPORAL_SCOPE_INCOMPLETE"
-        imported_for_date = (raw_payload or {}).get("requested_date") == requested.isoformat()
+        imported_for_date = payload.get("requested_date") == requested.isoformat()
         if imported_for_date and version_status == "IN_FORCE":
             return "IN_FORCE_ON_REQUESTED_DATE"
-        if imported_for_date and version_status in {"REPEALED", "NOT_IN_FORCE"}:
-            return "NO_LONGER_IN_FORCE"
         # A date-filtered LODA search followed by a consultation returning the
         # same official text ID proves which version was retrieved for that date.
         # It does not prove the instrument's separate legal status when metadata
@@ -165,8 +168,8 @@ def temporal_status(valid_from: date | None, valid_to: date | None, requested: d
         if (
             imported_for_date
             and version_status == "UNKNOWN"
-            and (raw_payload or {}).get("date_filter") == "DATE_VERSION"
-            and str((raw_payload or {}).get("matching_consulted_id") or "").strip().casefold()
+            and payload.get("date_filter") == "DATE_VERSION"
+            and str(payload.get("matching_consulted_id") or "").strip().casefold()
                 == str(source_version_id or "").strip().casefold()
             and bool(str(source_version_id or "").strip())
         ):
@@ -1125,17 +1128,12 @@ def _decode_legal_search_rows(
     for row in rows:
         item = dict(row)
         evidence_date = (normative_date or requested_date) if item.get("source_key") == LEGI_SOURCE_KEY else requested_date
+        payload = _json_mapping(item.pop("raw_payload", None))
         item["temporal_status"] = temporal_status(item.get("valid_from"), item.get("valid_to"), evidence_date,
-            item.get("document_kind"), item.get("signature_date"), item.get("raw_payload"),
+            item.get("document_kind"), item.get("signature_date"), payload,
             item.get("version_status"), source_version_id=item.get("source_version_id"))
         item["requested_date"] = evidence_date.isoformat()
-        metadata = item.get("raw_metadata")
-        if isinstance(metadata, str):
-            try:
-                metadata = json.loads(metadata)
-            except (ValueError, TypeError):
-                metadata = {}
-        item["raw_metadata"] = metadata if isinstance(metadata, dict) else {}
+        item["raw_metadata"] = _json_mapping(item.get("raw_metadata"))
         if item.get("source_type") == "CGFP_SNAPSHOT":
             item["snapshot_modified_at"] = (
                 item["raw_metadata"].get("snapshot_modified_at")
@@ -1157,12 +1155,6 @@ def _decode_legal_search_rows(
         expected_hash = item.get("text_sha256")
         actual_hash = sha256_text(full_text) if full_text else None
         hash_verified = bool(expected_hash and actual_hash and expected_hash.strip() == actual_hash)
-        payload = item.pop("raw_payload", None)
-        if isinstance(payload, str):
-            try:
-                payload = json.loads(payload)
-            except ValueError:
-                payload = None
         item["full_text"] = full_text if hash_verified else ""
         if exact_article:
             item["excerpt"] = full_text[:8500] if hash_verified else ""
@@ -1175,7 +1167,7 @@ def _decode_legal_search_rows(
             "temporal_status": item["temporal_status"]}
         if item.get("source_key") == LEGI_SOURCE_KEY:
             item["citation_integrity"]["dila_legi_provenance_verified"] = (
-                isinstance(payload, dict) and dila_legi_provenance_verified(payload, item.get("source_version_id"))
+                dila_legi_provenance_verified(payload, item.get("source_version_id"))
             )
         results.append(item)
     return results

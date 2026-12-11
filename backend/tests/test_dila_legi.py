@@ -339,3 +339,55 @@ def test_cgfp_preview_refuses_database_or_embedding_actions_before_network(monke
     with pytest.raises(SystemExit) as exc:
         import_dila_legi.main()
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_decode_reuses_version_payload_for_temporal_and_provenance_checks(monkeypatch, as_json):
+    import json
+    from types import SimpleNamespace
+    from app import legal_corpus
+
+    imported = record()
+    payload = imported["raw_version_payload"]
+    metadata = {"article": "1"}
+    calls = []
+
+    def loads(value):
+        calls.append(value)
+        return json.loads(value)
+
+    monkeypatch.setattr(legal_corpus, "json", SimpleNamespace(loads=loads))
+    row = {
+        **imported, "raw_payload": json.dumps(payload) if as_json else payload,
+        "raw_metadata": json.dumps(metadata) if as_json else metadata,
+        "content": PASSAGE, "full_text": PASSAGE,
+        "text_sha256": legal_corpus.sha256_text(PASSAGE),
+        "content_kind": "FULL_TEXT", "source_status": "OFFICIAL_XML_IMPORTED",
+    }
+    result, = legal_corpus._decode_legal_search_rows([row], CHECKED_ON, None)
+    assert result["temporal_status"] == "IN_FORCE_ON_REQUESTED_DATE"
+    assert result["citation_integrity"]["dila_legi_provenance_verified"] is True
+    assert result["citation_integrity"]["text_hash_verified"] is True
+    assert result["raw_metadata"] == metadata
+    assert result["excerpt"] == PASSAGE
+    assert "raw_payload" not in result
+    assert calls == ([row["raw_payload"], row["raw_metadata"]] if as_json else [])
+
+
+@pytest.mark.parametrize("payload", ["invalid JSON", "[]", "123", '"text"', "null", [], None])
+def test_non_object_version_payload_cannot_verify_dila_provenance(payload):
+    from app import legal_corpus
+
+    imported = record()
+    row = {
+        **imported, "raw_payload": payload,
+        "raw_metadata": payload, "valid_from": None, "valid_to": None,
+        "content": PASSAGE, "full_text": PASSAGE,
+        "text_sha256": legal_corpus.sha256_text(PASSAGE),
+        "content_kind": "FULL_TEXT", "source_status": "OFFICIAL_XML_IMPORTED",
+    }
+    result, = legal_corpus._decode_legal_search_rows([row], CHECKED_ON, None)
+    assert result["temporal_status"] == "TEMPORAL_SCOPE_INCOMPLETE"
+    assert result["citation_integrity"]["dila_legi_provenance_verified"] is False
+    assert legal_corpus.is_verified_stored_normative_version(result) is False
+    assert result["raw_metadata"] == {}
