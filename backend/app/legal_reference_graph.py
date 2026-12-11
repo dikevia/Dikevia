@@ -4,6 +4,7 @@ Uses already retrieved, hash-bound national passages. No database writes,
 external model calls, raw passage exports, or automatic claim eligibility.
 """
 from dataclasses import dataclass
+from itertools import islice
 import re
 
 _MAX_SOURCES = 32
@@ -149,10 +150,14 @@ def _internal_cgfp_edges(source, origin, passage, *, include_verified_legi=False
 
 def build_reference_graph(sources, *, allow_fragmented=False):
     """Preserve origin/target identities and bound exploration, including cycles."""
-    edges, seen = [], set()
-    for index, source in enumerate(sources):
-        if index >= _MAX_SOURCES:
-            break
+    sources = tuple(islice(sources, _MAX_SOURCES))
+    # Use new discovery leads only after the current graph's leads. Keep the
+    # same cap so added fragments cannot evict an existing exact local lookup.
+    edges = list(build_reference_graph(sources)) if allow_fragmented else []
+    seen = {(edge.origin, edge.kind, edge.target) for edge in edges}
+    if len(edges) >= _MAX_EDGES:
+        return tuple(edges)
+    for source in sources:
         safe = _safe_passages(source, allow_fragmented=allow_fragmented)
         if safe is None:
             continue

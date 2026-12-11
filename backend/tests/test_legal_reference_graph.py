@@ -211,3 +211,13 @@ def test_verified_dila_cgfp_resolves_present_code_without_importing_foreign_arti
     assert [edge.target for edge in build_reference_graph([document], allow_fragmented=True)] == ["L612-2", "L612-3"]
     document["raw_metadata"]["instrument_id"] = "LEGITEXT000006072050"
     assert build_reference_graph([document], allow_fragmented=True) == ()
+
+
+def test_extra_passage_links_cannot_displace_existing_bounded_local_leads():
+    prefix = "Le premier paragraphe fixe les conditions de la procédure."
+    suffix = "Cette formalité est régie par l'article L612-7 du CGFP."
+    fragmented = source(prefix + "\n\n" + suffix, full_text=prefix + " Passage omis. " + suffix)
+    legacy = source("Article L612-2 du CGFP. Article L612-3 du CGFP.", source_id="legacy")
+    previous, _, _ = graph_queries(build_reference_graph([fragmented, legacy]), limit=2)
+    expanded, _, _ = graph_queries(build_reference_graph([fragmented, legacy], allow_fragmented=True), limit=2)
+    assert previous == expanded
