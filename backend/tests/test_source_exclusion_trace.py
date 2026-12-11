@@ -115,3 +115,36 @@ def test_documentary_trace_keeps_public_articles_beyond_twenty_without_private_i
     assert "batch=2" in caplog.text and "LEGIARTI000000000024" in caplog.text
     assert "public_official_ids=LEGIFRANCE_LEGI:CORPUS_VERSION_prioritized-version:LEGIARTI000000000024" in caplog.text
     assert "private-corpus-id" not in caplog.text
+
+
+def test_public_stage_and_exclusion_share_exact_version_identity(caplog):
+    from uuid import UUID
+    from app.orchestrator import _log_documentary_stage
+
+    source = {
+        "source_type": "LEGIFRANCE_LEGI", "source_id": "LEGIARTI000000000001",
+        "source_version_id": "LEGIARTI000000000001",
+        "version_id": UUID("00000000-0000-0000-0000-000000000001"),
+        "research_axis_relevant": False,
+    }
+    ref = "CORPUS_VERSION_00000000-0000-0000-0000-000000000001"
+    with caplog.at_level(logging.INFO):
+        _log_documentary_stage("turn-id", "neon_retrieved", [source])
+        _log_source_exclusions([source], "pre_display_filter", "turn-id")
+        _log_documentary_stage("turn-id", "retrieved", [{**source, "source_id": ref}])
+    assert caplog.text.count(f"public_refs=LEGIFRANCE_LEGI:{ref}") == 2
+    assert f"source_type=LEGIFRANCE_LEGI source_ref={ref}" in caplog.text
+    assert f"public_official_ids=LEGIFRANCE_LEGI:{ref}:LEGIARTI000000000001" in caplog.text
+
+
+def test_direct_exclusion_logging_never_exports_private_reference(caplog):
+    from app.orchestrator import _log_source_exclusion
+    for source in (
+        {"source_type": "PERSONAL_DOCUMENT", "source_id": "private-id"},
+        {"source_type": "LEGIFRANCE_LEGI", "source_id": "private-id", "raw_metadata": {"private_test_only": True}},
+        {"source_type": "LEGIFRANCE_LEGI"},
+    ):
+        with caplog.at_level(logging.INFO):
+            _log_source_exclusion("turn-id", "test_phase", source, "citation_integrity_invalid")
+    assert "DIKEVIA_SOURCE_EXCLUSION" not in caplog.text
+    assert "private-id" not in caplog.text

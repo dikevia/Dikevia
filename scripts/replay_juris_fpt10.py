@@ -106,6 +106,30 @@ def stage_records(logs: list, request_id: str | None) -> dict:
     return result
 
 
+def evidence_history(trace: dict) -> dict:
+    """Index observed public stages by exact reference, without inferring missing events."""
+    records = {}
+    for phase, batches in trace.get("documentary", {}).items():
+        for batch in batches:
+            for ref in batch["public_refs"]:
+                record = records.setdefault(ref, {"observed_stages": [], "exclusions": [], "official_ids": []})
+                if phase not in record["observed_stages"]:
+                    record["observed_stages"].append(phase)
+                identifier = batch.get("official_ids", {}).get(ref)
+                if identifier and identifier not in record["official_ids"]:
+                    record["official_ids"].append(identifier)
+    for exclusion in trace.get("source_exclusions", []):
+        source_type, source_ref = exclusion.get("source_type"), exclusion.get("source_ref")
+        if source_type not in PUBLIC_TYPES or not source_ref or source_ref == "unavailable":
+            continue
+        ref = f"{source_type}:{source_ref}"
+        record = records.setdefault(ref, {"observed_stages": [], "exclusions": [], "official_ids": []})
+        event = {key: exclusion[key] for key in ("phase", "reason") if key in exclusion}
+        if event and event not in record["exclusions"]:
+            record["exclusions"].append(event)
+    return records
+
+
 def controlled_replay(fixture: dict) -> dict:
     """Run the existing parsers and validators against a fixed provider capture."""
     from app.ai_provider import parse_generated_claims, parse_structured_answer, validate_entailment_verdicts
@@ -148,7 +172,7 @@ def controlled_replay(fixture: dict) -> dict:
     return checked
 
 
-def report(export, logs=(), fixtures=None, *, limit: int = len(CASE_IDS)) -> dict:
+def report(export, logs=(), fixtures=None, *, limit: int = len(CASE_IDS), include_evidence_history: bool = False) -> dict:
     canonical = records_by_id(questions_from(load_json(str(DATASET))), "questions")
     responses = records_by_id(export, "réponses")
     fixtures = fixtures or {}
@@ -186,12 +210,14 @@ def report(export, logs=(), fixtures=None, *, limit: int = len(CASE_IDS)) -> dic
                 "WORKER_LOAD_FAILED", "WORKER_START_FAILED", "MODEL_RUNTIME_FAILED",
             ):
                 diagnostics["failure_code"] = failure
+        trace = stage_records(logs, record.get("request_id"))
         cases.append({
             "id": case_id,
             **{name: record.get(name) for name in (
                 "revision", "retrieval_mode", "verification_status", "elapsed_ms", "deadline_exceeded",
             )},
-            "trace": stage_records(logs, record.get("request_id")),
+            "trace": trace,
+            **({"evidence_history": evidence_history(trace)} if include_evidence_history else {}),
             **({"embedding_diagnostics": diagnostics} if diagnostics else {}),
             **({"controlled_replay": controlled_replay(fixtures[case_id])} if case_id in fixtures else {}),
         })
@@ -204,12 +230,14 @@ def main() -> None:
     parser.add_argument("--logs", action="append", default=[], help="JSON Render avec liste logs, ou liste JSON")
     parser.add_argument("--fixtures", help="Objet JSON indexé par ID FPT contenant les captures contrôlées")
     parser.add_argument("--limit", type=int, default=len(CASE_IDS), help="Nombre de questions à rejouer depuis FPT-001")
+    parser.add_argument("--evidence-history", action="store_true", help="Historique des étapes publiques par référence exacte")
     args = parser.parse_args()
     logs = []
     for path in args.logs:
         data = load_json(path)
         logs.extend(data["logs"] if isinstance(data, dict) else data)
-    print(json.dumps(report(load_json(args.export), logs, load_json(args.fixtures) if args.fixtures else None, limit=args.limit),
+    print(json.dumps(report(load_json(args.export), logs, load_json(args.fixtures) if args.fixtures else None, limit=args.limit,
+                            include_evidence_history=args.evidence_history),
                      indent=2, ensure_ascii=False))
 
 

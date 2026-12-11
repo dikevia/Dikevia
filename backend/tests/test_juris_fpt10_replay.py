@@ -117,3 +117,32 @@ def test_extended_replay_counts_fallback_reason_and_stage_timing(replay):
         "timing_ms": {"neon_index": [120], "answer_generation": [410]},
         "documentary_fallback_reason": "ANSWER_GENERATION_QUOTA",
     }
+
+
+def test_evidence_history_tracks_distinct_versions_without_inventing_missing_stages(replay):
+    request = "11111111-2222-4333-8444-555555555555"
+    first = "LEGIFRANCE_LEGI:CORPUS_VERSION_one"
+    second = "LEGIFRANCE_LEGI:CORPUS_VERSION_two"
+    official = "LEGIARTI000000000001"
+    logs = [
+        f"JURIS_DOCUMENTARY_STAGE request_id={request} phase=neon_retrieved total=2 public_refs={first},{second} public_official_ids={first}:{official},{second}:{official}",
+        f"JURIS_DOCUMENTARY_STAGE request_id={request} phase=neon_interleaved total=2 public_refs={first},{second}",
+        f"JURIS_DOCUMENTARY_STAGE request_id={request} phase=generation_selected total=1 public_refs={second}",
+        f"DIKEVIA_SOURCE_EXCLUSION request_id={request} phase=pre_display_filter source_type=LEGIFRANCE_LEGI source_ref=CORPUS_VERSION_one reason=temporal_applicability_unproven",
+        f"JURIS_DOCUMENTARY_STAGE request_id={request} phase=cited total=1 public_refs={second}",
+        f"JURIS_DOCUMENTARY_STAGE request_id={request} phase=cited total=1 public_refs={second}",
+        f"DIKEVIA_SOURCE_EXCLUSION request_id={request} phase=test source_type=PERSONAL_DOCUMENT source_ref=private-id reason=irrelevant",
+    ]
+    history = replay.evidence_history(replay.stage_records(logs, request))
+    assert history[first] == {
+        "observed_stages": ["neon_retrieved", "neon_interleaved"],
+        "exclusions": [{"phase": "pre_display_filter", "reason": "temporal_applicability_unproven"}],
+        "official_ids": [official],
+    }
+    assert history[second] == {
+        "observed_stages": ["neon_retrieved", "neon_interleaved", "generation_selected", "cited"],
+        "exclusions": [], "official_ids": [official],
+    }
+    assert len(history) == 2
+    assert "private-id" not in json.dumps(history)
+    assert "transmitted" not in history[second]["observed_stages"]

@@ -1469,25 +1469,35 @@ _TRACEABLE_SOURCE_TYPES = {
 _SOURCE_EXCLUSION_LOG_LIMIT = 40
 
 
+def _public_documentary_trace_ref(source: dict) -> tuple[str, str] | None:
+    """One version-aware public identity for stage and exclusion diagnostics."""
+    if not isinstance(source, dict):
+        return None
+    source_type = str(source.get("source_type") or "").upper()
+    if source_type not in _TRACEABLE_SOURCE_TYPES or _is_private_test_source(source):
+        return None
+    reference = str(source.get("source_id") or source.get("official_source_id") or "")
+    if source.get("version_id") and not reference.startswith("CORPUS_VERSION_"):
+        reference = corpus_version_citation_id(reference, source["version_id"]) or ""
+    reference = re.sub(r"[^A-Za-z0-9._:-]", "", reference)[:128]
+    return (source_type, reference) if reference else None
+
+
 def _log_documentary_stage(request_id: str, phase: str, sources: list[dict]) -> None:
     public_refs = []
     articles = {}
     collections: Counter[str] = Counter()
     private_or_context = 0
     for source in sources:
-        if source.get("source_type") not in _TRACEABLE_SOURCE_TYPES or _is_private_test_source(source):
+        identity = _public_documentary_trace_ref(source)
+        if identity is None:
             private_or_context += 1
             continue
-        reference = str(source.get("source_id") or "")
-        if source.get("version_id") and not reference.startswith("CORPUS_VERSION_"):
-            reference = corpus_version_citation_id(reference, source["version_id"])
-        reference = re.sub(r"[^A-Za-z0-9._:-]", "", reference)[:128]
-        if reference:
-            key = f"{source['source_type']}:{reference}"
-            public_refs.append(key)
-            article = source.get("source_version_id") or source.get("article_id") or source.get("official_source_id")
-            if isinstance(article, str) and re.fullmatch(r"(?:LEGIARTI|LEGITEXT)\d{12}", article):
-                articles[key] = article
+        key = ":".join(identity)
+        public_refs.append(key)
+        article = source.get("source_version_id") or source.get("article_id") or source.get("official_source_id")
+        if isinstance(article, str) and re.fullmatch(r"(?:LEGIARTI|LEGITEXT)\d{12}", article):
+            articles[key] = article
         source_key = str(source.get("source_key") or "")
         if re.fullmatch(r"[A-Z0-9_]{2,64}", source_key):
             collections[source_key] += 1
@@ -1530,11 +1540,13 @@ def _verified_source_exclusion_reason(source: dict) -> str | None:
 
 
 def _log_source_exclusion(request_id: str | None, phase: str, source: dict, reason: str) -> None:
-    source_ref = str(source.get("source_id") or source.get("official_source_id") or "")
-    source_ref = re.sub(r"[^A-Za-z0-9._:-]", "", source_ref)[:128]
+    identity = _public_documentary_trace_ref(source)
+    if identity is None:
+        return
+    source_type, source_ref = identity
     logger.info(
         "DIKEVIA_SOURCE_EXCLUSION request_id=%s phase=%s source_type=%s source_ref=%s reason=%s",
-        request_id or "unavailable", phase[:40], source["source_type"], source_ref or "unavailable", reason[:240],
+        request_id or "unavailable", phase[:40], source_type, source_ref, reason[:240],
     )
 
 
