@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import cached_property
 
 from .case_facts import extract_case_facts
 from .config import settings
@@ -599,26 +600,78 @@ def is_working_time_balance_question(question: str) -> bool:
     ))
 
 
-def build_official_search_query(question: str, max_length: int = 500) -> str:
-    """Keep the user's wording first, then append one narrowly matched FPT expansion."""
+class ResearchQualification:
+    """Request-local analysis shared by the deterministic search builders.
+
+    The query variants and mandatory coverage axes intentionally remain distinct.
+    The memo is never global and never holds retrieved evidence.
+    """
+
+    def __init__(self, question: str):
+        self.question = str(question or "").strip()
+
+    @cached_property
+    def folded(self):
+        return _fold(self.question)
+
+    @cached_property
+    def duties(self):
+        return tuple(added_duties_compensation_axes(self.question))
+
+    @cached_property
+    def career(self):
+        return tuple(career_decision_dispute_axes(self.question))
+
+    @cached_property
+    def focused(self):
+        return tuple(_focused_procedure_axes(self.question))
+
+    @cached_property
+    def annual_leave_report(self):
+        return is_annual_leave_report_question(self.question)
+
+    @cached_property
+    def medical_council_appeal(self):
+        return is_medical_council_appeal_question(self.question)
+
+    @cached_property
+    def therapeutic_part_time(self):
+        return _is_therapeutic_part_time_question(self.question)
+
+    @cached_property
+    def union_assistance_convocation(self):
+        return _is_union_assistance_convocation_question(self.question)
+
+
+def _qualification_for(question: str, qualification: ResearchQualification | None):
     original = str(question or "").strip()
+    if qualification is not None and qualification.question == original:
+        return qualification
+    return ResearchQualification(original)
+
+
+def build_official_search_query(question: str, max_length: int = 500, *,
+                                qualification: ResearchQualification | None = None) -> str:
+    """Keep the user's wording first, then append one narrowly matched FPT expansion."""
+    qualification = _qualification_for(question, qualification)
+    original = qualification.question
     if not original:
         return original
     # Exact legal-reference requests must remain exact; extra terms can turn
     # a direct lookup into an unrelated full-text search.
-    folded = _fold(original)
+    folded = qualification.folded
     current_turn = original.splitlines()[0]
     current_turn_folded = _fold(current_turn)
     if _ARTICLE_REFERENCE.search(current_turn) and _DIRECT_ARTICLE_LOOKUP.search(current_turn_folded):
         return original[:max_length]
 
-    duties_compensation = added_duties_compensation_axes(original)
+    duties_compensation = list(qualification.duties)
     if duties_compensation:
         # Keep the original question for synthesis; search focused legal terms
         # rather than making the absent colleague's illness a search axis.
         return duties_compensation[0][:max_length]
-    career_dispute = career_decision_dispute_axes(original)
-    focused = _focused_procedure_axes(original)
+    career_dispute = list(qualification.career)
+    focused = qualification.focused
     if career_dispute:
         expansion = career_dispute[0]
     elif focused:
@@ -634,7 +687,7 @@ def build_official_search_query(question: str, max_length: int = 500) -> str:
             "article 1-3 emploi permanent CDI CDD supérieur à un an contrat de projet "
             "compte rendu appréciation professionnelle observations demande de révision CCP"
         )
-    elif _is_union_assistance_convocation_question(original):
+    elif qualification.union_assistance_convocation:
         expansion = (
             "agent territorial convocation hiérarchie entretien accompagnement syndical "
             "assistance représentant syndical procédure disciplinaire droits de la défense "
@@ -1065,36 +1118,38 @@ def _is_contractual_evaluation_question(question: str) -> bool:
     return has_evaluation and has_contractual_status
 
 
-def build_official_search_queries(question: str, max_queries: int = 6) -> list[str]:
+def build_official_search_queries(question: str, max_queries: int = 6, *,
+                                  qualification: ResearchQualification | None = None) -> list[str]:
     """Build a small set of distinct, topic-focused legal retrieval queries.
 
     The original expanded query remains first for backward-compatible recall.
     Additional axes are only emitted for explicitly recognized topics.
     """
-    original = str(question or "").strip()
+    qualification = _qualification_for(question, qualification)
+    original = qualification.question
     contractual_evaluation = _is_contractual_evaluation_question(original)
     functionary_evaluation = (
         _is_professional_evaluation_question(original)
         and _is_explicit_functionary_status(original)
     )
-    primary = build_official_search_query(question)
+    primary = build_official_search_query(question, qualification=qualification)
     if not primary:
         return []
     queries = [primary]
     current_turn = original.splitlines()[0] if original else ""
     if _ARTICLE_REFERENCE.search(current_turn) and _DIRECT_ARTICLE_LOOKUP.search(_fold(current_turn)):
         return queries
-    folded = _fold(original)
-    duties_compensation = added_duties_compensation_axes(original)
+    folded = qualification.folded
+    duties_compensation = list(qualification.duties)
     if duties_compensation:
         return duties_compensation[:max(1, min(max_queries, 5))]
-    career_dispute = career_decision_dispute_axes(original)
+    career_dispute = list(qualification.career)
     if career_dispute:
         # Keep each legally distinct axis ahead of generic payment searches.
         # The existing five-query orchestrator cap accommodates the original
         # wording plus all four possible leads.
         return list(dict.fromkeys([primary, *career_dispute]))[:max(1, min(max_queries, 5))]
-    focused = _focused_procedure_axes(original)
+    focused = qualification.focused
     matched_axes = list(focused)
     contract_triggers, contract_axes = next(
         (triggers, axes)
@@ -1120,7 +1175,7 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
         _contains_trigger(folded, trigger)
         for trigger in independent_working_time_triggers
     )
-    therapeutic_part_time_present = _is_therapeutic_part_time_question(original)
+    therapeutic_part_time_present = qualification.therapeutic_part_time
     personal_convenience_availability = any(
         _contains_trigger(folded, trigger)
         for trigger in (
@@ -1129,13 +1184,13 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
             "convenances personnelles",
         )
     )
-    union_assistance_convocation = _is_union_assistance_convocation_question(original)
+    union_assistance_convocation = qualification.union_assistance_convocation
     for triggers, axes in _TOPIC_RESEARCH_AXES:
         if _redundant_schedule_topic(original, triggers, axes):
             continue
-        if is_annual_leave_report_question(original) and "conges annuels" in triggers:
+        if qualification.annual_leave_report and "conges annuels" in triggers:
             continue
-        if is_medical_council_appeal_question(original) and "conseil medical" in triggers and not therapeutic_part_time_present:
+        if qualification.medical_council_appeal and "conseil medical" in triggers and not therapeutic_part_time_present:
             continue
         # A TPT request alone is not a request about ordinary sick leave.
         # Preserve the separate illness axis only if an independent leave
@@ -1298,26 +1353,28 @@ def build_official_search_queries(question: str, max_queries: int = 6) -> list[s
     return queries[:query_limit]
 
 
-def build_official_research_axes(question: str) -> list[str]:
+def build_official_research_axes(question: str, *,
+                                 qualification: ResearchQualification | None = None) -> list[str]:
     """Return distinct recognized legal topics, not retrieval variants.
 
     Generic fallback and case-law expansion queries improve recall but are not
     independent user sub-questions and must not become mandatory answer axes.
     """
-    original = str(question or "").strip()
+    qualification = _qualification_for(question, qualification)
+    original = qualification.question
     current_turn = original.splitlines()[0] if original else ""
     if not original or (
         _ARTICLE_REFERENCE.search(current_turn)
         and _DIRECT_ARTICLE_LOOKUP.search(_fold(current_turn))
     ):
         return []
-    duties_compensation = added_duties_compensation_axes(original)
+    duties_compensation = list(qualification.duties)
     if duties_compensation:
         return duties_compensation
-    career_dispute = career_decision_dispute_axes(original)
+    career_dispute = list(qualification.career)
     if career_dispute:
         return career_dispute
-    folded = _fold(original)
+    folded = qualification.folded
     # An invitation to bring a union representative to an unspecified
     # hierarchical summons is not enough to classify the procedure. The
     # chatbot asks for clarification first; do not turn the competing
@@ -1414,16 +1471,16 @@ def build_official_research_axes(question: str) -> list[str]:
         _contains_trigger(folded, marker)
         for marker in medico_social_ihts_markers
     )
-    focused = _focused_procedure_axes(original)
+    focused = qualification.focused
     axes_found = [axes[0] for axes in focused]
-    therapeutic_part_time_present = _is_therapeutic_part_time_question(original)
-    union_assistance_convocation = _is_union_assistance_convocation_question(original)
+    therapeutic_part_time_present = qualification.therapeutic_part_time
+    union_assistance_convocation = qualification.union_assistance_convocation
     for triggers, axes in _TOPIC_RESEARCH_AXES:
         if _redundant_schedule_topic(original, triggers, axes):
             continue
-        if is_annual_leave_report_question(original) and "conges annuels" in triggers:
+        if qualification.annual_leave_report and "conges annuels" in triggers:
             continue
-        if is_medical_council_appeal_question(original) and "conseil medical" in triggers and not therapeutic_part_time_present:
+        if qualification.medical_council_appeal and "conseil medical" in triggers and not therapeutic_part_time_present:
             continue
         # A TPT request alone is not a request about ordinary sick leave.
         # Preserve the separate illness axis only if an independent leave

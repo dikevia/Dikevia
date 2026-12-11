@@ -74,8 +74,8 @@ def test_intent_driven_discovery_preserves_simple_definition_and_other_versants(
 
 def test_intent_driven_discovery_does_not_displace_existing_searches(monkeypatch):
     original = [f"query {i}" for i in range(5)]
-    monkeypatch.setattr(juris, "build_official_search_queries", lambda question: original)
-    monkeypatch.setattr(juris, "build_official_research_axes", lambda question: ["existing axis"])
+    monkeypatch.setattr(juris, "build_official_search_queries", lambda question, **kwargs: original)
+    monkeypatch.setattr(juris, "build_official_research_axes", lambda question, **kwargs: ["existing axis"])
     monkeypatch.setattr(juris.settings, "juris_article_links_enabled", True)
     assert juris._build_versant_fallback_research(
         "Mon employeur a-t-il le droit de me sanctionner ?", "FPT"

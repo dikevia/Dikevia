@@ -53,6 +53,7 @@ from .documentary_fallback import (
 from .mechanism_cards import load_cards, match_validated_cards, render_card_guidance
 from .legal_search_plan import (
     PUBLIC_PAY_CLAIM_LAW_QUERY,
+    ResearchQualification,
     build_official_search_queries,
     build_official_research_axes,
     is_public_pay_claim_deadline,
@@ -1574,12 +1575,13 @@ def _cgfp_article_fpt_eligible(article_ref: str, target_versant: str = "FPT") ->
 
 
 def _build_versant_fallback_research(
-    question: str, public_service: str,
+    question: str, public_service: str, *, qualification: ResearchQualification | None = None,
 ) -> tuple[list[str], list[str]]:
     """Build deterministic fallback searches without leaking FPT templates to FPE/FPH."""
     if public_service == "FPT":
-        queries = build_official_search_queries(question)
-        axes = build_official_research_axes(question)
+        qualification = qualification or ResearchQualification(question)
+        queries = build_official_search_queries(question, qualification=qualification)
+        axes = build_official_research_axes(question, qualification=qualification)
         if settings.juris_semantic_routing_enabled and len(queries) < 5:
             # One optional discovery query; never replace original queries or
             # create mandatory coverage axes from an inferred legal concept.
@@ -4414,19 +4416,16 @@ class LegalOrchestrator:
         # is retrieved. Its output contains search language only, never legal evidence.
         # Deterministic topic templates remain a resilience fallback when the model
         # is not configured or temporarily unavailable.
+        research_qualification = ResearchQualification(contextual_question) if request.public_service == "FPT" else None
         fallback_queries, fallback_axes = _build_versant_fallback_research(
-            contextual_question, request.public_service,
+            contextual_question, request.public_service, qualification=research_qualification,
         )
         coverage_aspects = framework_aspects(
             current_question, public_service=request.public_service,
             question_intent=question_intent, followup=is_followup,
         ) if settings.juris_legal_graph_enabled else ()
-        career_dispute = (
-            career_decision_dispute_axes(contextual_question) if request.public_service == "FPT" else []
-        )
-        duties_compensation = (
-            added_duties_compensation_axes(contextual_question) if request.public_service == "FPT" else []
-        )
+        career_dispute = list(research_qualification.career) if research_qualification is not None else []
+        duties_compensation = list(research_qualification.duties) if research_qualification is not None else []
         indemnity_definition_axes = []
         if (settings.juris_indemnity_research_trial_enabled
                 and settings.juris_answer_completeness_enabled and request.public_service == "FPT"
@@ -4539,8 +4538,7 @@ class LegalOrchestrator:
                 current_question=current_question, personal_phone_models=personal_phone_models,
                 is_followup=is_followup, legal_context=legal_context, optional_ai_budget=optional_ai_budget,
                 solon_metrics=solon_metrics, request_id=request_id, logger=logger,
-                short_budget=lambda: bool(career_decision_dispute_axes(contextual_question)
-                                          or added_duties_compensation_axes(contextual_question)),
+                short_budget=lambda: bool(career_dispute or duties_compensation),
             )
             if solon_benchmark_mode == "AUTO":
                 gemma_hint, research_plan = await asyncio.gather(advice, remote_research_plan())
