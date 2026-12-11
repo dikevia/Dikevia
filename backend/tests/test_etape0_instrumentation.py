@@ -151,10 +151,11 @@ def test_trace_never_changes_the_admission_decision_and_accounts_for_every_sourc
     plain = la.prepare_claim_sources(list(batch), "FPT")
     trace = {}
     traced = la.prepare_claim_sources(iter(batch), "FPT", trace=trace)
-    summary = lambda result: (
-        {key: [entry["normalized_evidence"] for entry in entries] for key, entries in result[0].items()},
-        result[1],
-    )
+    def summary(result):
+        return (
+            {key: [entry["normalized_evidence"] for entry in entries] for key, entries in result[0].items()},
+            result[1],
+        )
     assert summary(plain) == summary(traced)
     assert trace["offered"] == len(batch)
     assert trace["offered"] == trace["eligible"] + sum(trace["rejections"].values())
