@@ -7070,6 +7070,8 @@ class LegalOrchestrator:
                                     allow_local_documents=allow_local_documents,
                                     require_claim_evidence=True,
                                     generation_budget_seconds=generation_budget,
+                                    **({"diagnostic_request_id": request_id} if settings.juris_generation_format_recovery_enabled else {}),
+                                    **(_provider_usage_kwargs(analyze_question, ai_usage_events) if settings.juris_generation_format_recovery_enabled else {}),
                                     on_evidence_prepared=lambda prepared: _log_documentary_stage(
                                         request_id, "provider_payload", prepared,
                                     ),
@@ -7096,7 +7098,8 @@ class LegalOrchestrator:
                                 "provider": ai_result.provider or ("gemini" if settings.ai_api_base_url and "generativelanguage.googleapis.com" in settings.ai_api_base_url else "openai_compatible"),
                                 "model": ai_result.model,
                                 "operation": "answer_generation",
-                                "latency_ms": max(0, round((time.perf_counter() - answer_started_at) * 1000)) if answer_started_at is not None else None,
+                                "latency_ms": (ai_result.provider_latency_ms if ai_result.provider_latency_ms is not None else
+                                               max(0, round((time.perf_counter() - answer_started_at) * 1000)) if answer_started_at is not None else None),
                                 "prompt_tokens": ai_result.prompt_tokens,
                                 "completion_tokens": ai_result.completion_tokens,
                                 "total_tokens": ai_result.total_tokens,

@@ -3205,3 +3205,191 @@ def test_wrong_research_label_can_preserve_only_independently_validated_evidence
     forged = validate_claim_evidence({"claims": [dict(claim, quote=quote + " Faux passage.")]},
                                      [source], **options, allow_axis_mismatch_as_unassigned=True)
     assert not forged["valid"]
+
+
+@pytest.mark.parametrize("raw, finish, status, count", [
+    ('{"claims":[]}', 'stop', 'OK', 0),
+    ('{"analysis":[]}', 'stop', 'STRUCTURE_MISSING', 0),
+    ('{"claims":[{"text":"A"}]}', 'stop', 'REQUIRED_FIELDS_MISSING', 0),
+    ('{"claims":[{"text":"A","quote":"B","source_id":"C"},{"text":"unfinished', 'length', 'TRUNCATED_RECOVERED', 1),
+    ('comment {"claims":[{"text":"A"}', 'length', 'TRUNCATED_UNRECOVERABLE', 0),
+    ('{"claims":[{"text":"A","text":"B"}', 'length', 'JSON_INVALID', 0),
+    ('{"claims":[],"claims":[]}', 'length', 'JSON_INVALID', 0),
+    ('{"claims":[{"text":"A","quote":"B","source_id":"C"}] trailing', 'length', 'TRUNCATED_UNRECOVERABLE', 0),
+])
+def test_generation_format_shape_and_conservative_recovery(raw, finish, status, count):
+    from app.ai_provider import _generation_format
+    content, observed, recovered = _generation_format({"choices": [{"message": {"content": raw}, "finish_reason": finish}]})
+    assert (observed, recovered) == (status, count)
+    if recovered:
+        assert json.loads(content) == {"claims": [{"text": "A", "quote": "B", "source_id": "C"}]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unified, grounded", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize("scenario, attempts, usable, budget", [
+    ("invalid_json", 2, 1, 20), ("missing_claims", 2, 1, 20),
+    ("missing_quote", 2, 1, 20), ("partial_fields", 1, 1, 20),
+    ("truncated", 1, 1, 20), ("invalid_twice", 2, 0, 20),
+    ("short_budget", 1, 0, 2), ("refusal", 1, 0, 20),
+    ("none_supported", 1, 0, 20), ("wrong_quote", 1, 0, 2),
+    ("disabled", 1, 0, 20),
+])
+async def test_generation_format_recovery_transport(monkeypatch, caplog, unified, grounded, scenario, attempts, usable, budget):
+    import httpx
+    from app import ai_provider as provider
+    from app.legal_assurance import validate_claim_evidence
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(settings, "ai_api_key", "test-token")
+    monkeypatch.setattr(settings, "ai_model", "gemini-format-fixture")
+    monkeypatch.setattr(settings, "ai_fallback_models", "")
+    monkeypatch.setattr(settings, "juris_generation_format_recovery_enabled", scenario != "disabled")
+    monkeypatch.setattr(settings, "juris_literal_ellipsis_repair_enabled", True)
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    source = _claim_source(research_axis_matches=["Repos compensateur"],
+                           official_source_id="LEGIARTI000012345678", requested_effective_date="2026-12-11",
+                           valid_from="2022-03-01", valid_to="2999-01-01")
+    passage = source["excerpt"]
+    required = ["Repos compensateur"] if unified else []
+    calls = []
+
+    def transport(request):
+        wire = json.loads(request.content)
+        calls.append(wire)
+        doc = json.loads(wire["messages"][1]["content"])["extraits_documentaires_valides"][0]
+        claim = {"text": passage, "source_id": doc["identifiant_source"], "quote": passage,
+                 "axis": "AXE_1" if unified else ""}
+        payload = {"claims": [claim]}
+        finish, refusal = "stop", None
+        if len(calls) == 1 or scenario == "invalid_twice":
+            if scenario in {"invalid_json", "invalid_twice", "short_budget", "disabled"}:
+                payload = None
+            elif scenario == "missing_claims":
+                payload = {"analysis": []}
+            elif scenario == "missing_quote":
+                payload = {"claims": [{k: v for k, v in claim.items() if k != "quote"}]}
+            elif scenario == "partial_fields":
+                payload = {"claims": [{"text": "Élément sans preuve."}, claim]}
+            elif scenario == "truncated":
+                finish = "length"
+            elif scenario == "refusal":
+                refusal = "fixture privée"
+            elif scenario == "none_supported":
+                payload = {"claims": []}
+            elif scenario == "wrong_quote":
+                claim["quote"] = "citation absente du passage documentaire proposé."
+        content = json.dumps(payload) if payload is not None else "fixture privée {"
+        if finish == "length":
+            content = content[:-2] + ',{"text":"proposition interrompue'
+        return httpx.Response(200, json={"choices": [{"message": {"content": content, "refusal": refusal}, "finish_reason": finish}],
+                                         "usage": {"prompt_tokens": 15, "completion_tokens": 5, "total_tokens": 20}})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(transport), **kw))
+    kwargs = dict(question="Quel repos compensateur ?", employer="NATIONAL", facts_date=None, sources=[source],
+                  require_claim_evidence=True, generation_budget_seconds=budget, diagnostic_request_id="fixture-request",
+                  legal_context={"axes_recherche_documentaire": required, "unified_coverage": unified,
+                                 "request_grounded_coverage": grounded, "allow_unassigned_claims": grounded})
+    if scenario == "refusal":
+        with pytest.raises(provider.AIProviderInvalidOutput):
+            await provider.analyze_question(**kwargs)
+    else:
+        result = await provider.analyze_question(**kwargs)
+        parsed = provider.parse_generated_claims(result.content, result.research_axis_labels)
+        validated = validate_claim_evidence(parsed, [source], required_axes=required,
+                                            transmitted_excerpts=result.transmitted_excerpts)
+        assert len(validated["claims"]) == usable
+        assert all(row["quote"] == passage for row in validated["claims"])
+        assert result.total_tokens == attempts * 20
+        if scenario == "partial_fields":
+            assert validated["claims"][0]["claim_index"] == 1
+    assert len(calls) == attempts
+    if attempts == 2:
+        assert calls[0]["messages"][1] == calls[1]["messages"][1]
+        assert calls[0]["model"] == calls[1]["model"]
+    assert "fixture privée" not in caplog.text
+    if scenario != "disabled":
+        assert "request_id=fixture-request attempt=1 status=" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allowlist, expected", [("", [False, False]), ("gemini-primary-fixture", [True, False]),
+                                                   ("gemini-fallback-fixture", [False, True])])
+async def test_generation_schema_is_scoped_to_explicitly_verified_models(monkeypatch, allowlist, expected):
+    import httpx
+    from app import ai_provider as provider
+    monkeypatch.setattr(provider, "_gemini_quota_cooldowns", {})
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(settings, "ai_api_key", "test-token")
+    monkeypatch.setattr(settings, "ai_model", "gemini-primary-fixture")
+    monkeypatch.setattr(settings, "ai_fallback_models", "gemini-fallback-fixture")
+    monkeypatch.setattr(settings, "ai_legal_synthesis_json_schema_models", allowlist)
+    monkeypatch.setattr(settings, "juris_generation_format_recovery_enabled", True)
+    monkeypatch.setattr(settings, "groq_public_benchmark_enabled", False)
+    source = _claim_source(requested_effective_date="2026-12-11", valid_from="2022-03-01", valid_to="2999-01-01")
+    calls = []
+
+    def transport(request):
+        wire = json.loads(request.content)
+        calls.append(wire)
+        if len(calls) == 1:
+            return httpx.Response(429, json={})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"claims":[]}'}}]})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(transport), **kw))
+    result = await provider.analyze_question(question="Quel repos compensateur ?", employer="NATIONAL", facts_date=None,
+                                             sources=[source], require_claim_evidence=True, generation_budget_seconds=20)
+    assert json.loads(result.content) == {"claims": []}
+    assert [call.get("model") for call in calls] == ["gemini-primary-fixture", "gemini-fallback-fixture"]
+    assert [(call.get("response_format") or {}).get("type") == "json_schema" for call in calls] == expected
+    for call in calls:
+        if "response_format" in call:
+            schema = call["response_format"]["json_schema"]["schema"]
+            assert schema["required"] == ["claims"]
+            assert "depends_on" in schema["properties"]["claims"]["items"]["properties"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scenario, expected_calls", [("schema", 2), ("other400", 1), ("body", 2), ("schema_then_invalid", 2)])
+async def test_schema_specific_error_and_invalid_http_envelope_use_one_retry(monkeypatch, caplog, scenario, expected_calls):
+    import httpx
+    from app import ai_provider as provider
+    monkeypatch.setattr(provider, "_gemini_quota_cooldowns", {})
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://generativelanguage.googleapis.com/v1beta/openai")
+    monkeypatch.setattr(settings, "ai_api_key", "test-token")
+    monkeypatch.setattr(settings, "ai_model", "gemini-schema-fixture")
+    monkeypatch.setattr(settings, "ai_fallback_models", "")
+    monkeypatch.setattr(settings, "ai_legal_synthesis_json_schema_models", "gemini-schema-fixture")
+    monkeypatch.setattr(settings, "juris_generation_format_recovery_enabled", True)
+    monkeypatch.setattr(settings, "groq_public_benchmark_enabled", False)
+    source = _claim_source(requested_effective_date="2026-12-11", valid_from="2022-03-01", valid_to="2999-01-01")
+    calls = []
+
+    def transport(request):
+        wire = json.loads(request.content)
+        calls.append(wire)
+        if len(calls) == 1:
+            if scenario == "body":
+                return httpx.Response(200, text="fixture privée, non-JSON")
+            return httpx.Response(400, json={"error": {"param": "other" if scenario == "other400" else "response_format", "message": "fixture privée"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{" if scenario == "schema_then_invalid" else '{"claims":[]}'}}]})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(transport), **kw))
+    kwargs = dict(question="Quel repos compensateur ?", employer="NATIONAL", facts_date=None,
+                  sources=[source], require_claim_evidence=True, generation_budget_seconds=20)
+    if scenario == "other400":
+        with pytest.raises(provider.AIProviderUnavailable):
+            await provider.analyze_question(**kwargs)
+    else:
+        result = await provider.analyze_question(**kwargs)
+        assert provider.parse_generated_claims(result.content) == (None if scenario == "schema_then_invalid" else {"claims": []})
+        assert calls[0]["messages"][1] == calls[1]["messages"][1]
+        if scenario != "body":
+            assert "response_format" not in calls[1]
+        else:
+            assert calls[1]["response_format"]["type"] == "json_schema"
+    assert len(calls) == expected_calls
+    assert calls[0]["response_format"]["type"] == "json_schema"
+    assert "fixture privée" not in caplog.text

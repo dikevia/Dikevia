@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     # available RAM/CPU have been validated on the target runtime.
     juris_short_citation_ids_enabled: bool = False
     juris_literal_ellipsis_repair_enabled: bool = False
+    juris_generation_format_recovery_enabled: bool = False
     # Founder-only public relevance ablation; legal and privacy checks are unchanged.
     juris_public_relevance_trial_enabled: bool = False
     juris_article_links_enabled: bool = False
@@ -115,6 +116,8 @@ class Settings(BaseSettings):
     ai_model: str = ""
     # Enable only for providers whose chat-completions API supports JSON mode.
     ai_supports_json_mode: bool = False
+    # Exact model names verified with the configured chat-completions endpoint.
+    ai_legal_synthesis_json_schema_models: str = ""
     ai_fallback_models: str = "gemini-3.5-flash-lite"
     groq_public_benchmark_enabled: bool = False
     ai_public_capacity_failover_enabled: bool = False

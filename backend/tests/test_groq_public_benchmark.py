@@ -648,3 +648,95 @@ def test_compact_synthesis_keeps_advisory_questions_and_requires_bound_axes():
     context = json.loads(messages[1]["content"])["qualification_juridique_pre_recherche"]
     assert context["axes_recherche_documentaire"] == ["AXE_1"]
     assert context["questions_juridiques_indicatives"] == ["Quelle condition est déterminante ?"]
+
+
+@pytest.mark.asyncio
+async def test_generation_format_retry_does_not_expand_groq_evidence_or_switch_credentials(groq_config, monkeypatch):
+    import json
+    from app.legal_assurance import validate_claim_evidence
+
+    monkeypatch.setattr(settings, "juris_generation_format_recovery_enabled", True)
+    proof = "L'agent territorial peut demander un repos dans les conditions définies par le texte."
+    sources = [{
+        "source_type": "LEGIFRANCE_API", "source_id": f"PUBLIC_{i}",
+        "article": "L123-4", "title": f"Disposition publique synthétique {i}", "excerpt": proof,
+        "content_kind": "FULL_TEXT", "requested_effective_date": "2026-12-10",
+        "temporal_status": "IN_FORCE_ON_REQUESTED_DATE", "public_service_scope": "FPT",
+        "analysis_eligible": True, "official_source": True, "citation_integrity": {"valid": True},
+    } for i in range(6)]
+    calls = []
+
+    def transport(request):
+        data = json.loads(request.content)
+        assert str(request.url) == provider._GROQ_URL
+        assert request.headers["Authorization"] == "Bearer groq-test"
+        docs = json.loads(data["messages"][1]["content"])["extraits_documentaires_valides"]
+        calls.append(docs)
+        claim = {"text": proof, "source_id": docs[0]["identifiant_source"], "quote": docs[0]["extrait"]}
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{" if len(calls) == 1 else json.dumps({"claims": [claim]})}}]})
+
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original_client(transport=httpx.MockTransport(transport), **kw))
+    result = await provider.analyze_question(
+        question="Comment fonctionne le repos dans la fonction publique territoriale ?", employer="NATIONAL",
+        facts_date="2026-12-10", sources=sources, facts_period={"groq_public_benchmark": True},
+        require_claim_evidence=True, generation_budget_seconds=20,
+    )
+    assert len(calls) == 2 and calls[0] == calls[1] and len(calls[0]) == 4
+    assert result.provider == "groq" and len(result.transmitted_source_ids) == 4
+    assert validate_claim_evidence(provider.parse_generated_claims(result.content), sources,
+                                   transmitted_excerpts=result.transmitted_excerpts)["claims"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allowed, expected", [(True, ["groq", "gemini"]), (False, ["gemini", "gemini"])])
+async def test_invalid_format_relay_preserves_exact_packet_and_usage(groq_config, monkeypatch, allowed, expected):
+    import json
+    from app.legal_assurance import validate_claim_evidence
+
+    monkeypatch.setattr(provider, "_gemini_quota_cooldowns", {})
+    monkeypatch.setattr(settings, "juris_generation_format_recovery_enabled", True)
+    monkeypatch.setattr(settings, "ai_public_capacity_failover_enabled", True)
+    monkeypatch.setattr(settings, "ai_legal_synthesis_json_schema_models", "openai/gpt-oss-120b,gemini-test")
+    proof = "L'agent territorial peut demander un repos dans les conditions définies par le texte."
+    sources = [{
+        "source_type": "LEGIFRANCE_API", "source_id": f"PUBLIC_{i}",
+        "article": "L123-4", "title": f"Disposition publique synthétique {i}", "excerpt": proof,
+        "content_kind": "FULL_TEXT", "requested_effective_date": "2026-12-10",
+        "temporal_status": "IN_FORCE_ON_REQUESTED_DATE", "public_service_scope": "FPT",
+        "analysis_eligible": True, "official_source": True, "citation_integrity": {"valid": True},
+    } for i in range(6)]
+    calls, events = [], []
+
+    def transport(request):
+        name = "groq" if str(request.url) == provider._GROQ_URL else "gemini"
+        assert request.headers["Authorization"] == f"Bearer {name}-test"
+        wire = json.loads(request.content)
+        assert wire["response_format"]["type"] == "json_schema"
+        docs = json.loads(wire["messages"][1]["content"])["extraits_documentaires_valides"]
+        calls.append((name, docs))
+        claim = {"text": proof, "source_id": docs[0]["identifiant_source"], "quote": docs[0]["extrait"]}
+        return httpx.Response(200, json={
+            "model": wire["model"], "choices": [{"message": {"content": "{" if len(calls) == 1 else json.dumps({"claims": [claim]})}}],
+            "usage": {"prompt_tokens": 15, "completion_tokens": 5, "total_tokens": 20},
+        })
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(transport), **kw))
+    result = await provider.analyze_question(
+        question="Comment fonctionne le repos dans la fonction publique territoriale ?", employer="NATIONAL",
+        facts_date="2026-12-10", sources=sources, facts_period={"groq_public_benchmark": allowed},
+        require_claim_evidence=True, generation_budget_seconds=20, usage_events=events,
+    )
+    assert [name for name, _ in calls] == expected
+    assert calls[0][1] == calls[1][1]
+    assert len(result.transmitted_source_ids) == (4 if allowed else 6)
+    assert result.provider is None
+    assert result.total_tokens == (20 if allowed else 40)
+    assert len(events) == int(allowed)
+    if allowed:
+        assert events[0]["provider"] == "groq" and events[0]["total_tokens"] == 20
+        assert events[0]["outcome"] == "PROVIDER_ERROR"
+        assert result.provider_latency_ms is not None
+    assert validate_claim_evidence(provider.parse_generated_claims(result.content), sources,
+                                   transmitted_excerpts=result.transmitted_excerpts)["claims"]

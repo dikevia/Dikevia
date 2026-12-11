@@ -388,6 +388,7 @@ class AIAnalysisResult:
     citable_source_count: int | None = None
     ambiguous_source_count: int | None = None
     provider: str | None = None
+    provider_latency_ms: int | None = None
 
 
 def _nonnegative_token_count(value):
@@ -616,6 +617,10 @@ async def _post_chat_completion(client, url: str, *, headers: dict, payload: dic
         request_payload = dict(payload)
         if model:
             request_payload["model"] = model
+        # A schema requested for legal synthesis is not inherited by a
+        # fallback model whose compatibility has not been verified.
+        if _as_mapping(request_payload.get("response_format")).get("type") == "json_schema" and not _legal_schema_enabled_for(model):
+            request_payload.pop("response_format", None)
         # JSON mode is opt-in per configured provider. Gemini's OpenAI-compatible
         # endpoint is deliberately excluded because its request contract differs.
         if (
@@ -863,6 +868,9 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
             "include_reasoning": False,
             "max_completion_tokens": 3072,
         }
+        if (_as_mapping(payload.get("response_format")).get("type") == "json_schema"
+                and _legal_schema_enabled_for(_GROQ_MODEL)):
+            groq_payload["response_format"] = payload["response_format"]
         logger.info("AI_PROVIDER_%s provider=groq model=%s",
                     "PRIMARY" if primary else "FAILOVER", _GROQ_MODEL)
         try:
@@ -1195,6 +1203,152 @@ def parse_structured_answer(content: Any) -> dict | None:
     except (TypeError, ValueError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+
+class _DuplicateGenerationKey(ValueError):
+    pass
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateGenerationKey("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _legal_synthesis_schema():
+    """Best-effort transport schema; legal validation remains authoritative."""
+    string = {"type": "string"}
+    positions = {"type": "array", "items": {"type": "integer"}}
+    return {"type": "json_schema", "json_schema": {
+        "name": "juris_legal_claims", "strict": False, "schema": {
+            "type": "object", "required": ["claims"], "properties": {
+                "claims": {"type": "array", "items": {"type": "object",
+                    "required": ["text", "source_id", "quote"], "properties": {
+                        "text": string, "source_id": string, "quote": string,
+                        "axis": string, "condition": {"type": ["string", "null"]},
+                        "depends_on": positions,
+                    }}},
+                "uncovered_axes": {"type": "array", "items": string},
+                "analysis": {"type": "array", "items": {"type": "object",
+                    "required": ["kind", "text", "claim_refs"], "properties": {
+                        "kind": string, "text": string, "claim_refs": positions,
+                    }}},
+            },
+        },
+    }}
+
+
+def _legal_schema_enabled_for(model):
+    # Exact, operator-verified model list. A configured model name is not
+    # evidence that this endpoint actually supports the schema contract.
+    return isinstance(model, str) and model in {
+        item.strip() for item in settings.ai_legal_synthesis_json_schema_models.split(",") if item.strip()
+    }
+
+
+def _native_schema_rejected(response):
+    """Recognize a schema-specific rejection without logging provider content."""
+    if response.status_code != 400:
+        return False
+    try:
+        request = json.loads(response.request.content)
+        error = _as_mapping(_as_mapping(response.json()).get("error"))
+    except (ValueError, RuntimeError, TypeError):
+        return False
+    if _as_mapping(request.get("response_format")).get("type") != "json_schema":
+        return False
+    return (error.get("code") == "json_validate_failed"
+            or (isinstance(error.get("param"), str) and error["param"].split(".")[0] == "response_format")
+            or (isinstance(error.get("message"), str)
+                and error["message"].startswith("Generated JSON does not match the expected schema")))
+
+
+def _generation_envelope(response):
+    try:
+        return response.json(), False
+    except (ValueError, UnicodeError):
+        return {}, True
+
+
+def _generation_format(data):
+    """Classify transport shape, never assess legal truth or repair quotations."""
+    choices = _as_mapping(data).get("choices")
+    choice = _as_mapping(choices[0]) if isinstance(choices, list) and choices else {}
+    message = _as_mapping(choice.get("message"))
+    if message.get("refusal") or choice.get("finish_reason") == "content_filter":
+        return "", "PROVIDER_REFUSAL", 0
+    raw = message.get("content")
+    if not isinstance(raw, str) or not raw.strip():
+        return "", "EMPTY_CONTENT", 0
+    truncated = choice.get("finish_reason") == "length" or len(raw.strip()) > 24000
+    candidate = raw.strip()[:24000]
+    fence = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", candidate, flags=re.I | re.S)
+    if fence:
+        candidate = fence.group(1).strip()
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_json_object)
+    try:
+        parsed = decoder.decode(candidate)
+    except _DuplicateGenerationKey:
+        return "", "JSON_INVALID", 0
+    except (ValueError, RecursionError):
+        if not truncated:
+            return "", "JSON_INVALID", 0
+        # Only recover complete items from a claims-first object. Never infer
+        # missing fields, quote text, indices, dependencies or source IDs.
+        prefix = re.match(r'^\{\s*"claims"\s*:\s*\[', candidate)
+        if not prefix:
+            return "", "TRUNCATED_UNRECOVERABLE", 0
+        cursor = prefix.end()
+        rows = []
+        while len(rows) < 64:
+            while cursor < len(candidate) and candidate[cursor].isspace():
+                cursor += 1
+            try:
+                item, end = decoder.raw_decode(candidate, cursor)
+            except _DuplicateGenerationKey:
+                return "", "JSON_INVALID", 0
+            except (ValueError, RecursionError):
+                break
+            if not isinstance(item, dict):
+                return "", "TRUNCATED_UNRECOVERABLE", 0
+            # A syntactically complete object must be followed by a delimiter
+            # or end-of-output; arbitrary trailing prose is never accepted.
+            cursor = end
+            while cursor < len(candidate) and candidate[cursor].isspace():
+                cursor += 1
+            if cursor < len(candidate) and candidate[cursor] not in ",]":
+                return "", "TRUNCATED_UNRECOVERABLE", 0
+            rows.append(item)
+            if cursor == len(candidate):
+                break
+            if candidate[cursor] == "]":
+                # Refuse recovery past an already closed array: other top-level
+                # content may be malformed or duplicate a structural field.
+                return "", "TRUNCATED_UNRECOVERABLE", 0
+            cursor += 1
+        if not rows:
+            return "", "TRUNCATED_UNRECOVERABLE", 0
+        parsed = {"claims": rows}
+        recovered = len(rows)
+    else:
+        recovered = 0
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("claims"), list):
+        return "", "STRUCTURE_MISSING", 0
+    rows = parsed["claims"]
+    complete = sum(isinstance(row, dict) and all(
+        isinstance(row.get(key), str) and row[key].strip()
+        for key in ("text", "source_id", "quote")
+    ) for row in rows)
+    if rows and not complete:
+        return "", "REQUIRED_FIELDS_MISSING", 0
+    status = ("TRUNCATED_RECOVERED" if recovered else
+              "PARTIAL_REQUIRED_FIELDS" if complete < len(rows) else "OK")
+    # Preserve the original list positions for depends_on and claim_index.
+    return json.dumps(parsed, ensure_ascii=False, separators=(",", ":")), status, recovered
 
 
 def _document_wire_aliases(source_ids, *, citable_ids: set[str] | None = None) -> tuple[dict[str, str], dict[str, str]]:
@@ -1686,7 +1840,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
     return [{"role": "system", "content": system}, {"role": "user", "content": content}]
 
 
-async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None, generation_budget_seconds: float | None = None) -> AIAnalysisResult | None:
+async def analyze_question(*, question: str, employer: str, facts_date: str | None, sources: list[dict] | None, conversation_history: list[dict] | None = None, facts_period: dict | None = None, legal_context: dict | None = None, allow_local_documents: bool = False, require_claim_evidence: bool = False, on_evidence_prepared: Callable[[list[dict]], None] | None = None, generation_budget_seconds: float | None = None, diagnostic_request_id: str | None = None, usage_events: list[dict] | None = None) -> AIAnalysisResult | None:
     started = time.monotonic()
     if not (settings.ai_api_key and settings.ai_model):
         return None
@@ -1907,35 +2061,134 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         if groq_messages is None:
             allow_groq = False
             logger.info("AI_PROVIDER_ROUTE stage=synthesis provider=gemini reason=COMPACT_EVIDENCE_INSUFFICIENT")
+    format_recovery = require_claim_evidence and settings.juris_generation_format_recovery_enabled
+    if format_recovery and settings.ai_legal_synthesis_json_schema_models.strip():
+        payload["response_format"] = _legal_synthesis_schema()
     provider_budget = 28.0
-    if allow_groq and settings.ai_public_capacity_failover_enabled and generation_budget_seconds is not None:
+    if (format_recovery or (allow_groq and settings.ai_public_capacity_failover_enabled)) and generation_budget_seconds is not None:
         provider_budget = min(provider_budget, generation_budget_seconds - (time.monotonic() - started))
     try:
         if provider_budget <= 0:
             raise httpx.TimeoutException("Budget de génération épuisé.")
+        schema_rejected = False
         async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await _post_mandatory_completion(
-                client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=provider_budget,
-                allow_groq=allow_groq, groq_first=True, groq_messages=groq_messages,
+            try:
+                response = await _post_mandatory_completion(
+                    client, base + "/chat/completions", headers=headers, payload=payload, budget_seconds=provider_budget,
+                    allow_groq=allow_groq, groq_first=True, groq_messages=groq_messages,
+                )
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                if not format_recovery or not _native_schema_rejected(exc.response):
+                    raise
+                response = exc.response
+                schema_rejected = True
+            data, invalid_envelope = _generation_envelope(response) if format_recovery else (response.json(), False)
+            provider_used = "groq" if (response.extensions.get("dikevia_provider") == "groq"
+                                      or (schema_rejected and str(response.request.url) == _GROQ_URL)) else None
+        first_usage = None
+        format_retried = False
+        sent_messages_override = None
+        provider_latency_ms = None
+        if format_recovery:
+            diagnostic_id = diagnostic_request_id if isinstance(diagnostic_request_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", diagnostic_request_id) else "unknown"
+            content, format_status, recovered = (
+                ("", "SCHEMA_REJECTED", 0) if schema_rejected else
+                ("", "HTTP_BODY_INVALID", 0) if invalid_envelope else _generation_format(data)
             )
-            response.raise_for_status()
-            data = response.json()
-            provider_used = "groq" if response.extensions.get("dikevia_provider") == "groq" else None
-        content = data["choices"][0]["message"]["content"]
-        if not isinstance(content, str) or not content.strip():
-            raise AIProviderInvalidOutput("Réponse IA vide ou invalide.")
+            logger.warning("JURIS_GENERATION_FORMAT request_id=%s attempt=1 status=%s recovered=%d", diagnostic_id, format_status, recovered)
+            remaining = min(10.0, (generation_budget_seconds or 0.0) - 1.0 - (time.monotonic() - started))
+            if format_status not in {"OK", "PARTIAL_REQUIRED_FIELDS", "TRUNCATED_RECOVERED", "PROVIDER_REFUSAL"} and remaining >= 3.0:
+                # One additional generation, preserving the documentary packet
+                # and the original deadline. Never restart retrieval.
+                first_usage = _as_mapping(_as_mapping(data).get("usage"))
+                format_retried = True
+                try:
+                    sent = response.request
+                    retry_payload = json.loads(sent.content)
+                    correction = {"role": "user", "content": "Réponds uniquement par un objet JSON avec le tableau claims. Chaque proposition doit contenir text, source_id et quote exacte issue de la source transmise. Si aucune proposition n'est démontrée, utilise claims vide. Ne complète aucun extrait manquant."}
+                    retry_payload["messages"] = [*retry_payload["messages"], correction]
+                    retry_url = str(sent.url)
+                    retry_headers = {"Authorization": sent.headers["Authorization"], "Content-Type": "application/json"}
+                    if schema_rejected:
+                        # Restore the previous transport contract for this one
+                        # attempt. Do not retry unrelated HTTP 400 responses.
+                        retry_payload.pop("response_format", None)
+                        if provider_used == "groq" or (settings.ai_supports_json_mode and not _is_gemini_provider()):
+                            retry_payload["response_format"] = {"type": "json_object"}
+                    cross_provider = (not schema_rejected and provider_used == "groq" and allow_groq
+                                      and settings.ai_public_capacity_failover_enabled
+                                      and groq_messages is not None
+                                      and isinstance(usage_events, list)
+                                      and not _gemini_model_cooling_down(settings.ai_model))
+                    if cross_provider:
+                        # Only an already authorized public packet, exactly as
+                        # sent to Groq. Never transfer local/private material.
+                        # Account for the unsuccessful call separately rather
+                        # than attribute its tokens to the second provider.
+                        event_start = time.perf_counter() - (time.monotonic() - generation_started)
+                        _record_provider_usage_event(usage_events, "answer_generation", event_start,
+                                                     {**_as_mapping(data), "_dikevia_provider": "groq", "model": _GROQ_MODEL},
+                                                     "PROVIDER_ERROR")
+                        first_usage = None
+                        retry_url = base + "/chat/completions"
+                        retry_headers = headers
+                        retry_payload = {"model": settings.ai_model, "temperature": 0.1,
+                                         "messages": [*groq_messages, correction]}
+                        if _legal_schema_enabled_for(settings.ai_model):
+                            retry_payload["response_format"] = _legal_synthesis_schema()
+                        logger.warning("JURIS_GENERATION_FORMAT request_id=%s relay=gemini reason=GROQ_INVALID_FORMAT", diagnostic_id)
+                    retry_started = time.monotonic()
+                    async with httpx.AsyncClient(timeout=remaining) as client:
+                        retry = await asyncio.wait_for(client.post(
+                            retry_url, headers=retry_headers, json=retry_payload,
+                        ), timeout=remaining)
+                    if retry.status_code == 429:
+                        cooldown = _gemini_retry_after_seconds(retry)
+                        if provider_used == "groq" and not cross_provider:
+                            _record_groq_cooldown(cooldown)
+                        elif _is_gemini_provider():
+                            with _gemini_quota_lock:
+                                retry_model = retry_payload["model"]
+                                _gemini_quota_cooldowns[retry_model] = max(
+                                    _gemini_quota_cooldowns.get(retry_model, 0.0), time.monotonic() + cooldown,
+                                )
+                    retry.raise_for_status()
+                    data, invalid_envelope = _generation_envelope(retry)
+                    if cross_provider:
+                        provider_used = None
+                        provider_latency_ms = max(0, round((time.monotonic() - retry_started) * 1000))
+                        sent_messages_override = retry_payload["messages"]
+                    content, format_status, recovered = (("", "HTTP_BODY_INVALID", 0)
+                                                         if invalid_envelope else _generation_format(data))
+                    logger.warning("JURIS_GENERATION_FORMAT request_id=%s attempt=2 status=%s recovered=%d", diagnostic_id, format_status, recovered)
+                except (httpx.HTTPError, asyncio.TimeoutError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+                    logger.warning("JURIS_GENERATION_FORMAT request_id=%s attempt=2 status=RETRY_FAILED reason=%s", diagnostic_id, type(exc).__name__)
+                    raise AIProviderInvalidOutput("Sortie structurée indisponible après nouvelle tentative.") from exc
+            if format_status == "PROVIDER_REFUSAL":
+                raise AIProviderInvalidOutput("Réponse structurée refusée par le fournisseur.")
+            if not content:
+                # Keep the existing downstream fail-closed documentary fallback.
+                content = "FORMAT_INVALID"
+        else:
+            content = data["choices"][0]["message"]["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise AIProviderInvalidOutput("Réponse IA vide ou invalide.")
         usage = data.get("usage") if isinstance(data, dict) else None
         usage = usage if isinstance(usage, dict) else {}
-        prompt_tokens = _nonnegative_token_count(usage.get("prompt_tokens"))
-        completion_tokens = _nonnegative_token_count(usage.get("completion_tokens"))
-        total_tokens = _nonnegative_token_count(usage.get("total_tokens"))
+        keys = ("prompt_tokens", "completion_tokens", "total_tokens")
+        tokens = [_nonnegative_token_count(usage.get(key)) for key in keys]
+        if first_usage is not None:
+            previous = [_nonnegative_token_count(first_usage.get(key)) for key in keys]
+            tokens = [a + b if a is not None and b is not None else None for a, b in zip(previous, tokens)]
+        prompt_tokens, completion_tokens, total_tokens = tokens
         if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
             total_tokens = prompt_tokens + completion_tokens
         reported_model = data.get("model")
         if not isinstance(reported_model, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}", reported_model):
             reported_model = None
-        model = reported_model or settings.ai_model
-        sent_messages = groq_messages if provider_used == "groq" and groq_messages is not None else payload["messages"]
+        model = reported_model or (_GROQ_MODEL if provider_used == "groq" else settings.ai_model)
+        sent_messages = sent_messages_override or (groq_messages if provider_used == "groq" and groq_messages is not None else payload["messages"])
         wire_sources = json.loads(sent_messages[1]["content"])["extraits_documentaires_valides"]
         wire_ids = Counter(
             source["identifiant_source"] for source in wire_sources
@@ -1955,7 +2208,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         targets = _literal_quote_repair_candidates(parsed_for_repair, wire_sources)
         repair_budget = min(10.0, min(27.0, (generation_budget_seconds or 0.0) - 1.0)
                             - (time.monotonic() - generation_started))
-        if require_claim_evidence and targets and repair_budget >= 3.0:
+        if require_claim_evidence and targets and repair_budget >= 3.0 and not format_retried:
             repair_payload = {
                 **payload,
                 "messages": [
@@ -1969,6 +2222,8 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                     }), ensure_ascii=False)},
                 ],
             }
+            # A citation-repair request has a different JSON contract.
+            repair_payload.pop("response_format", None)
             try:
                 async with httpx.AsyncClient(timeout=repair_budget) as client:
                     repaired_response = await asyncio.wait_for(
@@ -2038,6 +2293,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             ),
             ambiguous_source_count=sum(count > 1 for count in wire_ids.values()),
             provider=provider_used,
+            provider_latency_ms=provider_latency_ms,
         )
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         _log_provider_failure("answer_generation", exc)
