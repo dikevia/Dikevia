@@ -1431,3 +1431,85 @@ def test_refinement_reuses_verified_indexed_sources_without_expanding_public_bud
     assert choose(live, rows, limit=6, include_indexed=True) == [*live[:3], a, b, c]
     assert choose([], rows, limit=2, include_indexed=True) == [a, b]
     assert choose(live, rows, limit=0, include_indexed=True) == []
+
+
+def test_unified_refinement_checks_the_passage_and_ignores_thematic_candidates(monkeypatch):
+    point = "Délai demandé et point de départ — Quel délai pour contester la révocation ?"
+    unrelated = "Le mobilier comprend deux tables et une armoire."
+    thematic = "La révocation peut faire l'objet d'une contestation par l'intéressé."
+    direct = "Le délai pour contester la révocation est de deux mois à compter de sa notification."
+    monkeypatch.setattr(orchestrator, "_source_relevant_for_target", lambda *args: True)
+    monkeypatch.setattr(orchestrator, "is_verified_stored_normative_version", lambda source: source["verified"])
+    monkeypatch.setattr(orchestrator, "_classify_permanent_source_scope",
+                        lambda *args: {"claim_eligible": True})
+
+    def should_refine(text, *, enabled=True, verified=True):
+        source = {"source_id": "test-version", "excerpt": text, "full_text": text, "verified": verified}
+        return orchestrator._needs_research_refinement([], [point], "FPT", [source], unified_coverage=enabled)
+
+    assert not should_refine(unrelated, enabled=False)
+    assert should_refine(unrelated)
+    assert should_refine(thematic)
+    assert should_refine(direct, verified=False)
+    assert not should_refine(direct)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_unified_coverage_surfaces_missing_point_without_planner(monkeypatch, enabled):
+    import json
+    from app.ai_provider import AIAnalysisResult
+    from app.schemas import AskRequest
+
+    passage = "Les agents territoriaux bénéficient du remboursement des frais de déplacement visés par le présent texte."
+    async def articles(query, effective_date, **kwargs):
+        return [{
+            "source_type": "LEGIFRANCE_API", "source_id": "LEGIARTI000012345678",
+            "title": "Dispositions applicables aux agents territoriaux – frais de déplacement",
+            "article": "L123-4", "text": passage, "excerpt": passage,
+            "applicability_verified_for_date": True, "requested_effective_date": effective_date.isoformat(),
+        }]
+
+    async def empty(*args, **kwargs):
+        return []
+
+    async def token(self):
+        return "mock"
+
+    async def available():
+        return {"status": "AVAILABLE"}
+
+    calls = []
+
+    async def generate(**kwargs):
+        calls.append("synthesis")
+        source_id = kwargs["sources"][0]["source_id"]
+        return AIAnalysisResult(content=json.dumps({"claims": [
+            {"text": passage, "source_id": source_id, "quote": passage, "axis": ""},
+        ]}), model="simulated", transmitted_excerpts={source_id: passage})
+
+    async def entailment(**kwargs):
+        calls.append("verification")
+        assert [claim["text"] for claim in kwargs["claims"]] == [passage]
+        return {"valid": True, "supported_claim_indices": [0]}
+
+    monkeypatch.setattr(orchestrator.settings, "juris_simple_pipeline_enabled", True)
+    monkeypatch.setattr(orchestrator.settings, "juris_unified_coverage_enabled", enabled)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(orchestrator, "gemini_primary_in_cooldown", lambda: True)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: True))
+    monkeypatch.setattr(type(orchestrator.legifrance), "_get_token", token)
+    monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", articles)
+    monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", empty)
+    monkeypatch.setattr(orchestrator.case_law_connector, "search", empty)
+    monkeypatch.setattr(orchestrator, "check_provider_availability", available)
+    monkeypatch.setattr(orchestrator, "analyze_question", generate)
+    monkeypatch.setattr(orchestrator, "verify_claim_entailment", entailment)
+
+    result = await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Dans quel délai dois-je demander le remboursement des frais de déplacement ?"),
+        "00000000-0000-0000-0000-000000000001",
+    )
+    assert calls == ["synthesis", "verification"]
+    assert passage in result.answer
+    assert ("Délai demandé et point de départ" in result.answer) is enabled

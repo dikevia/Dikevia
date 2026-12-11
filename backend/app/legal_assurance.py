@@ -926,7 +926,7 @@ def _state_reference_claim_is_scoped(claim_text: str) -> bool:
 def validate_claim_evidence(
     payload: Any, sources: list[dict[str, Any]], required_axes: list[str] | None = None,
     facts_period: dict[str, Any] | None = None, public_service: str = "FPT",
-    *, transmitted_excerpts: dict[str, str] | None = None,
+    *, transmitted_excerpts: dict[str, str] | None = None, allow_unassigned_axes: bool = False,
 ) -> dict[str, Any]:
     """Fail closed unless each generated legal claim quotes its own eligible source.
 
@@ -970,7 +970,8 @@ def validate_claim_evidence(
         source_id = item.get("source_id")
         quote = item.get("quote")
         axis = item.get("axis")
-        if required_axes and (not isinstance(axis, str) or axis not in required_axes):
+        unassigned = allow_unassigned_axes and axis in (None, "")
+        if required_axes and not unassigned and (not isinstance(axis, str) or axis not in required_axes):
             invalid.append(f"claim_{index}:missing_or_unknown_research_axis")
             continue
         if not isinstance(claim_text, str) or not 12 <= len(claim_text.strip()) <= 1500 or "\n" in claim_text or "\r" in claim_text:
@@ -1012,7 +1013,7 @@ def validate_claim_evidence(
         # with the exact axis assigned to the claim. Absence of this field keeps
         # compatibility with standalone validator callers; the orchestrator
         # populates it for every source whenever mandatory axes exist.
-        if required_axes:
+        if required_axes and not unassigned:
             source_axis_matches = matching_sources[0]["source"].get("research_axis_matches")
             if isinstance(source_axis_matches, (list, tuple, set)) and axis not in source_axis_matches:
                 invalid.append(f"claim_{index}:source_not_matched_to_research_axis")
@@ -1107,7 +1108,7 @@ def validate_claim_evidence(
                if isinstance(item.get("defense_role"), str) and item["defense_role"] in (
                    "MOYEN", "OBJECTION_POSSIBLE", "REPONSE_POSSIBLE",
                ) else {}),
-            **({"axis": axis} if required_axes else {}),
+            **({"axis": axis} if required_axes and not unassigned else {}),
             **({
                 "depends_on": dependencies,
                 "premise_source_ids": list(dict.fromkeys(

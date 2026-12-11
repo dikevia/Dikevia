@@ -1414,6 +1414,10 @@ async def plan_legal_research(*, question: str, employer: str, facts_period: dic
         "Extrais aussi les faits explicitement énoncés, sans déduction : chaque entrée extracted_facts contient fact (formulation concise) et evidence_quote (copie exacte d'un passage de la question). N'invente aucune durée, date, statut, fonction, événement ou causalité. Si aucun fait distinct ne peut être isolé, retourne un tableau vide. " +
         "Réponds exclusivement en JSON : queries (3 à 5 requêtes lors de la première passe, ou un tableau vide si une clarification est indispensable ou si les résultats fournis couvrent déjà le besoin), legal_issues (1 à 8 sous-questions courtes), extracted_facts (0 à 12 faits avec preuve textuelle), clarification_needed (question ou null)."
     )
+    if context.get("unified_coverage") and query_records:
+        system += (" Pour l'affinage, utilise les points d'axes_recherche_documentaire. "
+                   "Un résultat sur le même thème ne suffit pas : cherche le passage manquant sur la conséquence, "
+                   "la condition ou la démarche demandée.")
     public_planner_system = system
     if settings.juris_legal_playbooks_enabled:
         system += defense_strategy_guidance(context, planning=True)
@@ -1654,6 +1658,11 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
         '"quote":"passage exact et continu de cet extrait","axis":"identifiant d’axe"}],'
         '"uncovered_axes":[],"analysis":[]}. Chaque proposition doit découler de la citation. '
         "Si des axes sont imposés, axis doit appartenir aux axes_citables de la source ; sinon axis est vide. "
+        + ("Attribue un axe uniquement si la proposition répond au point indiqué, avec sa conséquence si elle est demandée. "
+           if context.get("unified_coverage") else "")
+        + ("Pour une proposition indépendante sans axe traité, laisse axis vide si allow_unassigned_claims est vrai. "
+           if context.get("allow_unassigned_claims") else "")
+        +
         "Indique les axes sans preuve dans uncovered_axes. Les questions indicatives ne sont pas des axes imposés. "
         "Vérifie les conditions, seuils et exceptions déterminants de la demande. N'invente aucun fait, délai ou référence."
     )
@@ -1667,6 +1676,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             "aspects_demandes": context.get("aspects_demandes", []),
             "questions_juridiques_indicatives": context.get("questions_juridiques_indicatives", []),
             "agent_status": context.get("agent_status"),
+            **({"allow_unassigned_claims": True} if context.get("allow_unassigned_claims") else {}),
         },
         "extraits_documentaires_valides": selected,
     }, ensure_ascii=False, separators=(",", ":"))
@@ -1787,6 +1797,11 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 "la restriction et le lien démontré. Si le texte complémentaire manque, ne tranche pas au-delà du texte disponible. "
                 "N'utilise pas condition pour masquer une exception juridique inconnue : ce champ est réservé aux faits. "
                 "Pour répondre clairement, expose d'abord les propositions utiles à la décision, puis les exceptions et démarches démontrées."
+                + ("\nAttribue un axe uniquement si la proposition répond au point indiqué, avec sa conséquence si elle est demandée. "
+                   if context.get("unified_coverage") else "")
+                + ("\nSi allow_unassigned_claims est vrai, laisse axis vide pour une proposition indépendante "
+                   "qui ne répond à aucun point suivi. Attribue un axe uniquement si la proposition répond "
+                   "elle-même au point correspondant. " if context.get("allow_unassigned_claims") else "")
                 + (_decision_reasoning_guidance(context) if settings.juris_article_links_enabled else "")
                 + (coverage_guidance(framework_aspects(
                     question.splitlines()[0], public_service=context.get("versant_fonction_publique", "FPT"),

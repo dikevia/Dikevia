@@ -3,6 +3,70 @@ import re
 import unicodedata
 
 from .evidence_text import build_legal_evidence_text
+from .legal_assurance import _rerank_tokens
+from .legal_qualification import _requested_answer_facets
+from .legal_search_plan import select_required_research_axes
+from .semantic_first import semantic_synthesis_issues
+
+
+_FACET_QUESTIONS = {
+    "DEFINITION": "Définition du mécanisme demandé",
+    "DROIT_OU_OBLIGATION": "Droit ou obligation dans la situation décrite",
+    "MONTANT_OU_CALCUL": "Montant ou mode de calcul demandé",
+    "DELAI": "Délai demandé et point de départ",
+    "PREUVE": "Éléments de preuve demandés",
+    "DEMARCHE": "Démarche demandée",
+    "RECOURS": "Recours demandé",
+}
+_OPERATIVE_WORDING = re.compile(
+    r"\b(?:doit|doivent|peut|peuvent|est de|sont de|a droit|ont droit|ouvre droit|"
+    r"est tenu|sont tenus|est obligatoire|est interdit|a compter de|au plus tard|"
+    r"est accorde|est attribue|est soumis|est fixe|prend effet)\b"
+)
+_GENERIC_TERMS = _rerank_tokens("droit obligation règle cadre condition modalités régime disposition "
+                               "demande situation conséquence fonction publique territoriale agent applicable "
+                               "quel quelle quels quelles comment demander délai preuve démarche recours")
+
+
+def follow_requested_points(axes, question, facets, plan):
+    """Preserve deterministic axes and anchor additions to the current request."""
+    points = list(axes)
+    request_terms = _rerank_tokens(question) - _GENERIC_TERMS
+    for issue in semantic_synthesis_issues(plan):
+        issue_terms = _rerank_tokens(issue) - _GENERIC_TERMS
+        if not issue_terms:
+            continue
+        if not issue_terms.issubset(request_terms):
+            continue
+        if not set(_requested_answer_facets(issue)).issubset(facets):
+            continue
+        points.append(issue)
+    represented = {facet for point in points for facet in _requested_answer_facets(point)}
+    for facet in facets:
+        if facet in _FACET_QUESTIONS and facet not in represented:
+            points.append(f"{_FACET_QUESTIONS[facet]} — {question}")
+    return select_required_research_axes(points)
+
+
+def point_facets(point):
+    label, separator, _ = point.partition(" — ")
+    if separator:
+        return [facet for facet, wording in _FACET_QUESTIONS.items() if wording == label]
+    return _requested_answer_facets(point)
+
+
+def passage_addresses_point(point, passage):
+    """Require substantive wording from the provision itself to screen documentary gaps."""
+    subject = point.partition(" — ")[2] or point
+    terms = _rerank_tokens(subject) - _GENERIC_TERMS
+    common = terms & _rerank_tokens(passage)
+    return (
+        bool(terms)
+        and len(common) >= min(2, len(terms))
+        and len(common) * 2 >= len(terms)
+        and bool(_OPERATIVE_WORDING.search(_fold(passage)))
+    )
+
 
 
 def _fold(value):

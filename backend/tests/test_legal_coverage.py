@@ -83,3 +83,17 @@ def test_optional_evidence_selection_does_not_confuse_context_with_authority():
     ):
         assert not framework_evidence_labels({**proof, **patch}, aspects())
     assert not framework_evidence_labels(proof, ())
+
+
+def test_requested_points_keep_anchored_planner_question_and_qualification_fallback():
+    from app.ai_provider import LegalResearchPlan
+    from app.legal_coverage import follow_requested_points
+
+    question = "Comment demander la communication de mon dossier de mobilité ? Quel délai ?"
+    admitted = "Comment demander la communication du dossier de mobilité ?"
+    plan = LegalResearchPlan([], [admitted, "Quel délai pour demander sa retraite ?", "Quelle conséquence en découle ?"])
+    axes = follow_requested_points(["Accès au dossier de mobilité"], question, ["DEMARCHE", "DELAI"], plan)
+    assert axes[:2] == ["Accès au dossier de mobilité", admitted]
+    assert len(axes) == 3 and axes[2].startswith("Délai demandé")
+    assert len(follow_requested_points([], question, ["DEMARCHE", "DELAI"], None)) == 2
+    assert follow_requested_points([], "Un formulaire.", [], None) == []

@@ -25,7 +25,7 @@ from .fpt_scope import disciplinary_question_references_functionary
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .legal_reference_graph import build_reference_graph, graph_queries, second_hop_queries, stored_reference_queries
-from .legal_coverage import framework_aspects, framework_queries, reserve_framework_sources, framework_evidence_labels
+from .legal_coverage import framework_aspects, framework_queries, reserve_framework_sources, framework_evidence_labels, follow_requested_points, passage_addresses_point, point_facets
 from .evidence_text import normalize_evidence_text, locate_literal_evidence
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
@@ -3282,7 +3282,7 @@ def _refinement_public_evidence(live: list[dict], stored: list[list[dict]], *,
 
 
 def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: str,
-                               official_hits: list[dict]) -> bool:
+                               official_hits: list[dict], *, unified_coverage: bool = False) -> bool:
     """Distinguish a nonempty result set from coverage of independent issues.
 
     Official hits are discovery hints here, not evidence of applicability.
@@ -3299,6 +3299,34 @@ def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: 
         item for item in official_hits
         if isinstance(item, dict) and not _is_private_test_source(item)
     ]
+    if unified_coverage:
+        passages = []
+        for source in [*public_hits, *(item for batch in rows for item in batch)]:
+            if not isinstance(source, dict) or _is_private_test_source(source):
+                continue
+            verified_version = (
+                is_verified_stored_normative_version(source)
+                or (source.get("applicability_verified_for_date") is True
+                    and (source.get("source_type") == "LEGIFRANCE_API" and _live_code_citation_is_valid(source)
+                         or source.get("source_type") == "LEGIFRANCE_LODA"
+                         and bool(source.get("source_id")) and len(source.get("full_text") or "") >= 80))
+            )
+            if not verified_version:
+                continue
+            scope = _classify_permanent_source_scope(source, target)
+            if scope.get("claim_eligible") is not True:
+                continue
+            full_text = " ".join(str(source.get("full_text") or source.get("text") or "").split())
+            passage = " ".join(str(source.get("analysis_excerpt") or source.get("excerpt") or "").split())
+            if len(passage) >= 20 and passage in full_text:
+                passages.append(passage)
+        for axis in distinct_axes:
+            facets = point_facets(axis)
+            if not any(passage_addresses_point(axis, passage)
+                       and not _unconfirmed_answer_facets(facets, [{"text": passage}])
+                       for passage in passages):
+                return True
+        return False
     for axis in distinct_axes:
         if _local_normative_coverage(rows, [axis], target):
             continue
@@ -4515,6 +4543,18 @@ class LegalOrchestrator:
                         request_id, len(legal_context["questions_juridiques_indicatives"]),
                         len(requested_facets))
             legal_context["strategie_recherche"] = "SEMANTIQUE_PRIORITAIRE_FONDATEUR"
+        unified_coverage = (settings.juris_unified_coverage_enabled
+                            and settings.juris_simple_pipeline_enabled and request.public_service == "FPT"
+                            and solon_benchmark_mode is None)
+        deterministic_axes = research_axes
+        if unified_coverage:
+            research_axes = follow_requested_points(
+                deterministic_axes, _current_turn_request_text(current_question), requested_facets, research_plan,
+            )
+            legal_context["axes_recherche_documentaire"] = research_axes
+            legal_context["unified_coverage"] = True
+            legal_context["allow_unassigned_claims"] = not deterministic_axes
+
         # PISTE search methods cap each query at 500 characters.
         research_queries = unique_research_queries(research_queries)[:5]
         if not semantic_plan_active and duties_compensation:
@@ -4541,7 +4581,8 @@ class LegalOrchestrator:
             logger.warning("JURIS_GEMMA_HINT request_id=%s added=%s", request_id, hint_added)
             research_queries = extended
         if partial_axes is not None:
-            partial_axes[:] = list(dict.fromkeys(" ".join(query.split())[:250] for query in research_queries))
+            partial_axes[:] = (list(research_axes) if unified_coverage else
+                               list(dict.fromkeys(" ".join(query.split())[:250] for query in research_queries)))
         live_sources: list[dict] = []
         regulatory_sources: list[dict] = []
         case_law_sources: list[dict] = []
@@ -5423,8 +5464,8 @@ class LegalOrchestrator:
         # Discovery coverage must also consider actual searches, not just lexical
         # fallback axes. These leads remain advisory and never become claim axes.
         refinement_axes = (
-            unique_research_queries([*fallback_axes, *research_queries])
-            if settings.juris_answer_completeness_enabled else fallback_axes
+            research_axes if unified_coverage else unique_research_queries([*fallback_axes, *research_queries])
+            if unified_coverage or settings.juris_answer_completeness_enabled else fallback_axes
         )
         # One bounded evidence-guided refinement pass: Gemini reviews what the
         # official searches actually returned, identifies uncovered legal issues,
@@ -5444,10 +5485,11 @@ class LegalOrchestrator:
             and remaining_stage_budget(30.0) >= 30.0
             # Keep the existing generation/verification reserve when expanding
             # the discovery coverage check. No extra refinement round.
-            and (not settings.juris_answer_completeness_enabled or optional_ai_budget(15.0) >= 15.0)
+            and (not (unified_coverage or settings.juris_answer_completeness_enabled) or optional_ai_budget(15.0) >= 15.0)
             and _needs_research_refinement(
                 stored_by_query, refinement_axes, request.public_service,
                 [*live_sources, *regulatory_sources, *case_law_sources],
+                **({"unified_coverage": True} if unified_coverage else {}),
             )
         ):
             defense_decisions = (
@@ -5461,7 +5503,7 @@ class LegalOrchestrator:
                 *_refinement_public_evidence(
                     [*live_sources, *regulatory_sources], stored_by_query,
                     limit=6 - len(defense_decisions),
-                    include_indexed=settings.juris_answer_completeness_enabled,
+                    include_indexed=unified_coverage or settings.juris_answer_completeness_enabled,
                 ),
                 *defense_decisions,
                 *(
@@ -6301,7 +6343,7 @@ class LegalOrchestrator:
             if (not gemini_primary_in_cooldown() or groq_optional_available(
                 contextual_question, public_request=groq_relevance_scope,
             ))
-            and (semantic_plan_active or not statutory_sources or not set(research_axes).issubset(covered_axes))
+            and (semantic_plan_active or not statutory_sources or not set(deterministic_axes).issubset(covered_axes))
             else 0.0
         )
         await apply_semantic_source_relevance(
@@ -7039,6 +7081,7 @@ class LegalOrchestrator:
                             facts_period=temporal_context,
                             public_service=request.public_service,
                             transmitted_excerpts=provider_result.transmitted_excerpts if provider_result else None,
+                            **({"allow_unassigned_axes": True} if unified_coverage and legal_context["allow_unassigned_claims"] else {}),
                         )
                         rejection_counts = Counter()
                         for rejection in claim_validation.get("invalid_claims", []):
@@ -7392,8 +7435,13 @@ class LegalOrchestrator:
             documentary_next_step(legal_context, defense_already_covered=bool(defense_documentary_support))
             if settings.juris_answer_completeness_enabled and not ai_answer else ""
         )
+        unresolved_points = ""
+        if unified_coverage and not ai_answer and research_axes:
+            unresolved_points = "\n\nPoints qui restent à vérifier\n" + "\n".join(f"• {axis}" for axis in research_axes)
+            missing.extend(research_axes)
         if literal_answer:
             answer, literal_sources = literal_answer
+            answer += unresolved_points
             mechanism_guidance = (_mechanism_guidance(request, literal_sources, effective_date=effective_date)
                                   if mechanism_guidance_allowed else "")
             logger.warning("JURIS_LITERAL_DOCUMENTARY_ANSWER request_id=%s original_reason=%s articles=%d",
@@ -7464,8 +7512,12 @@ class LegalOrchestrator:
             ai_answer += _practical_evidence_note(legal_context.get("aspects_demandes", []), cited_sources_for_status)
             covered_final_axes = {claim.get("axis") for claim in final_validated_claims}
             uncovered_final_axes = list(dict.fromkeys(axis for axis in required_claim_axes if axis not in covered_final_axes))
+            if unified_coverage:
+                logger.info("JURIS_COVERAGE request_id=%s tracked=%d unresolved=%d evaluated=%s",
+                            request_id, len(required_claim_axes), len(uncovered_final_axes), bool(required_claim_axes))
+                missing.extend(uncovered_final_axes)
             if uncovered_final_axes:
-                if settings.juris_answer_completeness_enabled and request.public_service == "FPT":
+                if (unified_coverage or settings.juris_answer_completeness_enabled) and request.public_service == "FPT":
                     ai_answer += "\n\nPoints qui restent à vérifier\n" + "\n".join(
                         f"• {axis}" for axis in uncovered_final_axes
                     )
@@ -7592,7 +7644,7 @@ class LegalOrchestrator:
             )
             mechanism_guidance = (_mechanism_guidance(request, excerpts, effective_date=effective_date)
                                   if mechanism_guidance_allowed else "")
-            answer = "\n".join(lines) + mechanism_guidance + defense_documentary_support + next_step
+            answer = "\n".join(lines) + unresolved_points + mechanism_guidance + defense_documentary_support + next_step
             clarification_question = clarification_for_hierarchical_report(contextual_question)
             if clarification_question:
                 answer = clarification_question
