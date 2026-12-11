@@ -675,6 +675,7 @@ def _legal_source_family(item: dict) -> str:
 def interleave_legal_corpus_results(
     results_by_query: list[list[dict]], limit: int = 12, *,
     passage_points: Callable[[dict], frozenset[str]] | None = None,
+    optimize_variants: bool = False,
 ) -> list[dict]:
     """Interleave research axes while reserving room for complementary legal families.
 
@@ -687,6 +688,7 @@ def interleave_legal_corpus_results(
     interleaved: list[dict] = []
     seen: dict[str, int] = {}
     point_sets: dict[str, frozenset[str]] = {}
+    variants: dict[str, list[tuple[dict, frozenset[str]]]] = {}
     max_depth = max((len(items) for items in results_by_query), default=0)
     for depth in range(max_depth):
         for items in results_by_query:
@@ -704,6 +706,8 @@ def interleave_legal_corpus_results(
             if identifier is None:
                 continue
             points = passage_points(item) if passage_points is not None else frozenset()
+            if optimize_variants and points:
+                variants.setdefault(identifier, []).append((item, points))
             if identifier in seen:
                 # The same immutable version can be represented by different
                 # retrieved passages. Keep the one answering more needs.
@@ -718,13 +722,36 @@ def interleave_legal_corpus_results(
     if passage_points is not None and any(point_sets.values()):
         remaining = list(seen)
         uncovered = set().union(*point_sets.values())
-        selected = []
-        while uncovered and len(selected) < limit:
+        chosen: list[str] = []
+        while uncovered and len(chosen) < limit:
             winner = max(remaining, key=lambda identifier: len(point_sets[identifier] & uncovered))
-            selected.append(interleaved[seen[winner]])
+            chosen.append(winner)
             remaining.remove(winner)
             uncovered.difference_update(point_sets[winner])
-        return (selected + [interleaved[seen[identifier]] for identifier in remaining])[:limit]
+        chosen = (chosen + remaining)[:limit]
+        # Start from the exact previous selection, including its diversity fill.
+        # An alternative from the same immutable version can replace the selected
+        # passage only if it strictly increases the union of covered points.
+        # Each successful swap increases that union's cardinality, so the loop
+        # terminates within the number of distinct retrieved points. Neither
+        # source identity, order, budget nor literal evidence is changed.
+        if optimize_variants:
+            improved = True
+            while improved:
+                improved = False
+                for identifier in chosen:
+                    if len(variants.get(identifier, ())) < 2:
+                        continue
+                    others = set().union(*(point_sets[key] for key in chosen if key != identifier))
+                    current_gain = len(point_sets[identifier] - others)
+                    for item, points in variants[identifier]:
+                        gain = len(points - others)
+                        if gain > current_gain:
+                            interleaved[seen[identifier]] = item
+                            point_sets[identifier] = points
+                            current_gain = gain
+                            improved = True
+        return [interleaved[seen[identifier]] for identifier in chosen]
 
     # First reserve the best retrieved candidate from each available legal family.
     # This prevents a large family (usually codes or decrees) from crowding out
@@ -756,6 +783,7 @@ def interleave_legal_corpus_results(
 def select_multi_source_chunks(
     results_by_query: list[list[dict]], limit: int = 12, *,
     passage_points: Callable[[dict], frozenset[str]] | None = None,
+    optimize_variants: bool = False,
 ) -> list[dict]:
     """Select multi-axis corpus results without inventing or recomputing relevance scores.
 
@@ -763,7 +791,9 @@ def select_multi_source_chunks(
     Round-robin interleaving prevents the first query from crowding out complementary
     legal sources. Existing temporal, authority and public-service guards remain responsible for deciding whether a retrieved source may support an answer.
     """
-    return interleave_legal_corpus_results(results_by_query, limit=limit, passage_points=passage_points)
+    return interleave_legal_corpus_results(
+        results_by_query, limit=limit, passage_points=passage_points, optimize_variants=optimize_variants,
+    )
 
 
 async def search_legal_corpus(

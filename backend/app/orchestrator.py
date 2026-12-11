@@ -5957,6 +5957,8 @@ class LegalOrchestrator:
                     stored_by_query, limit=30 if public_relevance_trial else LEGAL_CORPUS_INTERLEAVED_LIMIT,
                     **({"passage_points": lambda item: _indexed_passage_points(item, research_axes, request.public_service)}
                        if evidence_continuity and research_axes else {}),
+                    **({"optimize_variants": True} if evidence_continuity and research_axes
+                       and settings.juris_corpus_marginal_passage_enabled else {}),
                 )
                 indexed_hits = [item for batch in stored_by_query for item in batch]
                 _log_documentary_stage(request_id, "neon_retrieved", indexed_hits)
