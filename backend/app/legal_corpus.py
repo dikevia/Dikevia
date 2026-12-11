@@ -14,6 +14,7 @@ from datetime import date
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
+from uuid import UUID
 
 from .dila_legi import ARCHIVE_BASE, ARCHIVE_NAME, METHOD as LEGI_METHOD, SOURCE_KEY as LEGI_SOURCE_KEY
 from .legal_topic_registry import DISABILITY_WORKPLACE_TOPIC, normalize_administrative_acronyms
@@ -692,7 +693,7 @@ def interleave_legal_corpus_results(
             version_id = item.get("version_id")
             identifier = (
                 f"version:{version_id}"
-                if isinstance(version_id, str) and version_id
+                if isinstance(version_id, (str, UUID)) and version_id
                 else f"source:{item.get('source_id')}"
                 if isinstance(item.get("source_id"), str) and item.get("source_id")
                 else None
@@ -728,24 +729,21 @@ def interleave_legal_corpus_results(
     selected: list[dict] = []
     selected_ids: set[str] = set()
     for family in ("CGFP", "REGULATORY", "JURISPRUDENCE"):
-        candidate = next((item for item in interleaved if _legal_source_family(item) == family), None)
-        if candidate is None:
+        identifier = next((key for key, index in seen.items()
+                           if _legal_source_family(interleaved[index]) == family), None)
+        if identifier is None:
             continue
-        version_id = candidate.get("version_id")
-        identifier = f"version:{version_id}" if version_id else f"source:{candidate.get('source_id')}"
         if identifier not in selected_ids:
-            selected.append(candidate)
+            selected.append(interleaved[seen[identifier]])
             selected_ids.add(identifier)
         if len(selected) >= limit:
             return selected[:limit]
 
     # Fill remaining slots using the original round-robin order across query axes.
-    for item in interleaved:
-        version_id = item.get("version_id")
-        identifier = f"version:{version_id}" if version_id else f"source:{item.get('source_id')}"
+    for identifier, index in seen.items():
         if identifier in selected_ids:
             continue
-        selected.append(item)
+        selected.append(interleaved[index])
         selected_ids.add(identifier)
         if len(selected) >= limit:
             break
