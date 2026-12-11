@@ -139,3 +139,64 @@ def test_multi_axis_case_law_retains_matching_norm_when_budget_permits():
     sources = [decision, duplicate, article]
     assert _bound_generation_sources(sources, ["a", "b"], limit=1) == [decision]
     assert _bound_generation_sources(sources, ["a", "b"], limit=2) == [decision, article]
+
+
+def _grounded_source(identifier, family, evidence_axes, **extra):
+    return dict({
+        "source_id": identifier, "document_kind": family,
+        "source_type": "LEGIFRANCE_LEGI" if family == "CODE" else "LEGIFRANCE_LODA",
+        "content_kind": "FULL_TEXT", "claim_eligible": True, "analysis_eligible": True,
+        "research_axis_relevant": True, "citation_integrity": {"valid": True},
+        "research_axis_matches": ["a"], "research_axis_evidence_matches": evidence_axes,
+    }, **extra)
+
+
+def test_grounded_complement_requires_passage_evidence_not_only_shared_theme():
+    code = _grounded_source("code", "CODE", ["a"])
+    wrong_decree = _grounded_source("wrong-decree", "DECREE", [])
+    right_decree = _grounded_source("right-decree", "DECREE", ["a"])
+    sources = [code, wrong_decree, right_decree]
+    assert _bound_generation_sources(sources, ["a"], limit=2) == [code, wrong_decree]
+    assert _bound_generation_sources(sources, ["a"], limit=2, request_grounded=True) == [code, right_decree]
+
+
+def test_grounded_fillers_prefer_passage_evidence_within_same_family():
+    code = _grounded_source("code", "CODE", ["a"])
+    theme_only = _grounded_source("theme-only", "CODE", [])
+    second_rule = _grounded_source("second-rule", "CODE", ["a"])
+    third_rule = _grounded_source("third-rule", "CODE", ["a"])
+    sources = [code, theme_only, second_rule, third_rule]
+    assert _bound_generation_sources(sources, ["a"], limit=3) == [code, theme_only, second_rule]
+    assert _bound_generation_sources(sources, ["a"], limit=3, request_grounded=True) == [code, second_rule, third_rule]
+
+
+def test_grounded_defense_reserves_decision_with_passage_evidence():
+    code = _grounded_source("code", "CODE", ["a"])
+    decree = _grounded_source("decree", "DECREE", ["a"])
+    passage = "Le juge examine les faits reprochés et la proportionnalité de la sanction."
+    decision = _grounded_source(
+        "CETATEXT000012345678", "ADMIN_CASELAW", ["a"],
+        source_type="LEGIFRANCE_CETAT_FULL_TEXT", public_service_scope="FPT",
+        temporal_status="DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
+        full_text=passage, excerpt=passage,
+    )
+    theme_only = dict(decision, source_id="CETATEXT000012345679", research_axis_evidence_matches=[])
+    sources = [code, theme_only, decree, decision]
+    assert _bound_generation_sources(sources, ["a"], limit=3, reserve_defense_case_law=True) == [code, theme_only, decree]
+    assert _bound_generation_sources(sources, ["a"], limit=3, reserve_defense_case_law=True, request_grounded=True) == [code, decree, decision]
+
+
+def test_grounded_selection_keeps_fallback_when_no_passage_matches():
+    sources = [_grounded_source(str(i), "CODE", []) for i in range(5)]
+    assert _bound_generation_sources(sources, ["a"], limit=2, request_grounded=True) == sources[:2]
+
+
+def test_grounded_selection_preserves_exact_source_and_transferred_facts():
+    exact = _grounded_source("exact", "CODE", [])
+    matched = _grounded_source("matched", "CODE", ["a"])
+    personal = {"source_id": "facts", "claim_eligible": False,
+                "reference_role": "PERSONAL_CONTEXT_ONLY", "transfer_status": "TRANSMITTED_FOR_THIS_REQUEST"}
+    other = _grounded_source("other", "CODE", ["a"])
+    sources = [other, exact, matched, personal]
+    assert _bound_generation_sources(sources, ["a"], limit=3, exact_ids=frozenset({"exact"}),
+                                     request_grounded=True) == [other, exact, personal]

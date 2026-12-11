@@ -2908,7 +2908,7 @@ def _bound_generation_sources(
                 break
             present = {
                 families.get(index) for index in chosen
-                if axis in (sources[index].get("research_axis_matches") or ())
+                if axis in (sources[index].get(match_field) or ())
             } - {None}
             if len(present) > 1:
                 continue
@@ -2919,7 +2919,7 @@ def _bound_generation_sources(
                 has_case_law = any(
                     index in eligible
                     and sources[index].get("research_axis_relevant") is True
-                    and axis in (sources[index].get("research_axis_matches") or ())
+                    and axis in (sources[index].get(match_field) or ())
                     and classify_legal_source(sources[index]).get("source_family") == "ADMIN_CASELAW"
                     for index in chosen
                 )
@@ -2931,7 +2931,7 @@ def _bound_generation_sources(
             for index in eligible:
                 if (
                     index not in chosen and families.get(index) in missing
-                    and axis in (sources[index].get("research_axis_matches") or ())
+                    and axis in (sources[index].get(match_field) or ())
                 ):
                     chosen.add(index)
                     reserved += 1
@@ -2947,7 +2947,7 @@ def _bound_generation_sources(
             if index in eligible and classify_legal_source(source).get("source_family") in {
                 "CONSTITUTIONAL", "EUROPEAN_TREATY", "LAW", "CODE", "ORDONNANCE", "DECREE", "ORDER",
             }:
-                norm_axes.update(source.get("research_axis_matches") or ())
+                norm_axes.update(source.get(match_field) or ())
         norm_axes.intersection_update(axes)
         id_counts = Counter(source.get("source_id") for source in sources
                             if isinstance(source.get("source_id"), str))
@@ -2965,7 +2965,7 @@ def _bound_generation_sources(
                     or not _is_public_documentary_source(source)
                     or _is_private_test_source(source)
                     or id_counts.get(source.get("source_id")) != 1
-                    or not norm_axes.intersection(source.get("research_axis_matches") or ())
+                    or not norm_axes.intersection(source.get(match_field) or ())
                     or source.get("temporal_status") not in {
                         "DECISION_AVAILABLE_BY_REQUESTED_DATE",
                         "DECISION_ANTERIOR_OR_CONTEMPORANEOUS_TO_FACTS",
@@ -2998,7 +2998,7 @@ def _bound_generation_sources(
                 return keys
 
             first_keys = decision_keys(first)
-            first_axes = set(first.get("research_axis_matches") or ())
+            first_axes = set(first.get(match_field) or ())
             alternatives = [
                 index for index in decisions
                 if index not in chosen and not first_keys.intersection(decision_keys(sources[index]))
@@ -3007,7 +3007,7 @@ def _bound_generation_sources(
                 second = max(
                     alternatives,
                     key=lambda index: (
-                        len((set(sources[index].get("research_axis_matches") or ()) & norm_axes) - first_axes),
+                        len((set(sources[index].get(match_field) or ()) & norm_axes) - first_axes),
                         -index,
                     ),
                 )
@@ -3032,7 +3032,15 @@ def _bound_generation_sources(
                 chosen.add(index)
                 break
 
-    for index in (*eligible, *range(len(sources))):
+    # In grounded mode, spend the remaining slots on passage-backed candidates
+    # before theme-only matches. Keep the existing fallback order when no such
+    # candidates exist; this is prioritization, not a new admissibility gate.
+    grounded_fillers = [
+        index for index in eligible
+        if request_grounded and axes
+        and set(sources[index].get(match_field) or ()).intersection(axes)
+    ]
+    for index in (*grounded_fillers, *eligible, *range(len(sources))):
         if len(chosen) >= limit:
             break
         chosen.add(index)
