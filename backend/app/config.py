@@ -58,8 +58,6 @@ class Settings(BaseSettings):
     juris_persistent_graph_enabled: bool = False
     juris_legal_playbooks_enabled: bool = False
     juris_semantic_routing_enabled: bool = False
-    juris_solon_rag_benchmark_enabled: bool = False
-    juris_gemma_nlu_benchmark_enabled: bool = False
     juris_phone_hybrid_verify_enabled: bool = False
     # Opt-in: full current-turn text only for the sole OIDC-bound founder.
     # Default chat uses the existing grounded hybrid pipeline; experiments are opt-in.
@@ -81,7 +79,6 @@ class Settings(BaseSettings):
     juris_mechanism_cards_enabled: bool = False
     juris_personal_phone_models_enabled: bool = False
     juris_personal_phone_user_id: str = ""
-    juris_solon_probe_token: str = ""
     legal_cross_encoder_enabled: bool = False
     legal_cross_encoder_onnx_path: str = ""
     legal_cross_encoder_tokenizer_path: str = ""
