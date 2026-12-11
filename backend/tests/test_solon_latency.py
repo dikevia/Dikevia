@@ -51,3 +51,14 @@ def test_extended_synthesis_only_for_authorized_experiment(mode):
 def test_classic_synthesis_budget_unchanged():
     assert benchmark_synthesis_work_limit(base=56, deadline=65, mode=None,
                                           founder=True, enabled=True) == 56
+
+
+@pytest.mark.parametrize("mode", [None, "AUTO", "ON", "OFF", "GEMMA", "COMBINED", "INVALID"])
+@pytest.mark.parametrize("gemma_enabled,solon_enabled", [(False, False), (False, True), (True, False), (True, True)])
+def test_shared_benchmark_switch_policy(mode, gemma_enabled, solon_enabled):
+    from app.solon_budget import benchmark_mode_enabled
+
+    expected = gemma_enabled if mode == "GEMMA" else (
+        gemma_enabled and solon_enabled if mode == "COMBINED" else solon_enabled
+    )
+    assert benchmark_mode_enabled(mode, gemma_enabled=gemma_enabled, solon_enabled=solon_enabled) == expected

@@ -208,3 +208,66 @@ def build_benchmark_router(token, *, queue=benchmark_queue):
         return {"accepted": True}
 
     return router
+
+
+async def apply_experimental_ranking(
+    candidate_sources, *, enabled, solon_benchmark_mode, founder_cross_encoder_access,
+    request, history, current_period_provided, contextual_question, current_question,
+    additional_local_sources, personal_sources, private_bip_cards, personal_phone_models,
+    is_followup, lookup, pipeline_started_at, pipeline_work_limit, generation_timeout,
+    entailment_timeout, solon_metrics, request_id, logger,
+):
+    """Apply the legacy benchmark only; legal admission remains the caller's responsibility."""
+    if not (enabled
+        and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")
+        and solon_benchmark_mode in ("ON", "COMBINED", "AUTO")):
+        return candidate_sources
+    from .solon_budget import benchmark_budget
+    from .solon_public_evidence import isolation_failures
+    failures = isolation_failures(
+        national=request.employer == "NATIONAL",
+        fpt=request.public_service == "FPT",
+        no_history=not history,
+        no_facts_period=not current_period_provided,
+        same_question=contextual_question == current_question,
+        no_collectivity=not request.collectivity_id,
+        no_document_ids=not request.local_document_ids,
+        no_transfer=not request.confirm_local_document_ai_transfer,
+        no_additional_sources=not additional_local_sources,
+        no_personal_sources=not personal_sources and not private_bip_cards,
+    )
+    # Personal mode exports only the authorized current question.
+    # All passages are still independently validated public evidence.
+    isolated = request.public_service == "FPT" if solon_benchmark_mode == "AUTO" else not failures
+    if failures and solon_benchmark_mode != "AUTO":
+        logger.warning(
+            "JURIS_SOLON_ISOLATION request_id=%s blocked=%s",
+            request_id, ",".join(failures),
+        )
+    # Experimental ranking has its own cap; preserve generation,
+    # entailment and finalization reserves under the extended deadline.
+    cap = EXPLICIT_SOLON_MAX_SECONDS
+    original_ai_sources = candidate_sources
+    ranked_sources = await rerank_public_benchmark(
+        candidate_sources,
+        question=request.question if personal_phone_models and not is_followup else (
+            contextual_question if solon_benchmark_mode == "AUTO" else current_question),
+        enabled=True,
+        founder=founder_cross_encoder_access or solon_benchmark_mode == "AUTO",
+        isolated=isolated,
+        lookup=lookup,
+        automatic=solon_benchmark_mode == "AUTO",
+        **({"personal_question": True} if personal_phone_models and not is_followup else {}),
+        budget_seconds=benchmark_budget(
+            elapsed=time.perf_counter() - pipeline_started_at,
+            work_limit=pipeline_work_limit,
+            generation=generation_timeout,
+            entailment=entailment_timeout,
+            cap=cap,
+        ),
+        diagnostics=solon_metrics,
+    )
+    logger.warning("JURIS_SOLON_RESULT request_id=%s applied=%s status=%s",
+                   request_id, ranked_sources is not original_ai_sources,
+                   (solon_metrics or {}).get("status", "UNKNOWN"))
+    return ranked_sources

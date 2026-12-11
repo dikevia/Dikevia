@@ -19,7 +19,7 @@ from .cross_encoder_reranker import (
     score_sources_with_cross_encoder, annotate_cross_encoder_scores, order_by_cross_encoder_scores,
 )
 from .cgfp import get_cgfp_article
-from .solon_budget import benchmark_request_deadline, benchmark_synthesis_work_limit, EXPLICIT_SOLON_MAX_SECONDS, SOLON_MAX_SECONDS
+from .solon_budget import benchmark_request_deadline, benchmark_synthesis_work_limit, benchmark_mode_enabled
 from .cgfp_relevance import search_cgfp
 from .fpt_scope import disciplinary_question_references_functionary
 from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, classify_public_service_scope, is_complementary_working_time_authority, is_ihts_relevant_source, is_ihts_question, is_topic_relevant_source
@@ -3922,10 +3922,9 @@ class LegalOrchestrator:
                 gemma_enabled=settings.juris_gemma_nlu_benchmark_enabled,
                 solon_enabled=settings.juris_solon_rag_benchmark_enabled,
             )
-        benchmark_enabled = (
-            settings.juris_gemma_nlu_benchmark_enabled if solon_benchmark_mode == "GEMMA"
-            else settings.juris_solon_rag_benchmark_enabled and settings.juris_gemma_nlu_benchmark_enabled
-            if solon_benchmark_mode == "COMBINED" else settings.juris_solon_rag_benchmark_enabled
+        benchmark_enabled = benchmark_mode_enabled(
+            solon_benchmark_mode, gemma_enabled=settings.juris_gemma_nlu_benchmark_enabled,
+            solon_enabled=settings.juris_solon_rag_benchmark_enabled,
         )
         request_deadline = benchmark_request_deadline(
             base=CHAT_REQUEST_DEADLINE_SECONDS, mode=solon_benchmark_mode,
@@ -4376,58 +4375,6 @@ class LegalOrchestrator:
             render_defense_documentary_support(legal_context, current_question=current_question)
             if settings.juris_structured_documentary_fallback_enabled else ""
         )
-        async def gemma_advice():
-            gemma_hint = None
-            # Public automatic requests retain vocabulary projection. The personal
-            # path uses the raw current turn only; hints are not legal evidence.
-            if (solon_benchmark_mode in ("GEMMA", "COMBINED", "AUTO") and settings.juris_gemma_nlu_benchmark_enabled
-                    and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")):
-                from .gemma_nlu import HINTS, MAX_SECONDS, advisory_query, automatic_advisory_queries, gemma_queue
-                from .solon_explicit import public_scope_allowed
-                started = time.perf_counter()
-                status, label = "NOT_ISOLATED", None
-                if (solon_benchmark_mode == "AUTO" or
-                        (public_scope_allowed(request) and request.employer == "NATIONAL"
-                         and not history and not allow_local_documents and not additional_local_sources
-                         and personal_user_id is None and contextual_question == current_question)):
-                    try:
-                        if solon_benchmark_mode == "AUTO":
-                            if personal_phone_models and not is_followup:
-                                status, labels = await gemma_queue.plan_personal_query(
-                                    request.question, optional_ai_budget(MAX_SECONDS))
-                                if status == "WORKER_OFFLINE":
-                                    # Compatible with the previous phone worker.
-                                    status, labels = await gemma_queue.plan_public_query(
-                                        contextual_question, optional_ai_budget(MAX_SECONDS))
-                                    gemma_hint = automatic_advisory_queries(
-                                        legal_context, labels, contextual_question)
-                                else:
-                                    gemma_hint = tuple(HINTS[x] for x in labels if x in HINTS)
-                                    if solon_metrics is not None:
-                                        solon_metrics["gemma_input"] = "PERSONAL_CURRENT_TURN"
-                            else:
-                                status, labels = await gemma_queue.plan_public_query(
-                                    contextual_question, optional_ai_budget(
-                                        min(MAX_SECONDS, 3.0) if (career_decision_dispute_axes(contextual_question)
-                                            or added_duties_compensation_axes(contextual_question))
-                                        else MAX_SECONDS))
-                                gemma_hint = automatic_advisory_queries(
-                                    legal_context, labels, contextual_question)
-                            label = "|".join(labels) if labels else None
-                        else:
-                            status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
-                            if label is not None:
-                                gemma_hint = advisory_query(legal_context, label)
-                    except (OSError, ValueError, TypeError, RuntimeError):
-                        status, label, gemma_hint = "ADAPTER_ERROR", None, None
-                if solon_metrics is not None:
-                    solon_metrics["gemma_status"] = status
-                logger.warning(
-                    "JURIS_GEMMA_NLU request_id=%s status=%s baseline=%s model=%s hint_available=%s elapsed_ms=%d",
-                    request_id, status, legal_context.get("topic"), label or "NONE", bool(gemma_hint),
-                    round((time.perf_counter() - started) * 1000),
-                )
-            return gemma_hint
 
         # The bounded definition path searches the live PISTE article and the
         # indexed Neon corpus simultaneously. A timed-out PISTE request cannot
@@ -4579,13 +4526,28 @@ class LegalOrchestrator:
                 )
                 return None
 
-        # Gemma's advisory label and Gemini's plan are independent. In normal
-        # chat, overlap them rather than spending two consecutive AI budgets.
-        # Neither operation changes the other's input or mandatory legal axes.
-        if solon_benchmark_mode == "AUTO":
-            gemma_hint, research_plan = await asyncio.gather(gemma_advice(), remote_research_plan())
+        # The standard pipeline has no phone-model dependency.
+        gemma_hint = None
+        if solon_benchmark_mode in ("GEMMA", "COMBINED", "AUTO"):
+            from .gemma_nlu import request_research_advice
+            advice = request_research_advice(
+                request=request, solon_benchmark_mode=solon_benchmark_mode,
+                enabled=settings.juris_gemma_nlu_benchmark_enabled,
+                founder_cross_encoder_access=founder_cross_encoder_access, history=history,
+                allow_local_documents=allow_local_documents, additional_local_sources=additional_local_sources,
+                personal_user_id=personal_user_id, contextual_question=contextual_question,
+                current_question=current_question, personal_phone_models=personal_phone_models,
+                is_followup=is_followup, legal_context=legal_context, optional_ai_budget=optional_ai_budget,
+                solon_metrics=solon_metrics, request_id=request_id, logger=logger,
+                short_budget=lambda: bool(career_decision_dispute_axes(contextual_question)
+                                          or added_duties_compensation_axes(contextual_question)),
+            )
+            if solon_benchmark_mode == "AUTO":
+                gemma_hint, research_plan = await asyncio.gather(advice, remote_research_plan())
+            else:
+                gemma_hint = await advice
+                research_plan = await remote_research_plan()
         else:
-            gemma_hint = await gemma_advice()
             research_plan = await remote_research_plan()
         log_retrieval_time("planning", planning_started_at)
         needs_clarification = bool(
@@ -7057,10 +7019,9 @@ class LegalOrchestrator:
                     _log_documentary_stage(request_id, "generation_reranked", base_ai_sources)
                     # Extend synthesis budget only after normal retrieval and relevance.
                     # Identical ceiling for all four experimental arms, even on worker failure.
-                    benchmark_enabled = (
-                        settings.juris_gemma_nlu_benchmark_enabled if solon_benchmark_mode == "GEMMA"
-                        else settings.juris_solon_rag_benchmark_enabled and settings.juris_gemma_nlu_benchmark_enabled
-                        if solon_benchmark_mode == "COMBINED" else settings.juris_solon_rag_benchmark_enabled
+                    benchmark_enabled = benchmark_mode_enabled(
+                        solon_benchmark_mode, gemma_enabled=settings.juris_gemma_nlu_benchmark_enabled,
+                        solon_enabled=settings.juris_solon_rag_benchmark_enabled,
                     )
                     experiment_deadline = benchmark_request_deadline(
                         base=CHAT_REQUEST_DEADLINE_SECONDS, mode=solon_benchmark_mode,
@@ -7075,60 +7036,21 @@ class LegalOrchestrator:
                     if solon_benchmark_mode == "OFF":
                         logger.warning("JURIS_SOLON_BENCHMARK request_id=%s mode=OFF", request_id)
                     async def apply_solon(candidate_sources):
-                        if not (settings.juris_solon_rag_benchmark_enabled
-                            and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")
-                            and solon_benchmark_mode in ("ON", "COMBINED", "AUTO")):
-                            return candidate_sources
-                        from .solon_budget import benchmark_budget
-                        from .solon_rag_benchmark import rerank_public_benchmark
-                        from .solon_public_evidence import isolation_failures
-                        failures = isolation_failures(
-                            national=request.employer == "NATIONAL",
-                            fpt=request.public_service == "FPT",
-                            no_history=not history,
-                            no_facts_period=not current_period_provided,
-                            same_question=contextual_question == current_question,
-                            no_collectivity=not request.collectivity_id,
-                            no_document_ids=not request.local_document_ids,
-                            no_transfer=not request.confirm_local_document_ai_transfer,
-                            no_additional_sources=not additional_local_sources,
-                            no_personal_sources=not personal_sources and not private_bip_cards,
+                        from .solon_rag_benchmark import apply_experimental_ranking
+                        return await apply_experimental_ranking(
+                            candidate_sources, enabled=settings.juris_solon_rag_benchmark_enabled,
+                            solon_benchmark_mode=solon_benchmark_mode,
+                            founder_cross_encoder_access=founder_cross_encoder_access, request=request,
+                            history=history, current_period_provided=current_period_provided,
+                            contextual_question=contextual_question, current_question=current_question,
+                            additional_local_sources=additional_local_sources, personal_sources=personal_sources,
+                            private_bip_cards=private_bip_cards, personal_phone_models=personal_phone_models,
+                            is_followup=is_followup, lookup=get_cgfp_article,
+                            pipeline_started_at=pipeline_started_at, pipeline_work_limit=pipeline_work_limit,
+                            generation_timeout=JURIS_AI_GENERATION_TIMEOUT_SECONDS,
+                            entailment_timeout=JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS,
+                            solon_metrics=solon_metrics, request_id=request_id, logger=logger,
                         )
-                        # Personal mode exports only the authorized current question.
-                        # All passages are still independently validated public evidence.
-                        isolated = request.public_service == "FPT" if solon_benchmark_mode == "AUTO" else not failures
-                        if failures and solon_benchmark_mode != "AUTO":
-                            logger.warning(
-                                "JURIS_SOLON_ISOLATION request_id=%s blocked=%s",
-                                request_id, ",".join(failures),
-                            )
-                        # Experimental ranking has its own cap; preserve generation,
-                        # entailment and finalization reserves under the extended deadline.
-                        cap = EXPLICIT_SOLON_MAX_SECONDS
-                        original_ai_sources = candidate_sources
-                        ranked_sources = await rerank_public_benchmark(
-                            candidate_sources,
-                            question=request.question if personal_phone_models and not is_followup else (
-                                contextual_question if solon_benchmark_mode == "AUTO" else current_question),
-                            enabled=True,
-                            founder=founder_cross_encoder_access or solon_benchmark_mode == "AUTO",
-                            isolated=isolated,
-                            lookup=get_cgfp_article,
-                            automatic=solon_benchmark_mode == "AUTO",
-                            **({"personal_question": True} if personal_phone_models and not is_followup else {}),
-                            budget_seconds=benchmark_budget(
-                                elapsed=time.perf_counter() - pipeline_started_at,
-                                work_limit=pipeline_work_limit,
-                                generation=JURIS_AI_GENERATION_TIMEOUT_SECONDS,
-                                entailment=JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS,
-                                cap=cap,
-                            ),
-                            diagnostics=solon_metrics,
-                        )
-                        logger.warning("JURIS_SOLON_RESULT request_id=%s applied=%s status=%s",
-                                       request_id, ranked_sources is not original_ai_sources,
-                                       (solon_metrics or {}).get("status", "UNKNOWN"))
-                        return ranked_sources
                     # Let automatic Solon ranking influence which admissible documents
                     # are selected, not only their order after the input limit.
                     # Exact citations, mandatory axes, framework coverage and personal

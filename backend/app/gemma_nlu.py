@@ -306,3 +306,61 @@ def build_gemma_router(token, *, queue=gemma_queue):
         return {"accepted": True}
 
     return router
+
+
+async def request_research_advice(
+    *, request, solon_benchmark_mode, enabled, founder_cross_encoder_access,
+    history, allow_local_documents, additional_local_sources, personal_user_id,
+    contextual_question, current_question, personal_phone_models, is_followup,
+    legal_context, optional_ai_budget, solon_metrics, request_id, logger, short_budget,
+):
+    """Experimental hint only; never a source or a mandatory research axis."""
+    gemma_hint = None
+    # Public automatic requests retain vocabulary projection. The personal
+    # path uses the raw current turn only; hints are not legal evidence.
+    if (solon_benchmark_mode in ("GEMMA", "COMBINED", "AUTO") and enabled
+            and (founder_cross_encoder_access or solon_benchmark_mode == "AUTO")):
+        from .solon_explicit import public_scope_allowed
+        started = time.perf_counter()
+        status, label = "NOT_ISOLATED", None
+        if (solon_benchmark_mode == "AUTO" or
+                (public_scope_allowed(request) and request.employer == "NATIONAL"
+                 and not history and not allow_local_documents and not additional_local_sources
+                 and personal_user_id is None and contextual_question == current_question)):
+            try:
+                if solon_benchmark_mode == "AUTO":
+                    if personal_phone_models and not is_followup:
+                        status, labels = await gemma_queue.plan_personal_query(
+                            request.question, optional_ai_budget(MAX_SECONDS))
+                        if status == "WORKER_OFFLINE":
+                            # Compatible with the previous phone worker.
+                            status, labels = await gemma_queue.plan_public_query(
+                                contextual_question, optional_ai_budget(MAX_SECONDS))
+                            gemma_hint = automatic_advisory_queries(
+                                legal_context, labels, contextual_question)
+                        else:
+                            gemma_hint = tuple(HINTS[x] for x in labels if x in HINTS)
+                            if solon_metrics is not None:
+                                solon_metrics["gemma_input"] = "PERSONAL_CURRENT_TURN"
+                    else:
+                        status, labels = await gemma_queue.plan_public_query(
+                            contextual_question, optional_ai_budget(
+                                min(MAX_SECONDS, 3.0) if short_budget() else MAX_SECONDS))
+                        gemma_hint = automatic_advisory_queries(
+                            legal_context, labels, contextual_question)
+                    label = "|".join(labels) if labels else None
+                else:
+                    status, label = await gemma_queue.classify(current_question, optional_ai_budget(MAX_SECONDS))
+                    if label is not None:
+                        gemma_hint = advisory_query(legal_context, label)
+            except (OSError, ValueError, TypeError, RuntimeError):
+                status, label, gemma_hint = "ADAPTER_ERROR", None, None
+        if solon_metrics is not None:
+            solon_metrics["gemma_status"] = status
+        logger.warning(
+            "JURIS_GEMMA_NLU request_id=%s status=%s baseline=%s model=%s hint_available=%s elapsed_ms=%d",
+            request_id, status, legal_context.get("topic"), label or "NONE", bool(gemma_hint),
+            round((time.perf_counter() - started) * 1000),
+        )
+    return gemma_hint
+

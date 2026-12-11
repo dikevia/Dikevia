@@ -27,3 +27,12 @@ def benchmark_synthesis_work_limit(*, base, deadline, mode, founder, enabled):
     if founder and enabled and mode in ("ON", "OFF", "GEMMA", "COMBINED"):
         return max(base, deadline - FINALIZATION_MIN_SECONDS)
     return base
+
+
+def benchmark_mode_enabled(mode, *, gemma_enabled, solon_enabled):
+    """One switch policy for both the overall deadline and synthesis reserve."""
+    if mode == "GEMMA":
+        return gemma_enabled
+    if mode == "COMBINED":
+        return solon_enabled and gemma_enabled
+    return solon_enabled
