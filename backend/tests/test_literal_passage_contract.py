@@ -118,3 +118,72 @@ def test_preferred_id_does_not_invalidate_literal_quote_from_another_source():
                           claim("SOURCE_B", EXCEPTION)]}
     assert _resolve_literal_passage_ids(payload, rows) == (1, 0)
     assert [c["quote"] for c in payload["claims"]] == [RULE, EXCEPTION]
+
+
+def test_long_wire_excerpt_offers_multiple_continuous_spans_without_replacing_context():
+    middle = "Disposition intermédiaire " * 60
+    excerpt = RULE + "\n\n" + middle + "\n\n" + EXCEPTION
+    original = messages([row("SOURCE_A", excerpt), row("SOURCE_B", citable=False)])
+    rows = wire(_passage_packet(original, {"SOURCE_A": excerpt}))
+    assert rows[0]["extrait"] == excerpt
+    spans = rows[0]["passages_litteraux"]
+    assert [part["passage_litteral"] for part in spans] == [RULE, EXCEPTION]
+    assert all(part["passage_litteral"] in excerpt for part in spans)
+    assert "passages_litteraux" not in rows[1]
+    payload = {"claims": [claim("SOURCE_A", part["passage_id"]) for part in spans]}
+    assert _resolve_literal_passage_ids(payload, rows) == (2, 0)
+    assert [part["quote"] for part in payload["claims"]] == [RULE, EXCEPTION]
+
+
+def test_segment_id_is_source_bound_and_duplicate_or_tampered_id_fails():
+    excerpt = RULE + "\n\n" + "Disposition intermédiaire " * 60 + "\n\n" + EXCEPTION
+    rows = wire(_passage_packet(messages([row("SOURCE_A", excerpt), row("SOURCE_B")]), {}))
+    first, second = rows[0]["passages_litteraux"]
+    payload = {"claims": [claim("SOURCE_B", first["passage_id"])]}
+    assert _resolve_literal_passage_ids(payload, rows) == (0, 1)
+    first["passage_litteral"] = "Une indemnité supplémentaire est toujours due."
+    rows[1]["passage_id"] = second["passage_id"]
+    payload = {"claims": [claim("SOURCE_A", first["passage_id"]),
+                          claim("SOURCE_A", second["passage_id"])]}
+    assert _resolve_literal_passage_ids(payload, rows) == (0, 2)
+    assert all(part["quote"] is None for part in payload["claims"])
+
+
+def test_segments_can_be_disabled_and_do_not_cross_synthetic_gap():
+    from app.evidence_text import short_literal_passages
+    excerpt = RULE + "\n\n" + "Disposition intermédiaire " * 60 + "\n\n" + EXCEPTION
+    original = messages([row("SOURCE_A", excerpt)])
+    assert _passage_packet(original, {}, segment_limit=0) == original
+    assert _passage_packet(original, {}, allow_whole=False) == original
+    assert short_literal_passages(excerpt + "[Passage non contigu]" + RULE) == []
+    assert short_literal_passages("mot " * 400) == []
+
+
+def test_long_flat_excerpt_uses_literal_sentences():
+    from app.evidence_text import short_literal_passages
+    long_sentence = "Une disposition " + "complémentaire " * 100 + " demeure applicable."
+    excerpt = RULE + " " + long_sentence + " " + EXCEPTION
+    assert short_literal_passages(excerpt) == [RULE, EXCEPTION]
+
+
+def test_safe_budget_does_not_evict_sources_for_optional_segments(monkeypatch):
+    monkeypatch.setattr(settings, "juris_literal_passage_contract_enabled", True)
+    monkeypatch.setattr(settings, "juris_groq_safe_compaction_enabled", True)
+    monkeypatch.setattr(settings, "juris_generation_format_recovery_enabled", True)
+    monkeypatch.setattr(settings, "ai_legal_synthesis_json_schema_models", "")
+    excerpt = RULE + "\n\n" + "Disposition intermédiaire " * 60 + "\n\n" + EXCEPTION
+    packet = {"question_actuelle": "Quel est le régime applicable ?",
+              "date_de_reference_pour_la_recherche": "2026-12-12",
+              "qualification_juridique_pre_recherche": {"axes_recherche_documentaire": ["AXE_1"]},
+              "extraits_documentaires_valides": [row("SOURCE_A", excerpt), row("SOURCE_B", excerpt)]}
+    # Force the budget boundary to depend on optional segment duplication.
+    import app.ai_provider as provider
+    actual_size = provider._groq_compact_body_size
+    def bounded_size(msg):
+        return 12001 if any(r.get("passages_litteraux") for r in wire(msg)) else actual_size(msg)
+    monkeypatch.setattr(provider, "_groq_compact_body_size", bounded_size)
+    sent = _compact_public_synthesis(packet, {}, standard=True)
+    assert sent is not None
+    assert [r["identifiant_source"] for r in wire(sent)] == ["SOURCE_A", "SOURCE_B"]
+    assert all(r["extrait"] == excerpt for r in wire(sent))
+    assert actual_size(sent) <= 12000

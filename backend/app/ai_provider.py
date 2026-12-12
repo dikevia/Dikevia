@@ -22,7 +22,7 @@ from .config import settings
 from .legal_qualification import RECENT_USER_CONTEXT_LIMIT
 from .legal_playbooks import legal_playbook_guidance, defense_strategy_guidance
 from .legal_coverage import framework_aspects, coverage_guidance
-from .evidence_text import selected_legal_evidence_text, build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals, compact_literal_excerpt
+from .evidence_text import selected_legal_evidence_text, build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals, compact_literal_excerpt, short_literal_passages
 from .ai_privacy import redact_direct_identifiers, redact_provider_payload
 from .legal_assurance import ARTICLE_NUMBER_PATTERN, CODE_ARTICLE_CITATION_RE, CONVERSATIONAL_REASONING_KINDS, prepare_claim_sources
 
@@ -963,6 +963,8 @@ _PASSAGE_PROMPT = (
     " Contrat de citation : si le passage fourni démontre précisément la proposition, "
     "utilise en priorité son passage_id exact dans quote, avec le même identifiant_source dans source_id. "
     "Le passage est passage_litteral s'il existe, sinon extrait entier. "
+    "Pour passages_litteraux, choisis l'identifiant du passage exact correspondant. "
+    "Lis aussi l'extrait entier : vérifie les exceptions, limites et conditions avant de conclure. "
     "Sinon, cite un texte continu exact de l'extrait, de 20 à 1000 caractères, ou omets la proposition. "
     "Pour FPT_REFERENCE, formule uniquement une règle de la fonction publique de l'État, "
     "sans l'appliquer à l'agent territorial."
@@ -975,8 +977,8 @@ _PASSAGE_FORMAT_CORRECTION = {
 }
 
 
-def _passage_packet(messages, preferred_passages, *, allow_whole=True):
-    """Offer one exact short passage per eligible unambiguous wire source.
+def _passage_packet(messages, preferred_passages, *, allow_whole=True, segment_limit=2):
+    """Offer exact short passages per eligible unambiguous wire source.
 
     Never use a pre-redaction source or join disjoint text. Keep the existing
     excerpt available for ordinary literal quotations when the short passage
@@ -986,6 +988,7 @@ def _passage_packet(messages, preferred_passages, *, allow_whole=True):
     sources = packet["extraits_documentaires_valides"]
     counts = Counter(item.get("identifiant_source") for item in sources)
     offered = 0
+    next_id = len(sources) + 1
     for index, item in enumerate(sources, start=1):
         identifier = item.get("identifiant_source")
         if (not isinstance(identifier, str) or not identifier
@@ -1000,6 +1003,16 @@ def _passage_packet(messages, preferred_passages, *, allow_whole=True):
         if not allow_whole and not (preferred and candidate == preferred):
             continue
         if not (20 <= len(candidate.strip()) and len(candidate) <= 1000):
+            if allow_whole and len(candidate) > 1000:
+                passages = short_literal_passages(candidate, limit=segment_limit)
+                if passages:
+                    item["passages_litteraux"] = []
+                    for literal in passages:
+                        item["passages_litteraux"].append({
+                            "passage_id": f"{_PASSAGE_PREFIX}{next_id}", "passage_litteral": literal,
+                        })
+                        next_id += 1
+                        offered += 1
             continue
         item["passage_id"] = f"{_PASSAGE_PREFIX}{index}"
         if candidate != excerpt:
@@ -1014,11 +1027,23 @@ def _passage_packet(messages, preferred_passages, *, allow_whole=True):
     ]
 
 
+def _wire_passage_records(row):
+    """Return only explicit identifier/text pairs in the transmitted row."""
+    records = []
+    if isinstance(row.get("passage_id"), str):
+        records.append((row["passage_id"], row.get("passage_litteral", row.get("extrait"))))
+    extra = row.get("passages_litteraux")
+    if isinstance(extra, list):
+        records.extend((part["passage_id"], part.get("passage_litteral"))
+                       for part in extra if isinstance(part, dict) and isinstance(part.get("passage_id"), str))
+    return records
+
+
 def _passage_format_correction(messages):
     if settings.juris_literal_passage_contract_enabled:
         try:
             rows = json.loads(messages[1]["content"])["extraits_documentaires_valides"]
-            if any(row.get("passage_id") for row in rows):
+            if any(_wire_passage_records(row) for row in rows):
                 return _PASSAGE_FORMAT_CORRECTION
         except (IndexError, KeyError, TypeError, ValueError):
             pass
@@ -1034,21 +1059,21 @@ def _resolve_literal_passage_ids(payload, wire_sources):
     if not isinstance(payload, dict) or not isinstance(payload.get("claims"), list):
         return 0, 0
     sources = Counter(row.get("identifiant_source") for row in wire_sources)
-    ids = Counter(row.get("passage_id") for row in wire_sources)
+    ids = Counter(passage_id for row in wire_sources for passage_id, _ in _wire_passage_records(row))
     offered = {}
     for row in wire_sources:
         source_id = row.get("identifiant_source")
-        passage_id = row.get("passage_id")
         excerpt = row.get("extrait")
-        literal = row.get("passage_litteral", excerpt)
-        if (isinstance(source_id, str) and sources[source_id] == 1
-                and row.get("admissible_pour_citation") is True
-                and isinstance(passage_id, str) and ids[passage_id] == 1
-                and re.fullmatch(r"JURIS_PASSAGE_[1-9][0-9]*", passage_id)
-                and isinstance(excerpt, str) and isinstance(literal, str)
-                and 20 <= len(literal.strip()) and len(literal) <= 1000
-                and compact_literal_excerpt(excerpt, literal) == literal):
-            offered[passage_id] = (source_id, literal)
+        if not (isinstance(source_id, str) and sources[source_id] == 1
+                and row.get("admissible_pour_citation") is True and isinstance(excerpt, str)):
+            continue
+        for passage_id, literal in _wire_passage_records(row):
+            if (ids[passage_id] == 1
+                    and re.fullmatch(r"JURIS_PASSAGE_[1-9][0-9]*", passage_id)
+                    and isinstance(literal, str)
+                    and 20 <= len(literal.strip()) and len(literal) <= 1000
+                    and compact_literal_excerpt(excerpt, literal) == literal):
+                offered[passage_id] = (source_id, literal)
     resolved = rejected = 0
     for claim in payload["claims"][:12]:
         if not isinstance(claim, dict):
@@ -2170,7 +2195,15 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
         if passage_contract:
             # In legacy compaction an excerpt may already be cut; only offer
             # an identifier for the exact preferred span, not a cut window.
+            original_messages = messages
             messages = _passage_packet(messages, preferred_passages, allow_whole=safe_compaction)
+            if safe_compaction and _groq_compact_body_size(messages) > 12000:
+                # Optional duplicate short spans must not evict whole evidence.
+                # Preserve the same source set before considering source removal.
+                for segment_limit in (1, 0):
+                    messages = _passage_packet(original_messages, preferred_passages, segment_limit=segment_limit)
+                    if _groq_compact_body_size(messages) <= 12000:
+                        break
         if safe_compaction:
             if _groq_compact_body_size(messages) <= 12000:
                 return messages
@@ -2604,7 +2637,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             logger.warning(
                 "JURIS_LITERAL_PASSAGE_CONTRACT request_id=%s offered=%d resolved=%d rejected=%d",
                 diagnostic_request_id or "unknown",
-                sum(isinstance(row.get("passage_id"), str) for row in wire_sources),
+                sum(len(_wire_passage_records(row)) for row in wire_sources),
                 resolved, rejected,
             )
         if settings.juris_reasoning_section_enabled:

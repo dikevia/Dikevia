@@ -204,6 +204,39 @@ def compact_literal_excerpt(wire_text: str, preferred: str = "") -> str:
     return wire_text if usable(wire_text) else ""
 
 
+def short_literal_passages(text: str, *, limit: int = 2) -> list[str]:
+    """Offer bounded, continuous paragraph/sentence spans, not replacement evidence.
+
+    Keep the surrounding wire excerpt intact. Do not join spans, split a long
+    sentence by length, or propose a span crossing a synthetic gap.
+    """
+    if not isinstance(text, str) or limit <= 0 or any(marker in text for marker in _COMPACT_EVIDENCE_MARKERS):
+        return []
+    # Paragraph boundaries are preferred. For long flat text, use conservative
+    # sentence boundaries: avoid short abbreviations and article initials.
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+    candidates = []
+    for paragraph in paragraphs:
+        if len(paragraph) <= 1000:
+            candidates.append(paragraph)
+            continue
+        start = 0
+        for match in re.finditer(r"(?<=[.!?])\s+(?=[A-ZÀ-ÖØ-Þ])", paragraph):
+            prefix = paragraph[:match.start()]
+            if re.search(r"\b(?:[A-Za-zÀ-ÖØ-öø-ÿ]{1,3}|art|chap|etc)\.$", prefix, re.I):
+                continue
+            candidates.append(paragraph[start:match.start()].strip())
+            start = match.end()
+        candidates.append(paragraph[start:].strip())
+    # No arbitrary cut to meet the size limit; deduplicate exact spans.
+    usable = list(dict.fromkeys(part for part in candidates if 20 <= len(part) <= 1000))
+    if len(usable) <= limit:
+        return usable
+    if limit == 1:
+        return usable[:1]
+    # Keep both ends available when the number of literal spans is bounded.
+    return usable[:limit - 1] + usable[-1:]
+
 
 def literal_display_window(full_text: str, quote: str, *, excerpt: str = "",
                            max_chars: int = 1000) -> str:
