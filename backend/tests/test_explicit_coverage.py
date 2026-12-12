@@ -107,3 +107,26 @@ def test_normative_priority_only_with_real_uncovered_passage(monkeypatch):
     selected = orchestrator._bound_generation_sources(
         [decision, {**norm, "claim_eligible": False}], axes, limit=1, passage_priorities=True)
     assert [s["source_id"] for s in selected] == ["decision"]
+
+
+def test_semantic_recovery_uses_passage_backed_coverage_not_topic_match():
+    sources = [
+        {"research_axis_matches": ["A", "B"], "research_axis_evidence_matches": ["A"]},
+        {"research_axis_matches": ["B"], "research_axis_evidence_matches": []},
+        {"research_axis_matches": ["C"]},
+    ]
+    assert orchestrator._statutory_discovery_coverage(sources) == {"A", "B", "C"}
+    assert orchestrator._statutory_discovery_coverage(sources, passage_backed=True) == {"A"}
+    assert not {"A", "B"}.issubset(orchestrator._statutory_discovery_coverage(
+        sources, passage_backed=True))
+
+
+def test_early_cross_encoder_cannot_override_explicit_mechanism_exclusion(monkeypatch):
+    monkeypatch.setattr(orchestrator.settings, "juris_explicit_coverage_enabled", True)
+    monkeypatch.setattr(orchestrator, "is_annual_leave_report_question", lambda question: True)
+    monkeypatch.setattr(orchestrator, "added_duties_compensation_axes", lambda question: [])
+    source = {"official_number": "2004-878", "title": "Décret relatif au compte épargne-temps",
+              "cross_encoder_guard_protected": True}
+    assert orchestrator._semantic_hard_topic_exclusion("Report de congés annuels", source)
+    monkeypatch.setattr(orchestrator.settings, "juris_explicit_coverage_enabled", False)
+    assert not orchestrator._semantic_hard_topic_exclusion("Report de congés annuels", source)

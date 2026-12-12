@@ -186,6 +186,12 @@ def _passage_supports_research_point(point: str, passage: str, *, request_ground
     )
 
 
+def _statutory_discovery_coverage(sources: list[dict], *, passage_backed: bool = False) -> set[str]:
+    """Routing hint only: thematic matches cannot close a documented retrieval gap."""
+    field = "research_axis_evidence_matches" if passage_backed else "research_axis_matches"
+    return {axis for source in sources for axis in (source.get(field) or ())}
+
+
 def _indexed_passage_points(source: dict, points: list[str], target: str) -> frozenset[str]:
     """Use a retrieved passage to prioritize discovery without granting claim coverage."""
     if _is_private_test_source(source) or not _citation_is_valid(source):
@@ -2738,8 +2744,11 @@ def _semantic_hard_topic_exclusion(
     # A top-ranked, above-threshold cross-encoder candidate is not removed by a
     # lexical topic rule. Only this relevance guard is lifted: temporal, scope,
     # citation-integrity and privacy gates never read the marker.
-    if source.get("cross_encoder_guard_protected") is True:
+    if (source.get("cross_encoder_guard_protected") is True
+            and not settings.juris_explicit_coverage_enabled):
         return False
+    # In explicit-coverage mode a ranking score can improve discovery but
+    # must not override the explicit legal-mechanism exclusions below.
     # A CET entitlement is not a right to carry over annual leave after a
     # statutory absence. Reject the exclusive CET instrument for this narrowly
     # identified request, not documents that compare both mechanisms.
@@ -6491,7 +6500,13 @@ class LegalOrchestrator:
             )
             and _ai_source_temporally_eligible(source)
         ]
-        covered_axes = {axis for source in statutory_sources for axis in (source.get("research_axis_matches") or [])}
+        passage_backed_recovery = settings.juris_explicit_coverage_enabled and (
+            request_grounded or evidence_continuity
+        )
+        covered_axes = _statutory_discovery_coverage(
+            statutory_sources, passage_backed=passage_backed_recovery,
+        )
+        recovery_axes = research_axes if passage_backed_recovery and research_axes else deterministic_axes
         groq_relevance_scope = (
             groq_public_request and not personal_sources
             and _groq_only_local_documentary_cards(local_sources)
@@ -6506,9 +6521,15 @@ class LegalOrchestrator:
                 contextual_question, public_request=groq_relevance_scope,
                 standard_request=groq_standard_scope,
             ))
-            and (semantic_plan_active or not statutory_sources or not set(deterministic_axes).issubset(covered_axes))
+            and (semantic_plan_active or not statutory_sources or not set(recovery_axes).issubset(covered_axes))
             else 0.0
         )
+        if passage_backed_recovery:
+            logger.info(
+                "JURIS_SEMANTIC_RECOVERY_GATE request_id=%s requested=%d documented=%d budget_ms=%d",
+                request_id, len(set(recovery_axes)), len(set(recovery_axes) & covered_axes),
+                round(semantic_budget * 1000),
+            )
         await apply_semantic_source_relevance(
             question=contextual_question,
             research_axes=research_axes or research_queries,
