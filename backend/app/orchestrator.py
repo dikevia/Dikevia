@@ -702,6 +702,20 @@ def _linked_cgfp_queries(rows, axes, target, searched):
     return queries
 
 
+def _is_exact_neon_link(query: str) -> bool:
+    """Only identities supported by the exact indexed reader, not topical leads."""
+    return isinstance(query, str) and bool(re.fullmatch(
+        r"LEGIARTI\d{12}|Code général de la fonction publique — article [LDR]\d+(?:-\d+)*[A-Z]?",
+        query.strip(), re.I,
+    ))
+
+
+def _prioritize_neon_links(links: list[str], limit: int = 2) -> list[str]:
+    """Stable exact-first order without changing eligibility or the lookup cap."""
+    unique = list(dict.fromkeys(links))
+    return sorted(unique, key=lambda query: not _is_exact_neon_link(query))[:limit]
+
+
 def _legal_graph_queries(rows, axes, target, searched=(), *, allow_fragmented=False):
     """Build only from relevant national corpus results; existing RLS is unchanged."""
     candidates = (
@@ -5467,6 +5481,11 @@ class LegalOrchestrator:
             index_start = time.perf_counter()
             stored_search_failed = await bounded_initial_index_search()
             graph_local, graph_code, graph_regulatory = [], [], []
+            exact_link_priority = (
+                settings.juris_neon_exact_priority_enabled and request.public_service == "FPT"
+            )
+            previous_links_cached = None
+            graph_budget_for_links = 0.0
             if settings.juris_legal_graph_enabled:
                 graph_local, graph_code, graph_regulatory = _legal_graph_queries(
                     stored_by_query, research_axes or research_queries, request.public_service,
@@ -5496,7 +5515,20 @@ class LegalOrchestrator:
                     if graph_budget <= graph_min_budget:
                         logger.info("JURIS_PERSISTENT_GRAPH_SKIPPED request_id=%s reason=BUDGET_EXHAUSTED",
                                     request_id)
-                    if graph_budget > graph_min_budget:
+                    if (exact_link_priority and graph_budget > graph_min_budget
+                            and (not stored_search_failed or (evidence_continuity and graph_local))):
+                        previous_links_cached = _linked_cgfp_queries(
+                            stored_by_query, research_queries, request.public_service, initial_document_queries,
+                        ) if settings.juris_article_links_enabled else []
+                        if any(_is_exact_neon_link(query) for query in (*graph_local, *previous_links_cached)):
+                            # Reallocate only time already available to the optional
+                            # persistent graph. No extra DB slot, deadline or model call.
+                            graph_budget_for_links = graph_budget
+                            logger.warning(
+                                "JURIS_NEON_EXACT_PRIORITY request_id=%s reallocated_ms=%d",
+                                request_id, round(graph_budget_for_links * 1000),
+                            )
+                    if graph_budget > graph_min_budget and not graph_budget_for_links:
                         candidates = (
                             item for batch in stored_by_query for item in batch
                             if isinstance(item, dict) and not _is_private_test_source(item)
@@ -5533,13 +5565,17 @@ class LegalOrchestrator:
             if ((settings.juris_article_links_enabled or settings.juris_legal_graph_enabled)
                     and (not stored_search_failed or (evidence_continuity and graph_local))
                     and not period_start and not period_end):
-                spare = min(1.0, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - (time.perf_counter() - index_start),
-                            remaining_stage_budget(1.0))
+                link_cap = 1.0 + graph_budget_for_links
+                spare = min(link_cap, JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS - (time.perf_counter() - index_start),
+                            remaining_stage_budget(link_cap))
                 if spare > 0.3:
-                    previous_links = _linked_cgfp_queries(
-                        stored_by_query, research_queries, request.public_service, initial_document_queries,
-                    ) if settings.juris_article_links_enabled else []
-                    links = list(dict.fromkeys([*graph_local, *previous_links]))[:2]
+                    previous_links = previous_links_cached
+                    if previous_links is None:
+                        previous_links = _linked_cgfp_queries(
+                            stored_by_query, research_queries, request.public_service, initial_document_queries,
+                        ) if settings.juris_article_links_enabled else []
+                    links = (_prioritize_neon_links([*graph_local, *previous_links]) if exact_link_priority
+                             else list(dict.fromkeys([*graph_local, *previous_links]))[:2])
                     if links:
                         link_start = time.perf_counter()
                         first_hop_offset = len(stored_by_query)
@@ -5549,6 +5585,14 @@ class LegalOrchestrator:
                             ), timeout=spare)
                         except TimeoutError:
                             logger.info("JURIS_LINK_LOOKUP_TIMEOUT request_id=%s", request_id)
+                        finally:
+                            if exact_link_priority:
+                                logger.warning(
+                                    "JURIS_NEON_LINK_LOOKUP request_id=%s exact=%d budget_ms=%d elapsed_ms=%d hits=%d",
+                                    request_id, sum(_is_exact_neon_link(query) for query in links),
+                                    round(spare * 1000), round((time.perf_counter() - link_start) * 1000),
+                                    sum(len(batch) for batch in stored_by_query[first_hop_offset:]),
+                                )
                         if settings.juris_legal_graph_enabled:
                             # Only newly retrieved, relevant, identity-matched targets
                             # may supply a second-hop lead. Keep the same Neon deadline.

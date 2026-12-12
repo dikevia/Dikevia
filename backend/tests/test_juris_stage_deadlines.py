@@ -1667,3 +1667,65 @@ def test_generation_prefers_passage_evidence_to_repeated_theme_matches():
     ]
     assert orchestrator._bound_generation_sources(candidates, axes, limit=2) == candidates[:2]
     assert orchestrator._bound_generation_sources(candidates, axes, limit=2, passage_priorities=True) == candidates[1:]
+
+
+def test_exact_neon_links_precede_thematic_queries_without_increasing_cap():
+    official = "LEGIARTI000000000123"
+    title = "Code général de la fonction publique — article L123-4"
+    broad = "décret 85-603 article 24"
+    assert orchestrator._prioritize_neon_links([broad, official, title, official]) == [official, title]
+    assert orchestrator._prioritize_neon_links([broad, official]) == [official, broad]
+    assert orchestrator._prioritize_neon_links([broad]) == [broad]
+    assert not orchestrator._is_exact_neon_link("Voir " + official)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_exact_neon_link_priority_reallocates_optional_graph_time(monkeypatch, enabled):
+    from app.ai_provider import LegalResearchPlan
+    from app.schemas import AskRequest
+
+    class ScopedReader:
+        supports_parallel_corpus_reads = True
+
+    official = "LEGIARTI000000000123"
+    searches, graph_calls = [], []
+
+    async def plan(**kwargs):
+        return LegalResearchPlan(
+            queries=["prime de mobilité territoriale", "indemnité de changement de résidence"],
+            legal_issues=[],
+        )
+
+    async def search(conn, query, *args, **kwargs):
+        searches.append(query)
+        return [{"source_id": "permanent-first"}] if len(searches) == 1 else []
+
+    async def graph(conn, candidates, **kwargs):
+        graph_calls.append(True)
+        return [], [], []
+
+    monkeypatch.setattr(orchestrator, "plan_legal_research", plan)
+    monkeypatch.setattr(orchestrator, "search_legal_corpus", search)
+    monkeypatch.setattr(orchestrator, "select_multi_source_chunks", lambda *a, **k: [])
+    monkeypatch.setattr(orchestrator, "_legal_graph_queries", lambda *a, **k: ([official], [], []))
+    monkeypatch.setattr(orchestrator, "_citation_is_valid", lambda source: True)
+    monkeypatch.setattr(orchestrator, "_source_relevant_for_target", lambda *a, **k: True)
+    monkeypatch.setattr(orchestrator, "stored_reference_queries", graph)
+    monkeypatch.setattr(orchestrator.settings, "cgfp_enabled", False)
+    monkeypatch.setattr(orchestrator.settings, "juris_simple_pipeline_enabled", True)
+    monkeypatch.setattr(orchestrator.settings, "juris_legal_graph_enabled", True)
+    monkeypatch.setattr(orchestrator.settings, "juris_persistent_graph_enabled", True)
+    monkeypatch.setattr(orchestrator.settings, "juris_evidence_continuity_enabled", False)
+    monkeypatch.setattr(orchestrator.settings, "juris_article_links_enabled", False)
+    monkeypatch.setattr(orchestrator.settings, "juris_neon_exact_priority_enabled", enabled)
+    monkeypatch.setattr(type(orchestrator.legifrance), "configured", property(lambda self: False))
+
+    await orchestrator.LegalOrchestrator().ask(
+        AskRequest(question="Quelles primes existent quand on change de résidence administrative ?", public_service="FPT"),
+        "00000000-0000-0000-0000-000000000001",
+        conn=ScopedReader(),
+    )
+
+    assert searches.count(official) == 1
+    assert graph_calls == ([] if enabled else [True])
