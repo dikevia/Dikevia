@@ -41,7 +41,8 @@ from .legal_assurance import (
     dedupe_versioned_sources, validate_reasoning_section,
     prepare_reasoning_entailment, retain_verified_reasoning, summarize_rejection_codes, rejection_code,
 )
-from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
+from .local_corpus import (search_local_documents, search_local_document_hits,
+                           local_document_temporal_status, count_pending_local_documents)
 from .personal_documents import search_personal_document_hits
 from .article_lookup import (exact_temporal_cgfp_candidates, missing_direct_article_reference,
                              direct_article_references, verified_direct_article_reference)
@@ -5928,7 +5929,35 @@ class LegalOrchestrator:
                         unique_research_queries([*research_axes, *research_queries])[:5]
                         if settings.juris_corpus_crosscheck_enabled else research_queries
                     )
-                    for local_query in local_queries:
+                    sequential_queries = local_queries
+                    if settings.juris_local_batch_search_enabled and 1 < len(local_queries) <= 5:
+                        batch_started = time.perf_counter()
+                        try:
+                            batch_hits = await search_local_document_hits(
+                                conn, organization_id, request.employer, local_queries,
+                                effective_date, limit=5,
+                                collectivity_id=str(request.collectivity_id) if request.collectivity_id else None,
+                            )
+                        except Exception as exc:
+                            logger.warning(
+                                "JURIS_LOCAL_BATCH request_id=%s status=FALLBACK axes=%d error_type=%s elapsed_ms=%d",
+                                request_id, len(local_queries), type(exc).__name__,
+                                round((time.perf_counter() - batch_started) * 1000),
+                            )
+                        else:
+                            for hit in batch_hits:
+                                key = str(hit.get("source_id") or "")
+                                existing = local_hits_by_id.get(key)
+                                if key and (existing is None or float(hit.get("relevance") or 0)
+                                            > float(existing.get("relevance") or 0)):
+                                    local_hits_by_id[key] = dict(hit)
+                            sequential_queries = []
+                            logger.warning(
+                                "JURIS_LOCAL_BATCH request_id=%s status=COMPLETE axes=%d hits=%d elapsed_ms=%d",
+                                request_id, len(local_queries), len(batch_hits),
+                                round((time.perf_counter() - batch_started) * 1000),
+                            )
+                    for local_query in sequential_queries:
                         try:
                             query_hits = await search_local_documents(
                                 conn, organization_id, request.employer,

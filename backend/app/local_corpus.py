@@ -54,30 +54,8 @@ async def resolve_selected_collectivity(conn: Any, organization_id: str, employe
     return rows[0]["id"] if len(rows) == 1 else None
 
 
-async def search_local_documents(
-    conn: Any,
-    organization_id: str,
-    employer: str,
-    query: str,
-    effective_date: date,
-    limit: int = 5,
-    collectivity_id: str | None = None,
-) -> list[dict]:
-    """Search scanned documents or explicitly approved, immutable archive text in one tenant collectivity."""
-    if not collectivity_id:
-        return []
-    query = query.strip()
-    if len(query) < 3:
-        return []
-    if len(query) > 500:
-        query = query[:500]
-    if not 1 <= limit <= 10:
-        raise ValueError("La limite de recherche locale doit être comprise entre 1 et 10.")
-
-    trusted_staging = bool(settings.trusted_source_documents_enabled and settings.app_env != "production")
-    rows = await conn.fetch(
-        """
-        SELECT d.id, d.title, d.document_type, d.official_number, d.official_url,
+# Both paths share the original tenant, collectivity, version, scan and hash predicates.
+_LOCAL_SEARCH_SQL = """SELECT d.id, d.title, d.document_type, d.official_number, d.official_url,
                d.adopted_at, d.published_at, d.effective_from, d.effective_to,
                d.validation_status, d.sha256, d.scan_status,
                approval.founder_approved_text,
@@ -124,8 +102,39 @@ async def search_local_documents(
           )
           AND c.id=$5::uuid
         ORDER BY relevance DESC, d.published_at DESC NULLS LAST
-        LIMIT $3
-        """,
+        LIMIT $3"""
+_LOCAL_BATCH_SQL = (
+    "WITH axes AS (SELECT ordinality, query FROM unnest($2::text[]) "
+    "WITH ORDINALITY AS input(query, ordinality)) "
+    "SELECT hit.* FROM axes CROSS JOIN LATERAL ("
+    + _LOCAL_SEARCH_SQL.replace("plainto_tsquery('french', $2)", "plainto_tsquery('french', axes.query)")
+    + ") hit ORDER BY axes.ordinality, hit.relevance DESC, hit.published_at DESC NULLS LAST"
+)
+
+
+async def search_local_documents(
+    conn: Any,
+    organization_id: str,
+    employer: str,
+    query: str,
+    effective_date: date,
+    limit: int = 5,
+    collectivity_id: str | None = None,
+) -> list[dict]:
+    """Search scanned documents or explicitly approved, immutable archive text in one tenant collectivity."""
+    if not collectivity_id:
+        return []
+    query = query.strip()
+    if len(query) < 3:
+        return []
+    if len(query) > 500:
+        query = query[:500]
+    if not 1 <= limit <= 10:
+        raise ValueError("La limite de recherche locale doit être comprise entre 1 et 10.")
+
+    trusted_staging = bool(settings.trusted_source_documents_enabled and settings.app_env != "production")
+    rows = await conn.fetch(
+        _LOCAL_SEARCH_SQL,
         organization_id,
         query,
         limit,
@@ -133,6 +142,31 @@ async def search_local_documents(
         collectivity_id,
     )
 
+    return _local_document_results(rows, effective_date)
+
+
+async def search_local_document_hits(
+    conn: Any, organization_id: str, employer: str, queries: list[str],
+    effective_date: date, limit: int = 5, collectivity_id: str | None = None,
+) -> list[dict]:
+    """One bounded round trip, with the original top limit applied per axis."""
+    if not collectivity_id:
+        return []
+    terms = list(dict.fromkeys(q.strip()[:500] for q in queries if len(q.strip()) >= 3))
+    if not terms:
+        return []
+    if len(terms) > 5:
+        raise ValueError("Au maximum cinq axes de recherche locale groupée.")
+    if not 1 <= limit <= 10:
+        raise ValueError("La limite de recherche locale doit être comprise entre 1 et 10.")
+    trusted_staging = bool(settings.trusted_source_documents_enabled and settings.app_env != "production")
+    rows = await conn.fetch(
+        _LOCAL_BATCH_SQL, organization_id, terms, limit, trusted_staging, collectivity_id,
+    )
+    return _local_document_results(rows, effective_date)
+
+
+def _local_document_results(rows, effective_date: date) -> list[dict]:
     results: list[dict] = []
     for row in rows:
         effective_from = row["effective_from"]

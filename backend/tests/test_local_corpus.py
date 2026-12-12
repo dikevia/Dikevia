@@ -287,3 +287,39 @@ async def test_local_crosscheck_links_only_supported_public_axes(monkeypatch):
     assert "ne démontre ni leur applicabilité ni leur conformité" in answer
     assert local["analysis_eligible"] is False and local["claim_eligible"] is False
     assert "Point de rapprochement" not in orchestrator._approved_local_documentary_section([local, public])
+
+
+@pytest.mark.asyncio
+async def test_batched_local_search_preserves_per_axis_limit_and_same_security_predicates():
+    from app.local_corpus import search_local_document_hits
+
+    rows = [local_row(), local_row(extracted_sha256="b" * 64)]
+    org = "00000000-0000-0000-0000-000000000001"
+    coll = "00000000-0000-0000-0000-000000000456"
+    when = date(2024, 6, 1)
+    original = FakeConn(rows)
+    expected = await search_local_documents(original, org, "Ville", "temps de travail", when, collectivity_id=coll)
+    conn = FakeConn(rows)
+    result = await search_local_document_hits(
+        conn, org, "Ville", ["temps de travail", "congés", "temps de travail"], when, collectivity_id=coll,
+    )
+    assert result == expected
+    assert len(conn.calls) == 1
+    sql, args = conn.calls[0]
+    assert original.calls[0][0].replace("plainto_tsquery('french', $2)", "plainto_tsquery('french', axes.query)") in sql
+    assert "CROSS JOIN LATERAL" in sql and "LIMIT $3" in sql
+    assert args == (org, ["temps de travail", "congés"], 5, original.calls[0][1][3], coll)
+    assert result[1]["citation_integrity"]["valid"] is False
+
+
+@pytest.mark.asyncio
+async def test_batched_local_search_requires_collectivity_and_bounded_axes():
+    from app.local_corpus import search_local_document_hits
+
+    conn = FakeConn([])
+    when = date(2024, 6, 1)
+    assert await search_local_document_hits(conn, "org", "NATIONAL", ["congés"], when) == []
+    assert await search_local_document_hits(conn, "org", "Ville", ["", "ab"], when, collectivity_id="coll") == []
+    with pytest.raises(ValueError):
+        await search_local_document_hits(conn, "org", "Ville", [f"axe {i}" for i in range(6)], when, collectivity_id="coll")
+    assert not conn.calls

@@ -140,6 +140,17 @@ async def _run_isolation_scenario():
                         "INSERT INTO document_versions(organization_id,document_id,version_number,sha256) VALUES($1,$2,2,$3)",
                         org_b, doc_b, "d"*64,
                     )
+            from app.local_corpus import search_local_document_hits
+            # Execute the actual batched SQL as the least-privilege role.
+            # Unscanned documents and other tenants must remain unavailable.
+            assert not await search_local_document_hits(
+                runtime, str(org_a), "Test A", ["texte", "confidentiel"],
+                date(2026, 12, 12), collectivity_id=str(coll_a),
+            )
+            assert not await search_local_document_hits(
+                runtime, str(org_b), "Test B", ["texte", "confidentiel"],
+                date(2026, 12, 12), collectivity_id=str(coll_b),
+            )
             indexed = await runtime.fetch("SELECT document_id,extracted_text FROM document_text")
             assert {r["document_id"] for r in indexed} == {doc_a}
             assert "organisation B" not in indexed[0]["extracted_text"]
