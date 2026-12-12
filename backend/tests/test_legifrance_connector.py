@@ -1698,3 +1698,42 @@ async def test_loda_scoped_analysis_excerpt_keeps_full_article_and_not_other_pro
     assert record["analysis_excerpt"] == target
     assert record["analysis_excerpt"] in record["full_text"]
     assert record["excerpt"] in record["analysis_excerpt"]
+
+
+def test_explicit_regulatory_refs_ignore_numbers_in_other_query_terms():
+    assert LegifranceConnector._requested_regulatory_refs(
+        "décret n° 91-875 articles 2, 3 et 5-1 IFSE durée 22 mois décret 2014-513"
+    ) == ["2", "3", "5-1"]
+    assert LegifranceConnector._requested_regulatory_refs(
+        "article 5-1 et article 5-2 report congés 15 mois"
+    ) == ["5-1", "5-2"]
+    assert LegifranceConnector._requested_regulatory_refs(
+        "articles L. 714-4 régime indemnitaire décret 91-875"
+    ) == []
+
+
+def test_strict_regulatory_selection_keeps_simple_and_compound_articles():
+    first = "Article 2\nDisposition initiale applicable aux agents."
+    unrelated = "Article 3\nDisposition sans rapport."
+    last = "Article 5-1\nDisposition complémentaire et exception."
+    text = "\n".join([first, unrelated, last])
+    query = "articles 2 et 5-1 conditions 22 mois"
+    assert LegifranceConnector._requested_article_excerpt(
+        text, query, strict_references=True,
+    ) == first + "\n\n" + last
+    assert LegifranceConnector._requested_article_excerpt(
+        text, query, max_chars=30, strict_references=True,
+    ) == ""
+
+
+def test_strict_regulatory_selection_preserves_existing_amendment_path():
+    text = ("Article 3\nDisposition générale.\n"
+            "2° L'article 13-2 est remplacé par les dispositions suivantes :\n"
+            "« La décision intervient dans les conditions prévues. »\n"
+            "3° L'article 37-2 est remplacé par les dispositions suivantes :\n"
+            "« Un certificat médical est requis. »")
+    selected = LegifranceConnector._requested_article_excerpt(
+        text, "article 3 modifie articles 37-2 CITIS", strict_references=True,
+    )
+    assert "Un certificat médical est requis." in selected
+    assert "La décision intervient" not in selected

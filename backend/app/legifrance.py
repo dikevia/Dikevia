@@ -684,14 +684,28 @@ class LegifranceConnector:
         return tuple(render(limit) for limit in limits)
 
     @staticmethod
-    def _requested_article_excerpt(text: str, query: str, max_chars: int = 10000) -> str:
+    def _requested_regulatory_refs(query: str) -> list[str]:
+        """Read only article lists, not numbers elsewhere in a search lead."""
+        reference = r"\d{1,3}(?:-\d{1,3})*[A-Za-z]?(?![\w-])"
+        separator = r"(?:\s*[,;]\s*|\s+(?:et|ou)\s+|\s+)"
+        groups = re.findall(
+            rf"\barticles?\s+({reference}(?:{separator}{reference})*)", query, re.I,
+        )
+        return list(dict.fromkeys(
+            token.upper() for group in groups for token in re.findall(reference, group)
+        ))
+
+    @staticmethod
+    def _requested_article_excerpt(text: str, query: str, max_chars: int = 10000, *,
+                                   strict_references: bool = False) -> str:
         """Prefer exact requested articles or amendment clauses over a truncated whole decree."""
         article_clause = re.search(r"\barticles?\b(.*)", query, re.IGNORECASE)
         if not article_clause:
             return ""
-        requested_refs = list(dict.fromkeys(
-            re.findall(r"\b\d{1,2}(?:-\d{1,2})?\b", article_clause.group(1))
-        ))
+        requested_refs = (
+            LegifranceConnector._requested_regulatory_refs(query) if strict_references else
+            list(dict.fromkeys(re.findall(r"\b\d{1,2}(?:-\d{1,2})?\b", article_clause.group(1))))
+        )
         if not requested_refs:
             return ""
 
@@ -700,6 +714,28 @@ class LegifranceConnector:
             text,
         ))
         modified_refs = [ref for ref in requested_refs if "-" in ref]
+
+        if strict_references:
+            # Treat a consolidated instrument as such only when every requested
+            # reference has one unambiguous standalone heading. In particular,
+            # a mix of simple and compound numbers must not lose simple ones.
+            exact_headings = list(_REGULATORY_ARTICLE_HEADING.finditer(text))
+            heading_numbers = [
+                re.sub(r"(?i)^article\s+", "", heading.group().strip()).upper()
+                for heading in exact_headings
+            ]
+            if all(heading_numbers.count(ref) == 1 for ref in requested_refs):
+                sections = [
+                    text[heading.start():(
+                        exact_headings[index + 1].start() if index + 1 < len(exact_headings) else len(text)
+                    )].strip()
+                    for index, heading in enumerate(exact_headings)
+                    if heading_numbers[index] in requested_refs
+                ]
+                combined = "\n\n".join(sections)
+                # A budget overrun is not authorization to cut a provision.
+                # Let the existing scoped thematic selection handle it.
+                return combined if len(combined) <= max_chars else ""
 
         # If the retrieved document is the consolidated decree itself, use its
         # complete requested article sections rather than amendment references.
@@ -1038,7 +1074,9 @@ class LegifranceConnector:
                 return None
             nature = nested_value(record, ("nature", "natureTexte", "typeTexte"))
             kind = _loda_document_kind(nature, title, number)
-            requested_excerpt = self._requested_article_excerpt(text, query.strip())
+            requested_excerpt = self._requested_article_excerpt(
+                text, query.strip(), strict_references=settings.juris_explicit_coverage_enabled,
+            )
             analysis_fields = {}
             if requested_excerpt:
                 # Preserve the existing exact-article/amendment retrieval path.

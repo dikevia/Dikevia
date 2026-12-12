@@ -1046,13 +1046,6 @@ def prepare_claim_sources(source_records, public_service: str, trace: dict[str, 
             else:
                 reject("temporal_status_not_eligible", source)
             continue
-        if (
-            temporal_applicability.get("required") is True
-            and temporal_applicability.get("applicable") is not True
-        ):
-            # Inatteignable : le même contrôle a déjà écarté la source plus haut.
-            reject("temporal_applicability_unproven", source)
-            continue
         if source_type in {"LOCAL_DOCUMENT", "LOCAL_COLLECTIVITY_DOCUMENT"}:
             if source.get("validation_status") not in {"VERIFIED_APPLICABLE", "VERIFIED_HISTORICAL"}:
                 reject("local_document_not_validated", source)
