@@ -56,8 +56,8 @@ android {
         applicationId = "fr.dikevia.commercial"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.3.9"
+        versionCode = 13
+        versionName = "0.3.10"
 
         // Public Auth0 Native Client ID; no client secret belongs in the APK.
         val nativeClientId = providers.gradleProperty("auth0AndroidClientId")

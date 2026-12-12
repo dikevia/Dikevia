@@ -134,12 +134,18 @@ def test_native_solon_mode_is_explicit_and_saved_per_campaign():
     store = (JAVA / "core/benchmark/NativeFptBenchmark.kt").read_text(encoding="utf-8")
     client = (JAVA / "core/api/DikeviaApiClient.kt").read_text(encoding="utf-8")
     screen = (JAVA / "feature/home/NativeHomeScreen.kt").read_text(encoding="utf-8")
-    assert 'solonMode.requestQuestion(question)' in client
+    assert 'require(solonMode == FptBenchmarkMode.CLASSIC)' in client
+    assert '.put("question", question)' in client.split("fun askBenchmark(", 1)[1].split("fun ask(", 1)[0]
+    assert 'solonMode.requestQuestion(question)' not in client
+    assert 'startBenchmarkRun(resumeCampaignId, FptBenchmarkMode.CLASSIC)' in activity
+    assert 'existingRows.values.flatten().map { it.optString("revision") }' in activity
+    assert 'modes != listOf(FptBenchmarkMode.CLASSIC)' in activity
     assert 'FptBenchmarkMode.ordered(modes, index)' in activity
     assert 'expectedRevision != null && revision != expectedRevision' in activity
     assert 'requireMode(response, campaignMode(scope, campaignId))' in store
     assert '"solon_benchmark", solonTelemetry(response)' in store
-    assert 'FptBenchmarkMode.AB' in screen
+    assert 'onStartSolonBenchmark' not in screen
+    assert 'campaign.solonMode == FptBenchmarkMode.CLASSIC' in screen
 
 
 def test_native_gemini_30_bundles_only_exact_reference_questions():

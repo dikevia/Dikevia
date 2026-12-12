@@ -346,7 +346,6 @@ class NativePreviewActivity : FragmentActivity() {
                 benchmarkDataset = benchmarkDataset,
                 onBenchmarkDatasetChange = ::selectBenchmarkDataset,
                 onStartBenchmark = { startBenchmark() },
-                onStartSolonBenchmark = { startBenchmarkRun(requestedMode = it) },
                 onResumeBenchmark = ::startBenchmark,
                 onStopBenchmark = ::stopBenchmark,
                 onExportBenchmark = ::exportBenchmark,
@@ -902,7 +901,7 @@ class NativePreviewActivity : FragmentActivity() {
     }
 
     private fun startBenchmark(resumeCampaignId: String? = null) {
-        startBenchmarkRun(resumeCampaignId, FptBenchmarkMode.OFF)
+        startBenchmarkRun(resumeCampaignId, FptBenchmarkMode.CLASSIC)
     }
 
     private fun startBenchmarkRun(resumeCampaignId: String? = null, requestedMode: FptBenchmarkMode) {
@@ -914,7 +913,7 @@ class NativePreviewActivity : FragmentActivity() {
         val userId = benchmarkUserId ?: return
         val dataset = benchmarkDataset
         val benchmarkStore = this.benchmarkStore
-        if (dataset == FptBenchmarkDataset.GEMINI_30 && requestedMode != FptBenchmarkMode.OFF) return
+        if (requestedMode != FptBenchmarkMode.CLASSIC) return
         val currentRuntime = queryEmbeddingRuntime
         val benchmarkRuntime = if (currentRuntime == null || currentRuntime.needsRestart) {
             currentRuntime?.dispose()
@@ -956,14 +955,16 @@ class NativePreviewActivity : FragmentActivity() {
                 }.orEmpty()
                 val modes = if (existing.isEmpty()) requestedMode.campaignModes() else existing.map { it.solonMode }
                 require(modes.distinct().size == modes.size)
-                if (dataset == FptBenchmarkDataset.GEMINI_30) require(modes == listOf(FptBenchmarkMode.OFF))
+                if (modes != listOf(FptBenchmarkMode.CLASSIC)) {
+                    outcome = "Ancien mode expérimental retiré. Lancez une nouvelle campagne standard."
+                    return@execute
+                }
                 val existingRows = existing.associate { it.solonMode to
                     benchmarkStore.readAnswers(userId, organizationId, it.id) }
                 val finishedByMode = modes.associateWith { mode ->
                     existingRows[mode].orEmpty().map { it.getString("id") }.toMutableSet()
                 }
-                val previousRevisions = existingRows.filterKeys { it != FptBenchmarkMode.CLASSIC }
-                    .values.flatten().map { it.optString("revision") }.distinct()
+                val previousRevisions = existingRows.values.flatten().map { it.optString("revision") }.distinct()
                 require(previousRevisions.size <= 1 && previousRevisions.all { it.matches(Regex("[a-f0-9]{40}")) })
                 var expectedRevision = previousRevisions.singleOrNull()
                 val total = allCases.size * modes.size
@@ -1043,19 +1044,13 @@ class NativePreviewActivity : FragmentActivity() {
                         )
                         throw error
                     }
-                    if (mode != FptBenchmarkMode.CLASSIC) {
-                        val revision = response.optString("revision")
-                        if (!revision.matches(Regex("[a-f0-9]{40}")) ||
-                            (expectedRevision != null && revision != expectedRevision)) {
-                            outcome = "Révision serveur différente ou inconnue. Lancez une nouvelle campagne pour une comparaison valide."
-                            break
-                        }
-                        expectedRevision = revision
-                        if (response.optJSONObject("solon_benchmark")?.optString("mode") != mode.name) {
-                            outcome = "Mode Solon non confirmé par le serveur. Campagne interrompue."
-                            break
-                        }
+                    val revision = response.optString("revision")
+                    if (!revision.matches(Regex("[a-f0-9]{40}")) ||
+                        (expectedRevision != null && revision != expectedRevision)) {
+                        outcome = "Révision serveur différente ou inconnue. Lancez une nouvelle campagne pour une comparaison valide."
+                        break
                     }
+                    expectedRevision = revision
                     // Preserve the actual retrieval path used in the test:
                     // a benchmark must not silently count lexical fallback as
                     // a successful hybrid retrieval.

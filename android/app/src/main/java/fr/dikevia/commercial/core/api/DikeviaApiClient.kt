@@ -404,8 +404,9 @@ class DikeviaApiClient {
         solonMode: FptBenchmarkMode = FptBenchmarkMode.CLASSIC,
     ): JSONObject {
         require(question.isNotBlank())
+        require(solonMode == FptBenchmarkMode.CLASSIC) { "Les modes expérimentaux sont retirés." }
         val payload = JSONObject()
-            .put("question", solonMode.requestQuestion(question))
+            .put("question", question)
             .put("employer", "NATIONAL")
             .put("public_service", "FPT")
             .put("confirm_local_document_ai_transfer", false)

@@ -526,7 +526,6 @@ fun NativeHomeScreen(
     benchmarkDataset: FptBenchmarkDataset,
     onBenchmarkDatasetChange: (FptBenchmarkDataset) -> Unit,
     onStartBenchmark: () -> Unit,
-    onStartSolonBenchmark: (FptBenchmarkMode) -> Unit,
     onResumeBenchmark: (String) -> Unit,
     onStopBenchmark: () -> Unit,
     onExportBenchmark: (String) -> Unit,
@@ -1622,7 +1621,7 @@ fun NativeHomeScreen(
                     val gemini30 = benchmarkDataset == FptBenchmarkDataset.GEMINI_30
                     Text(if (gemini30)
                         "30 questions FPT de référence, sans Solon. Les réponses de référence restent hors de l'application. Le quota du compte s'applique."
-                    else "Chaque campagne utilise les mêmes 100 questions et le quota Juris du compte. A/B collecte 200 réponses. Démarrez le worker Termux avant Solon ON ou A/B.", color = Navy)
+                    else "100 questions historiques. Les nouvelles campagnes utilisent le moteur standard et le quota Juris du compte.", color = Navy)
                     if (benchmarkProgress.running) {
                         androidx.compose.material3.LinearProgressIndicator(
                             progress = { benchmarkProgress.completed.toFloat() / benchmarkProgress.total },
@@ -1640,14 +1639,6 @@ fun NativeHomeScreen(
                         Button(onClick = onStartBenchmark, modifier = Modifier.fillMaxWidth()) {
                             if (gemini30) Text("Lancer les 30 questions") else Text("Sans Solon · 100 questions")
                         }
-                        if (!gemini30) {
-                            Button(onClick = { onStartSolonBenchmark(FptBenchmarkMode.ON) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Avec Solon · 100 questions")
-                            }
-                            Button(onClick = { onStartSolonBenchmark(FptBenchmarkMode.AB) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Comparaison A/B · 200 réponses")
-                            }
-                        }
                         TextButton(onClick = onImportBenchmark) { Text("Importer une campagne JSON") }
                         if (benchmarkProgress.campaigns.isNotEmpty()) {
                             Text("Historique des campagnes", color = Navy, fontWeight = FontWeight.SemiBold)
@@ -1659,12 +1650,12 @@ fun NativeHomeScreen(
                                         DateTimeFormatter.ofPattern("d MMM yyyy 'à' HH:mm", Locale.FRANCE)
                                     )
                                     val state = buildList {
-                                        add(if (campaign.metrics.responses == benchmarkDataset.total) "Terminée" else "À reprendre")
+                                        add(if (campaign.metrics.responses == benchmarkDataset.total) "Terminée" else if (campaign.solonMode != FptBenchmarkMode.CLASSIC) "Ancien mode retiré" else "À reprendre")
                                         if (campaign.archived) add("Archivée")
                                         if (campaign.imported) add("Importée")
                                     }
                                     Text("$date · " + state.joinToString(" · "), color = Navy, fontWeight = FontWeight.SemiBold)
-                                    Text("Mode Solon · " + campaign.solonMode.name, style = MaterialTheme.typography.bodySmall)
+                                    Text(if (campaign.solonMode == FptBenchmarkMode.CLASSIC) "Moteur standard" else "Ancien mode Solon · " + campaign.solonMode.name, style = MaterialTheme.typography.bodySmall)
                                     Text("${campaign.metrics.responses}/${benchmarkDataset.total} réponses", style = MaterialTheme.typography.bodySmall)
                                     Text("Backend · " + campaign.revisions.joinToString { it.take(12) }.ifBlank { "Non renseigné" },
                                         style = MaterialTheme.typography.bodySmall)
@@ -1676,7 +1667,7 @@ fun NativeHomeScreen(
                                     TextButton(onClick = { onExportBenchmark(campaign.id) }) {
                                         Text("Exporter le JSON")
                                     }
-                                    if (campaign.metrics.responses < benchmarkDataset.total) {
+                                    if (campaign.metrics.responses < benchmarkDataset.total && campaign.solonMode == FptBenchmarkMode.CLASSIC) {
                                         TextButton(onClick = { onResumeBenchmark(campaign.id) }) {
                                             Text("Reprendre le benchmark")
                                         }
