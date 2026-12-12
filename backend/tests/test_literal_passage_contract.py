@@ -187,3 +187,38 @@ def test_safe_budget_does_not_evict_sources_for_optional_segments(monkeypatch):
     assert [r["identifiant_source"] for r in wire(sent)] == ["SOURCE_A", "SOURCE_B"]
     assert all(r["extrait"] == excerpt for r in wire(sent))
     assert actual_size(sent) <= 12000
+
+
+
+def test_strict_packet_separates_context_and_ambiguous_evidence():
+    from app.ai_provider import _isolate_citable_wire_sources
+    original = messages([row("A"), row("CONTEXT", citable=False), row("DUP"), row("DUP")])
+    isolated = _isolate_citable_wire_sources(original)
+    packet = json.loads(isolated[1]["content"])
+    assert [r["identifiant_source"] for r in packet["extraits_documentaires_valides"]] == ["A"]
+    context = packet["documents_de_contexte_non_citables"]
+    assert [r["identifiant_contexte"] for r in context] == ["CONTEXT", "DUP", "DUP"]
+    assert all(r["admissible_pour_citation"] is False and "identifiant_source" not in r for r in context)
+    assert all(r["extrait"] == RULE for r in context)
+    assert len(wire(original)) == 4
+    sent = _passage_packet(isolated, {})
+    assert _literal_quote_repair_candidates({"claims": [claim("CONTEXT", RULE)]}, wire(sent)) == {}
+    assert _resolve_literal_passage_ids({"claims": [claim("CONTEXT", wire(sent)[0]["passage_id"])]}, wire(sent)) == (0, 1)
+
+
+@pytest.mark.parametrize("safe", [False, True])
+def test_strict_groq_compaction_separates_context_and_bounds_actual_packet(monkeypatch, safe):
+    monkeypatch.setattr(settings, "juris_strict_citable_evidence_enabled", True)
+    monkeypatch.setattr(settings, "juris_groq_safe_compaction_enabled", safe)
+    monkeypatch.setattr(settings, "juris_literal_passage_contract_enabled", True)
+    packet = {"question_actuelle": "Quel est le régime applicable ?",
+              "date_de_reference_pour_la_recherche": "2026-12-12",
+              "qualification_juridique_pre_recherche": {"axes_recherche_documentaire": ["AXE_1"]},
+              "extraits_documentaires_valides": [row("A"), row("CONTEXT", citable=False)]}
+    sent = _compact_public_synthesis(packet, {}, standard=True)
+    assert sent is not None and _groq_compact_body_size(sent) <= 12000
+    payload = json.loads(sent[1]["content"])
+    assert [r["identifiant_source"] for r in wire(sent)] == ["A"]
+    assert payload["documents_de_contexte_non_citables"][0]["identifiant_contexte"] == "CONTEXT"
+    assert all(r["admissible_pour_citation"] is True for r in wire(sent))
+    assert len(packet["extraits_documentaires_valides"]) == 2

@@ -114,6 +114,7 @@ class Settings(BaseSettings):
     juris_neon_exact_priority_enabled: bool = False
     juris_groq_safe_compaction_enabled: bool = False
     juris_literal_passage_contract_enabled: bool = False
+    juris_strict_citable_evidence_enabled: bool = False
     juris_family_hybrid_enabled: bool = False
     juris_linked_evidence_enabled: bool = False
     ai_api_base_url: str = ""

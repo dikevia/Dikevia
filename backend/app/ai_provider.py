@@ -61,7 +61,7 @@ def _provider_response_identity(response: httpx.Response) -> tuple[str, str]:
 
 def _log_provider_result(operation: str, response: httpx.Response, *, attempt: int = 1,
                          request_id: str | None = None) -> None:
-    if not settings.juris_provider_resilience_enabled:
+    if not (settings.juris_provider_resilience_enabled or settings.juris_strict_citable_evidence_enabled):
         return
     provider, model = _provider_response_identity(response)
     safe_id = request_id if isinstance(request_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", request_id) else "unknown"
@@ -975,6 +975,44 @@ _PASSAGE_FORMAT_CORRECTION = {
         " Préfère le passage_id exact de la même source s'il démontre la proposition."
     ),
 }
+
+
+def _isolate_citable_wire_sources(messages):
+    """Separate evidence from authorized context, after the provider's source gate.
+
+    Keep context aliases for transmission accounting, never as evidence IDs.
+    Only the existing prepare_claim_sources result can mark a source citable.
+    Neither the legal validator nor any transfer policy is relaxed here.
+    """
+    packet = json.loads(messages[1]["content"])
+    rows = packet["extraits_documentaires_valides"]
+    counts = Counter(row.get("identifiant_source") for row in rows)
+    evidence, context = [], []
+    for row in rows:
+        identifier = row.get("identifiant_source")
+        if (row.get("admissible_pour_citation") is True
+                and isinstance(identifier, str) and identifier and counts[identifier] == 1):
+            evidence.append(row)
+        else:
+            context.append({
+                "identifiant_contexte": identifier,
+                "admissible_pour_citation": False,
+                **{key: row[key] for key in ("type_source", "titre", "role_reference",
+                    "extrait", "statut_temporel", "perimetre_fonction_publique") if key in row},
+            })
+    packet["extraits_documentaires_valides"] = evidence
+    packet["documents_de_contexte_non_citables"] = context
+    return [
+        {**messages[0], "content": messages[0]["content"] +
+         "\nCONTRAT DE PREUVE : seuls les identifiants_source présents dans "
+         "extraits_documentaires_valides sont autorisés dans claims.source_id. "
+         "documents_de_contexte_non_citables contient uniquement du contexte autorisé, "
+         "jamais une preuve juridique autonome. Ne cite aucun identifiant_contexte. "
+         "Si une règle ne découle pas des preuves, ne la formule pas comme établie. "
+         "Conserve les propositions indépendantes étayées et indique les points non couverts."},
+        {**messages[1], "content": json.dumps(packet, ensure_ascii=False, separators=(",", ":"))},
+        *messages[2:],
+    ]
 
 
 def _passage_packet(messages, preferred_passages, *, allow_whole=True, segment_limit=2):
@@ -2207,6 +2245,10 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
     while selected:
         content = json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
         messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
+        if settings.juris_strict_citable_evidence_enabled:
+            messages = _isolate_citable_wire_sources(messages)
+            if not json.loads(messages[1]["content"])["extraits_documentaires_valides"]:
+                return None
         if passage_contract:
             # In legacy compaction an excerpt may already be cut; only offer
             # an identifier for the exact preferred span, not a cut window.
@@ -2226,7 +2268,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
                 return None
             continue
         fits = (_groq_compact_body_size(messages) <= (12000 if standard else 9000)
-                if passage_contract else len((system + content).encode("utf-8")) <= (12000 if standard else 9000))
+                if (passage_contract or settings.juris_strict_citable_evidence_enabled) else len((system + content).encode("utf-8")) <= (12000 if standard else 9000))
         if fits:
             return messages
         if standard:
@@ -2279,7 +2321,8 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
     )
 
     citable_ids = None
-    if settings.juris_short_citation_ids_enabled:
+    strict_evidence = require_claim_evidence and settings.juris_strict_citable_evidence_enabled
+    if settings.juris_short_citation_ids_enabled or strict_evidence:
         citable_ids = {key for key, count in candidate_ids.items()
                        if count == 1 and len(eligible_sources.get(key, ())) == 1}
     encode_ids, decode_ids = _document_wire_aliases(candidate_ids, citable_ids=citable_ids)
@@ -2503,6 +2546,10 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         if groq_messages is None:
             allow_groq = False
             logger.info("AI_PROVIDER_ROUTE stage=synthesis provider=gemini reason=COMPACT_EVIDENCE_INSUFFICIENT")
+    if strict_evidence:
+        payload["messages"] = _isolate_citable_wire_sources(payload["messages"])
+        if not json.loads(payload["messages"][1]["content"])["extraits_documentaires_valides"]:
+            raise AIAnalysisRefusedNoClaimEvidence()
     if require_claim_evidence and settings.juris_literal_passage_contract_enabled:
         payload["messages"] = _passage_packet(payload["messages"], preferred_passages)
     format_recovery = require_claim_evidence and settings.juris_generation_format_recovery_enabled
@@ -2635,7 +2682,18 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             reported_model = None
         model = reported_model or (_GROQ_MODEL if provider_used == "groq" else settings.ai_model)
         sent_messages = sent_messages_override or (groq_messages if provider_used == "groq" and groq_messages is not None else payload["messages"])
-        wire_sources = json.loads(sent_messages[1]["content"])["extraits_documentaires_valides"]
+        sent_packet = json.loads(sent_messages[1]["content"])
+        wire_sources = sent_packet["extraits_documentaires_valides"]
+        context_ids = tuple(
+            row["identifiant_contexte"]
+            for row in sent_packet.get("documents_de_contexte_non_citables", [])
+            if isinstance(row.get("identifiant_contexte"), str)
+        ) if strict_evidence else ()
+        if strict_evidence:
+            logger.warning(
+                "JURIS_STRICT_EVIDENCE request_id=%s citable=%d context=%d",
+                diagnostic_request_id or "unknown", len(wire_sources), len(context_ids),
+            )
         wire_ids = Counter(
             source["identifiant_source"] for source in wire_sources
             if isinstance(source.get("identifiant_source"), str)
@@ -2731,7 +2789,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             transmitted_source_ids=tuple(
                 decode_ids.get(source["identifiant_source"], source["identifiant_source"]) for source in wire_sources
                 if isinstance(source.get("identifiant_source"), str)
-            ),
+            ) + tuple(decode_ids.get(identifier, identifier) for identifier in context_ids),
             transmitted_excerpts={
                 decode_ids.get(source["identifiant_source"], source["identifiant_source"]): source["extrait"]
                 for source in wire_sources

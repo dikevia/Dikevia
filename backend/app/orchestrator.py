@@ -7305,7 +7305,8 @@ class LegalOrchestrator:
                                     allow_local_documents=allow_local_documents,
                                     require_claim_evidence=True,
                                     generation_budget_seconds=generation_budget,
-                                    **({"diagnostic_request_id": request_id} if settings.juris_generation_format_recovery_enabled else {}),
+                                    **({"diagnostic_request_id": request_id} if (settings.juris_generation_format_recovery_enabled
+                                        or settings.juris_strict_citable_evidence_enabled) else {}),
                                     **(_provider_usage_kwargs(analyze_question, ai_usage_events) if settings.juris_generation_format_recovery_enabled else {}),
                                     on_evidence_prepared=lambda prepared: _log_documentary_stage(
                                         request_id, "provider_payload", prepared,

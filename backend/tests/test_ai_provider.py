@@ -3603,3 +3603,52 @@ async def test_entailment_format_relay_cannot_expand_public_scope(monkeypatch, s
     for host, authorization, _ in calls:
         assert authorization == ("Bearer groq-test" if host == "api.groq.com" else "Bearer gemini-test")
     assert calls[0][2]["messages"] == calls[1][2]["messages"][:2]
+
+
+
+@pytest.mark.asyncio
+async def test_strict_evidence_generation_keeps_context_but_never_cites_it(monkeypatch):
+    import httpx
+    from app import ai_provider
+    from app.legal_assurance import validate_claim_evidence
+
+    monkeypatch.setattr(settings, "ai_api_key", "test-key")
+    monkeypatch.setattr(settings, "ai_model", "test-model")
+    monkeypatch.setattr(settings, "ai_api_base_url", "https://gateway.example/v1")
+    monkeypatch.setattr(settings, "juris_strict_citable_evidence_enabled", True)
+    monkeypatch.setattr(settings, "juris_literal_passage_contract_enabled", True)
+    monkeypatch.setattr(settings, "juris_groq_standard_enabled", False)
+    proof = _claim_source(requested_effective_date="2026-12-12")
+    guide = _claim_source(source_id="guide-public", source_type="SERVICE_PUBLIC_PART",
+                          requested_effective_date="2026-12-12", claim_eligible=False,
+                          reference_role="NON_NORMATIVE_CONTEXT_ONLY")
+    captured = {}
+
+    def handler(request):
+        packet = json.loads(json.loads(request.content)["messages"][1]["content"])
+        rows = packet["extraits_documentaires_valides"]
+        context = packet["documents_de_contexte_non_citables"]
+        assert len(rows) == len(context) == 1
+        assert rows[0]["identifiant_source"].startswith("PREUVE_")
+        assert "identifiant_source" not in context[0]
+        captured["proof"] = rows[0]
+        claims = [
+            {"text": "L'agent peut bénéficier d'un repos compensateur.", "source_id": rows[0]["identifiant_source"],
+             "quote": rows[0]["passage_id"]},
+            {"text": "L'agent peut bénéficier d'un repos compensateur.", "source_id": context[0]["identifiant_contexte"],
+             "quote": guide["excerpt"]},
+        ]
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"claims": claims})}}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(ai_provider.httpx, "AsyncClient",
+                        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
+    result = await analyze_question(question="Quel est le droit au repos compensateur ?", employer="NATIONAL",
+                                    facts_date="2026-12-12", sources=[proof, guide], require_claim_evidence=True)
+    assert set(result.transmitted_source_ids) == {proof["source_id"], guide["source_id"]}
+    assert set(result.transmitted_excerpts) == {proof["source_id"]}
+    assert result.citable_source_count == 1
+    validated = validate_claim_evidence(json.loads(result.content), [proof, guide],
+                                        transmitted_excerpts=result.transmitted_excerpts)
+    assert validated["claim_count"] == 1
+    assert "claim_1:source_missing_ineligible_or_ambiguous" in validated["invalid_claims"]
