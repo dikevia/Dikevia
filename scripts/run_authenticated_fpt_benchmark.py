@@ -203,7 +203,7 @@ def run(
     successes = 0
     failures: list[dict] = []
     halted = None
-    with output.open("a", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)) as handle:
+    with open(output, "a", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)) as handle:
         os.fchmod(handle.fileno(), 0o600)
         for case in questions:
             if successes >= max_requests:
