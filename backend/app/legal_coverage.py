@@ -12,6 +12,8 @@ from .semantic_first import semantic_synthesis_issues
 _FACET_QUESTIONS = {
     "DEFINITION": "Définition du mécanisme demandé",
     "DROIT_OU_OBLIGATION": "Droit ou obligation dans la situation décrite",
+    "DROITS_EXPLICITES": "Droits demandés",
+    "OBLIGATIONS_EXPLICITES": "Obligations demandées",
     "MONTANT_OU_CALCUL": "Montant ou mode de calcul demandé",
     "DELAI": "Délai demandé et point de départ",
     "PREUVE": "Éléments de preuve demandés",
@@ -28,17 +30,35 @@ _GENERIC_TERMS = _rerank_tokens("droit obligation règle cadre condition modalit
                                "quel quelle quels quelles comment demander délai preuve démarche recours")
 
 
-def follow_requested_points(axes, question, facets, plan, *, request_grounded=False):
+def follow_requested_points(axes, question, facets, plan, *, request_grounded=False,
+                            preserve_explicit_dimensions=False):
     """Preserve deterministic axes and anchor additions to the current request."""
     points = list(axes)
     requests = question_request_clauses(question) if request_grounded else [question]
     if request_grounded:
+        explicit_points = []
         for request in requests:
             request_facets = _requested_answer_facets(request)
+            if preserve_explicit_dimensions:
+                # The shared right/obligation facet misses nominal coordinated
+                # requests. Distinguish only dimensions literally requested;
+                # retain the whole clause so its shared object is not lost.
+                wording = _fold(request)
+                explicit_roles = [
+                    facet for facet, pattern in (
+                        ("DROITS_EXPLICITES", r"\b(?:mes|nos|vos|ses|leurs|les) droits\b"),
+                        ("OBLIGATIONS_EXPLICITES", r"\b(?:mes|nos|vos|ses|leurs|les) obligations\b"),
+                    ) if re.search(pattern, wording)
+                ]
+                if explicit_roles:
+                    request_facets = [*explicit_roles, *(facet for facet in request_facets
+                                      if facet != "DROIT_OU_OBLIGATION")]
             for facet in request_facets or [None]:
                 label = _FACET_QUESTIONS.get(facet)
                 point = f"{label} — {request}" if label else request
-                points.append(point)
+                explicit_points.append(point)
+        # Explicit user requests precede inferred axes within the ten-axis cap.
+        points = explicit_points + points if preserve_explicit_dimensions else points + explicit_points
     request_tokens = [_rerank_tokens(request) - _GENERIC_TERMS for request in requests]
     for issue in semantic_synthesis_issues(plan):
         issue_terms = _rerank_tokens(issue) - _GENERIC_TERMS
@@ -70,8 +90,12 @@ def point_subject(point):
 
 def requested_search_leads(points):
     """Use a request as a standalone query only when it names a searchable subject."""
-    return [subject for point in points for subject in [point_subject(point)]
-            if len(_rerank_tokens(subject) - _GENERIC_TERMS) >= 2]
+    return [
+        (f"{point.partition(' — ')[0]} : {subject}" if point_facets(point, request_grounded=True)
+         in (["DROITS_EXPLICITES"], ["OBLIGATIONS_EXPLICITES"]) else subject)
+        for point in points for subject in [point_subject(point)]
+        if len(_rerank_tokens(subject) - _GENERIC_TERMS) >= 2
+    ]
 
 
 def point_facets(point, *, request_grounded=False):

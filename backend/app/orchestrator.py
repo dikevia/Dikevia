@@ -155,6 +155,23 @@ def _unconfirmed_answer_facets(aspects: list[str], claims: list[dict]) -> list[s
         "PREUVE": r"\b(?:justificatif\w*|pointage\w*|piece\w* justificative\w*|attestation\w*|document\w* probant\w*|moyen\w* de preuve|produire|conserver)\b",
         "DEMARCHE": r"\b(?:adress(?:er|e|ee|es|ees|ez)|depos(?:er|e|ee|es|ees|ez)|transmettre|transmis(?:e|es)?|present(?:er|e|ee|es|ees|ez)|formul(?:er|e|ee|es|ees|ez)|introduire|introduit(?:e|es|s)?|sollicit(?:er|e|ee|es|ees|ez)|demander par ecrit|demande ecrite|saisir|saisi(?:e|es|s)?|notifi(?:er|e|ee|es|ees|ez)|remettre|remis(?:e|es)?)\b",
     }
+    if settings.juris_explicit_coverage_enabled:
+        # "Faire appel à un expert" is not an administrative/judicial remedy.
+        # These remain advisory text signals, not legal or entitlement gates.
+        patterns["RECOURS"] = (
+            r"\b(?:recours gracieux|recours hierarchique|recours contentieux|tribunal administratif|"
+            r"saisir (?:le juge|la juridiction|le tribunal|la cour)|demander la revision|"
+            r"demande de revision|contestation devant|faire appel (?:du jugement|de la decision|"
+            r"de la sanction|devant la cour|contre la decision))\b"
+        )
+        patterns["DROITS_EXPLICITES"] = (
+            r"\b(?:a droit|ont droit|benefici\w*|droit de|droit a|peut|peuvent|"
+            r"est autorise|sont autorises|est garanti|sont garantis)\b"
+        )
+        patterns["OBLIGATIONS_EXPLICITES"] = (
+            r"\b(?:doit|doivent|est tenu|sont tenus|est tenue|sont tenues|"
+            r"est obligatoire|est interdit|obligation|informe|notifie|communique)\b"
+        )
     return [
         facet for facet in dict.fromkeys(aspects or [])
         if facet in patterns and not re.search(patterns[facet], text)
@@ -1083,6 +1100,14 @@ def _literal_complementary_documentary_cards(
         if source.get("source_id") and source.get("source_id") not in covered_ids
         and uncovered.intersection(source.get("research_axis_matches") or ())
     ]
+    if settings.juris_explicit_coverage_enabled and passage_priorities:
+        # Screen before the three-card shortlist, not just after it. Use only
+        # the same literal excerpt budget that the response will display.
+        candidates = [
+            source for source in candidates
+            if any(_passage_supports_research_point(point, (source.get("excerpt") or "")[:900])
+                   for point in uncovered.intersection(source.get("research_axis_matches") or ()))
+        ]
     cards = _verified_documentary_excerpts(
         candidates, question, [axis for axis in axes if axis in uncovered],
     )
@@ -1308,6 +1333,13 @@ def _approved_local_documentary_cards(sources: list[dict]) -> list[dict]:
         excerpt = source.get("excerpt")
         if not isinstance(excerpt, str) or not excerpt.strip():
             continue
+        if settings.juris_explicit_coverage_enabled:
+            matched = source.get("research_axis_matches") or ()
+            if (source.get("semantic_relevance") == "IRRELEVANT"
+                    or source.get("research_axis_relevant") is not True
+                    or not any(_passage_supports_research_point(point, excerpt.strip()[:400])
+                               for point in matched)):
+                continue
         seen.add(identifier)
         cards.append({
             **{key: source[key] for key in (
@@ -2920,7 +2952,14 @@ def _bound_generation_sources(
         for index in eligible if index not in chosen
     }
     while uncovered and len(chosen) < limit and matches:
+        # Under the opt-in, a directly relevant norm with actual uncovered
+        # passage evidence precedes a broader decision. Zero-gain norms cannot
+        # win and the existing coverage/slot limits remain authoritative.
         match = max(matches, key=lambda index: (
+            int(settings.juris_explicit_coverage_enabled
+                and match_field == "research_axis_evidence_matches"
+                and bool(matches[index] & uncovered)
+                and normative_priority(index)),
             len(matches[index] & uncovered), normative_priority(index), -index,
         ))
         newly_covered = matches.pop(match) & uncovered
@@ -4561,10 +4600,15 @@ class LegalOrchestrator:
             # Search leads are not mandatory legal claims. In degraded mode use
             # the original question, not a preselected list of legal mechanisms.
             research_queries = list(semantic_queries)
-            research_axes = []
-            fallback_axes = []
+            if request_grounded and settings.juris_explicit_coverage_enabled:
+                research_queries = merge_ai_and_fallback_research_queries(
+                    semantic_queries, fallback_queries, research_axes, max_queries=5,
+                )
+            else:
+                research_axes = []
+                fallback_axes = []
             coverage_aspects = ()
-            legal_context["axes_recherche_documentaire"] = []
+            legal_context["axes_recherche_documentaire"] = research_axes
             legal_context["axes_semantiques_indicatifs"] = list(semantic_queries)
             # Preserve the planner's actual questions for synthesis without
             # treating tentative search leads as mandatory legal claims.
@@ -4578,6 +4622,8 @@ class LegalOrchestrator:
             research_axes = follow_requested_points(
                 deterministic_axes, _current_turn_request_text(current_question), requested_facets, research_plan,
                 request_grounded=request_grounded,
+                **({"preserve_explicit_dimensions": True} if request_grounded
+                   and settings.juris_explicit_coverage_enabled else {}),
             )
             legal_context["axes_recherche_documentaire"] = research_axes
             legal_context["unified_coverage"] = True
@@ -4604,10 +4650,14 @@ class LegalOrchestrator:
             # Replace lower-priority expansions inside the existing query allocation.
             # Keep the initial lead and each already established deterministic axis.
             research_queries = unique_research_queries([
-                *research_queries[:1], *deterministic_axes,
-                *requested_search_leads(point for point in research_axes if point not in deterministic_axes),
+                *research_queries[:1],
+                *(requested_search_leads(point for point in research_axes if point not in deterministic_axes)
+                  if settings.juris_explicit_coverage_enabled else ()),
+                *deterministic_axes,
+                *(requested_search_leads(point for point in research_axes if point not in deterministic_axes)
+                  if not settings.juris_explicit_coverage_enabled else ()),
                 *research_queries[1:],
-            ])[:len(research_queries)]
+            ])[:(5 if settings.juris_explicit_coverage_enabled else len(research_queries))]
         if partial_axes is not None:
             partial_axes[:] = (list(research_axes) if unified_coverage else
                                list(dict.fromkeys(" ".join(query.split())[:250] for query in research_queries)))
