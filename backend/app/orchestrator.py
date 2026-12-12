@@ -2799,6 +2799,51 @@ def _reopen_ranked_public_candidates(sources: list[dict], ranked: list[dict]) ->
     return reopened
 
 
+def _corpus_review_candidates(sources: list[dict]) -> list[dict]:
+    """Reuse the public review lane and explicitly approved guides as context."""
+    eligible = {id(source) for source in _public_relevance_trial_candidates(sources)}
+    return [
+        source for source in sources
+        if id(source) in eligible or (
+            source.get("source_type") == "INSTITUTIONAL_GUIDANCE"
+            and not _is_private_test_source(source)
+            and source.get("analysis_eligible") is True
+            and source.get("claim_eligible") is False
+            and source.get("reference_role") == "NON_NORMATIVE_CONTEXT_ONLY"
+            and _groq_standard_source(source)
+            and _is_usable_general_guidance_source({**source, "research_axis_relevant": True})
+        )
+    ]
+
+
+def _review_passage_matches(source: dict, points: list[str]) -> list[str]:
+    passage = source.get("analysis_excerpt") or source.get("excerpt") or source.get("text") or ""
+    if not isinstance(passage, str):
+        return []
+    return [point for point in points if _passage_supports_research_point(point, passage[:8500])]
+
+
+def _restore_local_review_candidates(sources: list[dict], points: list[str]) -> list[dict]:
+    """Review only already tenant-scoped, approved documentary excerpts locally.
+
+    This cannot authorize transfer or promote a municipal document to proof.
+    A positive literal passage match is required before lifting a topic veto.
+    """
+    reviewed = []
+    for source in sources:
+        if source.get("research_axis_relevant") is False and source.get("source_type") == "LOCAL_DOCUMENT":
+            matches = _review_passage_matches(source, points)
+            if matches:
+                candidate = {**source, "research_axis_relevant": True,
+                             "semantic_relevance": "UNASSESSED",
+                             "research_axis_matches": matches}
+                if _approved_local_documentary_cards([candidate]):
+                    reviewed.append({**candidate, "local_review_candidate": True})
+                    continue
+        reviewed.append(source)
+    return reviewed
+
+
 def _semantic_hard_topic_exclusion(
     question: str, source: dict, target_versant: str = "FPT",
     *, research_axes: list[str] | None = None,
@@ -4245,6 +4290,8 @@ class LegalOrchestrator:
             and not request.local_document_ids
             and not request.confirm_local_document_ai_transfer
         )
+        corpus_review = settings.juris_corpus_review_enabled and request.public_service == "FPT"
+        public_review = public_relevance_trial or corpus_review
         trial_order: dict[str, int] = {}
         semantic_plan_active = False
         pipeline_started_at = time.perf_counter()
@@ -4944,7 +4991,7 @@ class LegalOrchestrator:
                     raise asyncio.TimeoutError()
                 if facts_reference_date:
                     kwargs["normative_date"] = facts_reference_date
-                if public_relevance_trial:
+                if public_review:
                     kwargs["disable_topic_anchor"] = True
                 if (settings.juris_family_hybrid_enabled and request.public_service == "FPT"
                         and kwargs.get("query_embedding") is not None and not kwargs.get("semantic_only")):
@@ -5698,7 +5745,7 @@ class LegalOrchestrator:
                                 "JURIS_LEGAL_GRAPH_HOP2 request_id=%s local=%d code=%d regulatory=%d",
                                 request_id, len(next_local), len(next_code), len(next_regulatory),
                             )
-            bip_reference_passages = [] if settings.juris_corpus_crosscheck_enabled else None
+            bip_reference_passages = [] if (settings.juris_corpus_crosscheck_enabled or corpus_review) else None
             if private_bip_cards is not None:
                 private_bip_cards.extend(_private_bip_cards(
                     stored_by_query, research_axes or research_queries, request.public_service,
@@ -6009,7 +6056,7 @@ class LegalOrchestrator:
                     result["scope_evidence"] = scope["evidence"]
                     result["analysis_eligible"] = scope["analysis_eligible"]
                     result["claim_eligible"] = scope.get("claim_eligible", scope["analysis_eligible"])
-                    if not scope["analysis_eligible"] or (not public_relevance_trial and not semantic_plan_active and not _source_relevant_for_target(research_queries, result, request.public_service)):
+                    if not scope["analysis_eligible"] or (not public_review and not semantic_plan_active and not _source_relevant_for_target(research_queries, result, request.public_service)):
                         logger.info(
                             "Décision CETAT écartée du dossier IA : périmètre ou thème non confirmé (source=%s, scope=%s)",
                             result.get("source_id"), scope["scope"],
@@ -6057,11 +6104,13 @@ class LegalOrchestrator:
                     # than the wording of national or AI-generated questions.
                     # Keep at most five lookups; never broaden the tenant predicate.
                     local_queries = (
+                        unique_research_queries([contextual_question, *research_axes, *research_queries])[:5]
+                        if corpus_review else
                         unique_research_queries([*research_axes, *research_queries])[:5]
                         if settings.juris_corpus_crosscheck_enabled else research_queries
                     )
                     sequential_queries = local_queries
-                    if settings.juris_local_batch_search_enabled and 1 < len(local_queries) <= 5:
+                    if (settings.juris_local_batch_search_enabled or corpus_review) and 1 < len(local_queries) <= 5:
                         batch_started = time.perf_counter()
                         try:
                             batch_hits = await search_local_document_hits(
@@ -6242,7 +6291,7 @@ class LegalOrchestrator:
         if conn is not None:
             try:
                 stored = select_multi_source_chunks(
-                    stored_by_query, limit=30 if public_relevance_trial else LEGAL_CORPUS_INTERLEAVED_LIMIT,
+                    stored_by_query, limit=30 if public_review else LEGAL_CORPUS_INTERLEAVED_LIMIT,
                     **({"passage_points": lambda item: _indexed_passage_points(item, research_axes, request.public_service)}
                        if evidence_continuity and research_axes else {}),
                     **({"optimize_variants": True} if evidence_continuity and research_axes
@@ -6511,7 +6560,7 @@ class LegalOrchestrator:
                 }
                 # Relevance must be checked against the actual article text,
                 # not only the short discovery-index excerpt.
-                if not public_relevance_trial and not semantic_plan_active and not _source_relevant_for_target(
+                if not public_review and not semantic_plan_active and not _source_relevant_for_target(
                     research_queries, candidate, request.public_service,
                 ):
                     continue
@@ -6830,27 +6879,46 @@ class LegalOrchestrator:
                         break
         documentary_pool = _verified_documentary_candidates(sources, request_id=request_id)
         _log_documentary_stage(request_id, "documentary_pool", documentary_pool)
-        # Retain the original documentary fallback, independent of the experiment.
+        # Approved municipal documents remain in their tenant-scoped, non-provider
+        # documentary lane. A literal passage may override a topic veto, not a
+        # legal, temporal, integrity or transfer restriction.
+        if corpus_review:
+            sources = _restore_local_review_candidates(sources, research_axes or [contextual_question])
+            logger.warning("JURIS_CORPUS_REVIEW_LOCAL request_id=%s restored=%d", request_id,
+                           sum(source.get("local_review_candidate") is True for source in sources))
+        # Retain the original public documentary fallback, independent of the experiment.
         baseline_sources = filter_irrelevant_sources_for_display(sources)
-        if public_relevance_trial:
-            candidates = _public_relevance_trial_candidates(sources)
-            # Keep some slots for the very documents that the old topic filters
-            # rejected. Otherwise the lexical shortlist can hide them again.
+        if public_review:
+            candidates = (_corpus_review_candidates(sources) if corpus_review
+                          else _public_relevance_trial_candidates(sources))
+            # Reserve slots for both retained and topic-rejected candidates.
             candidates = _public_relevance_trial_shortlist(
                 candidates, question=contextual_question, research_axes=research_queries,
                 limit=settings.legal_cross_encoder_top_k,
             )
-            ranked = await _bounded_cross_encoder_rerank(
-                candidates, question=contextual_question,
-                budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
-                request_id=request_id,
-            )
-            if ranked is not candidates:
+            ranked = candidates
+            if public_relevance_trial or should_run_cross_encoder(
+                globally_enabled=settings.legal_cross_encoder_enabled,
+                founder_entitled=founder_cross_encoder_access,
+                open_to_all_users=settings.legal_cross_encoder_all_users,
+            ):
+                ranked = await _bounded_cross_encoder_rerank(
+                    candidates, question=contextual_question,
+                    budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
+                    request_id=request_id,
+                )
+            # No additional model access when a user is not entitled. If local
+            # reranking is unavailable, reopen only literal passage matches.
+            review_ranked = (ranked if ranked is not candidates else [
+                source for source in candidates
+                if _review_passage_matches(source, research_axes or [contextual_question])
+            ] if corpus_review else [])
+            if review_ranked:
                 trial_order = {str(source.get("source_id")): index for index, source in enumerate(ranked)}
-                sources = _reopen_ranked_public_candidates(sources, ranked)
+                sources = _reopen_ranked_public_candidates(sources, review_ranked)
                 logger.warning(
                     "JURIS_PUBLIC_RELEVANCE_TRIAL request_id=%s ranked=%d reopened=%d",
-                    request_id, len(ranked),
+                    request_id, len(review_ranked),
                     sum(source.get("relevance_trial_candidate") is True for source in sources),
                 )
             else:

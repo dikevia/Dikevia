@@ -420,3 +420,57 @@ def test_public_relevance_trial_shortlist_reserves_slots_for_rejected_documents(
     assert _public_relevance_trial_shortlist(
         kept, question="question", research_axes=[], limit=4,
     ) == kept[:4]
+
+
+
+def test_corpus_review_preserves_approved_guidance_as_context_only():
+    from app.orchestrator import _corpus_review_candidates, _reopen_ranked_public_candidates, _can_ground_claim
+
+    guide = {
+        "source_id": "guide", "source_type": "INSTITUTIONAL_GUIDANCE",
+        "content_kind": "FULL_TEXT", "analysis_eligible": True, "claim_eligible": False,
+        "reference_role": "NON_NORMATIVE_CONTEXT_ONLY", "general_info_eligible": True,
+        "source_full_text_ingestion_allowed": True,
+        "raw_metadata": {"source_registry_status": "REUSE_APPROVED", "reuse_status": "REUSE_APPROVED"},
+        "citation_integrity": {"valid": True, "text_hash_verified": True},
+        "legal_assurance": {"usable_for_interpretation": True, "claim_eligible": False},
+        "research_axis_relevant": False, "excerpt": "Passage documentaire autorisé.",
+    }
+    private = {**guide, "source_id": "private", "private_test_only": True}
+    unapproved = {**guide, "source_id": "unapproved", "raw_metadata": {}}
+    wrong_scope = {**guide, "source_id": "scope", "analysis_eligible": False}
+    records = [guide, private, unapproved, wrong_scope]
+    candidates = _corpus_review_candidates(records)
+    assert candidates == [guide]
+    reviewed = _reopen_ranked_public_candidates(records, candidates)
+    assert reviewed[0]["research_axis_relevant"] is True
+    assert not _can_ground_claim(reviewed[0])
+    assert reviewed[1:] == records[1:]
+
+
+def test_local_corpus_review_restores_only_approved_passages_without_transfer(monkeypatch):
+    from app.orchestrator import _restore_local_review_candidates, _approved_local_documentary_cards, _can_ground_claim
+    monkeypatch.setattr(orchestrator_module.settings, "juris_explicit_coverage_enabled", False)
+    monkeypatch.setattr(orchestrator_module, "_passage_supports_research_point",
+                        lambda point, passage: "congé annuel" in passage)
+    local = {
+        "source_id": "LOCAL-DOC:test", "source_type": "LOCAL_DOCUMENT",
+        "founder_approved_text": True, "reference_role": "FACTUAL_CONTEXT_ONLY",
+        "claim_eligible": False, "analysis_eligible": False,
+        "research_axis_relevant": False, "semantic_relevance": "BLOCKED_BY_TOPIC_GUARD",
+        "citation_integrity": {"valid": True, "verification_scope":
+                               "TENANT_FOUNDER_APPROVED_EXTRACTED_TEXT_HASH_BOUND"},
+        "excerpt": "Le règlement précise les modalités du congé annuel.",
+    }
+    wrong = {**local, "source_id": "wrong", "excerpt": "Règlement du stationnement."}
+    unapproved = {**local, "source_id": "unapproved", "founder_approved_text": False}
+    bad_hash = {**local, "source_id": "bad_hash", "citation_integrity": {"valid": False}}
+    repealed = {**local, "source_id": "repealed", "validation_status": "REPEALED"}
+    records = [local, wrong, unapproved, bad_hash, repealed]
+    reviewed = _restore_local_review_candidates(records, ["congé annuel"])
+    assert reviewed[0]["research_axis_relevant"] is True
+    assert reviewed[0]["analysis_eligible"] is False
+    assert not _can_ground_claim(reviewed[0])
+    assert "transfer_status" not in reviewed[0]
+    assert reviewed[1:] == records[1:]
+    assert [card["source_id"] for card in _approved_local_documentary_cards(reviewed)] == ["LOCAL-DOC:test"]

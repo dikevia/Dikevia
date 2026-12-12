@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     juris_rejection_audit_enabled: bool = False
     # Founder-only public relevance ablation; legal and privacy checks are unchanged.
     juris_public_relevance_trial_enabled: bool = False
+    # FPT corpus review: ranking before topic rejection; legal/privacy gates unchanged.
+    juris_corpus_review_enabled: bool = False
     juris_article_links_enabled: bool = False
     juris_legal_graph_enabled: bool = False
     juris_persistent_graph_enabled: bool = False
