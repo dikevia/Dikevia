@@ -171,6 +171,13 @@ def validate_dataset(path: str) -> list[dict]:
             if [q.get("id") for q in raw_questions] != HOLDOUT_IDS:
                 raise ValueError("Le holdout doit conserver l’ordre des 100 cas.")
             holdout_difficulty(data)
+        elif data.get("evaluation_profile") == "GEMINI_FPT_30_V1":
+            expected = [f"Q{i:02d}" for i in range(1, 31)]
+            if (data.get("case_count") != 30 or pilot_ids != expected
+                    or [q.get("id") for q in raw_questions] != expected
+                    or any(not isinstance(q.get("question"), str) or not q["question"].strip()
+                           for q in raw_questions)):
+                raise ValueError("Le référentiel Gemini exige les 30 questions Q01 à Q30 dans l'ordre.")
         elif isinstance(pilot_ids, list):
             if (
                 len(pilot_ids) != 15

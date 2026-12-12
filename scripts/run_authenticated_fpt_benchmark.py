@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fpt_benchmark import validate_dataset
+from fpt_benchmark import prepare_review, validate_dataset
 
 S24_LOOPBACK_URL = "http://127.0.0.1:18000"
 DEFAULT_URL = "https://dikevia-vector-beta-staging.onrender.com"
@@ -203,7 +203,8 @@ def run(
     successes = 0
     failures: list[dict] = []
     halted = None
-    with output.open("a", encoding="utf-8") as handle:
+    with output.open("a", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)) as handle:
+        os.fchmod(handle.fileno(), 0o600)
         for case in questions:
             if successes >= max_requests:
                 break
@@ -281,11 +282,23 @@ def main() -> int:
     parser.add_argument("--expected-revision", required=True, help="SHA Git complet du déploiement à évaluer.")
     parser.add_argument("--max-requests", type=int, default=100)
     parser.add_argument("--delay-seconds", type=float, default=2.0)
+    parser.add_argument("--reference", help="Référentiel séparé, jamais envoyé à Juris.")
+    parser.add_argument("--review-out", help="Grille de rapprochement automatique, même si la collecte est partielle.")
     args = parser.parse_args()
+    if bool(args.reference) != bool(args.review_out):
+        parser.error("--reference et --review-out doivent être fournis ensemble.")
+    os.umask(0o077)
     access = os.environ.get("DIKEVIA_BENCHMARK_ACCESS_TOKEN", "")
     identity = os.environ.get("DIKEVIA_BENCHMARK_ID_TOKEN", "")
     org = os.environ.get("DIKEVIA_BENCHMARK_ORGANIZATION_ID", "")
     try:
+        if args.reference:
+            if len({Path(p).resolve() for p in (args.dataset, args.reference, args.out, args.review_out)}) != 4:
+                raise ValueError("Les fichiers de collecte et de revue doivent être distincts.")
+            questions = validate_dataset(args.dataset)
+            reference = validate_dataset(args.reference)
+            if [(q["id"], q["question"]) for q in questions] != [(q["id"], q["question"]) for q in reference]:
+                raise ValueError("Questions et référentiel incompatibles.")
         summary = run(
             dataset_path=args.dataset, output=Path(args.out),
             base_url=args.api, expected_revision=args.expected_revision, access_token=access,
@@ -293,6 +306,13 @@ def main() -> int:
             max_requests=args.max_requests,
             delay_seconds=args.delay_seconds,
         )
+        if args.reference and summary["real_responses_collected"]:
+            review_path = Path(args.review_out)
+            review_path.parent.mkdir(parents=True, exist_ok=True)
+            if review_path.exists():
+                review_path.chmod(0o600)
+            prepare_review(args.reference, args.out, args.review_out, allow_partial=True)
+            summary["review_output"] = args.review_out
     except ValueError as exc:
         # Deliberately generic: exceptions can otherwise expose confidential
         # fields injected by a malformed environment.

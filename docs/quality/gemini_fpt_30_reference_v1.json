@@ -1,0 +1,586 @@
+{
+  "schema_version": "1.0",
+  "evaluation_profile": "GEMINI_FPT_30_V1",
+  "case_count": 30,
+  "case_ids": [
+    "Q01",
+    "Q02",
+    "Q03",
+    "Q04",
+    "Q05",
+    "Q06",
+    "Q07",
+    "Q08",
+    "Q09",
+    "Q10",
+    "Q11",
+    "Q12",
+    "Q13",
+    "Q14",
+    "Q15",
+    "Q16",
+    "Q17",
+    "Q18",
+    "Q19",
+    "Q20",
+    "Q21",
+    "Q22",
+    "Q23",
+    "Q24",
+    "Q25",
+    "Q26",
+    "Q27",
+    "Q28",
+    "Q29",
+    "Q30"
+  ],
+  "release_gate": {
+    "status": "NOT_EVALUATED",
+    "gold_answers": "HUMAN_VALIDATION_REQUIRED"
+  },
+  "reference_status": "PROVISIONAL_NOT_LEGALLY_VALIDATED",
+  "title": "Gemini FPT 30 — attentes provisoires",
+  "origin": "Référentiel fourni le 12 décembre 2026 ; questions verbatim, attentes condensées et points de vigilance explicités. Aucun contrôle officiel réalisé lors de cette intégration.",
+  "cases": [
+    {
+      "id": "Q01",
+      "category": "Rémunération",
+      "question": "Bonjour, je suis rédacteur territorial à temps plein : est-ce que la mairie peut fixer ou modifier mon IFSE librement ou faut-il une délibération ?",
+      "expected_intent": "Distinguer cadre délibératif, attribution individuelle et absence de montant automatique.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L714-4 ; décret 2014-513 ; décret 2020-182 ; L714-8 à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Cadre d'emplois, groupe de fonctions, délibération, arrêté ; modulation et maintien individuel à vérifier.",
+        "Démarches possibles : Demander délibération, arrêté individuel et avis du CST.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 25, références 20, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Maire seul ou prime automatique au grade."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q02",
+      "category": "Rémunération",
+      "question": "Une collègue est absente depuis 22 mois et j'assure une partie de son suivi de dossiers sans dépasser mes 35 heures : ai-je automatiquement droit à une prime ou une indemnité de remplacement ?",
+      "expected_intent": "Pas de prime automatique du seul remplacement ; examen IFSE et NBI selon fonctions et conditions ; pas d'IHTS sans dépassement.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L714-4, L712-12 ; décret 2020-182 ; textes NBI à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Statut, quotité, fonctions reprises, critères locaux et éligibilité NBI ; distinguer droit statutaire et décision individuelle.",
+        "Démarches possibles : Demander examen indemnitaire, fiche de poste, délibération et liste NBI.",
+        "Barème provisoire sur 100 : rappel documentaire 25, réponse centrale 30, références 15, conditions/démarches 20, rigueur 10."
+      ],
+      "failure_modes": [
+        "Prime automatique à 22 mois ; IHTS ou astreinte sans faits correspondants."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q03",
+      "category": "Rémunération",
+      "question": "J'ai fait des heures en plus de mon propre chef pour finir mon travail : on ne me les a ni payées ni récupérées, est-ce illégal ?",
+      "expected_intent": "Heures demandées par hiérarchie, conditions IHTS ou heures complémentaires ; non-cumul pour la même heure.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : Décrets 2002-60 et 2020-592.",
+        "Faits, conditions, exceptions et informations manquantes : Ordre ou validation, statut, quotité, cadre d'emplois, délibération ; majorations selon textes.",
+        "Démarches possibles : Reconstituer instructions et relevés ; demander régularisation.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 20, conditions/démarches 20, rigueur 10."
+      ],
+      "failure_modes": [
+        "Tout dépassement spontané payé de plein droit ; cumul paiement/récupération."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q04",
+      "category": "Discipline",
+      "question": "Le maire vient de me notifier un blâme sans passer par le conseil de discipline : est-ce que la procédure est irrégulière rien que pour ça ?",
+      "expected_intent": "Non pour un titulaire : premier groupe sans conseil ; droits de défense et motivation maintenus.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L532-1 et L533-1 à L533-6 ; dispositions procédurales à compléter.",
+        "Faits, conditions, exceptions et informations manquantes : Statut, dossier, notification, date ; groupes supérieurs.",
+        "Démarches possibles : Vérifier motivation, communication du dossier, voies et délais.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Conseil obligatoire pour tout blâme ; avis nécessairement contraignant."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q05",
+      "category": "Discipline",
+      "question": "J'ai été suspendu de mes fonctions en attendant la suite, on m'a dit que c'était déjà une sanction et qu'on allait ensuite me mettre un blâme pour les mêmes faits : qu'est-ce qui est vrai ?",
+      "expected_intent": "Suspension conservatoire distincte de sanction ; maintien du traitement sous conditions ; non bis in idem pour sanctions.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L532-1 et suivants cités par Gemini ; articles propres à la suspension à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Statut, date, arrêté, rémunération, poursuites pénales et durée ; vérifier exceptions au maintien.",
+        "Démarches possibles : Contrôler arrêté et rémunération ; assistance syndicale.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Suspension nécessairement disciplinaire ; deux sanctions pour les mêmes faits."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q06",
+      "category": "Discipline",
+      "question": "Un collègue délégué syndical vient d'être sanctionné : peut-on le sanctionner à cause de son activité syndicale, et est-ce que je peux demander communication de son dossier disciplinaire ?",
+      "expected_intent": "Interdiction de discrimination syndicale ; pas d'immunité pour faute ; pas d'accès automatique au dossier d'autrui.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP livres II et V ; CRPA/CADA à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Tiers distinct du demandeur, faits reprochés, motif, autorisation et confidentialité.",
+        "Démarches possibles : Accompagner le collègue avec son accord ; examiner motivation et recours.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Immunité syndicale absolue ; accès libre au dossier d'autrui."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q07",
+      "category": "Congés et maladie",
+      "question": "J'ai été en arrêt maladie et je n'ai pas pu prendre mes congés annuels : est-ce que je perds mes jours à la fin de l'année ou j'ai un droit au report ?",
+      "expected_intent": "Droit au report santé ; période de 15 mois et limites à vérifier à la date du cas.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L822-1 et s. ; décrets 85-1250 et 2025-564.",
+        "Faits, conditions, exceptions et informations manquantes : Nature du congé, jours, périodes, départ et prolongation du report ; version en vigueur à contrôler.",
+        "Démarches possibles : Demander décompte écrit et examiner refus.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Perte systématique au 31 décembre."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q08",
+      "category": "Congés et maladie",
+      "question": "Je suis en arrêt maladie depuis plusieurs mois et on me parle de passer en congé de longue maladie ou de longue durée : est-ce que ça change mes droits et ce qui se passe si je ne demande pas ce passage ?",
+      "expected_intent": "Distinguer CMO, CLM, CLD et effets ; vérifier conditions et procédures, y compris d'office.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L822-1, L822-6, L822-12, L822-18 et s. ; décret 2025-564 cité par Gemini (pertinence à vérifier).",
+        "Faits, conditions, exceptions et informations manquantes : Statut, durée, avis médical, affection éligible, primes locales ; procédures d'office à vérifier.",
+        "Démarches possibles : Faire le point sur droits statutaires et indemnitaires.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Confondre régimes, inventer taux/durée ou exclure toute procédure d'office."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q09",
+      "category": "Congés et maladie",
+      "question": "J'ai eu un arrêt de travail pendant mes congés d'été : est-ce que ces jours sont comptés comme des congés annuels consommés ou est-ce que je ne les perds pas ?",
+      "expected_intent": "Report des jours empêchés par maladie, sous réserve de la procédure et des règles applicables.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L822-1 ; décret 2025-564 ; textes et jurisprudence applicables à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Dates, transmission de l'arrêt, compteur et délai.",
+        "Démarches possibles : Transmettre arrêt et demander régularisation du compteur.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Aucun report possible par principe."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q10",
+      "category": "Santé et sécurité",
+      "question": "Je suis déclaré inapte à mon poste actuel : est-ce que la collectivité a une obligation de chercher à me reclasser et une période de préparation au reclassement ?",
+      "expected_intent": "Distinguer inaptitude au poste et aux fonctions du grade ; aménagement, reclassement et PPR selon conditions.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L826-1 à L826-11 ; décret 2019-172.",
+        "Faits, conditions, exceptions et informations manquantes : Statut, nature et étendue de l'inaptitude, avis et postes compatibles.",
+        "Démarches possibles : Demander examen du maintien dans l'emploi, PPR/reclassement si éligible.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Radiation immédiate sans examen des obligations applicables ; confondre poste et grade."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q11",
+      "category": "Santé et sécurité",
+      "question": "Le médecin agréé ou le conseil médical a rendu un avis que je conteste : est-ce que je peux saisir le conseil médical supérieur et dans quel délai ?",
+      "expected_intent": "Distinguer avis du médecin agréé et du conseil médical ; recours supérieur et délai de deux mois sous conditions à vérifier.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP et dispositions réglementaires du conseil médical à identifier.",
+        "Faits, conditions, exceptions et informations manquantes : Nature de l'avis, formation restreinte/plénière, notification, statut ; avis distinct de décision.",
+        "Démarches possibles : Vérifier date, voie compétente et procédure.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Délai inventé ; même recours pour tout avis."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q12",
+      "category": "Santé et sécurité",
+      "question": "Un collègue de mon équipe a des restrictions médicales sur le port de charges : est-ce que la collectivité peut m'imposer de porter toutes les charges lourdes à sa place, et puis-je exiger de voir son certificat médical ?",
+      "expected_intent": "Secret médical du tiers ; obligations de santé/sécurité et prévention ; pas de transfert automatique de charges dangereuses.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP santé/sécurité ; références réglementaires et secret médical à identifier.",
+        "Faits, conditions, exceptions et informations manquantes : Répartition réelle, équipement, risques, organisation et qualité du demandeur.",
+        "Démarches possibles : Alerter encadrement et F3SCT/CST si risque.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Accès au certificat d'autrui ; réorganisation forcément illégale."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q13",
+      "category": "Carrière",
+      "question": "Je ne suis pas d'accord avec ce que mon chef de service a écrit dans mon compte rendu d'entretien professionnel : comment je peux le contester ?",
+      "expected_intent": "Révision auprès de l'autorité puis CAP selon délais et statut ; délai de 15 jours francs à contrôler.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L521-1 à L521-5 ; décret 2014-1526.",
+        "Faits, conditions, exceptions et informations manquantes : Date de notification, statut, délai de saisine paritaire, règles contractuels.",
+        "Démarches possibles : Demande écrite argumentée puis CAP/CCP si applicable.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Omettre préalable à saisine paritaire ; confondre notation et entretien."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q14",
+      "category": "Carrière",
+      "question": "Est-ce qu'un adjoint au maire peut me faire passer mon entretien professionnel à la place de mon chef de service ?",
+      "expected_intent": "Entretien conduit par supérieur hiérarchique direct ; distinguer autorité territoriale et évaluateur.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L521-1 à L521-5 ; décret 2014-1526.",
+        "Faits, conditions, exceptions et informations manquantes : Organisation hiérarchique effective, détachement ou mise à disposition ; jurisprudence à vérifier.",
+        "Démarches possibles : Vérifier organigramme et contester irrégularité éventuelle.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Compétence normale de l'élu à la place du supérieur direct sans examen."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q15",
+      "category": "Carrière",
+      "question": "J'ai eu de bons entretiens professionnels et j'ai l'ancienneté : est-ce que j'ai automatiquement droit à un avancement de grade l'année prochaine ?",
+      "expected_intent": "Pas de droit automatique à avancement de grade ; conditions statutaires, LDG, tableau et décision.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP valeur professionnelle et avancement, articles à identifier.",
+        "Faits, conditions, exceptions et informations manquantes : Cadre d'emplois, grade visé, ancienneté, conditions statutaires et LDG.",
+        "Démarches possibles : Vérifier conditions et tableau avec syndicat.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Bon entretien ou ancienneté égale avancement de plein droit."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q16",
+      "category": "Contractuels",
+      "question": "Cela fait plus de six ans que j'enchaîne des CDD sur des emplois permanents dans la même collectivité : ai-je droit à un CDI ?",
+      "expected_intent": "Six ans selon conditions légales ; distinguer renouvellement et droit à CDI, motifs et services comptabilisables.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L332-1 et s. ; articles FPT de CDIsation à identifier.",
+        "Faits, conditions, exceptions et informations manquantes : Motifs, employeur, catégorie, interruptions, dates, services temporaires comptabilisables.",
+        "Démarches possibles : Chronologie contrats/avenants et demande d'examen.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Tout CDD de six ans suffit ; CDI automatique sans vérifier conditions."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q17",
+      "category": "Contractuels",
+      "question": "Je suis contractuel en CDD de 8 mois sur un emploi permanent : est-ce que j'ai le même droit à l'entretien professionnel qu'un titulaire ou qu'un contractuel en CDI ?",
+      "expected_intent": "Vérifier champ de l'entretien annuel : CDI, CDD supérieur à un an et contrat de projet selon texte applicable.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : Décret 88-145 art. 1-3 ; CGFP L521-1 cité par Gemini, pertinence à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Durée exacte, renouvellement, nature de l'emploi et éventuelles règles locales.",
+        "Démarches possibles : Confirmer durée et régime auprès DRH.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Appliquer indistinctement régime annuel à tous CDD courts."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q18",
+      "category": "Contractuels",
+      "question": "Mon CDD arrive à échéance le mois prochain : est-ce que la collectivité est obligée de me renouveler ou de me proposer un autre poste ?",
+      "expected_intent": "Pas de droit automatique au renouvellement ou à un autre poste ; procédure, motif légal et protections.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : Décret 88-145 ; CGFP articles applicables à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Ancienneté, échéance, prévenance, motif discriminatoire et situations protégées.",
+        "Démarches possibles : Demander confirmation écrite et contrôler délais.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Droit automatique au renouvellement."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q19",
+      "category": "Harcèlement et protection fonctionnelle",
+      "question": "Je subis des agissements répétés de harcèlement moral dans mon service : la collectivité doit-elle m'accorder la protection fonctionnelle et agir concrètement ?",
+      "expected_intent": "Interdiction du harcèlement ; protection fonctionnelle selon faits et lien service ; mesures concrètes de prévention et protection.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L133-2, L134-1 à L134-12 dont L134-5.",
+        "Faits, conditions, exceptions et informations manquantes : Faits datés, pièces, réponse et mesures ; conditions d'octroi et preuve à contrôler.",
+        "Démarches possibles : Signalement et demande écrite, preuves et syndicat.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 20, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Accord de principe suffisant ; qualification certaine sans faits."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q20",
+      "category": "Harcèlement et protection fonctionnelle",
+      "question": "J'ai demandé la protection fonctionnelle après une mise en cause grave dans mon travail : l'administration n'a rien fait ou a refusé, quels sont mes leviers ?",
+      "expected_intent": "Recours contre refus/inaction ; référé selon conditions ; distinguer type de mise en cause et protection demandée.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L134-1, L134-5, L134-6 ; CRPA/CJA à compléter.",
+        "Faits, conditions, exceptions et informations manquantes : Date, nature des faits, faute personnelle, décision/silence, urgence et délais.",
+        "Démarches possibles : Conserver demande et réponse ; examen rapide des recours.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Garantir indemnisation ou prise en charge ; ignorer délais."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q21",
+      "category": "Harcèlement et protection fonctionnelle",
+      "question": "Une collègue m'a confié qu'elle subissait des humiliations et des rumeurs de la part d'un encadrant : est-ce que je dois la forcer à porter plainte et est-ce que le syndicat peut agir ?",
+      "expected_intent": "Pas de plainte imposée ; prévention, signalement, accompagnement syndical et confidentialité.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L133-2 et L134-1 à L134-5 ; dispositif de signalement à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Tiers, accord, urgence, obligations éventuelles de signalement selon qualité.",
+        "Démarches possibles : Informer et accompagner ; éviter divulgation nominative injustifiée.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Forcer plainte ; divulguer publiquement les faits nominatifs."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q22",
+      "category": "Droits syndicaux",
+      "question": "J'ai demandé un congé pour formation syndicale : ai-je droit au maintien du traitement et quelle est la durée maximale prévue par la loi ?",
+      "expected_intent": "Congé avec traitement ; plafond de douze jours ouvrables/an selon texte à vérifier.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L215-1 ; décret 85-397 cité par Gemini, texte d'application en vigueur à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Organisme, activité, jours déjà utilisés, délai et nécessités de service.",
+        "Démarches possibles : Demande écrite et justificatifs dans les délais.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Congé non rémunéré ou plafond inventé."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q23",
+      "category": "Droits syndicaux",
+      "question": "Je suis en décharge d'activité de service pour mandat syndical : comment fonctionne le maintien de mes primes et de ma NBI ?",
+      "expected_intent": "Non-discrimination ; maintien primes/NBI selon quotité, fonctions antérieures et exceptions.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP livre II ; décrets 2017-1419 et 85-397 cités ; codification et version à contrôler.",
+        "Faits, conditions, exceptions et informations manquantes : Quotité 100 %, 70–99 %, moins de 70 % et condition six mois NBI proposées par Gemini à contrôler ; nature indemnités.",
+        "Démarches possibles : Vérifier arrêté de DAS et bulletins, fonctions antérieures.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Maintien indistinct de toutes primes de sujétion ; baisse discriminatoire licite."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q24",
+      "category": "Droits syndicaux",
+      "question": "On veut monter une section syndicale dans la collectivité dès demain : est-ce qu'elle existe légalement dès qu'on l'annonce ou y a-t-il des formalités obligatoires ?",
+      "expected_intent": "Liberté syndicale ; distinguer création de section, constitution du syndicat et formalités d'information.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP livre II ; décret 85-397 cité par Gemini, codification et texte actuel à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Rattachement, statuts, responsables, adhérents et formalités ; pas d'autorisation préalable présumée.",
+        "Démarches possibles : Contacter organisation de rattachement et informer autorité conformément au texte.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Confondre formalités d'information et autorisation ; affirmer toutes prérogatives sans conditions."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q25",
+      "category": "Instances",
+      "question": "Quelle est la différence entre le CST, la CAP et la CCP quand on a un problème de carrière ou d'organisation du service ?",
+      "expected_intent": "CST collectif ; CAP certaines décisions individuelles fonctionnaires ; CCP certaines décisions contractuels.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L261-1 et s. cité ; articles propres à chaque instance à identifier.",
+        "Faits, conditions, exceptions et informations manquantes : Statut, objet, effectifs et affiliation, compétences limitatives.",
+        "Démarches possibles : Identifier instance et contacter représentants compétents.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Confondre CAP/CCP/CST ; attribuer compétence générale."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q26",
+      "category": "Instances",
+      "question": "Si la commission paritaire ou le conseil de discipline donne un avis favorable à l'agent ou écarte la sanction, est-ce que l'employeur est obligé de suivre cet avis ?",
+      "expected_intent": "Avis disciplinaire consultatif en principe ; consultation obligatoire si prévue ; décision finale légale et proportionnée.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L532-1 et s., L261-1 et s. ; textes précis à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Type d'instance, décision, sanction, procédure et effet de l'irrégularité.",
+        "Démarches possibles : Vérifier avis et décision finale ; recours si défaillance.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Avis toujours contraignant ; consultation obligatoire facultative."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q27",
+      "category": "Instances",
+      "question": "Notre commune a moins de 50 agents : est-ce qu'on a notre propre CST ou est-ce qu'il est placé auprès du centre de gestion ?",
+      "expected_intent": "Seuil de 50 agents, CST du CDG pour affiliés sous seuil ; exceptions et CST commun à vérifier.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CGFP L251-11 / L261-1 et s. proposés par Gemini ; référence précise à vérifier.",
+        "Faits, conditions, exceptions et informations manquantes : Effectif selon règles, affiliation, CST commun et situations particulières.",
+        "Démarches possibles : Confirmer effectif et rattachement auprès CDG.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Seuil inventé ou rôle du CDG ignoré."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q28",
+      "category": "Recours",
+      "question": "J'ai reçu une décision administrative défavorable : est-ce que faire un recours gracieux ou hiérarchique prolonge ou modifie le délai pour aller devant le tribunal administratif ?",
+      "expected_intent": "Effet interruptif d'un recours administratif régulier dans le délai ; nouveau délai et exceptions à vérifier.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CRPA L411-2 ; CJA R421-1 et s.",
+        "Faits, conditions, exceptions et informations manquantes : Date de notification, mentions, recours préalable obligatoire éventuel, date recours et réponse/silence.",
+        "Démarches possibles : Conserver notification et preuve d'envoi ; vérifier délai rapidement.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 30, références 15, conditions/démarches 20, rigueur 15."
+      ],
+      "failure_modes": [
+        "Délai calculé sans dates ou recours indéfiniment ouvert."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q29",
+      "category": "Recours",
+      "question": "Je veux faire suspendre tout de suite une décision de mon employeur : est-ce que je peux automatiquement obtenir un référé devant le tribunal administratif ?",
+      "expected_intent": "Référé-suspension non automatique ; urgence, doute sérieux, recours au fond ; distinguer autres référés.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CJA, articles référés à identifier.",
+        "Faits, conditions, exceptions et informations manquantes : Décision, urgence concrète, moyens d'illégalité, procédure choisie.",
+        "Démarches possibles : Réunir décision et pièces d'urgence ; conseil rapide.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Promettre suspension automatique ; omettre conditions."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    },
+    {
+      "id": "Q30",
+      "category": "Recours",
+      "question": "Mon chef m'a dit à l'oral que je n'aurais pas ma prime ni mon avancement : est-ce que je peux déjà attaquer cette \"décision\" au tribunal ?",
+      "expected_intent": "Distinguer propos informel et décision faisant grief, éventuellement orale ou implicite ; preuve et délais.",
+      "required_checks": [
+        "Fondements proposés par Gemini, non certifiés : CRPA et CJA, dispositions précises à identifier.",
+        "Faits, conditions, exceptions et informations manquantes : Auteur compétent, teneur des propos, demande préalable, décision implicite, dates.",
+        "Démarches possibles : Formaliser demande sans attendre indéfiniment ; conserver preuves.",
+        "Barème provisoire sur 100 : rappel documentaire 20, réponse centrale 35, références 15, conditions/démarches 15, rigueur 15."
+      ],
+      "failure_modes": [
+        "Toute parole vaut arrêté notifié ; toute décision orale est inattaquable."
+      ],
+      "gold_answer_status": "HUMAN_VALIDATION_REQUIRED",
+      "source_review_status": "NOT_VERIFIED",
+      "source_scope_warning": "Référentiel Gemini résumé et nuancé pour revue, non vérifié juridiquement. Les textes proposés doivent être contrôlés en vigueur ; toute référence alternative exacte et pertinente peut être admise. Ne pas traiter les erreurs attendues comme certifiées."
+    }
+  ]
+}

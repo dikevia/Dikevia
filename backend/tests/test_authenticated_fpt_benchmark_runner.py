@@ -297,3 +297,42 @@ def test_s24_benchmark_uses_only_exact_loopback_origin_without_proxy(monkeypatch
                                     {"source_key": "PRIVATE_BIP"}, {"source_type": "PRIVATE_BIP"}])
 def test_benchmark_export_rejects_explicit_private_bip_metadata(source):
     assert runner.contains_private_source([source])
+
+
+def test_gemini_30_collects_questions_only_and_pairs_provisional_reference(tmp_path):
+    from fpt_benchmark import prepare_review, validate_dataset
+
+    dataset = ROOT / "docs" / "quality" / "gemini_fpt_30_questions_v1.json"
+    reference = ROOT / "docs" / "quality" / "gemini_fpt_30_reference_v1.json"
+    questions = validate_dataset(str(dataset))
+    expected = validate_dataset(str(reference))
+    assert len(questions) == 30
+    assert [(q["id"], q["question"]) for q in questions] == [(q["id"], q["question"]) for q in expected]
+    assert all(q["gold_answer_status"] != "HUMAN_VALIDATED" for q in expected)
+    sent = []
+
+    def transport(request):
+        if request.get_method() == "GET":
+            return 200, {"status": "ready", "revision": REVISION}
+        body = json.loads(request.data)
+        sent.append(body)
+        assert set(body) == {"question", "public_service", "supports_conditional_status", "employer"}
+        assert body["question"] == questions[len(sent)-1]["question"]
+        return _fake_transport(request)
+
+    output = tmp_path / "responses.jsonl"
+    kwargs = dict(dataset_path=str(dataset), output=output, base_url=runner.S24_LOOPBACK_URL,
+                  expected_revision=REVISION, access_token="test", id_token="test",
+                  organization_id="org", max_requests=15, delay_seconds=0, request_func=transport)
+    first = runner.run(**kwargs)
+    assert first["real_responses_collected"] == 15
+    review = tmp_path / "review.json"
+    prepare_review(str(reference), str(output), str(review), allow_partial=True)
+    rows = json.loads(review.read_text())
+    assert len(rows) == 15
+    assert rows[0]["id"] == "Q01" and "délibératif" in rows[0]["criteres_attendus"][0]
+    assert all(value is None for value in rows[0]["evaluations"].values())
+    second = runner.run(**kwargs)
+    assert second["real_responses_collected"] == 30 and len(sent) == 30
+    assert second["legal_reliability_percentage"] is None
+    assert output.stat().st_mode & 0o777 == 0o600
