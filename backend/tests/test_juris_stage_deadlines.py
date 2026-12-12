@@ -108,7 +108,7 @@ def test_juris_stage_budgets_leave_time_for_documentary_fallback():
     assert orchestrator.JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS == 20.0
     assert orchestrator.JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS == 40.0
     assert orchestrator.JURIS_NEON_LEXICAL_JOB_TIMEOUT_SECONDS == 20.0
-    assert orchestrator.JURIS_NEON_EXACT_JOB_TIMEOUT_SECONDS == 12.0
+    assert orchestrator.JURIS_NEON_EXACT_JOB_TIMEOUT_SECONDS == 18.0
     assert orchestrator.PISTE_SEARCH_TIMEOUT_SECONDS == 30.0
     assert orchestrator.JURIS_CROSS_ENCODER_TIMEOUT_SECONDS == 12.0
     assert (
