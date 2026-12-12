@@ -588,8 +588,9 @@ class LegifranceConnector:
         return LegifranceConnector._relevant_excerpts(text, query, (max_chars,))[0]
 
     @staticmethod
-    def _relevant_excerpts(text: str, query: str, limits: tuple[int, ...]) -> tuple[str, ...]:
-        """Rank once, then render each budget independently with the original rules."""
+    def _relevant_excerpts(text: str, query: str, limits: tuple[int, ...], *,
+                           preserve_article_scope: bool = False) -> tuple[str, ...]:
+        """Rank once, then render each budget independently."""
         stopwords = {
             "dans", "avec", "pour", "sans", "sous", "entre", "chez", "être", "avoir",
             "quel", "quelle", "quels", "quelles", "comment", "quand", "est", "sont",
@@ -617,6 +618,12 @@ class LegifranceConnector:
             )
             if score:
                 best_article = best
+
+        if preserve_article_scope and best_article is not None:
+            # When a compact budget cannot fit the article, search inside
+            # that article, not across unrelated provisions of the decree.
+            # The larger analysis budget can retain the entire article.
+            return LegifranceConnector._relevant_excerpts(best_article, query, limits)
 
         # A complete matching article or an untruncated text needs no sentence ranking.
         # Only perform the shared split/ranking when at least one budget requires it.
@@ -1031,13 +1038,29 @@ class LegifranceConnector:
                 return None
             nature = nested_value(record, ("nature", "natureTexte", "typeTexte"))
             kind = _loda_document_kind(nature, title, number)
+            requested_excerpt = self._requested_article_excerpt(text, query.strip())
+            analysis_fields = {}
+            if requested_excerpt:
+                # Preserve the existing exact-article/amendment retrieval path.
+                excerpt = requested_excerpt
+            elif settings.juris_explicit_coverage_enabled:
+                excerpt, expanded = self._relevant_excerpts(
+                    text, query.strip(), (1800, 3500), preserve_article_scope=True,
+                )
+                # Only expose an expanded continuous span from the same
+                # consulted version. Do not present joined fragments as one.
+                if (excerpt and expanded and excerpt in expanded
+                        and expanded in text[:500000] and len(expanded) > len(excerpt)):
+                    analysis_fields["analysis_excerpt"] = expanded
+            else:
+                excerpt = self._relevant_excerpt(text, query.strip())
             return {"source_type": "LEGIFRANCE_LODA", "source_id": identifier,
                 "title": title, "document_kind": kind, "nature": nature, "official_number": number, "nor": nor,
                 "publisher": nested_value(record, ("emetteur", "ministere", "autorite")),
                 "official_url": f"https://www.legifrance.gouv.fr/loda/id/{identifier}",
                 "signature_date": signature, "publication_date": publication,
                 "status": status, "source_status": "OFFICIAL_TEXT_ID_VERIFIED",
-                "excerpt": self._requested_article_excerpt(text, query.strip()) or self._relevant_excerpt(text, query.strip()),
+                "excerpt": excerpt, **analysis_fields,
                 "valid_from": valid_from, "valid_to": valid_to,
                 # Keep the legal status unknown when Légifrance metadata omits it.
                 # The verified DATE_VERSION search + matching dated consultation

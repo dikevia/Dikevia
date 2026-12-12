@@ -1628,3 +1628,73 @@ def test_article_excerpt_pair_preserves_complete_matching_article():
     text = "Article 1\n" + ("Disposition indépendante. " * 400) + "\n" + target
     assert LegifranceConnector._relevant_excerpts(text, "report congé annuel", (1800, 8000)) == (target, target)
     assert LegifranceConnector._relevant_excerpts("Texte court.", "de la", (5, 8000)) == ("Texte", "Texte court.")
+
+
+def test_scoped_regulatory_excerpt_keeps_long_article_separate():
+    # The competing article contains a highly ranked sentence but fewer
+    # distinct search terms across its complete text.
+    competing = "Article 1\n" + (
+        "Le report du congé est autorisé. " * 20
+    )
+    target = (
+        "Article 2\nLe congé annuel peut être reporté après une absence médicale.\n"
+        + "Disposition indépendante applicable aux bénéficiaires.\n" * 36
+        + "Toutefois, cette faculté est exclue dans certaines situations."
+    )
+    text = competing + "\n" + target
+    compact, expanded = LegifranceConnector._relevant_excerpts(
+        text, "report congé annuel absence médicale", (1800, 3500),
+        preserve_article_scope=True,
+    )
+    assert len(target) > 1800 and len(target) < 3500
+    assert "Le congé annuel peut être reporté" in compact
+    assert "Le report du congé est autorisé." not in compact
+    assert expanded == target
+    assert "Toutefois" in expanded
+    assert compact in expanded
+
+
+def test_scoped_regulatory_excerpt_does_not_change_exact_short_article():
+    target = "Article 2\nLe congé annuel peut être reporté après une absence médicale."
+    text = "Article 1\nDisposition indépendante.\n" + target
+    assert LegifranceConnector._relevant_excerpts(
+        text, "congé annuel absence médicale", (1800, 3500), preserve_article_scope=True,
+    ) == (target, target)
+
+
+@pytest.mark.asyncio
+async def test_loda_scoped_analysis_excerpt_keeps_full_article_and_not_other_provisions(monkeypatch):
+    monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
+    monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
+    monkeypatch.setattr(settings, "juris_explicit_coverage_enabled", True)
+    text_id = "LEGITEXT000012345678"
+    target = (
+        "Article 2\nLe congé annuel peut être reporté après une absence médicale.\n"
+        + "Disposition indépendante applicable aux bénéficiaires.\n" * 36
+        + "Toutefois, cette faculté est exclue dans certaines situations."
+    )
+    full_text = "Article 1\n" + ("Le report du congé est autorisé. " * 20) + "\n" + target
+
+    def handler(request):
+        if request.url.path == "/api/oauth/token":
+            return httpx.Response(200, json={"access_token": "unit-token", "expires_in": 3600})
+        if request.url.path.endswith("/search"):
+            return httpx.Response(200, json={"results": [{
+                "id": text_id, "titre": "Décret n° 85-1250 du 26 novembre 1985",
+                "dateTexte": "1985-11-26",
+            }]})
+        if request.url.path.endswith("/consult/legiPart"):
+            return httpx.Response(200, json={"id": text_id, "texte": full_text})
+        return httpx.Response(404)
+
+    connector = LegifranceConnector(transport=httpx.MockTransport(handler))
+    results = await connector.search_regulatory_texts(
+        "décret n° 85-1250 report congé annuel absence médicale", date(2026, 12, 12),
+    )
+    assert len(results) == 1
+    record = results[0]
+    assert len(record["excerpt"]) <= 1800
+    assert "Le report du congé est autorisé." not in record["excerpt"]
+    assert record["analysis_excerpt"] == target
+    assert record["analysis_excerpt"] in record["full_text"]
+    assert record["excerpt"] in record["analysis_excerpt"]
