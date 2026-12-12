@@ -28,7 +28,7 @@ from .legal_coverage import framework_aspects, framework_queries, reserve_framew
 from .evidence_text import normalize_evidence_text, locate_literal_evidence
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
-from .ai_provider import AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed, groq_optional_available, _groq_public_source, groq_standard_allowed, groq_standard_context_safe, _groq_standard_source
+from .ai_provider import answer_reference_issues, AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed, groq_optional_available, _groq_public_source, groq_standard_allowed, groq_standard_context_safe, _groq_standard_source
 from .ai_privacy import redact_direct_identifiers
 from .legifrance import connector as legifrance, LegifranceUnavailable
 from .jurisprudence import AdministrativeCaseLawConnector, decision_temporal_status, interleave_case_law_results
@@ -39,7 +39,7 @@ from .legal_corpus import (
 from .legal_assurance import assess_source_set, classify_legal_source, rerank_legal_evidence_sources, retain_claim_dependencies, validate_answer_citations, validate_claim_evidence, prepare_claim_sources
 from .legal_assurance import (
     dedupe_versioned_sources, validate_reasoning_section,
-    prepare_reasoning_entailment, retain_verified_reasoning, summarize_rejection_codes,
+    prepare_reasoning_entailment, retain_verified_reasoning, summarize_rejection_codes, rejection_code,
 )
 from .local_corpus import search_local_documents, local_document_temporal_status, count_pending_local_documents
 from .personal_documents import search_personal_document_hits
@@ -371,23 +371,38 @@ def _verified_loda_article_metadata(claim: dict, sources: list[dict]) -> list[di
     return [{**source, "article": ref}]
 
 
+_CITATION_DIAGNOSTIC_CODES = frozenset({
+    "article", "authority", "case", "id", "missing_explicit_source_citation",
+    "uncited_legal_claim_line", "reference_missing_from_structured_metadata",
+    "structured_article_missing", "structured_authority_missing",
+})
+
+
 def _answer_citation_issues(
     answer: str, claim_sources: list[dict], *, validated_claims: list[dict] | None = None,
+    diagnostics: list[tuple[int, tuple[str, ...]]] | None = None,
+    reference_categories: set[str] | None = None,
 ) -> set[str]:
     claim_issues: set[str] = set()
     extra_metadata: list[dict] = []
     if validated_claims:
         # Never let an article recovered for one claim legitimize another.
-        for claim in validated_claims:
+        for index, claim in enumerate(validated_claims):
             # An unrelated retrieved article must not legitimize a citation
             # in this claim. Only the claim's source and verified dependency
             # sources can establish its explicit references.
             bound_ids = {claim.get("source_id"), *claim.get("premise_source_ids", ())}
             bound_sources = [source for source in claim_sources if source.get("source_id") in bound_ids]
             metadata = _verified_loda_article_metadata(claim, bound_sources)
-            claim_issues.update(_answer_citation_issues(
+            categories: set[str] | None = set() if diagnostics is not None else None
+            individual = _answer_citation_issues(
                 _render_integrated_claims([claim])[0], [*bound_sources, *metadata],
-            ))
+                reference_categories=categories,
+            )
+            claim_issues.update(individual)
+            if diagnostics is not None and individual:
+                safe = (individual | (categories or set())) & _CITATION_DIAGNOSTIC_CODES
+                diagnostics.append((index, tuple(sorted(safe)) or ("other",)))
             extra_metadata.extend(metadata)
     claim_sources = [*claim_sources, *extra_metadata]
     allowed_refs = {source.get("article") for source in claim_sources if source.get("article")}
@@ -400,7 +415,13 @@ def _answer_citation_issues(
         issue.partition(":")[0]
         for issue in validate_answer_citations(answer, claim_sources)["invalid_references"]
     }
-    if not answer_references_are_grounded(answer, allowed_refs, allowed_authorities):
+    if reference_categories is None:
+        grounded = answer_references_are_grounded(answer, allowed_refs, allowed_authorities)
+    else:
+        missing_categories = answer_reference_issues(answer, allowed_refs, allowed_authorities)
+        reference_categories.update(missing_categories)
+        grounded = not missing_categories
+    if not grounded:
         issues.add("reference_missing_from_structured_metadata")
     return issues | claim_issues
 
@@ -7124,11 +7145,8 @@ class LegalOrchestrator:
                         )
                         rejection_counts = Counter()
                         for rejection in claim_validation.get("invalid_claims", []):
-                            prefix, _, suffix = rejection.partition(":")
-                            # Global validation errors can append a sensitive axis label.
-                            # Only a per-claim machine code is ever read from the suffix.
-                            code = suffix if re.fullmatch(r"claim_\d+", prefix) else prefix
-                            if re.fullmatch(r"[a-z_]+", code):
+                            code = rejection_code(rejection)
+                            if code is not None:
                                 rejection_counts[code] += 1
                         logger.warning(
                             "JURIS_CLAIM_VALIDATION request_id=%s proposed=%s accepted=%d rejected=%s coverage=%s",
@@ -7195,11 +7213,21 @@ class LegalOrchestrator:
                             )
                         claim_sources = [source for source in ai_sources if _can_ground_claim(source)]
                         claims_to_verify = claim_validation["claims"]
+                        citation_diagnostics: list[tuple[int, tuple[str, ...]]] = []
                         citation_issues = (
-                            _answer_citation_issues(_render_integrated_claims(claims_to_verify)[0], claim_sources, validated_claims=claims_to_verify)
+                            _answer_citation_issues(
+                                _render_integrated_claims(claims_to_verify)[0], claim_sources,
+                                validated_claims=claims_to_verify, diagnostics=citation_diagnostics,
+                            )
                             if claims_to_verify else set()
                         )
                         if citation_issues:
+                            logger.info(
+                                "JURIS_CLAIM_CITATION_DIAGNOSTICS request_id=%s claims=%s",
+                                request_id, ",".join(
+                                    f"{index}:{'+'.join(codes)}" for index, codes in citation_diagnostics
+                                ) or "aggregate_only",
+                            )
                             claims_to_verify = retain_claim_dependencies([
                                 claim for claim in claims_to_verify
                                 if _answer_citations_grounded(_render_integrated_claims([claim])[0], claim_sources, validated_claims=[claim])

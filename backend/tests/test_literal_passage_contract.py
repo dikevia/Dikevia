@@ -106,3 +106,15 @@ def test_groq_packet_uses_same_contract_and_counts_budget(monkeypatch, safe):
     payload = {"claims": [claim("SOURCE_A", rows[0]["passage_id"])]}
     assert _resolve_literal_passage_ids(payload, rows) == (1, 0)
     assert payload["claims"][0]["quote"] == RULE
+
+
+def test_preferred_id_does_not_invalidate_literal_quote_from_another_source():
+    original = messages([row("SOURCE_A"), row("SOURCE_B", EXCEPTION * 25)])
+    sent = _passage_packet(original, {})
+    rows = wire(sent)
+    assert "utilise en priorité" in sent[0]["content"]
+    assert rows[0].get("passage_id") and not rows[1].get("passage_id")
+    payload = {"claims": [claim("SOURCE_A", rows[0]["passage_id"]),
+                          claim("SOURCE_B", EXCEPTION)]}
+    assert _resolve_literal_passage_ids(payload, rows) == (1, 0)
+    assert [c["quote"] for c in payload["claims"]] == [RULE, EXCEPTION]

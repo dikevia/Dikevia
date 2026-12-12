@@ -960,10 +960,9 @@ _GROQ_FORMAT_CORRECTION = {"role": "user", "content": "Réponds uniquement par u
 
 _PASSAGE_PREFIX = "JURIS_PASSAGE_"
 _PASSAGE_PROMPT = (
-    " Contrat de citation : si un passage_id est fourni, tu peux mettre cet identifiant exact "
-    "dans quote à la place du texte littéral, avec le même identifiant_source dans source_id. "
+    " Contrat de citation : si le passage fourni démontre précisément la proposition, "
+    "utilise en priorité son passage_id exact dans quote, avec le même identifiant_source dans source_id. "
     "Le passage est passage_litteral s'il existe, sinon extrait entier. "
-    "N'utilise cet identifiant que si ce passage démontre précisément la proposition. "
     "Sinon, cite un texte continu exact de l'extrait, de 20 à 1000 caractères, ou omets la proposition. "
     "Pour FPT_REFERENCE, formule uniquement une règle de la fonction publique de l'État, "
     "sans l'appliquer à l'agent territorial."
@@ -971,7 +970,7 @@ _PASSAGE_PROMPT = (
 _PASSAGE_FORMAT_CORRECTION = {
     "role": "user",
     "content": _GROQ_FORMAT_CORRECTION["content"] + (
-        " Si un passage_id est fourni, quote peut aussi être cet identifiant exact de la même source."
+        " Préfère le passage_id exact de la même source s'il démontre la proposition."
     ),
 }
 
@@ -2593,7 +2592,12 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
             resolved, rejected = _resolve_literal_passage_ids(parsed_for_repair, wire_sources)
             if resolved or rejected:
                 bounded_content = json.dumps(parsed_for_repair, ensure_ascii=False, separators=(",", ":"))
-                logger.warning("JURIS_LITERAL_PASSAGE_CONTRACT resolved=%d rejected=%d", resolved, rejected)
+            logger.warning(
+                "JURIS_LITERAL_PASSAGE_CONTRACT request_id=%s offered=%d resolved=%d rejected=%d",
+                diagnostic_request_id or "unknown",
+                sum(isinstance(row.get("passage_id"), str) for row in wire_sources),
+                resolved, rejected,
+            )
         if settings.juris_reasoning_section_enabled:
             raw_analysis = (parsed_for_repair or {}).get("analysis")
             analysis_status = ("LIST" if isinstance(raw_analysis, list) else
@@ -2860,9 +2864,10 @@ def extract_analysis_content(result):
     return result if isinstance(result, str) else None
 
 
-def answer_references_are_grounded(answer: str, allowed_refs: set[str | None],
-                                   allowed_authorities: set[str | None] | None = None) -> bool:
-    """Reject article/legal-authority numbers absent from retrieved source records."""
+def answer_reference_issues(answer: str, allowed_refs: set[str | None],
+                            allowed_authorities: set[str | None] | None = None) -> set[str]:
+    """Return only closed machine categories, never detected reference values."""
+    issues: set[str] = set()
     allowed = {re.sub(r"[.\s]+", "", str(ref)).upper() for ref in allowed_refs if ref}
     authority_values = allowed_authorities or set()
     allowed_authority = {re.sub(r"[^A-Z0-9]", "", str(ref).upper()) for ref in authority_values if ref}
@@ -2871,15 +2876,21 @@ def answer_references_are_grounded(answer: str, allowed_refs: set[str | None],
         for match in pattern.finditer(answer):
             reference = re.sub(r"[.\s]+", "", match.group(1)).upper()
             if reference not in allowed:
-                return False
+                issues.add("structured_article_missing")
     other_authority = re.compile(
         r"\b(?:décret|decret|loi|arrêté|arrete|ordonnance|circulaire|décision|decision)"
         r"\s+(?:n[°o]\s*)?([0-9][0-9A-Za-z./-]*)", re.I)
     for match in other_authority.finditer(answer):
         reference = re.sub(r"[^A-Z0-9]", "", match.group(1).upper())
         if reference not in allowed_authority:
-            return False
-    return True
+            issues.add("structured_authority_missing")
+    return issues
+
+
+def answer_references_are_grounded(answer: str, allowed_refs: set[str | None],
+                                    allowed_authorities: set[str | None] | None = None) -> bool:
+    """Reject article/legal-authority numbers absent from retrieved source records."""
+    return not answer_reference_issues(answer, allowed_refs, allowed_authorities)
 
 
 ENTAILMENT_SYSTEM_PROMPT = """Tu es un vérificateur contradictoire de l'appui documentaire d'une proposition juridique.
