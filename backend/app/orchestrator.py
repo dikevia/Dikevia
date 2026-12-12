@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import inspect
 from collections import Counter
@@ -1622,6 +1623,35 @@ def _public_documentary_trace_ref(source: dict) -> tuple[str, str] | None:
         reference = corpus_version_citation_id(reference, source["version_id"]) or ""
     reference = re.sub(r"[^A-Za-z0-9._:-]", "", reference)[:128]
     return (source_type, reference) if reference else None
+
+
+def _log_public_wire_evidence(request_id, sources, wire, claims, rejections):
+    """Report only official public versions and literal offsets, never claim or document text."""
+    if not isinstance(wire, dict):
+        return
+    rejected = Counter()
+    for reason in rejections:
+        match = re.fullmatch(r"claim_([0-9]+):quote_not_in_transmitted_excerpt", reason)
+        if match and isinstance(claims, list) and int(match[1]) < len(claims):
+            claim = claims[int(match[1])]
+            if isinstance(claim, dict) and isinstance(claim.get("source_id"), str):
+                rejected[claim["source_id"]] += 1
+    for source in sources:
+        identifier = source.get("source_id")
+        official = source.get("source_version_id") or source.get("article_id")
+        if (not _public_documentary_trace_ref(source) or not isinstance(official, str)
+                or not re.fullmatch(r"(?:LEGIARTI|LEGITEXT|CETATEXT)[0-9]{12}", official)):
+            continue
+        passage = wire.get(identifier)
+        if not isinstance(passage, str) or not passage:
+            continue
+        full = source.get("full_text") or ""
+        offset = full.find(passage) if isinstance(full, str) else -1
+        if offset >= 0 and full.find(passage, offset + 1) >= 0:
+            offset = -1
+        logger.info("JURIS_PUBLIC_WIRE request_id=%s official_id=%s chars=%d start=%d sha256=%s quote_rejections=%d",
+                    request_id, official, len(passage), offset,
+                    hashlib.sha256(passage.encode("utf-8")).hexdigest(), rejected[identifier])
 
 
 def _log_documentary_stage(request_id: str, phase: str, sources: list[dict]) -> None:
@@ -7374,6 +7404,9 @@ class LegalOrchestrator:
                             ).items())),
                         )
                         if settings.juris_rejection_audit_enabled:
+                            if provider_result:
+                                _log_public_wire_evidence(request_id, ai_sources, provider_result.transmitted_excerpts,
+                                                          proposed_claims, claim_validation.get("invalid_claims", []))
                             claim_classes = summarize_rejection_codes(rejection_counts)
                             admission = claim_validation.get("source_admission")
                             if admission is not None:

@@ -1,5 +1,14 @@
 # Dikévia — reprise technique Codex
 
+## 12 décembre — contrat de preuve et routage depuis 3f03d183
+
+Correctif de compaction a3cc1d5c, routage c97380fe. La séparation stricte utilise désormais le passage littéral entier dans les deux voies Groq et refuse un paquet trop grand pour son budget. Le pilote public omet les guides publics approuvés uniquement contextuels avant sa décision. Un identifiant partagé entre une ligne autorisée et une ligne exclue ne permet plus de transférer cette dernière en mode standard. Les pièces privées restent exclues.
+
+Recette locale : suite backend 3108 réussites, 12 tests ignorés avant ajout du diagnostic de liaison ; tests ciblés sur ce diagnostic réussis. Rejeu hors ligne indépendant de la sélection du correctif avec les 100 questions existantes, un article du snapshot local par question, dans une ligne citable synthétique : 91 articles entiers et 9 tronqués sur 3f03d183 ; 100 entiers après correction. Depuis la racine, exécuter `PYTHONPATH=backend python scripts/benchmark_strict_wire.py` ; pour comparer, utiliser le même script avec PYTHONPATH pointant vers le backend de référence. Aucun jugement humain ou appel IA. La comparaison de qualité juridique réelle reste à faire.
+
+Pour la recette limitée, activer JURIS_STRICT_CITABLE_EVIDENCE_ENABLED, JURIS_LITERAL_PASSAGE_CONTRACT_ENABLED et JURIS_REJECTION_AUDIT_ENABLED dans la configuration privée Debian. Conserver les habilitations fournisseurs existantes. JURIS_EVIDENCE_SETTINGS au démarrage atteste les réglages effectifs et le SHA. JURIS_PUBLIC_WIRE donne pour les versions officielles identifiables la longueur, l’empreinte du même extrait transmis, le début si unique dans le texte intégral (-1 sinon) et le nombre de rejets pour citation absente liés à cette source. Aucun texte dans cette trace. Un digest ne permet pas de reconstituer un passage sans sa version originale. Examiner Q07 et Q09 puis une question indépendante avant d’étendre la campagne. Les traces historiques n’identifient pas la source de l’affirmation rejetée de Q07. La présence d’une exception concurrente, la capacité du vérificateur à la traiter et la pertinence des réponses après modification demeurent à évaluer.
+
+
 ## 12 décembre 2026 — recette corpus prioritaire sur S24
 
 Base réelle `9544d0be`, correction backend `3173fc0a`, option `JURIS_TARGETED_PISTE_ENABLED=false` par défaut. Le réglage de crosscheck garde ses autres responsabilités. Le nouveau chemin FPT attend Neon avant PISTE, conserve les consultations personnelles, historiques et les références manquantes, et retire uniquement des requêtes normatives secondaires documentées. À couverture de passages et priorité normative égales, il préfère la version vérifiée du corpus. L'authenticité seule ne classe plus un extrait documentaire territorial DIRECT. Les contrôles finaux restent indépendants.

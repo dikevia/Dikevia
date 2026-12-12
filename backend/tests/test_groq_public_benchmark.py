@@ -1025,3 +1025,13 @@ async def test_standard_groq_preserves_case_context_and_more_than_four_sources(g
     )
     assert calls == (["api.groq.com"] if status == 200 else ["api.groq.com", "generativelanguage.googleapis.com"])
     assert len(result.transmitted_source_ids) == (7 if mixed and status == 413 else 5 if mixed == "duplicate" else 6)
+
+
+def test_completed_response_distinguishes_requested_and_reported_model(groq_config, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "juris_strict_citable_evidence_enabled", True)
+    monkeypatch.setattr(settings, "ai_fallback_models", "gemini-lite-test")
+    request = httpx.Request("POST", "https://generativelanguage.googleapis.com", json={"model": "gemini-test"})
+    for model in ("gemini-lite-test", "SENSITIVE_VALUE"):
+        provider._log_provider_result("synthesis", httpx.Response(200, request=request, json={"model": model}))
+    assert "model=gemini-test http_status=200 reported_model=gemini-lite-test" in caplog.text
+    assert "reported_model=unknown" in caplog.text and "SENSITIVE_VALUE" not in caplog.text

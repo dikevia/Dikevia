@@ -65,8 +65,17 @@ def _log_provider_result(operation: str, response: httpx.Response, *, attempt: i
         return
     provider, model = _provider_response_identity(response)
     safe_id = request_id if isinstance(request_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", request_id) else "unknown"
-    logger.warning("AI_PROVIDER_RESULT operation=%s request_id=%s attempt=%d provider=%s model=%s http_status=%d",
-                   operation, safe_id, attempt, provider, model, response.status_code)
+    try:
+        reported = _as_mapping(response.json()).get("model")
+    except (ValueError, httpx.ResponseNotRead):
+        reported = None
+    allowed = {_GROQ_MODEL} if provider == "groq" else (
+        {settings.ai_model, *_gemini_fallback_model_candidates(settings.ai_model)} if provider == "gemini" else set()
+    )
+    reported = (reported if isinstance(reported, str) and reported in allowed
+                and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}", reported) else "unknown")
+    logger.warning("AI_PROVIDER_RESULT operation=%s request_id=%s attempt=%d provider=%s model=%s http_status=%d "
+                   "reported_model=%s", operation, safe_id, attempt, provider, model, response.status_code, reported)
 
 
 def _log_provider_failure(operation: str, exc: Exception) -> None:

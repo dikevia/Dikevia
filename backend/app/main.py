@@ -377,6 +377,13 @@ async def lifespan(app: FastAPI):
     validate_runtime_configuration(settings)
     await open_pool(settings.database_url, settings.legal_corpus_ingest_database_url, settings.platform_admin_database_url)
     if settings.app_env != "test":
+        revision = os.getenv("RENDER_GIT_COMMIT", "")
+        logger.warning("JURIS_EVIDENCE_SETTINGS revision=%s targeted_piste=%s strict_citable=%s "
+                       "literal_passages=%s groq_standard=%s groq_safe_compaction=%s",
+                       revision if re.fullmatch(r"[a-f0-9]{40}", revision) else "unknown",
+                       settings.juris_targeted_piste_enabled, settings.juris_strict_citable_evidence_enabled,
+                       settings.juris_literal_passage_contract_enabled, settings.juris_groq_standard_enabled,
+                       settings.juris_groq_safe_compaction_enabled)
         logger.warning(
             "JURIS_QUALITY_SETTINGS conversational=%s reasoning=%s structured_facts=%s "
             "structured_documentary=%s completeness=%s corpus_crosscheck=%s source_dedup=%s "

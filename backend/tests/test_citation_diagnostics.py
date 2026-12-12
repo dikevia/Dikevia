@@ -47,3 +47,18 @@ def test_global_registry_cannot_legitimize_unbound_claim_after_factorization():
         orchestrator._render_integrated_claims(claims[:1])[0], sources, validated_claims=claims[:1])
     assert orchestrator._answer_citations_grounded(
         orchestrator._render_integrated_claims(claims[1:])[0], sources, validated_claims=claims[1:])
+
+
+def test_public_wire_diagnostics_bind_rejection_without_logging_text(caplog):
+    import logging
+    from app.orchestrator import _log_public_wire_evidence
+    source = {"source_id": "public", "source_type": "LEGIFRANCE_API",
+              "source_version_id": "LEGIARTI000000000001", "full_text": "prefix citation suffix"}
+    private = {**source, "source_id": "private", "private_test_only": True, "source_version_id": "LEGIARTI000000000002"}
+    with caplog.at_level(logging.INFO):
+        _log_public_wire_evidence("test", [source, private], {"public": "citation", "private": "SECRET"},
+                                  [{"source_id": "private"}, {"source_id": "public"}],
+                                  ["claim_1:quote_not_in_transmitted_excerpt"])
+    assert "start=7" in caplog.text and "quote_rejections=1" in caplog.text
+    assert "LEGIARTI000000000002" not in caplog.text and "SECRET" not in caplog.text
+    assert "citation" not in caplog.messages[-1]
