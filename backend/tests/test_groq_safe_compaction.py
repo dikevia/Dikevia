@@ -90,3 +90,32 @@ def test_flag_off_retains_legacy_path(monkeypatch):
     assert messages is not None
     excerpt = json.loads(messages[1]["content"])["extraits_documentaires_valides"][0]["extrait"]
     assert len(excerpt) <= 1100 and excerpt != rule
+
+
+def test_explicit_empty_passage_axes_do_not_mask_unique_documented_evidence():
+    # Earlier thematic hit must not make later documented evidence redundant.
+    thematic = {**source("THEMATIC", "A" * 50, ["AXE_1", "AXE_2"]),
+                "axes_passage_documentes": []}
+    first = {**source("FIRST", "B" * 50, ["AXE_1"]),
+             "axes_passage_documentes": ["AXE_1"]}
+    second = {**source("SECOND", "C" * 50, ["AXE_2"]),
+              "axes_passage_documentes": ["AXE_2"]}
+    selected = [thematic, first, second]
+    assert _drop_lowest_compaction_contribution(selected)
+    assert [s["identifiant_source"] for s in selected] == ["FIRST", "SECOND"]
+
+
+def test_safe_compaction_preserves_empty_axis_metadata_and_prioritizes_documented_axes(safe):
+    text = "L'agent bénéficie d'une mesure sous réserve des conditions. "
+    thematic = {**source("THEMATIC", text, ["AXE_1", "AXE_2"]),
+                "axes_passage_documentes": []}
+    first = {**source("FIRST", text, ["AXE_1"]),
+             "axes_passage_documentes": ["AXE_1"]}
+    second = {**source("SECOND", text, ["AXE_2"]),
+              "axes_passage_documentes": ["AXE_2"]}
+    messages = _compact_public_synthesis(packet([thematic, first, second]), {}, standard=True)
+    assert messages is not None
+    wire = json.loads(messages[1]["content"])["extraits_documentaires_valides"]
+    assert [s["identifiant_source"] for s in wire] == ["FIRST", "SECOND", "THEMATIC"]
+    assert wire[-1]["axes_passage_documentes"] == []
+    assert wire[-1]["axes_citables"] == ["AXE_1", "AXE_2"]

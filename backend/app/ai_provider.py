@@ -1078,6 +1078,14 @@ def _groq_compact_body_size(messages):
     return len(json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
 
 
+def _compaction_documented_axes(item):
+    """Distinguish an explicit absence of passage evidence from legacy metadata."""
+    if not item.get("admissible_pour_citation"):
+        return set()
+    axes = item.get("axes_passage_documentes", item.get("axes_citables"))
+    return set(axes) if isinstance(axes, (list, tuple, set)) else set()
+
+
 def _drop_lowest_compaction_contribution(selected):
     """Drop context/redundancy first; never discard the last citable source."""
     citable = [i for i, item in enumerate(selected) if item["admissible_pour_citation"]]
@@ -1086,14 +1094,11 @@ def _drop_lowest_compaction_contribution(selected):
     if not removable:
         return False
 
-    def coverage(item):
-        return set(item.get("axes_passage_documentes") or item.get("axes_citables") or ())
-
     def loss(index):
         item = selected[index]
-        other_axes = set().union(*(coverage(selected[j]) for j in citable if j != index))
+        other_axes = set().union(*(_compaction_documented_axes(selected[j]) for j in citable if j != index))
         return (bool(item["admissible_pour_citation"]),
-                len(coverage(item) - other_axes), -index)
+                len(_compaction_documented_axes(item) - other_axes), -index)
 
     selected.pop(min(removable, key=loss))
     return True
@@ -2063,7 +2068,9 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
         # the tie-break. All candidates passed the public and citation gates.
         index = max(range(len(candidates)), key=lambda i: (
             bool(candidates[i].get("admissible_pour_citation")),
-            len(remaining_axes.intersection(candidates[i]["axes_citables"])),
+            len(remaining_axes.intersection(
+                _compaction_documented_axes(candidates[i]) if safe_compaction else candidates[i]["axes_citables"]
+            )),
         ))
         item = candidates.pop(index)
         excerpt = item["extrait"]
@@ -2088,9 +2095,11 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             # Keep factual/temporal qualifiers and authority attached to each excerpt.
             for field in ("type_source", "role_reference", "valide_du", "valide_au", "role_version",
                           "juridiction", "date_decision", "axes_passage_documentes"):
-                if item.get(field):
+                if item.get(field) or (safe_compaction and field == "axes_passage_documentes" and field in item):
                     selected[-1][field] = item[field]
-        remaining_axes.difference_update(item["axes_citables"])
+        remaining_axes.difference_update(
+            _compaction_documented_axes(item) if safe_compaction else item["axes_citables"]
+        )
     if not any(item["admissible_pour_citation"] for item in selected) or (remaining_axes and not (allow_partial or standard)):
         return None
     system = (
