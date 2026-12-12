@@ -159,3 +159,16 @@ def test_fragmented_display_can_keep_continuous_regulatory_article_in_groq(safe,
     assert exception in wire
     assert "Disposition étrangère." not in wire
     assert _groq_compact_body_size(messages) <= 12000
+
+
+@pytest.mark.parametrize("standard", [True, False])
+def test_strict_packet_preserves_late_exception_even_without_safe_flag(monkeypatch, standard):
+    monkeypatch.setattr(settings, "juris_strict_citable_evidence_enabled", True)
+    monkeypatch.setattr(settings, "juris_groq_safe_compaction_enabled", False)
+    rule = "Le texte prévoit une condition. " * 40 + "Toutefois, une dérogation est prévue."
+    rows = [source("A", rule, ["AXE_1", "AXE_2"])]
+    messages = _compact_public_synthesis(packet(rows), {}, standard=standard)
+    assert json.loads(messages[1]["content"])["extraits_documentaires_valides"][0]["extrait"] == rule
+    assert _groq_compact_body_size(messages) <= (12000 if standard else 9000)
+    rows[0]["extrait"] = rule * 10
+    assert _compact_public_synthesis(packet(rows), {}, standard=standard) is None

@@ -2116,7 +2116,10 @@ def _recover_unrepaired_ellipses(payload, wire_sources):
 def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, str], *,
                               allow_partial: bool = False, standard: bool = False) -> list[dict] | None:
     """Bound the public pilot packet and keep citations tied to sent excerpts."""
-    safe_compaction = standard and settings.juris_groq_safe_compaction_enabled
+    safe_compaction = settings.juris_strict_citable_evidence_enabled or (
+        standard and settings.juris_groq_safe_compaction_enabled
+    )
+    byte_limit = 12000 if standard else 9000
     passage_contract = settings.juris_literal_passage_contract_enabled
     context = user_payload["qualification_juridique_pre_recherche"]
     axes = list(context.get("axes_recherche_documentaire") or [])
@@ -2254,16 +2257,18 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             # an identifier for the exact preferred span, not a cut window.
             original_messages = messages
             messages = _passage_packet(messages, preferred_passages, allow_whole=safe_compaction)
-            if safe_compaction and _groq_compact_body_size(messages) > 12000:
+            if safe_compaction and _groq_compact_body_size(messages) > byte_limit:
                 # Optional duplicate short spans must not evict whole evidence.
                 # Preserve the same source set before considering source removal.
                 for segment_limit in (1, 0):
                     messages = _passage_packet(original_messages, preferred_passages, segment_limit=segment_limit)
-                    if _groq_compact_body_size(messages) <= 12000:
+                    if _groq_compact_body_size(messages) <= byte_limit:
                         break
         if safe_compaction:
-            if _groq_compact_body_size(messages) <= 12000:
+            if _groq_compact_body_size(messages) <= byte_limit:
                 return messages
+            if not standard and not allow_partial:
+                return None
             if not _drop_lowest_compaction_contribution(selected):
                 return None
             continue
