@@ -1067,6 +1067,17 @@ def _recover_documentary_passage(source: dict) -> tuple[str, bool]:
     return (max(complete, key=len), True) if complete else ("", False)
 
 
+def _documentary_passage_relevance(source, passage):
+    if settings.juris_targeted_piste_enabled and source.get("public_service_scope") in {"FPT", "FPT_REFERENCE"}:
+        # A verified version proves provenance, not that the displayed text answers a need.
+        display = passage[:900].rsplit(" ", 1)[0] if len(passage) > 900 else passage
+        if source.get("semantic_relevance") == "CONTEXTUAL" or not any(
+            _passage_supports_research_point(point, display) for point in source.get("research_axis_matches") or ()
+        ):
+            return "CONTEXTUAL"
+    return "DIRECT"
+
+
 def _verified_documentary_candidates(sources: list[dict], *, request_id: str | None = None) -> list[dict]:
     """Keep the original normative eligibility gates for literal public evidence."""
     candidates = []
@@ -1109,7 +1120,7 @@ def _verified_documentary_candidates(sources: list[dict], *, request_id: str | N
             continue
         passage, recovered = _recover_documentary_passage(source)
         if passage:
-            candidates.append({**source, "excerpt": passage, "semantic_relevance": "DIRECT",
+            candidates.append({**source, "excerpt": passage, "semantic_relevance": _documentary_passage_relevance(source, passage),
                                "excerpt_truncated": bool(recovered or source.get("excerpt_truncated"))})
         else:
             exclusions["documentary_excerpt_not_contiguous"] += 1
@@ -3042,6 +3053,11 @@ def _bound_generation_sources(
         index: set(sources[index].get(match_field) or []) & uncovered
         for index in eligible if index not in chosen
     }
+    stored_evidence = {
+        index for index in matches
+        if passage_priorities and settings.juris_targeted_piste_enabled and matches[index]
+        and is_verified_stored_normative_version(sources[index])
+    }
     while uncovered and len(chosen) < limit and matches:
         # Under the opt-in, a directly relevant norm with actual uncovered
         # passage evidence precedes a broader decision. Zero-gain norms cannot
@@ -3051,7 +3067,7 @@ def _bound_generation_sources(
                 and match_field == "research_axis_evidence_matches"
                 and bool(matches[index] & uncovered)
                 and normative_priority(index)),
-            len(matches[index] & uncovered), normative_priority(index), -index,
+            len(matches[index] & uncovered), normative_priority(index), index in stored_evidence, -index,
         ))
         newly_covered = matches.pop(match) & uncovered
         if not newly_covered:
@@ -3438,29 +3454,41 @@ def _source_relevant_for_target(
     )
 
 
-def _local_normative_coverage(rows: list[list[dict]], axes: list[str], target: str) -> bool:
-    """Conservative routing gate, not a substitute for final claim validation."""
-    if not axes or not target:
-        return False
-    candidates = []
+def _verified_local_norms(rows, target, *, agent_status=None):
+    """Yield only applicable public versions with a continuous authenticated excerpt."""
     for batch in rows:
         for item in batch:
-            if (
-                _is_private_test_source(item)
-                or not is_verified_stored_normative_version(item)
-                or not isinstance(item.get("excerpt"), str)
-                or not isinstance(item.get("full_text"), str)
-                or len(item["excerpt"].strip()) < 20
-                or " ".join(item["excerpt"].split()) not in " ".join(item["full_text"].split())
-            ):
+            if (not isinstance(item, dict) or _is_private_test_source(item)
+                    or not is_verified_stored_normative_version(item)):
                 continue
-            scope = _classify_permanent_source_scope(item, target)
+            excerpt, full = item.get("excerpt"), item.get("full_text")
+            if not isinstance(excerpt, str) or not isinstance(full, str):
+                continue
+            excerpt = " ".join(excerpt.split())
+            if len(excerpt) < 20 or excerpt not in " ".join(full.split()):
+                continue
+            scope = _classify_permanent_source_scope(
+                item, target, **({"agent_status": agent_status} if agent_status else {}),
+            )
             if scope.get("analysis_eligible") is True and scope.get("claim_eligible") is True:
-                candidates.append(item)
-    return all(
-        any(_source_relevant_for_target([axis], item, target) for item in candidates)
-        for axis in axes
-    )
+                yield item
+
+
+def _local_normative_coverage(rows: list[list[dict]], axes: list[str], target: str,
+                              *, require_passage=False, agent_status=None) -> bool:
+    """Route discovery only. Every point needs an applicable source."""
+    if not axes or not target:
+        return False
+    return not _missing_local_points(list(_verified_local_norms(rows, target, agent_status=agent_status)), axes, target,
+                                     require_passage=require_passage)
+
+
+def _missing_local_points(candidates, points, target, *, require_passage):
+    return [point for point in points if not any(
+        _source_relevant_for_target([point], item, target)
+        and (not require_passage or _passage_supports_research_point(point, item["excerpt"]))
+        for item in candidates
+    )]
 
 
 def _defense_refinement_case_law(
@@ -3617,55 +3645,29 @@ def _needs_research_refinement(rows: list[list[dict]], axes: list[str], target: 
 def _uncovered_regulatory_leads(rows: list[list[dict]], leads: list[str], target: str) -> list[str]:
     """Only suppress redundant discovery, never certify a whole instrument."""
     covered = set()
-    for batch in rows:
-        for item in batch:
-            if _is_private_test_source(item) or not is_verified_stored_normative_version(item):
-                continue
-            scope = _classify_permanent_source_scope(item, target)
-            if scope.get("analysis_eligible") is not True or scope.get("claim_eligible") is not True:
-                continue
-            if not isinstance(item.get("excerpt"), str) or not isinstance(item.get("full_text"), str):
-                continue
-            excerpt = " ".join(item["excerpt"].split())
-            if len(excerpt) < 20 or excerpt not in " ".join(item["full_text"].split()):
-                continue
-            number = str(item.get("official_number") or "").strip()
-            kind = {"DECREE": "décret", "LAW": "loi", "ORDONNANCE": "ordonnance",
-                    "ORDER": "arrêté"}.get(item.get("document_kind"))
-            if kind and re.fullmatch(r"\d{2,4}-\d{1,5}", number):
-                covered.add(f"{kind} {number}")
+    for item in _verified_local_norms(rows, target):
+        number = str(item.get("official_number") or "").strip()
+        kind = {"DECREE": "décret", "LAW": "loi", "ORDONNANCE": "ordonnance",
+                "ORDER": "arrêté"}.get(item.get("document_kind"))
+        if kind and re.fullmatch(r"\d{2,4}-\d{1,5}", number):
+            covered.add(f"{kind} {number}")
     return [lead for lead in leads if lead not in covered]
 
 
 def _uncovered_graph_code_leads(rows: list[list[dict]], leads: list[str], target: str) -> list[str]:
     """Only suppress exact graph lookups with admissible, date-verified local evidence."""
     covered = set()
-    for batch in rows:
-        for item in batch:
-            if (
-                not isinstance(item, dict)
-                or _is_private_test_source(item)
-                or not is_verified_stored_normative_version(item)
-                or not isinstance(item.get("excerpt"), str)
-                or not isinstance(item.get("full_text"), str)
-            ):
-                continue
-            excerpt = " ".join(item["excerpt"].split())
-            if len(excerpt) < 20 or excerpt not in " ".join(item["full_text"].split()):
-                continue
-            scope = _classify_permanent_source_scope(item, target)
-            if scope.get("analysis_eligible") is not True or scope.get("claim_eligible") is not True:
-                continue
-            identifier = str(item.get("source_version_id") or "")
-            if re.fullmatch(r"LEGIARTI\d{12}", identifier):
-                covered.add(identifier)
-            title = str(item.get("title") or "")
-            match = re.fullmatch(
-                r"Code général de la fonction publique — article ([LDR]\d{3,4}-\d+(?:-\d+)*[A-Z]?)",
-                title,
-            )
-            if match and item.get("document_kind") == "CODE":
-                covered.add("article " + match.group(1))
+    for item in _verified_local_norms(rows, target):
+        identifier = str(item.get("source_version_id") or "")
+        if re.fullmatch(r"LEGIARTI\d{12}", identifier):
+            covered.add(identifier)
+        title = str(item.get("title") or "")
+        match = re.fullmatch(
+            r"Code général de la fonction publique — article ([LDR]\d{3,4}-\d+(?:-\d+)*[A-Z]?)",
+            title,
+        )
+        if match and item.get("document_kind") == "CODE":
+            covered.add("article " + match.group(1))
     return [lead for lead in leads if lead not in covered]
 
 
@@ -4419,6 +4421,7 @@ class LegalOrchestrator:
         unified_coverage = (settings.juris_unified_coverage_enabled
                             and settings.juris_simple_pipeline_enabled and request.public_service == "FPT")
         request_grounded = unified_coverage and settings.juris_request_grounded_coverage_enabled
+        targeted = request.public_service == "FPT" and settings.juris_targeted_piste_enabled
         evidence_continuity = settings.juris_evidence_continuity_enabled and request.public_service == "FPT"
         legal_context = qualify_legal_question(
             contextual_question,
@@ -5161,7 +5164,7 @@ class LegalOrchestrator:
             ]))
             # Reserve exact CGFP provisions instead of allowing broad
             # snapshot discovery to consume the bounded CGFP query budget.
-            code_query_inputs = research_queries
+            code_query_inputs = normative_queries
             code_research_queries = _build_code_research_queries(
                 code_query_inputs,
                 [*targeted_cgfp_articles, *(cgfp_article_queries or [])],
@@ -5178,7 +5181,7 @@ class LegalOrchestrator:
                 *exact_rule_queries,
                 *regulatory_leads,
                 *bip_regulatory_leads,
-                *research_queries,
+                *normative_queries,
             ]))
             async def search_code_pillar():
                 nonlocal code_research_queries
@@ -5432,6 +5435,7 @@ class LegalOrchestrator:
 
         # Search Neon before deciding whether a live consultation is needed.
         # A local timeout preserves completed batches and leaves PISTE eligible.
+        normative_queries = research_queries
         initial_document_queries = list(research_queries)
         if not semantic_plan_active:
             initial_document_queries = _indexed_research_queries(
@@ -5475,14 +5479,14 @@ class LegalOrchestrator:
             corpus_crosscheck = (getattr(settings, "juris_corpus_crosscheck_enabled", False) is True
                                  and request.public_service == "FPT")
             live_required = (
-                corpus_crosscheck
-                or semantic_plan_active
+                (not targeted and (corpus_crosscheck or semantic_plan_active))
                 or parsed_date is not None or bool(period_start or period_end)
                 or question_intent == "PERSONAL_CASE"
-                or not _is_simple_definition_question(current_question, requested_facets=requested_facets)
+                or (not (targeted and research_axes) and not _is_simple_definition_question(
+                    current_question, requested_facets=requested_facets))
                 or bool(re.search(r"jurisprudence|arrêt|décision|article\s+[LDR]\s*\d", current_question, re.I))
             )
-            if conn is not None and live_required and legifrance.configured and research_queries:
+            if conn is not None and live_required and not targeted and legifrance.configured and research_queries:
                 early_deadline = asyncio.get_running_loop().time() + PISTE_SEARCH_TIMEOUT_SECONDS
                 early_token_task = group.create_task(prefetch_piste_token(early_deadline))
                 early_case_task = group.create_task(
@@ -5692,13 +5696,27 @@ class LegalOrchestrator:
             logger.info("JURIS_CORPUS_REFERENCE_LEADS request_id=%s articles=%d instruments=%d", request_id, len(bip_article_leads), len(bip_regulatory_leads))
             # Private PDF content must never enter planning, synthesis or claim validation.
             stored_by_query[:] = [[item for item in batch if not _is_private_test_source(item)] for batch in stored_by_query]
+            if targeted and not stored_search_failed and not (parsed_date or period_start or period_end):
+                # Preserve the primary search, exact references and all case-law searches.
+                # Remove only secondary normative queries already supported by a local passage.
+                local_norms = list(_verified_local_norms(stored_by_query, request.public_service,
+                                                       agent_status=legal_context.get("agent_status")))
+                missing = _missing_local_points(local_norms,
+                                                research_queries[1:], request.public_service, require_passage=True)
+                normative_queries = [*research_queries[:1], *missing]
+                logger.info("JURIS_PISTE_NORMATIVE_PLAN request_id=%s planned=%d retained=%d",
+                            request_id, len(research_queries), len(normative_queries))
             skip_live = (
                 not live_required
                 and not stored_search_failed
                 and not graph_code
+                and (not targeted or not (regulatory_leads or rule_leads))
+                and (not targeted or not _uncovered_graph_code_leads(
+                    stored_by_query, [*bip_article_leads, *discovery_articles], request.public_service))
                 and not _uncovered_regulatory_leads(stored_by_query, bip_regulatory_leads, request.public_service)
                 and _local_normative_coverage(
                     stored_by_query, research_axes or research_queries, request.public_service,
+                    **({"require_passage": True, "agent_status": legal_context.get("agent_status")} if targeted else {}),
                 )
             )
             if skip_live:
@@ -5798,6 +5816,7 @@ class LegalOrchestrator:
                 # user's question; an LLM refinement cannot invent obligations.
                 if additional_queries:
                     research_queries = [*research_queries, *additional_queries][:7]
+                    normative_queries = [*normative_queries, *(q for q in additional_queries if q in research_queries)]
                     logger.info(
                         "Recherche juridique affinée par IA : %d requête(s) complémentaire(s).",
                         len(additional_queries),
@@ -6596,7 +6615,7 @@ class LegalOrchestrator:
                 source["research_axis_matches"] = [
                     axis for axis in source.get("research_axis_matches", []) if axis != regional_axis
                 ]
-            if (request_grounded or evidence_continuity) and research_axes:
+            if (request_grounded or evidence_continuity or targeted) and research_axes:
                 passage = source.get("analysis_excerpt") or source.get("excerpt") or ""
                 source["research_axis_evidence_matches"] = [
                     point for point in source["research_axis_matches"]
@@ -7243,7 +7262,7 @@ class LegalOrchestrator:
                         exact_ids=exact_ids,
                         coverage_aspects=coverage_aspects,
                         **({"request_grounded": True} if request_grounded else {}),
-                        **({"passage_priorities": True} if evidence_continuity else {}),
+                        **({"passage_priorities": True} if evidence_continuity or targeted else {}),
                         **({"reserve_linked_norms": True} if settings.juris_linked_evidence_enabled
                            and request.public_service == "FPT" else {}),
                         reserve_defense_case_law=(request.public_service == "FPT"

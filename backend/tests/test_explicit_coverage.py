@@ -185,3 +185,20 @@ def test_compound_relevance_is_not_a_legal_admissibility_verdict(monkeypatch):
         "citation_integrity_invalid", "temporal_applicability_unproven",
     }
     assert not orchestrator._verified_documentary_candidates([source])
+
+
+def test_verified_corpus_breaks_only_equal_passage_coverage(monkeypatch):
+    monkeypatch.setattr(orchestrator.settings, "juris_targeted_piste_enabled", True)
+    monkeypatch.setattr(orchestrator, "is_verified_stored_normative_version", lambda source: source["source_id"] == "stored")
+    monkeypatch.setattr(orchestrator, "classify_legal_source", lambda source: {"source_family": "CODE"})
+    axes = ["conditions", "exceptions"]
+    base = {"claim_eligible": True, "research_axis_relevant": True, "analysis_eligible": True,
+            "citation_integrity": {"valid": True}, "research_axis_evidence_matches": axes[:1]}
+    stored, live = {**base, "source_id": "stored"}, {**base, "source_id": "live"}
+    def select(first):
+        return orchestrator._bound_generation_sources([first, stored], axes, limit=1, passage_priorities=True)
+    assert select(live) == [stored]
+    wider = {**live, "research_axis_evidence_matches": axes}
+    assert select(wider) == [wider]
+    monkeypatch.setattr(orchestrator.settings, "juris_targeted_piste_enabled", False)
+    assert select(live) == [live]

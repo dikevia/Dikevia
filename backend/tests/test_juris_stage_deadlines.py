@@ -271,7 +271,8 @@ async def test_neon_timeout_preserves_batches_from_completed_queries(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_local_snapshot_overlaps_neon_before_optional_piste(monkeypatch):
+@pytest.mark.parametrize("targeted,covered", [(False, False), (True, False), (True, True)])
+async def test_local_snapshot_overlaps_neon_before_optional_piste(monkeypatch, targeted, covered):
     import asyncio
 
     snapshot_started = asyncio.Event()
@@ -307,11 +308,17 @@ async def test_local_snapshot_overlaps_neon_before_optional_piste(monkeypatch):
     monkeypatch.setattr(orchestrator.legifrance, "search_code_articles", empty)
     monkeypatch.setattr(orchestrator.legifrance, "search_regulatory_texts", empty)
     monkeypatch.setattr(orchestrator.case_law_connector, "search", empty)
+    if targeted:
+        monkeypatch.setattr(orchestrator.settings, "juris_targeted_piste_enabled", True)
+        monkeypatch.setattr(orchestrator.settings, "juris_corpus_crosscheck_enabled", True)
+        def coverage(rows, axes, target, *, require_passage=False, agent_status=None):
+            return covered and require_passage
+        monkeypatch.setattr(orchestrator, "_local_normative_coverage", coverage)
     await orchestrator.LegalOrchestrator().ask(
         orchestrator.AskRequest(question="Quel cadre pour les cycles de travail communaux ?"),
         "00000000-0000-0000-0000-000000000001", conn=object(),
     )
-    assert calls == [True]
+    assert calls == ([] if covered else [True])
 
 
 @pytest.mark.asyncio

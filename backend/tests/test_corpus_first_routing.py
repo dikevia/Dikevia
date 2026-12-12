@@ -32,6 +32,12 @@ def test_local_coverage_requires_verified_normative_version(monkeypatch):
     }
     assert orchestrator._local_normative_coverage([[source]], ["covered"], "FPT")
     assert not orchestrator._local_normative_coverage([[source]], ["covered", "missing"], "FPT")
+    assert not orchestrator._local_normative_coverage([[source]], ["covered"], "FPT", require_passage=True)
+    monkeypatch.setattr(orchestrator, "_passage_supports_research_point",
+                        lambda point, passage: point == "covered" and passage == source["excerpt"])
+    assert orchestrator._local_normative_coverage([[source]], ["covered"], "FPT", require_passage=True)
+    assert orchestrator._missing_local_points([source], ["covered", "missing"], "FPT",
+                                               require_passage=True) == ["missing"]
     for patch in (
         {"source_type": "INSTITUTIONAL_GUIDANCE"},
         {"version_status": "UNKNOWN"},
@@ -217,3 +223,12 @@ def test_graph_code_leads_require_exact_verified_local_article(monkeypatch):
         assert orchestrator._uncovered_graph_code_leads([[{**source, **patch}]], leads, "FPT") == leads
     foreign = {**source, "title": "Code du travail — article L612-1"}
     assert orchestrator._uncovered_graph_code_leads([[foreign]], leads, "FPT") == leads[1:]
+
+
+def test_verified_display_needs_support_in_visible_part(monkeypatch):
+    monkeypatch.setattr(orchestrator.settings, "juris_targeted_piste_enabled", True)
+    source = {"public_service_scope": "FPT", "research_axis_matches": ["autorisation de formation"]}
+    rule = "Une autorisation de formation peut être accordée."
+    assert orchestrator._documentary_passage_relevance(source, rule) == "DIRECT"
+    assert orchestrator._documentary_passage_relevance(source, "Contexte général. " * 60 + rule) == "CONTEXTUAL"
+    assert orchestrator._documentary_passage_relevance({**source, "semantic_relevance": "CONTEXTUAL"}, rule) == "CONTEXTUAL"

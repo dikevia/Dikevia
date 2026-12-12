@@ -104,6 +104,7 @@ class Settings(BaseSettings):
     # Déduplication corpus/PISTE d'un même article, toutes versions temporelles conservées.
     juris_source_dedup_enabled: bool = False
     # Founder pilot: parallel public PISTE seeds and existing corpus retrieval.
+    juris_targeted_piste_enabled: bool = False
     juris_corpus_crosscheck_enabled: bool = False
     juris_parallel_regulatory_prefetch_enabled: bool = False
     juris_evidence_continuity_enabled: bool = False
