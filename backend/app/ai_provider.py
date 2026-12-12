@@ -2515,15 +2515,15 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         question, None if require_claim_evidence else sources, period,
         allow_local_documents=allow_local_documents, history=history_records,
     )
-    standard_source_ids = {
-        encode_ids.get(source.get("source_id"), source.get("source_id"))
-        for source in sources if _groq_standard_source(source)
-    } if standard_groq else set()
-    if standard_groq:
-        logger.warning("AI_PROVIDER_ROUTE stage=synthesis provider=groq reason=STANDARD source_count=%d excluded_count=%d",
-                       len(standard_source_ids), len(sources) - len(standard_source_ids))
+    # The public pilot transmits citable rows only. A separately authorised
+    # public guide omitted from that packet cannot supply legal evidence.
+    # Unknown, private and transfer-restricted sources still fail the pilot gate.
+    pilot_sources = sources
+    if strict_evidence and not standard_groq:
+        pilot_sources = [source for source in sources if is_citable(source)
+                         or not _groq_standard_source(source)]
     allow_groq = standard_groq or _log_groq_route(
-        question, sources, period, allow_local_documents=allow_local_documents,
+        question, pilot_sources, period, allow_local_documents=allow_local_documents,
         history_present=bool(history_records), employer=employer,
     )
     groq_messages = None
@@ -2537,10 +2537,15 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         }
     if allow_groq and require_claim_evidence:
         groq_user_payload = json.loads(payload["messages"][1]["content"])
-        if standard_groq:
+        if standard_groq or strict_evidence:
+            approved = _groq_standard_source if standard_groq else _groq_public_source
+            allowed_ids = {
+                encode_ids.get(source["source_id"], source["source_id"])
+                for source in sources if approved(source) and candidate_ids.get(source.get("source_id")) == 1
+            }
             groq_user_payload["extraits_documentaires_valides"] = [
                 item for item in groq_user_payload["extraits_documentaires_valides"]
-                if item["identifiant_source"] in standard_source_ids
+                if item["identifiant_source"] in allowed_ids
             ]
         groq_messages = _compact_public_synthesis(
             groq_user_payload, preferred_passages,
@@ -2551,6 +2556,8 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         if groq_messages is None:
             allow_groq = False
             logger.info("AI_PROVIDER_ROUTE stage=synthesis provider=gemini reason=COMPACT_EVIDENCE_INSUFFICIENT")
+        elif standard_groq:
+            logger.info("AI_PROVIDER_ROUTE stage=synthesis provider=groq reason=STANDARD_PACKET_READY")
     if strict_evidence:
         payload["messages"] = _isolate_citable_wire_sources(payload["messages"])
         if not json.loads(payload["messages"][1]["content"])["extraits_documentaires_valides"]:

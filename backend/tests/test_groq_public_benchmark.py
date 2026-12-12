@@ -565,8 +565,9 @@ async def test_public_groq_timeout_fails_over_and_skips_only_after_a_material_bu
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("groq_status", [200, 413])
+@pytest.mark.parametrize("strict_guide", [False, True])
 async def test_public_synthesis_sends_compact_literal_evidence_and_rescues_with_full_payload(
-    groq_config, monkeypatch, groq_status,
+    groq_config, monkeypatch, groq_status, strict_guide,
 ):
     import json
     from app.legal_assurance import validate_claim_evidence
@@ -584,17 +585,26 @@ async def test_public_synthesis_sends_compact_literal_evidence_and_rescues_with_
         "analysis_eligible": True, "official_source": True, "citation_integrity": {"valid": True},
     } for i in range(11)]
     question = "Comment fonctionne le repos dans la fonction publique territoriale ?"
+    if strict_guide:
+        monkeypatch.setattr(settings, "juris_strict_citable_evidence_enabled", True)
+        sources.append({**sources[0], "source_type": "INSTITUTIONAL_GUIDANCE", "source_id": "guide",
+                        "claim_eligible": False, "source_full_text_ingestion_allowed": True,
+                        "citation_integrity": {"valid": True, "text_hash_verified": True},
+                        "raw_metadata": {"source_registry_status": "APPROVED", "reuse_status": "APPROVED"},
+                        "title": "GUIDE_SENTINEL"})
     calls = []
 
     def transport(request):
         data = json.loads(request.content)
         user = json.loads(data["messages"][1]["content"])
         docs = user["extraits_documentaires_valides"]
+        if strict_guide and request.url.host == "api.groq.com":
+            assert "GUIDE_SENTINEL" not in str(user)
         calls.append((request.url.host, len(request.content), docs))
         if str(request.url) == provider._GROQ_URL and groq_status == 413:
             return httpx.Response(413, headers={"x-ratelimit-limit-tokens": "8000"})
         claim = {"text": "L'agent territorial peut demander un repos dans les conditions du texte.",
-                 "source_id": source_id, "quote": proof}
+                 "source_id": docs[0]["identifiant_source"], "quote": proof}
         return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"claims": [claim]})}}]})
 
     original_client = httpx.AsyncClient
@@ -615,7 +625,7 @@ async def test_public_synthesis_sends_compact_literal_evidence_and_rescues_with_
     else:
         assert [host for host, _, _ in calls] == ["api.groq.com", "generativelanguage.googleapis.com"]
         assert calls[1][1] > 90000 and len(calls[1][2]) == 11
-        assert len(result.transmitted_source_ids) == 11
+        assert len(result.transmitted_source_ids) == (12 if strict_guide else 11)
     parsed = provider.parse_generated_claims(result.content)
     assert validate_claim_evidence(parsed, sources, transmitted_excerpts=result.transmitted_excerpts)["claims"]
     if groq_status == 200:
@@ -970,7 +980,7 @@ def test_standard_groq_approved_guidance_is_context_only(groq_standard):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [200, 413])
-@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize("mixed", [False, True, "duplicate"])
 async def test_standard_groq_preserves_case_context_and_more_than_four_sources(groq_standard, monkeypatch, status, mixed):
     import json
     proof = "L'agent territorial peut demander un repos dans les conditions définies par le texte."
@@ -983,7 +993,7 @@ async def test_standard_groq_preserves_case_context_and_more_than_four_sources(g
     } for i in range(6)]
     if mixed:
         sources.append({**sources[0], "source_type": "INSTITUTIONAL_GUIDANCE",
-                        "source_id": "UNAPPROVED_GUIDANCE", "claim_eligible": False,
+                        "source_id": sources[0]["source_id"] if mixed == "duplicate" else "UNAPPROVED_GUIDANCE", "claim_eligible": False,
                         "reference_role": "NON_NORMATIVE_CONTEXT_ONLY", "title": "UNAPPROVED_SENTINEL"})
     calls = []
     def transport(request):
@@ -993,7 +1003,7 @@ async def test_standard_groq_preserves_case_context_and_more_than_four_sources(g
         assert user["employeur"] == "VILLE_TEST"
         assert user["contexte_questions_utilisateur"]
         if request.url.host == "api.groq.com":
-            assert len(user["extraits_documentaires_valides"]) == 6
+            assert len(user["extraits_documentaires_valides"]) == (5 if mixed == "duplicate" else 6)
             assert "UNAPPROVED_SENTINEL" not in str(user)
             assert request.headers["Authorization"] == "Bearer groq-test"
             if status == 413:
@@ -1014,4 +1024,4 @@ async def test_standard_groq_preserves_case_context_and_more_than_four_sources(g
         facts_period={"groq_standard": True}, require_claim_evidence=True,
     )
     assert calls == (["api.groq.com"] if status == 200 else ["api.groq.com", "generativelanguage.googleapis.com"])
-    assert len(result.transmitted_source_ids) == (7 if mixed and status == 413 else 6)
+    assert len(result.transmitted_source_ids) == (7 if mixed and status == 413 else 5 if mixed == "duplicate" else 6)
