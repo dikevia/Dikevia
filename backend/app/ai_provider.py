@@ -958,12 +958,122 @@ def _groq_completion_payload(payload, groq_messages=None):
 _GROQ_FORMAT_CORRECTION = {"role": "user", "content": "Réponds uniquement par un objet JSON avec le tableau claims. Chaque proposition doit contenir text, source_id et quote exacte issue de la source transmise. Si aucune proposition n'est démontrée, utilise claims vide. Ne complète aucun extrait manquant."}
 
 
+_PASSAGE_PREFIX = "JURIS_PASSAGE_"
+_PASSAGE_PROMPT = (
+    " Contrat de citation : si un passage_id est fourni, tu peux mettre cet identifiant exact "
+    "dans quote à la place du texte littéral, avec le même identifiant_source dans source_id. "
+    "Le passage est passage_litteral s'il existe, sinon extrait entier. "
+    "N'utilise cet identifiant que si ce passage démontre précisément la proposition. "
+    "Sinon, cite un texte continu exact de l'extrait, de 20 à 1000 caractères, ou omets la proposition. "
+    "Pour FPT_REFERENCE, formule uniquement une règle de la fonction publique de l'État, "
+    "sans l'appliquer à l'agent territorial."
+)
+_PASSAGE_FORMAT_CORRECTION = {
+    "role": "user",
+    "content": _GROQ_FORMAT_CORRECTION["content"] + (
+        " Si un passage_id est fourni, quote peut aussi être cet identifiant exact de la même source."
+    ),
+}
+
+
+def _passage_packet(messages, preferred_passages, *, allow_whole=True):
+    """Offer one exact short passage per eligible unambiguous wire source.
+
+    Never use a pre-redaction source or join disjoint text. Keep the existing
+    excerpt available for ordinary literal quotations when the short passage
+    is absent or insufficient.
+    """
+    packet = json.loads(messages[1]["content"])
+    sources = packet["extraits_documentaires_valides"]
+    counts = Counter(item.get("identifiant_source") for item in sources)
+    offered = 0
+    for index, item in enumerate(sources, start=1):
+        identifier = item.get("identifiant_source")
+        if (not isinstance(identifier, str) or not identifier
+                or counts[identifier] != 1
+                or item.get("admissible_pour_citation") is not True):
+            continue
+        excerpt = item.get("extrait")
+        if not isinstance(excerpt, str):
+            continue
+        preferred = preferred_passages.get(identifier, "")
+        candidate = compact_literal_excerpt(excerpt, preferred)
+        if not allow_whole and not (preferred and candidate == preferred):
+            continue
+        if not (20 <= len(candidate.strip()) and len(candidate) <= 1000):
+            continue
+        item["passage_id"] = f"{_PASSAGE_PREFIX}{index}"
+        if candidate != excerpt:
+            item["passage_litteral"] = candidate
+        offered += 1
+    if not offered:
+        return messages
+    return [
+        {**messages[0], "content": messages[0]["content"] + _PASSAGE_PROMPT},
+        {**messages[1], "content": json.dumps(packet, ensure_ascii=False, separators=(",", ":"))},
+        *messages[2:],
+    ]
+
+
+def _passage_format_correction(messages):
+    if settings.juris_literal_passage_contract_enabled:
+        try:
+            rows = json.loads(messages[1]["content"])["extraits_documentaires_valides"]
+            if any(row.get("passage_id") for row in rows):
+                return _PASSAGE_FORMAT_CORRECTION
+        except (IndexError, KeyError, TypeError, ValueError):
+            pass
+    return _GROQ_FORMAT_CORRECTION
+
+
+def _resolve_literal_passage_ids(payload, wire_sources):
+    """Expand only IDs offered by the actual response-producing packet.
+
+    Invalid IDs remain invalid (not repairable); preserve positions, claims,
+    dependencies, conditions and source bindings for the original validators.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("claims"), list):
+        return 0, 0
+    sources = Counter(row.get("identifiant_source") for row in wire_sources)
+    ids = Counter(row.get("passage_id") for row in wire_sources)
+    offered = {}
+    for row in wire_sources:
+        source_id = row.get("identifiant_source")
+        passage_id = row.get("passage_id")
+        excerpt = row.get("extrait")
+        literal = row.get("passage_litteral", excerpt)
+        if (isinstance(source_id, str) and sources[source_id] == 1
+                and row.get("admissible_pour_citation") is True
+                and isinstance(passage_id, str) and ids[passage_id] == 1
+                and re.fullmatch(r"JURIS_PASSAGE_[1-9][0-9]*", passage_id)
+                and isinstance(excerpt, str) and isinstance(literal, str)
+                and 20 <= len(literal.strip()) and len(literal) <= 1000
+                and compact_literal_excerpt(excerpt, literal) == literal):
+            offered[passage_id] = (source_id, literal)
+    resolved = rejected = 0
+    for claim in payload["claims"][:12]:
+        if not isinstance(claim, dict):
+            continue
+        quote = claim.get("quote")
+        if not isinstance(quote, str) or not quote.startswith(_PASSAGE_PREFIX):
+            continue
+        record = offered.get(quote)
+        if record is None or claim.get("source_id") != record[0]:
+            # None cannot enter the existing literal repair candidates.
+            claim["quote"] = None
+            rejected += 1
+            continue
+        claim["quote"] = record[1]
+        resolved += 1
+    return resolved, rejected
+
+
 def _groq_compact_body_size(messages):
     """Count UTF-8 bytes of the full JSON body, including a possible format retry."""
     payload = {"messages": messages}
     if settings.juris_generation_format_recovery_enabled and settings.ai_legal_synthesis_json_schema_models.strip():
         payload["response_format"] = _legal_synthesis_schema()
-    measured_messages = (messages + [_GROQ_FORMAT_CORRECTION]
+    measured_messages = (messages + [_passage_format_correction(messages)]
                          if settings.juris_generation_format_recovery_enabled else messages)
     body = _groq_completion_payload(payload, measured_messages)
     return len(json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
@@ -1940,6 +2050,7 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
                               allow_partial: bool = False, standard: bool = False) -> list[dict] | None:
     """Bound the public pilot packet and keep citations tied to sent excerpts."""
     safe_compaction = standard and settings.juris_groq_safe_compaction_enabled
+    passage_contract = settings.juris_literal_passage_contract_enabled
     context = user_payload["qualification_juridique_pre_recherche"]
     axes = list(context.get("axes_recherche_documentaire") or [])
     selected = []
@@ -2048,13 +2159,19 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
     while selected:
         content = json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
         messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
+        if passage_contract:
+            # In legacy compaction an excerpt may already be cut; only offer
+            # an identifier for the exact preferred span, not a cut window.
+            messages = _passage_packet(messages, preferred_passages, allow_whole=safe_compaction)
         if safe_compaction:
             if _groq_compact_body_size(messages) <= 12000:
                 return messages
             if not _drop_lowest_compaction_contribution(selected):
                 return None
             continue
-        if len((system + content).encode("utf-8")) <= (12000 if standard else 9000):
+        fits = (_groq_compact_body_size(messages) <= (12000 if standard else 9000)
+                if passage_contract else len((system + content).encode("utf-8")) <= (12000 if standard else 9000))
+        if fits:
             return messages
         if standard:
             # Try shorter literal excerpts before discarding sources; preserve
@@ -2306,13 +2423,15 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         history_present=bool(history_records), employer=employer,
     )
     groq_messages = None
-    if allow_groq and require_claim_evidence:
+    preferred_passages = {}
+    if require_claim_evidence and (allow_groq or settings.juris_literal_passage_contract_enabled):
         preferred_passages = {
             encode_ids.get(source["source_id"], source["source_id"]): redact_direct_identifiers(
                 str(source.get("analysis_excerpt") or source.get("excerpt") or "")
             ).strip()
             for source in sources if is_citable(source)
         }
+    if allow_groq and require_claim_evidence:
         groq_user_payload = json.loads(payload["messages"][1]["content"])
         if standard_groq:
             groq_user_payload["extraits_documentaires_valides"] = [
@@ -2328,6 +2447,8 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         if groq_messages is None:
             allow_groq = False
             logger.info("AI_PROVIDER_ROUTE stage=synthesis provider=gemini reason=COMPACT_EVIDENCE_INSUFFICIENT")
+    if require_claim_evidence and settings.juris_literal_passage_contract_enabled:
+        payload["messages"] = _passage_packet(payload["messages"], preferred_passages)
     format_recovery = require_claim_evidence and settings.juris_generation_format_recovery_enabled
     if format_recovery and settings.ai_legal_synthesis_json_schema_models.strip():
         payload["response_format"] = _legal_synthesis_schema()
@@ -2374,7 +2495,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 try:
                     sent = response.request
                     retry_payload = json.loads(sent.content)
-                    correction = _GROQ_FORMAT_CORRECTION
+                    correction = _passage_format_correction(retry_payload["messages"])
                     retry_payload["messages"] = [*retry_payload["messages"], correction]
                     retry_url = str(sent.url)
                     retry_headers = {"Authorization": sent.headers["Authorization"], "Content-Type": "application/json"}
@@ -2468,6 +2589,11 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
         # The main validator and independent entailment verifier still decide
         # whether each repaired claim is admissible and legally supported.
         parsed_for_repair = parse_structured_answer(bounded_content)
+        if require_claim_evidence and settings.juris_literal_passage_contract_enabled:
+            resolved, rejected = _resolve_literal_passage_ids(parsed_for_repair, wire_sources)
+            if resolved or rejected:
+                bounded_content = json.dumps(parsed_for_repair, ensure_ascii=False, separators=(",", ":"))
+                logger.warning("JURIS_LITERAL_PASSAGE_CONTRACT resolved=%d rejected=%d", resolved, rejected)
         if settings.juris_reasoning_section_enabled:
             raw_analysis = (parsed_for_repair or {}).get("analysis")
             analysis_status = ("LIST" if isinstance(raw_analysis, list) else
