@@ -3962,15 +3962,19 @@ def _provider_context_history(
     return history
 
 
-CHAT_REQUEST_DEADLINE_SECONDS = 135.0
+CHAT_REQUEST_DEADLINE_SECONDS = 150.0
 PISTE_SEARCH_TIMEOUT_SECONDS = 30.0
 # Leave time to validate source identifiers, render the documentary fallback,
-# and persist the response before the 135s request safety ceiling.
-JURIS_PIPELINE_WORK_BUDGET_SECONDS = 120.0
+# and persist the response before the 150s request safety ceiling.
+JURIS_PIPELINE_WORK_BUDGET_SECONDS = 135.0
 JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS = 8.0
 JURIS_AI_GENERATION_TIMEOUT_SECONDS = 30.0
 JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS = 20.0
-JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS = 25.0
+JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS = 40.0
+# Reliability-first test period: let each lookup run longer, but do not
+# allow one ordinary lexical lookup to consume the entire retrieval window.
+JURIS_NEON_LEXICAL_JOB_TIMEOUT_SECONDS = 20.0
+JURIS_NEON_EXACT_JOB_TIMEOUT_SECONDS = 12.0
 JURIS_CGFP_DISCOVERY_TIMEOUT_SECONDS = 7.0
 JURIS_CROSS_ENCODER_TIMEOUT_SECONDS = 12.0
 _CROSS_ENCODER_JOB_LOCK = Lock()
@@ -4998,7 +5002,7 @@ class LegalOrchestrator:
                             ))
                             if exact_cgfp_title or exact_legi_id:
                                 result = await bounded_search(
-                                    conn, query, effective_date, limit=4, stage_cap=6.0,
+                                    conn, query, effective_date, limit=4, stage_cap=JURIS_NEON_EXACT_JOB_TIMEOUT_SECONDS,
                                 )
                                 # No lexical substitute for an absent exact article.
                                 if isinstance(result, list):
@@ -5012,6 +5016,7 @@ class LegalOrchestrator:
                             else:
                                 result = await bounded_search(
                                     conn, query, effective_date, limit=LEGAL_CORPUS_CANDIDATE_LIMIT,
+                                    stage_cap=JURIS_NEON_LEXICAL_JOB_TIMEOUT_SECONDS,
                                 )
                     except asyncio.CancelledError:
                         if exact_legi_id:

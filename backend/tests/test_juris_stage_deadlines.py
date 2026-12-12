@@ -1,4 +1,4 @@
-"""Juris must not exhaust the 65s request on optional model-based stages."""
+"""Juris must leave time for verified answers within the 150s test budget."""
 
 import asyncio
 from pathlib import Path
@@ -96,14 +96,19 @@ def test_juris_stage_budgets_leave_time_for_documentary_fallback():
     assert orchestrator.JURIS_PIPELINE_WORK_BUDGET_SECONDS < (
         orchestrator.CHAT_REQUEST_DEADLINE_SECONDS
     )
-    assert orchestrator.JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS < (
-        orchestrator.PISTE_SEARCH_TIMEOUT_SECONDS
+    assert orchestrator.JURIS_NEON_LEXICAL_JOB_TIMEOUT_SECONDS < (
+        orchestrator.JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS
     )
-    assert orchestrator.CHAT_REQUEST_DEADLINE_SECONDS == 135.0
-    assert orchestrator.JURIS_PIPELINE_WORK_BUDGET_SECONDS == 120.0
+    assert orchestrator.JURIS_NEON_EXACT_JOB_TIMEOUT_SECONDS < (
+        orchestrator.JURIS_NEON_LEXICAL_JOB_TIMEOUT_SECONDS
+    )
+    assert orchestrator.CHAT_REQUEST_DEADLINE_SECONDS == 150.0
+    assert orchestrator.JURIS_PIPELINE_WORK_BUDGET_SECONDS == 135.0
     assert orchestrator.JURIS_AI_GENERATION_TIMEOUT_SECONDS == 30.0
     assert orchestrator.JURIS_AI_ENTAILMENT_TIMEOUT_SECONDS == 20.0
-    assert orchestrator.JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS == 25.0
+    assert orchestrator.JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS == 40.0
+    assert orchestrator.JURIS_NEON_LEXICAL_JOB_TIMEOUT_SECONDS == 20.0
+    assert orchestrator.JURIS_NEON_EXACT_JOB_TIMEOUT_SECONDS == 12.0
     assert orchestrator.PISTE_SEARCH_TIMEOUT_SECONDS == 30.0
     assert orchestrator.JURIS_CROSS_ENCODER_TIMEOUT_SECONDS == 12.0
     assert (
@@ -124,6 +129,8 @@ def test_concurrent_retrieval_and_ai_boundaries_have_explicit_timeouts():
     assert "search_official_pillars_with_deadline(snapshot_task=snapshot_task)" in source
     assert "JURIS_NEON_RETRIEVAL_TIMEOUT" in source
     assert "timeout=JURIS_INDEXED_RETRIEVAL_TIMEOUT_SECONDS" in source
+    assert "stage_cap=JURIS_NEON_LEXICAL_JOB_TIMEOUT_SECONDS" in source
+    assert "stage_cap=JURIS_NEON_EXACT_JOB_TIMEOUT_SECONDS" in source
     assert "optional_ai_budget(JURIS_SEMANTIC_RELEVANCE_TIMEOUT_SECONDS)" in source
     assert "remaining_budget=semantic_budget" in source
     assert "timeout=generation_budget" in source
