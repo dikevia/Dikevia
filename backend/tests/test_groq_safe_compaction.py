@@ -119,3 +119,21 @@ def test_safe_compaction_preserves_empty_axis_metadata_and_prioritizes_documente
     assert [s["identifiant_source"] for s in wire] == ["FIRST", "SECOND", "THEMATIC"]
     assert wire[-1]["axes_passage_documentes"] == []
     assert wire[-1]["axes_citables"] == ["AXE_1", "AXE_2"]
+
+
+def test_compact_standard_prompt_uses_null_and_concrete_missing_facts(safe, monkeypatch):
+    monkeypatch.setattr(settings, "juris_explicit_coverage_enabled", True)
+    rule = "Le régime est applicable sous réserve des conditions prévues."
+    messages = _compact_public_synthesis(packet([source("A", rule, ["AXE_1"])]), {}, standard=True)
+    assert messages is not None
+    prompt = messages[0]["content"]
+    assert '"condition":null' in prompt
+    assert "condition vaut null pour une règle générale ou un fait déclaré" in prompt
+    assert "jamais « fait incertain »" in prompt
+    assert "analysis peut être vide et ne répète pas claims" in prompt
+    assert _groq_compact_body_size(messages) <= 12000
+    assert json.loads(messages[1]["content"])["extraits_documentaires_valides"][0]["extrait"] == rule
+    monkeypatch.setattr(settings, "juris_explicit_coverage_enabled", False)
+    legacy = _compact_public_synthesis(packet([source("A", rule, ["AXE_1"])]), {}, standard=True)
+    assert legacy is not None
+    assert "Ajoute condition (fait incertain, sinon null)" in legacy[0]["content"]

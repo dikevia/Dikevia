@@ -296,6 +296,22 @@ def _assemble_conversational_answer(answer: str, claims: list[dict], steps: list
         kind = step["kind"]
         if not refs or not all(ref in positions for ref in refs) or text.casefold() in seen:
             continue
+        if settings.juris_explicit_coverage_enabled and kind == "EXPLANATION":
+            # Suppress only literal restatements (spacing/case/final punctuation)
+            # of a referenced proposition with the same citations. Never use
+            # fuzzy similarity to erase a condition, exception or new action.
+            def display_key(value: str) -> str:
+                return " ".join(value.split()).casefold().rstrip(".!?")
+
+            if any(
+                display_key(text) == display_key(claims[positions[ref]]["text"])
+                and set(step["source_ids"]) == {
+                    claims[positions[ref]]["source_id"],
+                    *claims[positions[ref]].get("premise_source_ids", ()),
+                }
+                for ref in refs
+            ):
+                continue
         seen.add(text.casefold())
         markers = " ".join(f"[source:{identifier}]" for identifier in step["source_ids"])
         if not markers:

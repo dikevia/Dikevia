@@ -2178,6 +2178,21 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             "Ne crée aucune règle ni démarche obligatoire hors preuve ; conserve les propositions indépendantes "
             "étayées même si des axes restent non couverts. Une citation est continue, exacte, de 20 caractères minimum."
         )
+        if settings.juris_explicit_coverage_enabled:
+            # Give the compact model an actual JSON null example, not a label
+            # that it can mistake for the content of a factual hypothesis.
+            system = system.replace(
+                '"text":"proposition","source_id":',
+                '"text":"proposition","condition":null,"source_id":',
+            ).replace(
+                "Ajoute condition (fait incertain, sinon null) à chaque claim, ",
+                "condition vaut null pour une règle générale ou un fait déclaré ; "
+                "sinon indique le fait précis manquant, jamais « fait incertain », ",
+            ).replace(
+                "Ne crée aucune règle ni démarche obligatoire hors preuve ; conserve les propositions indépendantes ",
+                "Réponds d'abord à l'agent ; analysis peut être vide et ne répète pas claims. "
+                "Garde les exceptions déterminantes. N'invente aucune démarche ; conserve les propositions indépendantes ",
+            )
         for field in ("employeur", "periode_de_la_situation", "contexte_questions_utilisateur",
                       "contexte_reponse_precedente_non_source"):
             if field in user_payload:

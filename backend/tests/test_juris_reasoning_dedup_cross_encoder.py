@@ -286,3 +286,28 @@ def test_partial_early_scores_reorder_only_comparable_sources():
                {"source_id": "plus pertinent", CROSS_ENCODER_SCORE_KEY: 2.0}]
     result = order_by_cross_encoder_scores(sources, preserve_unscored_positions=True)
     assert result == [sources[0], sources[3], sources[2], sources[1]]
+
+
+def test_conversational_rendering_suppresses_literal_explanation_but_retains_conditions(monkeypatch):
+    from app import orchestrator
+
+    monkeypatch.setattr(orchestrator.settings, "juris_explicit_coverage_enabled", True)
+    claim = {"claim_index": 0, "source_id": "verified",
+             "text": "Si cette condition est remplie, le dispositif peut s'appliquer."}
+    answer, _ = orchestrator._render_integrated_claims([claim])
+    steps = [
+        {"kind": "EXPLANATION", "claim_refs": [0], "source_ids": ["verified"],
+         "text": "Si cette condition est remplie,  le dispositif peut s'appliquer"},
+        {"kind": "RESERVE", "claim_refs": [0], "source_ids": ["verified"],
+         "text": "La date d'effet reste à vérifier."},
+        {"kind": "ACTION", "claim_refs": [0], "source_ids": ["verified"],
+         "text": "Demandez confirmation de la date d'effet."},
+    ]
+    rendered = orchestrator._assemble_conversational_answer(answer, [claim], steps)
+    assert rendered.startswith(answer)
+    assert "Concrètement" not in rendered
+    assert "La date d'effet reste à vérifier." in rendered
+    assert "Demandez confirmation de la date d'effet." in rendered
+    assert rendered.count("[source:verified]") == 3
+    monkeypatch.setattr(orchestrator.settings, "juris_explicit_coverage_enabled", False)
+    assert "Concrètement" in orchestrator._assemble_conversational_answer(answer, [claim], steps)
