@@ -54,7 +54,7 @@ async def resolve_selected_collectivity(conn: Any, organization_id: str, employe
     return rows[0]["id"] if len(rows) == 1 else None
 
 
-# Both paths share the original tenant, collectivity, version, scan and hash predicates.
+# Both static queries retain the original tenant, collectivity, version, scan and hash predicates.
 _LOCAL_SEARCH_SQL = """SELECT d.id, d.title, d.document_type, d.official_number, d.official_url,
                d.adopted_at, d.published_at, d.effective_from, d.effective_to,
                d.validation_status, d.sha256, d.scan_status,
@@ -103,13 +103,58 @@ _LOCAL_SEARCH_SQL = """SELECT d.id, d.title, d.document_type, d.official_number,
           AND c.id=$5::uuid
         ORDER BY relevance DESC, d.published_at DESC NULLS LAST
         LIMIT $3"""
-_LOCAL_BATCH_SQL = (
-    "WITH axes AS (SELECT ordinality, query FROM unnest($2::text[]) "
-    "WITH ORDINALITY AS input(query, ordinality)) "
-    "SELECT hit.* FROM axes CROSS JOIN LATERAL ("
-    + _LOCAL_SEARCH_SQL.replace("plainto_tsquery('french', $2)", "plainto_tsquery('french', axes.query)")
-    + ") hit ORDER BY axes.ordinality, hit.relevance DESC, hit.published_at DESC NULLS LAST"
-)
+# Static SQL only; the parity test guards the shared predicates against drift.
+_LOCAL_BATCH_SQL = """WITH axes AS (SELECT ordinality, query FROM unnest($2::text[]) WITH ORDINALITY AS input(query, ordinality))
+SELECT hit.* FROM axes CROSS JOIN LATERAL (
+SELECT d.id, d.title, d.document_type, d.official_number, d.official_url,
+               d.adopted_at, d.published_at, d.effective_from, d.effective_to,
+               d.validation_status, d.sha256, d.scan_status,
+               approval.founder_approved_text,
+               dt.sha256 AS extracted_sha256, dt.extraction_status,
+               c.name AS collectivity_name, c.code AS collectivity_code,
+               ts_rank(dt.search_vector, plainto_tsquery('french', axes.query)) AS relevance,
+               ts_headline('french', dt.extracted_text, plainto_tsquery('french', axes.query),
+                 'MaxWords=45,MinWords=12,ShortWord=2,HighlightAll=false') AS excerpt
+        FROM document_text dt
+        JOIN documents d
+          ON d.organization_id=dt.organization_id
+         AND d.id=dt.document_id
+         AND d.sha256=dt.sha256
+        JOIN document_versions dv
+          ON dv.organization_id=dt.organization_id
+         AND dv.document_id=dt.document_id
+         AND dv.version_number=dt.version_number
+         AND dv.sha256=dt.sha256
+        JOIN collectivities c
+          ON c.organization_id=d.organization_id
+         AND c.id=d.collectivity_id
+        CROSS JOIN LATERAL (
+            SELECT COALESCE((
+                d.document_type='LOCAL_REFERENCE'
+                AND d.scan_status='NOT_SCANNED' AND dv.scan_status='NOT_SCANNED'
+                AND c.code='VILLE_SAINT_ETIENNE'
+                AND d.scan_engine=dv.scan_engine
+                AND d.scan_engine=(
+                'TRUSTED_SOURCE_IMPORT:SAINT_ETIENNE_ARCHIVE:FOUNDER_TEXT_V1:'
+                || btrim(d.sha256) || ':' || encode(digest(dt.extracted_text, 'sha256'), 'hex')
+                )
+                AND d.validation_status NOT IN ('REPEALED','REPLACED','INCOMPLETE')
+            ), false) AS founder_approved_text
+        ) approval
+        WHERE dt.organization_id=$1::uuid
+          AND dt.search_vector @@ plainto_tsquery('french', axes.query)
+          AND dt.extraction_status='EXTRACTED'
+          AND (
+            (d.scan_status='CLEAN' AND dv.scan_status='CLEAN')
+            OR ($4::boolean AND d.scan_status='NOT_SCANNED'
+                AND dv.scan_status='NOT_SCANNED'
+                AND d.validation_note LIKE 'TRUSTED_SOURCE_UNSCANNED:%')
+            OR approval.founder_approved_text
+          )
+          AND c.id=$5::uuid
+        ORDER BY relevance DESC, d.published_at DESC NULLS LAST
+        LIMIT $3
+) hit ORDER BY axes.ordinality, hit.relevance DESC, hit.published_at DESC NULLS LAST"""
 
 
 async def search_local_documents(
