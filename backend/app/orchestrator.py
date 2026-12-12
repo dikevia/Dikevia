@@ -3364,6 +3364,24 @@ def _source_relevant_to_any_research_axis(
         for query in non_ihts_topic_queries
     ):
         return True
+    # In a compound request, a distinct remuneration axis can support a
+    # source in its own right. Require a positive shared topic, not merely
+    # the loose WORKING_TIME <-> REMUNERATION bridge or an unclassified hit.
+    # This is discovery relevance only; no scope, temporal, integrity or
+    # claim-evidence gate is changed.
+    if (settings.juris_explicit_coverage_enabled
+            and str(target_versant or "FPT").upper() == "FPT"
+            and ihts_queries):
+        source_topics = topic_evidence.features[0]
+        if any(
+            "REMUNERATION" in _matched_topic_families(query)
+            and "REMUNERATION" in source_topics
+            and is_topic_relevant_source(
+                query, source, target_versant=target_versant, topic_evidence=topic_evidence,
+            )
+            for query in queries if not is_ihts_question(query)
+        ):
+            return True
     # Broad/unspecific query variants cannot override the hard IHTS guard.
     if ihts_queries and not is_ihts_relevant_source(
         ihts_queries[0], source, target_versant=target_versant,
@@ -6525,7 +6543,7 @@ class LegalOrchestrator:
             else 0.0
         )
         if passage_backed_recovery:
-            logger.info(
+            logger.warning(
                 "JURIS_SEMANTIC_RECOVERY_GATE request_id=%s requested=%d documented=%d budget_ms=%d",
                 request_id, len(set(recovery_axes)), len(set(recovery_axes) & covered_axes),
                 round(semantic_budget * 1000),

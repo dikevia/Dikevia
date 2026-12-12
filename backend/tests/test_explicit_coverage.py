@@ -130,3 +130,58 @@ def test_early_cross_encoder_cannot_override_explicit_mechanism_exclusion(monkey
     assert orchestrator._semantic_hard_topic_exclusion("Report de congés annuels", source)
     monkeypatch.setattr(orchestrator.settings, "juris_explicit_coverage_enabled", False)
     assert not orchestrator._semantic_hard_topic_exclusion("Report de congés annuels", source)
+
+
+
+def test_independent_remuneration_axis_survives_ihts_gate(monkeypatch):
+    # Synthetic text: this is a retrieval test, not a normative fixture.
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "title": "Code général de la fonction publique — article L714-4",
+        "article": "L714-4",
+        "excerpt": "La collectivité fixe le régime indemnitaire de ses agents.",
+    }
+    overtime = "Quelles conditions pour les heures supplémentaires IHTS ?"
+    indemnity = "Régime indemnitaire IFSE changement de fonctions"
+    relevant = orchestrator._source_relevant_to_any_research_axis
+    monkeypatch.setattr(orchestrator.settings, "juris_explicit_coverage_enabled", False)
+    assert relevant([indemnity], source)
+    assert not relevant([overtime, indemnity], source)
+    monkeypatch.setattr(orchestrator.settings, "juris_explicit_coverage_enabled", True)
+    assert relevant([overtime, indemnity], source)
+    assert relevant([indemnity, overtime], source)
+    assert not relevant([overtime], source)
+    assert not relevant([overtime, "Quels sont mes droits ?"], source)
+
+
+def test_remuneration_axis_does_not_use_loose_working_time_bridge(monkeypatch):
+    monkeypatch.setattr(orchestrator.settings, "juris_explicit_coverage_enabled", True)
+    axes = ["IHTS heures supplémentaires", "Régime indemnitaire IFSE"]
+    unrelated = {
+        "title": "CGFP R422-96", "article": "R422-96",
+        "excerpt": "Crédit d'heures supplémentaires pour prévenir une inaptitude.",
+    }
+    assert not orchestrator._source_relevant_to_any_research_axis(axes, unrelated)
+    unknown = {"title": "Organisation des locaux", "excerpt": "Les bureaux sont ouverts."}
+    assert not orchestrator._source_relevant_to_any_research_axis(axes, unknown)
+
+
+def test_compound_relevance_is_not_a_legal_admissibility_verdict(monkeypatch):
+    monkeypatch.setattr(orchestrator.settings, "juris_explicit_coverage_enabled", True)
+    source = {
+        "source_type": "LEGIFRANCE_API",
+        "title": "Code général de la fonction publique — article L714-4",
+        "article": "L714-4",
+        "excerpt": "La collectivité fixe le régime indemnitaire de ses agents.",
+        "analysis_eligible": False, "claim_eligible": False,
+        "citation_integrity": {"valid": False},
+        "legal_assurance": {"temporal_applicability": {"required": True, "applicable": False}},
+    }
+    axes = ["IHTS heures supplémentaires", "Régime indemnitaire IFSE"]
+    assert orchestrator._source_relevant_to_any_research_axis(axes, source)
+    reason = orchestrator._verified_source_exclusion_reason(source)
+    assert set(reason.split(",")) >= {
+        "public_service_scope_ineligible", "claim_evidence_ineligible",
+        "citation_integrity_invalid", "temporal_applicability_unproven",
+    }
+    assert not orchestrator._verified_documentary_candidates([source])
