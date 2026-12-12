@@ -1,5 +1,58 @@
 # Dikévia — reprise technique Codex
 
+## 12 décembre 2026 — recette corpus prioritaire sur S24
+
+Base réelle `9544d0be`, correction backend `3173fc0a`, option `JURIS_TARGETED_PISTE_ENABLED=false` par défaut. Le réglage de crosscheck garde ses autres responsabilités. Le nouveau chemin FPT attend Neon avant PISTE, conserve les consultations personnelles, historiques et les références manquantes, et retire uniquement des requêtes normatives secondaires documentées. À couverture de passages et priorité normative égales, il préfère la version vérifiée du corpus. L'authenticité seule ne classe plus un extrait documentaire territorial DIRECT. Les contrôles finaux restent indépendants.
+
+Les 13 identifiants et libellés de l’export correspondent à Q01–Q13 du référentiel Gemini provisoire. Sur le téléphone à la base, 8 abstentions, 5 réponses partielles, 0 vérifiée, P50 45,10 s et P95 61,57 s. Q01, Q02, Q04, Q08 et Q09 restituent des documents sans conclusion. Q03, Q11 et Q12 n’affichent aucune source. Q05 traite le blâme au lieu de la suspension. Q06 explique le droit de l’agent poursuivi, sans résoudre la question du tiers. Q07 omet l’exception liée à la maladie. Q10 aborde le reclassement sans résoudre les conditions de la préparation au reclassement. Q13 fournit le délai de réponse de l’autorité, distinct du délai de saisine par l’agent. Vérifier ces appréciations avec les textes applicables et un réviseur.
+
+Sur les 16 cartes DIRECT exportées, le reclassement isolé des mêmes extraits et axes laisse une carte DIRECT et en marque 15 contextuelles. Cette mesure ne reconstitue ni les candidats rejetés ni la réponse qui aurait été produite. Aucune conclusion sur le taux réel d’abstention après correction. Le classement neuronal global intervient encore après la consultation PISTE. Aucun changement de confidentialité ni de modèle.
+
+Recette Cloud du correctif : 3 097 tests backend réussis, 12 ignorés et un test ciblé supplémentaire sur le départage entre corpus et PISTE réussi. Sur les 100 questions FPT de compare_offline_fpt_pipeline.py, les deux profils de planification et les 768 passages CGFP sont identiques avant/après. La recherche CGFP seule donne P50/P95 de 451/559 ms à la base et 457/605 ms avec le correctif. Ce test hors ligne n’exécute pas la consultation PISTE ni la synthèse. Le comparatif du chemin de routage avec connecteurs simulés vérifie que le crosscheck permet désormais zéro appel OAuth lorsque le corpus est déclaré suffisant et qu’une lacune maintient la consultation. Pour un bilan juridique, rejouer Q01–Q13 en conditions comparables et réserver Q14–Q30 à la généralisation.
+
+### Mise à jour volontaire et recette
+
+Depuis Termux, après arrêt du superviseur et du backend, ouvrir Debian avec `proot-distro login debian`. Dans ce shell, définir `REV` avec le SHA complet de livraison communiqué dans le bilan, puis exécuter :
+
+```bash
+set -eu
+: "${REV:?Renseigner le SHA de livraison}"
+for repo in "$HOME/dikevia-backend" "$HOME/juris-engine" "$HOME/Dikevia" "$HOME/dikevia"; do
+  if test -f "$repo/scripts/phone_backend_supervisor.py"; then break; fi
+done
+cd "$repo"
+test "$(git branch --show-current)" = main
+test -z "$(git status --porcelain --untracked-files=no)"
+git fetch --no-tags origin main
+test "$(git rev-parse FETCH_HEAD)" = "$REV"
+PYTHONPATH=scripts python3 -c 'import sys; from phone_backend_supervisor import ci_approved; sys.exit(0 if ci_approved(sys.argv[1]) else 1)' "$REV"
+git merge --ff-only "$REV"
+export RENDER_GIT_COMMIT="$REV" JURIS_TARGETED_PISTE_ENABLED=true
+python3 scripts/phone_local_backend.py --repo "$repo" --serve
+```
+
+La commande finale démarre le backend local au premier plan. La variable de révision est celle que lit le backend pour /ready. Pour un témoin A/B sur le même SHA, relancer avec `JURIS_TARGETED_PISTE_ENABLED=false` et conserver les autres réglages. Le changement de ce paramètre dans le shell est temporaire.
+
+Dans une deuxième session Debian, depuis le même dépôt et avec la session de recette Auth0 autorisée déjà configurée, exécuter :
+
+```bash
+set -eu
+umask 077
+revision=$(git rev-parse HEAD)
+profile=on
+out="$HOME/.dikevia/recette-gemini/$revision/$profile"
+mkdir -p "$out"
+python3 scripts/run_authenticated_fpt_benchmark.py \
+  --api http://127.0.0.1:18000 --expected-revision "$revision" \
+  --dataset docs/quality/gemini_fpt_30_questions_v1.json \
+  --reference docs/quality/gemini_fpt_30_reference_v1.json \
+  --out "$out/responses.jsonl" --review-out "$out/review.json" \
+  --max-requests 13 --delay-seconds 8
+```
+
+Pour le témoin utiliser `profile=off`. Le collecteur reprend un fichier préexistant. Pour comparer exactement Q01–Q13, commencer chaque série dans un répertoire neuf. Comparer les traces de la même question depuis neon_retrieved jusqu’à generation_reranked, provider_payload, transmitted, JURIS_CLAIM_VALIDATION et JURIS_CLAIM_ENTAILMENT. Le nouveau compteur JURIS_PISTE_NORMATIVE_PLAN mesure les requêtes secondaires retirées. Garder les exports privés sur le téléphone. La mesure de rappel requiert les rangs initiaux et des références jugées pertinentes. La suite prioritaire est la vérification humaine de Q07 et des réponses qui changent après activation.
+
+
 ## Samsung–Render : adaptateur RAG public du fondateur (désactivé)
 
 Capture utilisateur du 6 décembre 01:49 CET : transport synthétique worker_used=true, expected_top1=true, 1660 ms ; sans worker fallback=true, 3001 ms. CI 47589386254 verte. Ajout du branchement expérimental après sélection des preuves : JURIS_SOLON_RAG_BENCHMARK_ENABLED=false, réservé au fondateur, 4 questions publiques exactes prédéfinies, aucun historique/collectivité/transfert privé, extrait transmis exclusivement reconstruit à partir du snapshot CGFP public indépendant et retrouvé à l'identique dans la preuve déjà admise. Aucun envoi de question libre ni document local. Maximum 8 passages, 3 secondes sous le budget existant, repli sans attente si pas de contact du worker depuis 2,5 s ; aucun retrait, ajout, changement de contenu ou de statut des preuves sélectionnées. Route distincte, worker fini 30–180 s, pas de polling permanent. Huit tests ciblés réellement exécutés localement dans un environnement isolé avec SolonQueue recopiée et corpus factice (8 passed in 0.24s) ; script worker compilé mais pas exécuté. CI complète, intégration orchestrateur réelle, correspondance des extraits CGFP et disponibilité des candidats à contrôler avant activation staging. Ne pas extrapoler à toutes les questions ni à la qualité juridique. Aucun déploiement manuel ni changement Neon/PISTE. Toujours main.
