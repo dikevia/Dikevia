@@ -22,7 +22,7 @@ from .config import settings
 from .legal_qualification import RECENT_USER_CONTEXT_LIMIT
 from .legal_playbooks import legal_playbook_guidance, defense_strategy_guidance
 from .legal_coverage import framework_aspects, coverage_guidance
-from .evidence_text import selected_legal_evidence_text, build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals
+from .evidence_text import selected_legal_evidence_text, build_legal_evidence_text, normalize_evidence_text, unsupported_day_ordinals, compact_literal_excerpt
 from .ai_privacy import redact_direct_identifiers, redact_provider_payload
 from .legal_assurance import ARTICLE_NUMBER_PATTERN, CODE_ARTICLE_CITATION_RE, CONVERSATIONAL_REASONING_KINDS, prepare_claim_sources
 
@@ -938,6 +938,58 @@ def _log_groq_route(question, sources, period, *, allow_local_documents=False,
     return allowed
 
 
+def _groq_completion_payload(payload, groq_messages=None):
+    """Build the same HTTP JSON body used for generation and size accounting."""
+    body = {
+        "model": _GROQ_MODEL,
+        "messages": groq_messages if groq_messages is not None else payload["messages"],
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "reasoning_effort": "low",
+        "include_reasoning": False,
+        "max_completion_tokens": 3072,
+    }
+    if (_as_mapping(payload.get("response_format")).get("type") == "json_schema"
+            and _legal_schema_enabled_for(_GROQ_MODEL)):
+        body["response_format"] = payload["response_format"]
+    return body
+
+
+_GROQ_FORMAT_CORRECTION = {"role": "user", "content": "Réponds uniquement par un objet JSON avec le tableau claims. Chaque proposition doit contenir text, source_id et quote exacte issue de la source transmise. Si aucune proposition n'est démontrée, utilise claims vide. Ne complète aucun extrait manquant."}
+
+
+def _groq_compact_body_size(messages):
+    """Count UTF-8 bytes of the full JSON body, including a possible format retry."""
+    payload = {"messages": messages}
+    if settings.juris_generation_format_recovery_enabled and settings.ai_legal_synthesis_json_schema_models.strip():
+        payload["response_format"] = _legal_synthesis_schema()
+    measured_messages = (messages + [_GROQ_FORMAT_CORRECTION]
+                         if settings.juris_generation_format_recovery_enabled else messages)
+    body = _groq_completion_payload(payload, measured_messages)
+    return len(json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
+
+
+def _drop_lowest_compaction_contribution(selected):
+    """Drop context/redundancy first; never discard the last citable source."""
+    citable = [i for i, item in enumerate(selected) if item["admissible_pour_citation"]]
+    removable = [i for i, item in enumerate(selected)
+                 if not item["admissible_pour_citation"] or len(citable) > 1]
+    if not removable:
+        return False
+
+    def coverage(item):
+        return set(item.get("axes_passage_documentes") or item.get("axes_citables") or ())
+
+    def loss(index):
+        item = selected[index]
+        other_axes = set().union(*(coverage(selected[j]) for j in citable if j != index))
+        return (bool(item["admissible_pour_citation"]),
+                len(coverage(item) - other_axes), -index)
+
+    selected.pop(min(removable, key=loss))
+    return True
+
+
 async def _post_mandatory_completion(client, url, *, headers, payload,
                                      budget_seconds, allow_groq=False, preferred_model=None,
                                      groq_first=False, reserve_fallback_for_answer=False,
@@ -972,19 +1024,7 @@ async def _post_mandatory_completion(client, url, *, headers, payload,
             raise AIProviderQuotaUnavailable("Quota Groq temporairement indisponible.")
         if seconds <= 0:
             raise httpx.TimeoutException("Budget Groq épuisé.")
-        groq_payload = {
-            "model": _GROQ_MODEL,
-            "messages": groq_messages if groq_messages is not None else payload["messages"],
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
-            "reasoning_effort": "low",
-            # GPT-OSS uses include_reasoning, not reasoning_format.
-            "include_reasoning": False,
-            "max_completion_tokens": 3072,
-        }
-        if (_as_mapping(payload.get("response_format")).get("type") == "json_schema"
-                and _legal_schema_enabled_for(_GROQ_MODEL)):
-            groq_payload["response_format"] = payload["response_format"]
+        groq_payload = _groq_completion_payload(payload, groq_messages)
         logger.info("AI_PROVIDER_%s provider=groq model=%s",
                     "PRIMARY" if primary else "FAILOVER", _GROQ_MODEL)
         try:
@@ -1899,6 +1939,7 @@ def _recover_unrepaired_ellipses(payload, wire_sources):
 def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, str], *,
                               allow_partial: bool = False, standard: bool = False) -> list[dict] | None:
     """Bound the public pilot packet and keep citations tied to sent excerpts."""
+    safe_compaction = standard and settings.juris_groq_safe_compaction_enabled
     context = user_payload["qualification_juridique_pre_recherche"]
     axes = list(context.get("axes_recherche_documentaire") or [])
     selected = []
@@ -1917,7 +1958,11 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
         item = candidates.pop(index)
         excerpt = item["extrait"]
         preferred = preferred_passages.get(item["identifiant_source"], "")
-        if len(preferred) >= 20 and normalize_evidence_text(preferred) in normalize_evidence_text(excerpt):
+        if safe_compaction:
+            excerpt = compact_literal_excerpt(excerpt, preferred)
+            if not excerpt:
+                continue
+        elif len(preferred) >= 20 and normalize_evidence_text(preferred) in normalize_evidence_text(excerpt):
             excerpt = preferred
         selected.append({
             "identifiant_source": item["identifiant_source"], "titre": str(item.get("titre") or "")[:220],
@@ -1925,7 +1970,9 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
             "statut_temporel": item.get("statut_temporel"), "type_contenu": item.get("type_contenu"),
             "perimetre_fonction_publique": item.get("perimetre_fonction_publique"),
             "axes_citables": item["axes_citables"], "admissible_pour_citation": bool(item["admissible_pour_citation"]),
-            "extrait": excerpt[:1100].rsplit(" ", 1)[0] if len(excerpt) > 1100 else excerpt,
+            "extrait": excerpt if safe_compaction else (
+                excerpt[:1100].rsplit(" ", 1)[0] if len(excerpt) > 1100 else excerpt
+            ),
         })
         if standard:
             # Keep factual/temporal qualifiers and authority attached to each excerpt.
@@ -2000,8 +2047,15 @@ def _compact_public_synthesis(user_payload: dict, preferred_passages: dict[str, 
     # Preserve all requested axes, and never invent or concatenate evidence.
     while selected:
         content = json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
+        if safe_compaction:
+            if _groq_compact_body_size(messages) <= 12000:
+                return messages
+            if not _drop_lowest_compaction_contribution(selected):
+                return None
+            continue
         if len((system + content).encode("utf-8")) <= (12000 if standard else 9000):
-            return [{"role": "system", "content": system}, {"role": "user", "content": content}]
+            return messages
         if standard:
             # Try shorter literal excerpts before discarding sources; preserve
             # exact wire evidence for the unchanged citation validator.
@@ -2320,7 +2374,7 @@ async def analyze_question(*, question: str, employer: str, facts_date: str | No
                 try:
                     sent = response.request
                     retry_payload = json.loads(sent.content)
-                    correction = {"role": "user", "content": "Réponds uniquement par un objet JSON avec le tableau claims. Chaque proposition doit contenir text, source_id et quote exacte issue de la source transmise. Si aucune proposition n'est démontrée, utilise claims vide. Ne complète aucun extrait manquant."}
+                    correction = _GROQ_FORMAT_CORRECTION
                     retry_payload["messages"] = [*retry_payload["messages"], correction]
                     retry_url = str(sent.url)
                     retry_headers = {"Authorization": sent.headers["Authorization"], "Content-Type": "application/json"}

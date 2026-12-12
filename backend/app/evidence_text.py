@@ -178,3 +178,27 @@ def locate_literal_evidence(full_text: str, quote: str, *, expected_sha256: str)
     if normalized_quote and normalized_quote in normalize_evidence_text(full_text):
         return {"status": "NORMALIZED_ONLY_RESELECT", "spans": []}
     return {"status": "NOT_FOUND", "spans": []}
+
+# Markers introduced by our own evidence bounding, not by the legal source.
+_COMPACT_EVIDENCE_MARKERS = (
+    "[Passage intermédiaire non transmis]", "[Passage non contigu]",
+    "[Autres passages du texte officiel]", "[Texte officiel continu]",
+)
+
+
+def compact_literal_excerpt(wire_text: str, preferred: str = "") -> str:
+    """Keep an existing literal passage whole; never manufacture a shorter rule.
+
+    The upstream retriever is responsible for selecting the relevant span.
+    Reject composite windows unless the preferred span is itself contiguous in
+    the offered text. This does not certify completeness of the legal rule.
+    """
+    def usable(value):
+        return (isinstance(value, str) and len(value.strip()) >= 20
+                and not any(marker in value for marker in _COMPACT_EVIDENCE_MARKERS))
+
+    if not isinstance(wire_text, str):
+        return ""
+    if usable(preferred) and preferred in wire_text:
+        return preferred
+    return wire_text if usable(wire_text) else ""
