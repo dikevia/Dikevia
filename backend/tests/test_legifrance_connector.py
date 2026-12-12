@@ -1663,7 +1663,8 @@ def test_scoped_regulatory_excerpt_does_not_change_exact_short_article():
 
 
 @pytest.mark.asyncio
-async def test_loda_scoped_analysis_excerpt_keeps_full_article_and_not_other_provisions(monkeypatch):
+@pytest.mark.parametrize("fragmented", [False, True])
+async def test_loda_scoped_analysis_excerpt_keeps_full_article_and_not_other_provisions(monkeypatch, fragmented):
     monkeypatch.setattr(settings, "legifrance_client_id", "test-client")
     monkeypatch.setattr(settings, "legifrance_client_secret", "test-secret")
     monkeypatch.setattr(settings, "juris_explicit_coverage_enabled", True)
@@ -1673,6 +1674,8 @@ async def test_loda_scoped_analysis_excerpt_keeps_full_article_and_not_other_pro
         + "Disposition indépendante applicable aux bénéficiaires.\n" * 36
         + "Toutefois, cette faculté est exclue dans certaines situations."
     )
+    if fragmented:
+        target += "\nLe report du congé annuel reste soumis aux exceptions précisées ci-dessus."
     full_text = "Article 1\n" + ("Le report du congé est autorisé. " * 20) + "\n" + target
 
     def handler(request):
@@ -1697,7 +1700,25 @@ async def test_loda_scoped_analysis_excerpt_keeps_full_article_and_not_other_pro
     assert "Le report du congé est autorisé." not in record["excerpt"]
     assert record["analysis_excerpt"] == target
     assert record["analysis_excerpt"] in record["full_text"]
-    assert record["excerpt"] in record["analysis_excerpt"]
+    if fragmented:
+        assert " … " in record["excerpt"]
+        assert record["excerpt"] not in record["analysis_excerpt"]
+        assert all(part in target for part in record["excerpt"].split(" … "))
+    else:
+        assert record["excerpt"] in record["analysis_excerpt"]
+
+
+def test_expanded_regulatory_passage_requires_literal_ordered_fragments():
+    first = "La règle initiale est applicable."
+    last = "Toutefois, cette règle connaît une exception."
+    text = first + " " + ("Disposition intermédiaire. " * 10) + last
+    expand = LegifranceConnector._expanded_regulatory_passage
+    assert expand(text, first + " … " + last, text) == text
+    assert expand(text, last + " … " + first, text) == ""
+    assert expand(text, first + " … Texte inventé.", text) == ""
+    assert expand(text, first + " … " + last, text.replace("exception", "condition")) == ""
+    assert expand(text, first + " … ", text) == ""
+    assert expand(text, first + " … " + last, first + " … " + last) == ""
 
 
 def test_explicit_regulatory_refs_ignore_numbers_in_other_query_terms():

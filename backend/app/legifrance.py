@@ -684,6 +684,32 @@ class LegifranceConnector:
         return tuple(render(limit) for limit in limits)
 
     @staticmethod
+    def _expanded_regulatory_passage(text: str, compact: str, expanded: str) -> str:
+        """Keep a literal expanded span even if the display uses omitted passages.
+
+        The expanded span must occur continuously in the stored official text.
+        Each display fragment must occur in that span in the original order.
+        Never join fragments to construct a new evidence passage.
+        """
+        if not compact or not expanded or len(expanded) <= len(compact) or expanded not in text[:500000]:
+            return ""
+        if compact in expanded:
+            return expanded
+        fragments = compact.split(" … ")
+        if len(fragments) < 2:
+            return ""
+        cursor = 0
+        for fragment in fragments:
+            fragment = fragment.strip()
+            if not fragment:
+                return ""
+            start = expanded.find(fragment, cursor)
+            if start < 0:
+                return ""
+            cursor = start + len(fragment)
+        return expanded
+
+    @staticmethod
     def _requested_regulatory_refs(query: str) -> list[str]:
         """Read only article lists, not numbers elsewhere in a search lead."""
         reference = r"\d{1,3}(?:-\d{1,3})*[A-Za-z]?(?![\w-])"
@@ -1087,8 +1113,8 @@ class LegifranceConnector:
                 )
                 # Only expose an expanded continuous span from the same
                 # consulted version. Do not present joined fragments as one.
-                if (excerpt and expanded and excerpt in expanded
-                        and expanded in text[:500000] and len(expanded) > len(excerpt)):
+                expanded = self._expanded_regulatory_passage(text, excerpt, expanded)
+                if expanded:
                     analysis_fields["analysis_excerpt"] = expanded
             else:
                 excerpt = self._relevant_excerpt(text, query.strip())

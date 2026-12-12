@@ -137,3 +137,25 @@ def test_compact_standard_prompt_uses_null_and_concrete_missing_facts(safe, monk
     legacy = _compact_public_synthesis(packet([source("A", rule, ["AXE_1"])]), {}, standard=True)
     assert legacy is not None
     assert "Ajoute condition (fait incertain, sinon null)" in legacy[0]["content"]
+
+
+def test_fragmented_display_can_keep_continuous_regulatory_article_in_groq(safe, monkeypatch):
+    from app.legifrance import LegifranceConnector
+    from app.evidence_text import selected_legal_evidence_text
+
+    monkeypatch.setattr(settings, "juris_explicit_coverage_enabled", True)
+    rule = "Le régime est applicable aux agents concernés."
+    exception = "Toutefois, cette règle ne s'applique pas aux stagiaires."
+    article = "Article 2\n" + rule + "\n" + ("Disposition intermédiaire.\n" * 75) + exception
+    full = "Article 1\nDisposition étrangère.\n" + article
+    compact = rule + " … " + exception
+    expanded = LegifranceConnector._expanded_regulatory_passage(full, compact, article)
+    wire_text = selected_legal_evidence_text(full, expanded)
+    messages = _compact_public_synthesis(packet([source("A", wire_text, ["AXE_1"])]),
+                                        {"A": expanded}, standard=True)
+    assert messages is not None
+    wire = json.loads(messages[1]["content"])["extraits_documentaires_valides"][0]["extrait"]
+    assert wire == article
+    assert exception in wire
+    assert "Disposition étrangère." not in wire
+    assert _groq_compact_body_size(messages) <= 12000
