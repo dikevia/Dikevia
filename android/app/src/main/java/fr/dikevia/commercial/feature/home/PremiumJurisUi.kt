@@ -195,7 +195,7 @@ internal fun PremiumJurisDrawer(
             DrawerLink("Guide de prise en main", "Revoir le tutoriel", "?", onClick = onTutorial)
             if (showBenchmark) {
                 DrawerLink(
-                    "Benchmark Juris · 100 questions",
+                    "Benchmark Juris · 30 / 100",
                     "Recette automatique réservée au fondateur", "✓",
                     onClick = onBenchmark
                 )

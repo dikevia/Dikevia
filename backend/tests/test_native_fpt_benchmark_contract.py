@@ -86,7 +86,7 @@ def test_native_benchmark_founder_menu_is_visible_even_without_optional_billing_
     assert 'billing.has("billing_enabled")' in client
     assert 'billing.optBoolean("founder_entitlement", false)' in client
     assert "showBenchmark = authenticated," in screen
-    assert "campaign.metrics.responses < NativeFptBenchmark.TOTAL" in screen
+    assert "campaign.metrics.responses < benchmarkDataset.total" in screen
     assert "benchmarkProgress.available &&" in screen
     assert "Accès fondateur non confirmé" in screen
 
@@ -140,3 +140,13 @@ def test_native_solon_mode_is_explicit_and_saved_per_campaign():
     assert 'requireMode(response, campaignMode(scope, campaignId))' in store
     assert '"solon_benchmark", solonTelemetry(response)' in store
     assert 'FptBenchmarkMode.AB' in screen
+
+
+def test_native_gemini_30_bundles_only_exact_reference_questions():
+    root = Path(__file__).resolve().parents[2]
+    source = json.loads((root / "docs/quality/gemini_fpt_30_questions_v1.json").read_text(encoding="utf-8"))
+    asset = json.loads((root / "android/app/src/main/assets/fpt_gemini_questions_30.json").read_text(encoding="utf-8"))
+    assert asset["benchmark"] == "GEMINI_FPT_30_V1"
+    assert asset["cases"] == [{"id": c["id"], "question": c["question"]} for c in source["cases"]]
+    assert len(asset["cases"]) == 30
+    assert set(asset) == {"schema_version", "benchmark", "cases"}

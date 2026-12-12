@@ -196,4 +196,30 @@ class NativeFptBenchmarkTest {
         assertEquals(listOf(FptBenchmarkMode.OFF, FptBenchmarkMode.ON), FptBenchmarkMode.ordered(modes, 0))
         assertEquals(listOf(FptBenchmarkMode.ON, FptBenchmarkMode.OFF), FptBenchmarkMode.ordered(modes, 1))
     }
+
+    @Test fun geminiThirtyCampaignsAreSeparateAndExportExactQuestionIds() {
+        val standard = store()
+        val standardId = standard.createCampaign(user, org)
+        val gemini = NativeFptBenchmark(folder.root, "test", FptBenchmarkDataset.GEMINI_30) {
+            JSONObject().put("schema_version", "1.0").put("benchmark", "GEMINI_FPT_30_V1")
+                .put("cases", JSONArray((1..30).map {
+                    JSONObject().put("id", "Q%02d".format(java.util.Locale.ROOT, it)).put("question", "Gemini $it ?")
+                })).toString()
+        }
+        assertEquals(30, gemini.questions().size)
+        assertTrue(gemini.history(user, org).isEmpty())
+        val id = gemini.createCampaign(user, org)
+        gemini.record(user, org, id, gemini.questions().first(), payload(), 20_000)
+        assertEquals(standardId, standard.history(user, org).single().id)
+        assertEquals(id, gemini.history(user, org).single().id)
+        val report = JSONObject(gemini.export(user, org, id).decodeToString())
+        assertEquals("GEMINI_FPT_30_V1", report.getString("benchmark"))
+        assertEquals(30, report.getInt("questions_total"))
+        assertEquals("Q01", report.getJSONArray("responses").getJSONObject(0).getString("id"))
+        assertThrows(IllegalArgumentException::class.java) { standard.importReport(user, org, report) }
+        val imported = gemini.importReport(user, org, report)
+        assertEquals(1, gemini.readAnswers(user, org, imported).size)
+        assertTrue(gemini.history(user, otherOrg).isEmpty())
+    }
+
 }

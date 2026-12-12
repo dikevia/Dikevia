@@ -10,6 +10,16 @@ import java.time.Instant
 import java.util.UUID
 import kotlin.math.roundToLong
 
+enum class FptBenchmarkDataset(
+    val total: Int, val asset: String, val benchmarkId: String,
+    val idFormat: String, val directoryPrefix: String,
+) {
+    STANDARD_100(100, "fpt_questions_100.json", "FPT_Juridique_100_Questions", "FPT-%03d", "fpt_benchmark_campaigns_"),
+    GEMINI_30(30, "fpt_gemini_questions_30.json", "GEMINI_FPT_30_V1", "Q%02d", "fpt_benchmark_gemini30_campaigns_");
+
+    fun caseId(index: Int): String = idFormat.format(java.util.Locale.ROOT, index)
+}
+
 data class FptBenchmarkQuestion(val id: String, val question: String)
 
 data class FptBenchmarkProgress(
@@ -80,11 +90,13 @@ data class FptBenchmarkComparison(
 class NativeFptBenchmark(
     private val filesDir: File,
     private val apkVersion: String,
+    private val dataset: FptBenchmarkDataset = FptBenchmarkDataset.STANDARD_100,
     private val readQuestions: () -> String,
 ) {
-    constructor(context: Context, apkVersion: String) : this(context.filesDir, apkVersion, {
-        context.assets.open(ASSET_NAME).bufferedReader(Charsets.UTF_8).use { it.readText() }
-    })
+    constructor(context: Context, apkVersion: String, dataset: FptBenchmarkDataset = FptBenchmarkDataset.STANDARD_100) :
+        this(context.filesDir, apkVersion, dataset, {
+            context.assets.open(dataset.asset).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        })
 
     companion object {
         const val TOTAL = 100
@@ -98,13 +110,13 @@ class NativeFptBenchmark(
 
     private val canonicalQuestions by lazy {
         val json = JSONObject(readQuestions())
-        require(json.getString("schema_version") == "1.0" && json.getString("benchmark") == BENCHMARK)
+        require(json.getString("schema_version") == "1.0" && json.getString("benchmark") == dataset.benchmarkId)
         val cases = json.getJSONArray("cases")
-        require(cases.length() == TOTAL)
+        require(cases.length() == dataset.total)
         (0 until cases.length()).map { index ->
             val item = cases.getJSONObject(index)
             val id = item.getString("id")
-            require(id == "FPT-%03d".format(java.util.Locale.ROOT, index + 1))
+            require(id == dataset.caseId(index + 1))
             val text = item.getString("question").trim()
             require(text.isNotBlank())
             FptBenchmarkQuestion(id, text)
@@ -121,9 +133,11 @@ class NativeFptBenchmark(
     private fun scope(userId: String, organizationId: String): String =
         sha256("${UUID.fromString(userId)}:${UUID.fromString(organizationId)}")
 
-    private fun root(scope: String) = File(filesDir, "fpt_benchmark_campaigns_$scope")
+    private fun root(scope: String) = File(filesDir, "${dataset.directoryPrefix}$scope")
     private fun legacy(scope: String, campaignId: String): File? =
-        LEGACY_IDS[campaignId]?.let { File(filesDir, "fpt_legal_benchmark_v${it}_${scope}.jsonl") }
+        if (dataset == FptBenchmarkDataset.STANDARD_100) {
+            LEGACY_IDS[campaignId]?.let { File(filesDir, "fpt_legal_benchmark_v${it}_${scope}.jsonl") }
+        } else null
 
     private fun campaignDir(scope: String, campaignId: String): File {
         require(campaignId in LEGACY_IDS || runCatching { UUID.fromString(campaignId).toString() == campaignId }.getOrDefault(false))
@@ -392,11 +406,11 @@ class NativeFptBenchmark(
         val incidents = timeouts(scope, campaignId)
         val campaign = summarize(scope, campaignId, rows, incidents)
         val report = JSONObject()
-            .put("benchmark", BENCHMARK).put("schema_version", "1.0")
+            .put("benchmark", dataset.benchmarkId).put("schema_version", "1.0")
             .put("campaign_id", campaignId).put("started_at", campaign.startedAt.toString())
             .put("imported", campaign.imported)
             .put("questions_sha256", questionsHash)
-            .put("questions_total", TOTAL).put("responses_collected", rows.size)
+            .put("questions_total", dataset.total).put("responses_collected", rows.size)
             .put("solon_mode", campaign.solonMode.name).put("solon_pair_id", campaign.solonPairId ?: JSONObject.NULL)
             .put("apk_versions", JSONArray(campaign.apkVersions))
             .put("backend_revisions", JSONArray(campaign.revisions))
@@ -411,12 +425,12 @@ class NativeFptBenchmark(
     }
 
     fun importReport(userId: String, organizationId: String, report: JSONObject): String {
-        require(report.optString("benchmark") == BENCHMARK && report.optString("schema_version") == "1.0")
-        require(report.optInt("questions_total") == TOTAL)
+        require(report.optString("benchmark") == dataset.benchmarkId && report.optString("schema_version") == "1.0")
+        require(report.optInt("questions_total") == dataset.total)
         require(report.text("questions_sha256") in setOf(null, questionsHash))
         val mode = manifestMode(report)
         val rows = report.getJSONArray("responses")
-        require(rows.length() in 1..TOTAL && rows.length() == report.getInt("responses_collected"))
+        require(rows.length() in 1..dataset.total && rows.length() == report.getInt("responses_collected"))
         val seen = mutableSetOf<String>()
         val records = (0 until rows.length()).map { index ->
             val row = rows.getJSONObject(index)

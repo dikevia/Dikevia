@@ -88,7 +88,7 @@ import fr.dikevia.commercial.core.api.DikeviaLegalDossier
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkMetrics
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkMode
-import fr.dikevia.commercial.core.benchmark.NativeFptBenchmark
+import fr.dikevia.commercial.core.benchmark.FptBenchmarkDataset
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -523,6 +523,8 @@ fun NativeHomeScreen(
     onExportPdf: (String) -> Unit,
     onCreateZip: (List<JurisChatAttachment>) -> Unit,
     benchmarkProgress: FptBenchmarkProgress,
+    benchmarkDataset: FptBenchmarkDataset,
+    onBenchmarkDatasetChange: (FptBenchmarkDataset) -> Unit,
     onStartBenchmark: () -> Unit,
     onStartSolonBenchmark: (FptBenchmarkMode) -> Unit,
     onResumeBenchmark: (String) -> Unit,
@@ -1590,8 +1592,8 @@ fun NativeHomeScreen(
     }
 
     if (benchmarkPanelOpen && !administrationEdition && authenticated) {
-        var referenceId by remember(selectedOrganizationId) { mutableStateOf<String?>(null) }
-        var candidateId by remember(selectedOrganizationId) { mutableStateOf<String?>(null) }
+        var referenceId by remember(selectedOrganizationId, benchmarkDataset) { mutableStateOf<String?>(null) }
+        var candidateId by remember(selectedOrganizationId, benchmarkDataset) { mutableStateOf<String?>(null) }
         LaunchedEffect(benchmarkProgress.comparison) {
             benchmarkProgress.comparison?.let { referenceId = it.referenceId; candidateId = it.candidateId }
         }
@@ -1603,7 +1605,24 @@ fun NativeHomeScreen(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Chaque campagne utilise les mêmes 100 questions et le quota Juris du compte. A/B collecte 200 réponses. Démarrez le worker Termux avant Solon ON ou A/B.", color = Navy)
+                    if (!benchmarkProgress.running) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = benchmarkDataset == FptBenchmarkDataset.GEMINI_30,
+                                onClick = { onBenchmarkDatasetChange(FptBenchmarkDataset.GEMINI_30) },
+                                label = { Text("Gemini · 30") },
+                            )
+                            FilterChip(
+                                selected = benchmarkDataset == FptBenchmarkDataset.STANDARD_100,
+                                onClick = { onBenchmarkDatasetChange(FptBenchmarkDataset.STANDARD_100) },
+                                label = { Text("Historique · 100") },
+                            )
+                        }
+                    }
+                    val gemini30 = benchmarkDataset == FptBenchmarkDataset.GEMINI_30
+                    Text(if (gemini30)
+                        "30 questions FPT de référence, sans Solon. Les réponses de référence restent hors de l'application. Le quota du compte s'applique."
+                    else "Chaque campagne utilise les mêmes 100 questions et le quota Juris du compte. A/B collecte 200 réponses. Démarrez le worker Termux avant Solon ON ou A/B.", color = Navy)
                     if (benchmarkProgress.running) {
                         androidx.compose.material3.LinearProgressIndicator(
                             progress = { benchmarkProgress.completed.toFloat() / benchmarkProgress.total },
@@ -1619,13 +1638,15 @@ fun NativeHomeScreen(
                     }
                     if (benchmarkProgress.available && !benchmarkProgress.running) {
                         Button(onClick = onStartBenchmark, modifier = Modifier.fillMaxWidth()) {
-                            Text("Sans Solon · 100 questions")
+                            if (gemini30) Text("Lancer les 30 questions") else Text("Sans Solon · 100 questions")
                         }
-                        Button(onClick = { onStartSolonBenchmark(FptBenchmarkMode.ON) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Avec Solon · 100 questions")
-                        }
-                        Button(onClick = { onStartSolonBenchmark(FptBenchmarkMode.AB) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Comparaison A/B · 200 réponses")
+                        if (!gemini30) {
+                            Button(onClick = { onStartSolonBenchmark(FptBenchmarkMode.ON) }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Avec Solon · 100 questions")
+                            }
+                            Button(onClick = { onStartSolonBenchmark(FptBenchmarkMode.AB) }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Comparaison A/B · 200 réponses")
+                            }
                         }
                         TextButton(onClick = onImportBenchmark) { Text("Importer une campagne JSON") }
                         if (benchmarkProgress.campaigns.isNotEmpty()) {
@@ -1638,13 +1659,13 @@ fun NativeHomeScreen(
                                         DateTimeFormatter.ofPattern("d MMM yyyy 'à' HH:mm", Locale.FRANCE)
                                     )
                                     val state = buildList {
-                                        add(if (campaign.metrics.responses == NativeFptBenchmark.TOTAL) "Terminée" else "À reprendre")
+                                        add(if (campaign.metrics.responses == benchmarkDataset.total) "Terminée" else "À reprendre")
                                         if (campaign.archived) add("Archivée")
                                         if (campaign.imported) add("Importée")
                                     }
                                     Text("$date · " + state.joinToString(" · "), color = Navy, fontWeight = FontWeight.SemiBold)
                                     Text("Mode Solon · " + campaign.solonMode.name, style = MaterialTheme.typography.bodySmall)
-                                    Text("${campaign.metrics.responses}/${NativeFptBenchmark.TOTAL} réponses", style = MaterialTheme.typography.bodySmall)
+                                    Text("${campaign.metrics.responses}/${benchmarkDataset.total} réponses", style = MaterialTheme.typography.bodySmall)
                                     Text("Backend · " + campaign.revisions.joinToString { it.take(12) }.ifBlank { "Non renseigné" },
                                         style = MaterialTheme.typography.bodySmall)
                                     Text("Version APK · " + campaign.apkVersions.joinToString().ifBlank { "Non renseignée" },
@@ -1655,7 +1676,7 @@ fun NativeHomeScreen(
                                     TextButton(onClick = { onExportBenchmark(campaign.id) }) {
                                         Text("Exporter le JSON")
                                     }
-                                    if (campaign.metrics.responses < NativeFptBenchmark.TOTAL) {
+                                    if (campaign.metrics.responses < benchmarkDataset.total) {
                                         TextButton(onClick = { onResumeBenchmark(campaign.id) }) {
                                             Text("Reprendre le benchmark")
                                         }

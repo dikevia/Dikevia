@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import fr.dikevia.commercial.core.auth.Auth0NativeAuth
 import fr.dikevia.commercial.core.benchmark.NativeFptBenchmark
+import fr.dikevia.commercial.core.benchmark.FptBenchmarkDataset
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkProgress
 import fr.dikevia.commercial.core.benchmark.FptBenchmarkMode
 import fr.dikevia.commercial.core.api.DikeviaApiException
@@ -58,9 +59,15 @@ class NativePreviewActivity : FragmentActivity() {
     private var speaking by mutableStateOf(false)
     private var pendingPdfText: String? = null
     private var pendingZipAttachments: List<JurisChatAttachment> = emptyList()
-    private val benchmarkStore by lazy {
+    private val standardBenchmarkStore by lazy {
         NativeFptBenchmark(this, "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
     }
+    private val geminiBenchmarkStore by lazy {
+        NativeFptBenchmark(this, "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", FptBenchmarkDataset.GEMINI_30)
+    }
+    private var benchmarkDataset by mutableStateOf(FptBenchmarkDataset.STANDARD_100)
+    private val benchmarkStore: NativeFptBenchmark
+        get() = if (benchmarkDataset == FptBenchmarkDataset.GEMINI_30) geminiBenchmarkStore else standardBenchmarkStore
     private var benchmarkProgress by mutableStateOf(FptBenchmarkProgress())
     private var benchmarkUserId: String? = null
     private var benchmarkStopFlag = AtomicBoolean(false)
@@ -336,6 +343,8 @@ class NativePreviewActivity : FragmentActivity() {
                 onExportPdf = ::exportAnswerPdf,
                 onCreateZip = ::createAttachmentZip,
                 benchmarkProgress = benchmarkProgress,
+                benchmarkDataset = benchmarkDataset,
+                onBenchmarkDatasetChange = ::selectBenchmarkDataset,
                 onStartBenchmark = { startBenchmark() },
                 onStartSolonBenchmark = { startBenchmarkRun(requestedMode = it) },
                 onResumeBenchmark = ::startBenchmark,
@@ -851,11 +860,24 @@ class NativePreviewActivity : FragmentActivity() {
         }
     }
 
+    private fun selectBenchmarkDataset(dataset: FptBenchmarkDataset) {
+        if (dataset == benchmarkDataset || benchmarkProgress.running ||
+            pendingBenchmarkExport != null || pendingBenchmarkImport != null || !authenticated
+        ) return
+        val organizationId = selectedOrganizationId ?: return
+        val session = credentials ?: return
+        benchmarkDataset = dataset
+        benchmarkProgress = FptBenchmarkProgress(total = dataset.total)
+        refreshBenchmarkAccess(organizationId, session)
+    }
+
     private fun refreshBenchmarkAccess(
         organizationId: String, session: Credentials? = credentials
     ) {
         if (BuildConfig.FLAVOR == "admin") return
         val signedIn = session ?: return
+        val dataset = benchmarkDataset
+        val benchmarkStore = this.benchmarkStore
         io.execute {
             val userId = runCatching {
                 api.verifiedFounderBenchmarkUser(
@@ -866,11 +888,12 @@ class NativePreviewActivity : FragmentActivity() {
             runOnUiThread {
                 if (!authenticated || selectedOrganizationId != organizationId ||
                     credentials?.accessToken != signedIn.accessToken ||
-                    benchmarkProgress.running
+                    benchmarkProgress.running || benchmarkDataset != dataset
                 ) return@runOnUiThread
                 benchmarkUserId = userId
                 benchmarkProgress = FptBenchmarkProgress(
                     available = userId != null,
+                    total = dataset.total,
                     campaigns = history?.getOrNull().orEmpty(),
                     message = if (history?.isFailure == true) "Impossible de lire l'historique des campagnes." else ""
                 )
@@ -889,6 +912,9 @@ class NativePreviewActivity : FragmentActivity() {
         val session = credentials ?: return
         val organizationId = selectedOrganizationId ?: return
         val userId = benchmarkUserId ?: return
+        val dataset = benchmarkDataset
+        val benchmarkStore = this.benchmarkStore
+        if (dataset == FptBenchmarkDataset.GEMINI_30 && requestedMode != FptBenchmarkMode.OFF) return
         val currentRuntime = queryEmbeddingRuntime
         val benchmarkRuntime = if (currentRuntime == null || currentRuntime.needsRestart) {
             currentRuntime?.dispose()
@@ -907,7 +933,7 @@ class NativePreviewActivity : FragmentActivity() {
         )
         fun sameSession() = authenticated && selectedOrganizationId == organizationId &&
             credentials?.accessToken == session.accessToken && benchmarkUserId == userId &&
-            benchmarkStopFlag === stopRequested
+            benchmarkStopFlag === stopRequested && benchmarkDataset == dataset
 
         io.execute {
             var outcome = "Benchmark interrompu. Les réponses recueillies sont conservées."
@@ -930,6 +956,7 @@ class NativePreviewActivity : FragmentActivity() {
                 }.orEmpty()
                 val modes = if (existing.isEmpty()) requestedMode.campaignModes() else existing.map { it.solonMode }
                 require(modes.distinct().size == modes.size)
+                if (dataset == FptBenchmarkDataset.GEMINI_30) require(modes == listOf(FptBenchmarkMode.OFF))
                 val existingRows = existing.associate { it.solonMode to
                     benchmarkStore.readAnswers(userId, organizationId, it.id) }
                 val finishedByMode = modes.associateWith { mode ->
@@ -1129,15 +1156,17 @@ class NativePreviewActivity : FragmentActivity() {
         val userId = benchmarkUserId ?: return
         val organizationId = selectedOrganizationId ?: return
         val session = credentials ?: return
+        val dataset = benchmarkDataset
+        val benchmarkStore = this.benchmarkStore
         io.execute {
             val report = runCatching { benchmarkStore.export(userId, organizationId, campaignId) }
             runOnUiThread {
                 if (selectedOrganizationId != organizationId || benchmarkUserId != userId ||
-                    credentials?.accessToken != session.accessToken || pendingBenchmarkExport != null
+                    credentials?.accessToken != session.accessToken || pendingBenchmarkExport != null || benchmarkDataset != dataset
                 ) return@runOnUiThread
                 report.onSuccess {
                     pendingBenchmarkExport = it
-                    createBenchmarkReport.launch("dikevia-benchmark-FPT-$campaignId.json")
+                    createBenchmarkReport.launch("dikevia-benchmark-${dataset.benchmarkId}-$campaignId.json")
                 }.onFailure {
                     Toast.makeText(this, "Échec de préparation du rapport.", Toast.LENGTH_LONG).show()
                 }
@@ -1150,11 +1179,13 @@ class NativePreviewActivity : FragmentActivity() {
         val userId = benchmarkUserId ?: return
         val organizationId = selectedOrganizationId ?: return
         val session = credentials ?: return
+        val dataset = benchmarkDataset
+        val benchmarkStore = this.benchmarkStore
         io.execute {
             val comparison = runCatching { benchmarkStore.compare(userId, organizationId, referenceId, candidateId) }
             runOnUiThread {
                 if (selectedOrganizationId != organizationId || benchmarkUserId != userId ||
-                    credentials?.accessToken != session.accessToken || benchmarkProgress.running
+                    credentials?.accessToken != session.accessToken || benchmarkProgress.running || benchmarkDataset != dataset
                 ) return@runOnUiThread
                 benchmarkProgress = benchmarkProgress.copy(
                     comparison = comparison.getOrNull(),
@@ -1174,8 +1205,10 @@ class NativePreviewActivity : FragmentActivity() {
 
     private fun importBenchmark(uri: android.net.Uri, userId: String, organizationId: String) {
         val session = credentials ?: return
+        val dataset = benchmarkDataset
+        val benchmarkStore = this.benchmarkStore
         fun sameSession() = benchmarkUserId == userId && selectedOrganizationId == organizationId &&
-            credentials?.accessToken == session.accessToken
+            credentials?.accessToken == session.accessToken && benchmarkDataset == dataset
         if (!sameSession() || benchmarkProgress.running) return
         io.execute {
             val result = runCatching {

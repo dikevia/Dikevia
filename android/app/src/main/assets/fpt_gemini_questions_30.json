@@ -1,0 +1,126 @@
+{
+  "schema_version": "1.0",
+  "benchmark": "GEMINI_FPT_30_V1",
+  "cases": [
+    {
+      "id": "Q01",
+      "question": "Bonjour, je suis rédacteur territorial à temps plein : est-ce que la mairie peut fixer ou modifier mon IFSE librement ou faut-il une délibération ?"
+    },
+    {
+      "id": "Q02",
+      "question": "Une collègue est absente depuis 22 mois et j'assure une partie de son suivi de dossiers sans dépasser mes 35 heures : ai-je automatiquement droit à une prime ou une indemnité de remplacement ?"
+    },
+    {
+      "id": "Q03",
+      "question": "J'ai fait des heures en plus de mon propre chef pour finir mon travail : on ne me les a ni payées ni récupérées, est-ce illégal ?"
+    },
+    {
+      "id": "Q04",
+      "question": "Le maire vient de me notifier un blâme sans passer par le conseil de discipline : est-ce que la procédure est irrégulière rien que pour ça ?"
+    },
+    {
+      "id": "Q05",
+      "question": "J'ai été suspendu de mes fonctions en attendant la suite, on m'a dit que c'était déjà une sanction et qu'on allait ensuite me mettre un blâme pour les mêmes faits : qu'est-ce qui est vrai ?"
+    },
+    {
+      "id": "Q06",
+      "question": "Un collègue délégué syndical vient d'être sanctionné : peut-on le sanctionner à cause de son activité syndicale, et est-ce que je peux demander communication de son dossier disciplinaire ?"
+    },
+    {
+      "id": "Q07",
+      "question": "J'ai été en arrêt maladie et je n'ai pas pu prendre mes congés annuels : est-ce que je perds mes jours à la fin de l'année ou j'ai un droit au report ?"
+    },
+    {
+      "id": "Q08",
+      "question": "Je suis en arrêt maladie depuis plusieurs mois et on me parle de passer en congé de longue maladie ou de longue durée : est-ce que ça change mes droits et ce qui se passe si je ne demande pas ce passage ?"
+    },
+    {
+      "id": "Q09",
+      "question": "J'ai eu un arrêt de travail pendant mes congés d'été : est-ce que ces jours sont comptés comme des congés annuels consommés ou est-ce que je ne les perds pas ?"
+    },
+    {
+      "id": "Q10",
+      "question": "Je suis déclaré inapte à mon poste actuel : est-ce que la collectivité a une obligation de chercher à me reclasser et une période de préparation au reclassement ?"
+    },
+    {
+      "id": "Q11",
+      "question": "Le médecin agréé ou le conseil médical a rendu un avis que je conteste : est-ce que je peux saisir le conseil médical supérieur et dans quel délai ?"
+    },
+    {
+      "id": "Q12",
+      "question": "Un collègue de mon équipe a des restrictions médicales sur le port de charges : est-ce que la collectivité peut m'imposer de porter toutes les charges lourdes à sa place, et puis-je exiger de voir son certificat médical ?"
+    },
+    {
+      "id": "Q13",
+      "question": "Je ne suis pas d'accord avec ce que mon chef de service a écrit dans mon compte rendu d'entretien professionnel : comment je peux le contester ?"
+    },
+    {
+      "id": "Q14",
+      "question": "Est-ce qu'un adjoint au maire peut me faire passer mon entretien professionnel à la place de mon chef de service ?"
+    },
+    {
+      "id": "Q15",
+      "question": "J'ai eu de bons entretiens professionnels et j'ai l'ancienneté : est-ce que j'ai automatiquement droit à un avancement de grade l'année prochaine ?"
+    },
+    {
+      "id": "Q16",
+      "question": "Cela fait plus de six ans que j'enchaîne des CDD sur des emplois permanents dans la même collectivité : ai-je droit à un CDI ?"
+    },
+    {
+      "id": "Q17",
+      "question": "Je suis contractuel en CDD de 8 mois sur un emploi permanent : est-ce que j'ai le même droit à l'entretien professionnel qu'un titulaire ou qu'un contractuel en CDI ?"
+    },
+    {
+      "id": "Q18",
+      "question": "Mon CDD arrive à échéance le mois prochain : est-ce que la collectivité est obligée de me renouveler ou de me proposer un autre poste ?"
+    },
+    {
+      "id": "Q19",
+      "question": "Je subis des agissements répétés de harcèlement moral dans mon service : la collectivité doit-elle m'accorder la protection fonctionnelle et agir concrètement ?"
+    },
+    {
+      "id": "Q20",
+      "question": "J'ai demandé la protection fonctionnelle après une mise en cause grave dans mon travail : l'administration n'a rien fait ou a refusé, quels sont mes leviers ?"
+    },
+    {
+      "id": "Q21",
+      "question": "Une collègue m'a confié qu'elle subissait des humiliations et des rumeurs de la part d'un encadrant : est-ce que je dois la forcer à porter plainte et est-ce que le syndicat peut agir ?"
+    },
+    {
+      "id": "Q22",
+      "question": "J'ai demandé un congé pour formation syndicale : ai-je droit au maintien du traitement et quelle est la durée maximale prévue par la loi ?"
+    },
+    {
+      "id": "Q23",
+      "question": "Je suis en décharge d'activité de service pour mandat syndical : comment fonctionne le maintien de mes primes et de ma NBI ?"
+    },
+    {
+      "id": "Q24",
+      "question": "On veut monter une section syndicale dans la collectivité dès demain : est-ce qu'elle existe légalement dès qu'on l'annonce ou y a-t-il des formalités obligatoires ?"
+    },
+    {
+      "id": "Q25",
+      "question": "Quelle est la différence entre le CST, la CAP et la CCP quand on a un problème de carrière ou d'organisation du service ?"
+    },
+    {
+      "id": "Q26",
+      "question": "Si la commission paritaire ou le conseil de discipline donne un avis favorable à l'agent ou écarte la sanction, est-ce que l'employeur est obligé de suivre cet avis ?"
+    },
+    {
+      "id": "Q27",
+      "question": "Notre commune a moins de 50 agents : est-ce qu'on a notre propre CST ou est-ce qu'il est placé auprès du centre de gestion ?"
+    },
+    {
+      "id": "Q28",
+      "question": "J'ai reçu une décision administrative défavorable : est-ce que faire un recours gracieux ou hiérarchique prolonge ou modifie le délai pour aller devant le tribunal administratif ?"
+    },
+    {
+      "id": "Q29",
+      "question": "Je veux faire suspendre tout de suite une décision de mon employeur : est-ce que je peux automatiquement obtenir un référé devant le tribunal administratif ?"
+    },
+    {
+      "id": "Q30",
+      "question": "Mon chef m'a dit à l'oral que je n'aurais pas ma prime ni mon avancement : est-ce que je peux déjà attaquer cette \"décision\" au tribunal ?"
+    }
+  ]
+}
