@@ -3968,6 +3968,23 @@ async def _bounded_cross_encoder_rerank(
         return sources
 
 
+def _early_public_rerank_candidates(
+    sources: list[dict], question: str, research_axes: list[str], top_k: int,
+) -> list[dict]:
+    """Bound discovery scoring before topic exclusion, without admitting new evidence."""
+    candidates = [
+        source for source in sources
+        if _groq_standard_source(source)
+        and source.get("analysis_eligible") is not False
+        and _citation_is_valid(source)
+        and _ai_source_temporally_eligible(source)
+    ]
+    # Reuse the cheap existing topical ordering instead of connector arrival order.
+    return rerank_legal_evidence_sources(
+        candidates, question=question, research_axes=research_axes,
+    )[:max(2, min(10, top_k))]
+
+
 async def _early_cross_encoder_scoring(
     sources: list[dict], *, question: str, budget_seconds: float, request_id: str = "untracked",
 ) -> int:
@@ -6495,17 +6512,32 @@ class LegalOrchestrator:
             if len(sources) != sources_before_dedup:
                 logger.warning("JURIS_SOURCE_DEDUP request_id=%s removed=%d",
                                request_id, sources_before_dedup - len(sources))
+        single_early_rerank = False
         if settings.juris_cross_encoder_early_enabled and should_run_cross_encoder(
             globally_enabled=settings.legal_cross_encoder_enabled,
             founder_entitled=founder_cross_encoder_access,
             open_to_all_users=settings.legal_cross_encoder_all_users,
         ):
-            with measure_stage("cross_encoder_early"):
-                await _early_cross_encoder_scoring(
-                    sources, question=contextual_question,
-                    budget_seconds=optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS),
-                    request_id=request_id,
+            early_candidates = sources
+            early_budget = optional_ai_budget(JURIS_CROSS_ENCODER_TIMEOUT_SECONDS)
+            bounded_trial = settings.juris_explicit_coverage_enabled and request.public_service == "FPT"
+            if bounded_trial:
+                early_candidates = _early_public_rerank_candidates(
+                    sources, contextual_question, research_axes or research_queries,
+                    settings.legal_cross_encoder_top_k,
                 )
+                single_early_rerank = len(early_candidates) >= 2 and early_budget > 0
+                logger.warning(
+                    "JURIS_CROSS_ENCODER_EARLY_PLAN request_id=%s candidates=%d budget_ms=%d single_pass=%s",
+                    request_id, len(early_candidates), round(early_budget * 1000), single_early_rerank,
+                )
+            if not bounded_trial or single_early_rerank:
+                with measure_stage("cross_encoder_early"):
+                    await _early_cross_encoder_scoring(
+                        early_candidates, question=contextual_question,
+                        budget_seconds=early_budget,
+                        request_id=request_id,
+                    )
         # First establish a deterministic, source-family-aware relevance baseline.
         # The semantic evaluator may refine relevance, but never legal admissibility,
         # citation integrity, temporal applicability or public-service scope.
@@ -7166,6 +7198,13 @@ class LegalOrchestrator:
                             if reordered is not None:
                                 base_ai_sources = reordered
                                 logger.warning("JURIS_CROSS_ENCODER status=reused_early_scores request_id=%s", request_id)
+                            elif single_early_rerank:
+                                # Early scoring already consumed this turn's inference
+                                # opportunity, even if its scores expired or were filtered.
+                                logger.warning(
+                                    "JURIS_CROSS_ENCODER status=skipped request_id=%s reason=early_single_pass",
+                                    request_id,
+                                )
                             else:
                                 base_ai_sources = await _bounded_cross_encoder_rerank(
                                     base_ai_sources,

@@ -1729,3 +1729,39 @@ async def test_exact_neon_link_priority_reallocates_optional_graph_time(monkeypa
 
     assert searches.count(official) == 1
     assert graph_calls == ([] if enabled else [True])
+
+
+def test_early_public_rerank_candidates_are_bounded_and_do_not_admit_excluded_sources(monkeypatch):
+    public = [{"source_id": str(i), "analysis_eligible": True, "public": True,
+               "citation_integrity": {"valid": True}, "temporal_ok": True} for i in range(14)]
+    private = {**public[0], "source_id": "private", "public": False}
+    invalid = {**public[0], "source_id": "invalid", "citation_integrity": {"valid": False}}
+    wrong_date = {**public[0], "source_id": "date", "temporal_ok": False}
+    wrong_scope = {**public[0], "source_id": "scope", "analysis_eligible": False}
+    monkeypatch.setattr(orchestrator, "_groq_standard_source", lambda s: s["public"])
+    monkeypatch.setattr(orchestrator, "_citation_is_valid", lambda s: s["citation_integrity"]["valid"])
+    monkeypatch.setattr(orchestrator, "_ai_source_temporally_eligible", lambda s: s["temporal_ok"])
+    monkeypatch.setattr(orchestrator, "rerank_legal_evidence_sources",
+                        lambda sources, **kwargs: list(reversed(sources)))
+    all_sources = [private, invalid, wrong_date, wrong_scope, *public]
+    candidates = orchestrator._early_public_rerank_candidates(all_sources, "question", ["axe"], 30)
+    assert candidates == list(reversed(public))[:10]
+    assert candidates[0] is public[-1]
+    assert orchestrator._early_public_rerank_candidates(all_sources, "question", [], 4) == list(reversed(public))[:4]
+    assert len(all_sources) == 18
+
+
+@pytest.mark.asyncio
+async def test_early_scoring_updates_original_candidates_without_reordering_them(monkeypatch):
+    sources = [{"source_id": str(i), "excerpt": "Passage officiel"} for i in range(4)]
+    candidates = [sources[3], sources[1]]
+    monkeypatch.setattr(orchestrator, "score_sources_with_cross_encoder",
+                        lambda records, **kwargs: {0: 0.1, 1: 2.0})
+    monkeypatch.setattr(orchestrator.settings, "juris_cross_encoder_guard_min_score", None)
+    assert await orchestrator._early_cross_encoder_scoring(
+        candidates, question="question", budget_seconds=1,
+    ) == 0
+    assert sources[3]["cross_encoder_score"] == 0.1
+    assert sources[1]["cross_encoder_score"] == 2.0
+    assert "cross_encoder_score" not in sources[0]
+    assert [s["source_id"] for s in sources] == ["0", "1", "2", "3"]
