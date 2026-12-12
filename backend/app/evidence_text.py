@@ -202,3 +202,41 @@ def compact_literal_excerpt(wire_text: str, preferred: str = "") -> str:
     if usable(preferred) and preferred in wire_text:
         return preferred
     return wire_text if usable(wire_text) else ""
+
+
+
+def literal_display_window(full_text: str, quote: str, *, excerpt: str = "",
+                           max_chars: int = 1000) -> str:
+    """Bound a continuous public display passage around a verified quotation.
+
+    Preserve the historic whitespace-only comparison. Never authorize a
+    quote from an intermediate excerpt, synthesize text, choose between
+    repeated occurrences, or change citation/entailment validation.
+    """
+    if not isinstance(full_text, str) or not isinstance(quote, str):
+        return ""
+    full = " ".join(full_text.split())
+    if not 20 <= len(quote) <= max_chars or quote != " ".join(quote.split()):
+        return ""
+    start = full.find(quote)
+    if start < 0:
+        return ""
+    if full.find(quote, start + 1) >= 0:
+        return quote
+    current = " ".join(excerpt.split()) if isinstance(excerpt, str) else ""
+    if quote in current and len(current) <= max_chars and current in full:
+        return current
+    end = start + len(quote)
+    budget = max_chars - len(quote)
+    left = min(start, budget // 2)
+    right = min(len(full) - end, budget - left)
+    left = min(start, budget - right)
+    lo, hi = start - left, end + right
+    # Cut only surrounding context, never the quotation itself.
+    if lo and full[lo - 1] != " ":
+        boundary = full.find(" ", lo, start)
+        lo = boundary + 1 if boundary >= 0 else start
+    if hi < len(full) and full[hi] != " ":
+        boundary = full.rfind(" ", end, hi)
+        hi = boundary if boundary >= 0 else end
+    return full[lo:hi].strip()

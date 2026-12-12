@@ -113,3 +113,58 @@ def test_public_evidence_anchor_is_display_only_and_excludes_private_or_unbound_
     candidate = dict(base)
     assert _annotate_public_evidence_anchors([candidate], {}) == {}
     assert candidate == base
+
+
+def test_display_window_is_continuous_bounded_and_includes_late_quote():
+    from app.evidence_text import literal_display_window
+    quote = "L'agent bénéficie d'une mesure sous réserve des conditions."
+    full = "Contexte précédent. " * 120 + quote + " Contexte suivant." * 120
+    result = literal_display_window(full, quote, excerpt=full[:400])
+    assert quote in result and result in full and len(result) <= 1000
+    assert result != quote
+    assert literal_display_window(full, quote, excerpt=quote) == quote
+
+
+def test_display_window_does_not_trust_altered_or_ambiguous_excerpt():
+    from app.evidence_text import literal_display_window
+    quote = "L'agent bénéficie d'une mesure sous réserve des conditions."
+    assert literal_display_window("Un autre texte.", quote, excerpt=quote) == ""
+    assert literal_display_window(quote + " Contexte. " + quote, quote) == quote
+    full = "Introduction. " + quote + " Conclusion."
+    altered = "Texte inventé. " + quote
+    assert literal_display_window(full, quote, excerpt=altered) == full
+
+
+def test_public_display_alignment_preserves_exact_anchor_and_private_source(monkeypatch):
+    from app import orchestrator
+    settings = orchestrator.settings
+    monkeypatch.setattr(settings, "juris_explicit_coverage_enabled", True)
+    monkeypatch.setattr(settings, "juris_public_evidence_anchors_enabled", False)
+    monkeypatch.setattr(settings, "juris_structured_dossier_review_enabled", False)
+    monkeypatch.setattr(settings, "juris_union_dossier_workspace_enabled", False)
+    quote = "L'agent bénéficie d'une mesure sous réserve des conditions."
+    full = "Contexte précédent. " * 120 + quote + " Conclusion."
+    base = {"source_type": "LEGIFRANCE_API", "full_text": full,
+            "excerpt": full[:400], "citation_integrity": {"valid": True}}
+    source = dict(base)
+    orchestrator._align_public_display_excerpt(source, quote)
+    assert quote in source["excerpt"] and source["excerpt"] in full
+    assert len(source["excerpt"]) <= 1000 and source["excerpt"] != quote
+    for changes in ({"source_type": "LOCAL_DOCUMENT"}, {"private_test_only": True},
+                    {"full_text": "Texte sans citation", "excerpt": quote}):
+        candidate = {**base, **changes}
+        before = dict(candidate)
+        orchestrator._align_public_display_excerpt(candidate, quote)
+        assert candidate == before
+    for flag in ("juris_public_evidence_anchors_enabled",
+                 "juris_structured_dossier_review_enabled",
+                 "juris_union_dossier_workspace_enabled"):
+        monkeypatch.setattr(settings, flag, True)
+        candidate = dict(base)
+        orchestrator._align_public_display_excerpt(candidate, quote)
+        assert candidate["excerpt"] == quote
+        monkeypatch.setattr(settings, flag, False)
+    monkeypatch.setattr(settings, "juris_explicit_coverage_enabled", False)
+    candidate = dict(base)
+    orchestrator._align_public_display_excerpt(candidate, quote)
+    assert candidate["excerpt"] == quote

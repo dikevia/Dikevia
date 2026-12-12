@@ -25,7 +25,7 @@ from .fpt_scope import SourceTopicEvidence, _fold, _matched_topic_families, clas
 from .legal_validation import validate_snapshot_citation, parse_facts_date
 from .legal_reference_graph import build_reference_graph, graph_queries, linked_reference_sources, second_hop_queries, stored_reference_queries
 from .legal_coverage import framework_aspects, framework_queries, reserve_framework_sources, framework_evidence_labels, follow_requested_points, passage_addresses_point, point_facets, requested_search_leads
-from .evidence_text import normalize_evidence_text, locate_literal_evidence
+from .evidence_text import normalize_evidence_text, locate_literal_evidence, literal_display_window
 from .documentary_rules import documentary_rule_leads, exact_documentary_rule_passage, documentary_rule_context
 from .ai_provider import analyze_question, plan_legal_research, evaluate_source_relevance, verify_claim_entailment, parse_generated_claims, AIAnalysisResult, AIProviderUnavailable, AIProviderQuotaUnavailable, AIProviderInvalidOutput, AIProviderTimeout, gemini_primary_in_cooldown, AIAnalysisRefusedNoSources, answer_references_are_grounded, check_provider_availability
 from .ai_provider import answer_reference_issues, AIAnalysisRefusedNoClaimEvidence, groq_public_benchmark_allowed, groq_optional_available, _groq_public_source, groq_standard_allowed, groq_standard_context_safe, _groq_standard_source
@@ -378,33 +378,11 @@ _CITATION_DIAGNOSTIC_CODES = frozenset({
 })
 
 
-def _answer_citation_issues(
-    answer: str, claim_sources: list[dict], *, validated_claims: list[dict] | None = None,
-    diagnostics: list[tuple[int, tuple[str, ...]]] | None = None,
+def _single_answer_citation_issues(
+    answer: str, claim_sources: list[dict], *,
     reference_categories: set[str] | None = None,
 ) -> set[str]:
-    claim_issues: set[str] = set()
-    extra_metadata: list[dict] = []
-    if validated_claims:
-        # Never let an article recovered for one claim legitimize another.
-        for index, claim in enumerate(validated_claims):
-            # An unrelated retrieved article must not legitimize a citation
-            # in this claim. Only the claim's source and verified dependency
-            # sources can establish its explicit references.
-            bound_ids = {claim.get("source_id"), *claim.get("premise_source_ids", ())}
-            bound_sources = [source for source in claim_sources if source.get("source_id") in bound_ids]
-            metadata = _verified_loda_article_metadata(claim, bound_sources)
-            categories: set[str] | None = set() if diagnostics is not None else None
-            individual = _answer_citation_issues(
-                _render_integrated_claims([claim])[0], [*bound_sources, *metadata],
-                reference_categories=categories,
-            )
-            claim_issues.update(individual)
-            if diagnostics is not None and individual:
-                safe = (individual | (categories or set())) & _CITATION_DIAGNOSTIC_CODES
-                diagnostics.append((index, tuple(sorted(safe)) or ("other",)))
-            extra_metadata.extend(metadata)
-    claim_sources = [*claim_sources, *extra_metadata]
+    """Check both independent registries for exactly this source binding."""
     allowed_refs = {source.get("article") for source in claim_sources if source.get("article")}
     allowed_authorities = {
         value for source in claim_sources
@@ -423,7 +401,39 @@ def _answer_citation_issues(
         grounded = not missing_categories
     if not grounded:
         issues.add("reference_missing_from_structured_metadata")
-    return issues | claim_issues
+    return issues
+
+
+def _answer_citation_issues(
+    answer: str, claim_sources: list[dict], *, validated_claims: list[dict] | None = None,
+    diagnostics: list[tuple[int, tuple[str, ...]]] | None = None,
+    reference_categories: set[str] | None = None,
+) -> set[str]:
+    claim_issues: set[str] = set()
+    extra_metadata: list[dict] = []
+    if validated_claims:
+        # Never let an article recovered for one claim legitimize another.
+        for index, claim in enumerate(validated_claims):
+            # An unrelated retrieved article must not legitimize a citation
+            # in this claim. Only the claim's source and verified dependency
+            # sources can establish its explicit references.
+            bound_ids = {claim.get("source_id"), *claim.get("premise_source_ids", ())}
+            bound_sources = [source for source in claim_sources if source.get("source_id") in bound_ids]
+            metadata = _verified_loda_article_metadata(claim, bound_sources)
+            categories: set[str] | None = set() if diagnostics is not None else None
+            individual = _single_answer_citation_issues(
+                _render_integrated_claims([claim])[0], [*bound_sources, *metadata],
+                reference_categories=categories,
+            )
+            claim_issues.update(individual)
+            if diagnostics is not None and individual:
+                safe = (individual | (categories or set())) & _CITATION_DIAGNOSTIC_CODES
+                diagnostics.append((index, tuple(sorted(safe)) or ("other",)))
+            extra_metadata.extend(metadata)
+    return claim_issues | _single_answer_citation_issues(
+        answer, [*claim_sources, *extra_metadata],
+        reference_categories=reference_categories,
+    )
 
 
 def _answer_citations_grounded(
@@ -760,6 +770,26 @@ def _is_public_documentary_source(source: dict) -> bool:
             and source.get("document_kind") == "ADMIN_CASELAW"
         )
     return False
+
+
+def _align_public_display_excerpt(source: dict, quote: str) -> None:
+    """Display-only alignment; keep anchor/review contracts and full-text proof."""
+    if not quote or not _is_public_documentary_source(source):
+        return
+    full_text = str(source.get("full_text") or source.get("text") or "")
+    if quote not in " ".join(full_text.split()):
+        return
+    # Exact-quote display remains required by the existing anchor and review
+    # contracts. Windowing is opt-in with the existing coverage experiment.
+    if (settings.juris_explicit_coverage_enabled and _citation_is_valid(source)
+            and not settings.juris_public_evidence_anchors_enabled
+            and not settings.juris_structured_dossier_review_enabled
+            and not settings.juris_union_dossier_workspace_enabled):
+        window = literal_display_window(full_text, quote, excerpt=source.get("excerpt") or "")
+        if window:
+            source["excerpt"] = window
+            return
+    source["excerpt"] = quote
 
 
 def _annotate_public_evidence_anchors(sources: list[dict], supporting_quotes: dict[str, str]) -> dict[str, int]:
@@ -7757,10 +7787,8 @@ class LegalOrchestrator:
             sources = _sources_cited_in_answer(ai_answer, sources)
             for source in sources:
                 quote = supporting_quotes.get(source.get("source_id"))
-                if quote and _is_public_documentary_source(source):
-                    full_text = " ".join(str(source.get("full_text") or source.get("text") or "").split())
-                    if quote in full_text:
-                        source["excerpt"] = quote
+                if quote:
+                    _align_public_display_excerpt(source, quote)
             if settings.juris_public_evidence_anchors_enabled:
                 anchor_counts = _annotate_public_evidence_anchors(sources, supporting_quotes)
                 logger.info("JURIS_PUBLIC_EVIDENCE_ANCHORS counts=%s", json.dumps(anchor_counts, sort_keys=True))
